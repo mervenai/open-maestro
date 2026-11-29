@@ -58,17 +58,19 @@ class MutationSession:
 def open_session(project_path: str | Path) -> MutationSession:
     """Load the plan for mutation, snapshotting the file mtime.
 
-    Unlike :meth:`MilestoneStore.load`, this does NOT create a default plan
-    when none exists — out-of-band writers should not bootstrap a project.
+    Unlike :meth:`MilestoneStore.load` with its defaults, this does NOT
+    create a default plan when none exists — out-of-band writers should not
+    bootstrap a project.
     """
     store = MilestoneStore(Path(project_path))
-    if not store.exists():
+    try:
+        mtime = store.file_path.stat().st_mtime
+        plan = store.load(create_if_missing=False)
+    except FileNotFoundError as exc:  # includes MilestoneNotInitialized
         raise NoPlanError(
             f"No milestone plan at {store.file_path}. "
             "Run maestro in the project first to initialize one."
-        )
-    mtime = store.file_path.stat().st_mtime
-    plan = store.load()
+        ) from exc
     return MutationSession(store=store, plan=plan, baseline_mtime=mtime)
 
 

@@ -260,6 +260,25 @@ def test_mcp_unknown_milestone_returns_error(make_client):
     assert "Unknown milestone" in repr(exc.value)
 
 
+@pytest.fixture
+def uninit_client(tmp_path: Path, monkeypatch):
+    """Client bound to a project directory with no milestone plan."""
+    monkeypatch.setenv("MAESTRO_PROJECT_ROOT", str(tmp_path))
+    from mcp.shared.memory import create_connected_server_and_client_session
+
+    return lambda: create_connected_server_and_client_session(mcp_server.mcp)
+
+
+@pytest.mark.parametrize("tool", ["get_state", "list_blockers"])
+def test_mcp_read_tools_report_not_initialized(uninit_client, tmp_path: Path, tool: str):
+    """MAE-115: read tools answer 'not initialized' and never create a plan."""
+    text = _call(uninit_client(), tool, {})
+    assert text.startswith(mcp_server.NOT_INITIALIZED)
+    assert str(tmp_path / ".open-maestro" / "milestones.yaml") in text
+    assert not (tmp_path / ".open-maestro" / "milestones.yaml").exists()
+    assert not (tmp_path / ".open-maestro").exists()
+
+
 # --- config init ------------------------------------------------------------
 
 

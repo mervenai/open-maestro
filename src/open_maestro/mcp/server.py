@@ -27,6 +27,9 @@ logger = logging.getLogger(__name__)
 
 mcp = FastMCP("maestro")
 
+#: Leading token of a read tool's reply when the project has no plan (MAE-115).
+NOT_INITIALIZED = "not_initialized:"
+
 
 def _project_root() -> Path:
     """The project the server operates on.
@@ -55,19 +58,35 @@ async def _record_memory(root: Path, content: str) -> None:
         logger.warning("maestro-mcp: memory store failed: %s", exc)
 
 
+def _not_initialized(exc: mutations.NoPlanError) -> str:
+    """Why: read tools must report a missing plan as a normal, parseable reply.
+    What: ``"not_initialized: <NoPlanError message>"``; nothing is written.
+    Test: call get_state on an empty project; reply starts with NOT_INITIALIZED.
+    """
+    return f"{NOT_INITIALIZED} {exc}"
+
+
 @mcp.tool()
 async def get_state() -> str:
     """Compact project summary: per-epic milestone statuses, current/next
-    milestones, and active blockers. Cheaper than reading milestones.yaml."""
-    session = mutations.open_session(_project_root())
+    milestones, and active blockers. Cheaper than reading milestones.yaml.
+    Replies `not_initialized: ...` when the project has no milestone plan."""
+    try:
+        session = mutations.open_session(_project_root())
+    except mutations.NoPlanError as exc:
+        return _not_initialized(exc)
     return mutations.compact_state(session)
 
 
 @mcp.tool()
 async def list_blockers(active_only: bool = True) -> str:
     """List blockers. Defaults to active only; pass active_only=False for the
-    full history including resolved ones."""
-    session = mutations.open_session(_project_root())
+    full history including resolved ones. Replies `not_initialized: ...` when
+    the project has no milestone plan."""
+    try:
+        session = mutations.open_session(_project_root())
+    except mutations.NoPlanError as exc:
+        return _not_initialized(exc)
     rows: list[str] = []
     for epic in session.plan.epics:
         for milestone in epic.milestones:
