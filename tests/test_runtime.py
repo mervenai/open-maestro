@@ -718,7 +718,7 @@ class TestCLISubprocessCleanup:
     def _flaky_reader(pid_file):
         """First call waits for the child to start, then dies; later calls drain."""
 
-        async def reader(stream, printer):
+        async def reader(stream, printer, **_kwargs):
             if not calls["raised"]:
                 calls["raised"] = True
                 # Deterministic: only fail the reader once the child has

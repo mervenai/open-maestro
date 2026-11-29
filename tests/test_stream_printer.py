@@ -9,8 +9,11 @@ Test: ``uv run pytest tests/test_stream_printer.py``
 from __future__ import annotations
 
 import asyncio
+import io
+from pathlib import Path
 
 import pytest
+from rich.console import Console
 
 from open_maestro.runtime.stream_printer import StreamPrinter, create_printer, pump_stream
 
@@ -182,3 +185,62 @@ async def test_pump_stream_printer_exception_does_not_stop_drain():
     printer = _ExplodingPrinter()
     await pump_stream(_reader(b"ok\nboom\nstill-going\n"), printer)
     assert printer.get_buffer() == "ok\nboom\nstill-going\n"
+
+
+# --- MAE-112: printer output is byte-identical after the parser extraction ---
+
+_FIXTURES = Path(__file__).parent / "fixtures" / "stream"
+
+
+def _captured(printer: StreamPrinter) -> io.StringIO:
+    """Point *printer* at an in-memory, fixed-width, ANSI-enabled console."""
+    buf = io.StringIO()
+    printer._console = Console(
+        file=buf, force_terminal=True, soft_wrap=True, width=100, color_system="standard"
+    )
+    return buf
+
+
+@pytest.mark.parametrize(
+    "fixture",
+    ["claude-read-tool.ndjson", "claude-edge-cases.ndjson", "kimi-session.ndjson"],
+)
+def test_printer_output_matches_pre_refactor_snapshot(fixture: str) -> None:
+    """Why: moving JSON recognition into stream_parse must not change what the
+    terminal shows. The ``.printer.txt`` snapshots were captured on origin/main
+    (dcbb460) before the extraction, ANSI styling included.
+    """
+    path = _FIXTURES / fixture
+    printer = create_printer(path.name.split("-", 1)[0])
+    buf = _captured(printer)
+    for line in path.read_text().splitlines(keepends=True):
+        printer.write(line)
+    expected = (_FIXTURES / f"{path.stem}.printer.txt").read_text()
+    assert buf.getvalue() == expected
+
+
+def test_quiet_printer_renders_nothing_but_parses_and_buffers() -> None:
+    path = _FIXTURES / "claude-read-tool.ndjson"
+    printer = create_printer("claude", quiet=True)
+    buf = _captured(printer)
+    events = []
+    for line in path.read_text().splitlines(keepends=True):
+        events.extend(printer.write(line))
+    printer.write("## markdown-looking raw line\n")
+    printer.write("plain raw line\n")
+    assert buf.getvalue() == ""
+    assert printer.get_buffer().startswith(path.read_text())
+    assert [e.type for e in events if e.is_bus_event] == [
+        "runtime.text",
+        "tool.call",
+        "tool.result",
+        "tool.call",
+        "tool.result",
+        "runtime.text",
+        "runtime.permission_denied",
+    ]
+
+
+def test_write_returns_no_events_for_labels_without_a_parser() -> None:
+    printer = create_printer("openai", quiet=True)
+    assert printer.write('{"type":"assistant"}\n') == []

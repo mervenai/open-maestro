@@ -81,7 +81,7 @@ async def test_claude_cli_subprocess_receives_mapped_value(tmp_path: Path) -> No
         captured.append(args)
         return _FakeProcess()
 
-    async def fake_pump(_stream: object, _printer: object) -> str:
+    async def fake_pump(_stream: object, _printer: object, **_kwargs: object) -> str:
         return '{"type":"result","result":"ok","session_id":"s1"}\n'
 
     runtime = ClaudeCLIRuntime(cwd=str(tmp_path))

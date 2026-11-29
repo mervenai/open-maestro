@@ -16,6 +16,14 @@ logger = logging.getLogger(__name__)
 
 EventHandler = Callable[[str, dict[str, Any]], Awaitable[None] | None]
 
+# Payload key naming who produced an event, and its value for events bridged
+# from claude-cli / kimi-cli stream-json (MAE-112). SDK runtimes publish
+# without it. Consumers that already show CLI output another way (the REPL
+# progress handler; StreamPrinter renders those tools) use it to avoid
+# printing the same tool activity twice.
+EVENT_SOURCE_KEY = "source"
+CLI_STREAM_SOURCE = "cli-stream"
+
 
 class EventBus:
     """Simple async event bus supporting typed and wildcard handlers."""

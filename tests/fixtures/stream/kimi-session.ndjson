@@ -1,0 +1,12 @@
+
+{"role": "assistant", "content": "Let me look at the README."}
+{"role": "tool", "name": "ReadFile", "input": {"path": "README.md"}}
+{"role": "tool", "tool_name": "Shell", "tool_input": {"command": "ls -la"}}
+{"role": "tool"}
+{"role": "assistant", "content": ""}
+{"role": "assistant", "content": "# Open Maestro"}
+{"role": "meta", "type": "session.resume_hint", "session_id": "kimi-sess-1", "command": "kimi --session kimi-sess-1"}
+{"role": "meta", "type": "usage"}
+{"role": "unknown", "foo": "bar"}
+[1, 2, 3]
+not json at all

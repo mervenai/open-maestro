@@ -330,13 +330,13 @@ All stories are in `docs/maestro-user-stories.csv` with Status `Backlog`. MAE-13
 
 `session.resume_hint` is **not** a bus event. It is a `meta` message type in kimi's subprocess output that is parsed, not emitted: `runtime/kimi_cli.py:338-341` copies it into `AgentResult.metadata["resume_command"]`, and `runtime/stream_printer.py:125-126` prints it to the terminal. The only `bus.emit` in `kimi_cli.py` is `runtime.working`.
 
-**New events** (Phases 0-1):
+**New events** (Phases 0-1). The stream-bridge rows are implemented (MAE-112; parsers in `runtime/stream_parse.py`, forwarding via `pump_stream(on_event=...)`); the rest are still proposed:
 
 | Event | Emitted by | Payload |
 |---|---|---|
-| `tool.call` / `tool.result` (newly from claude-cli and kimi-cli) | stream bridge | `{name, input_summary}` / `{name, is_error, summary}` |
-| `runtime.text` | stream bridge | `{delta}` |
-| `runtime.permission_denied` | stream bridge | `{tool, reason}` |
+| `tool.call` / `tool.result` (newly from claude-cli and kimi-cli) | stream bridge (**implemented, MAE-112**) | `{tool_name, input_summary, tool_use_id?, source}` / `{tool_name, is_error, summary, tool_use_id?, source}` (claude only for `tool.result`); `tool_name` matches the SDK runtimes' key; `source` is always `"cli-stream"` (SDK-runtime `tool.*` events carry no `source`), and the REPL progress handler skips `tool.*` events with it because `StreamPrinter` already renders them, so REPL output is unchanged (`--monitor` and `--stream` still get them) |
+| `runtime.text` | stream bridge (**implemented, MAE-112**) | `{delta, truncated?, source}`, delta capped at 2,048 characters; `source` = `"cli-stream"` |
+| `runtime.permission_denied` | stream bridge (**implemented, MAE-112**) | `{tool_name, input_summary, tool_use_id?, reason?, source}`, one per `permission_denials` entry of the claude result event, emitted after it; `source` = `"cli-stream"` |
 | `interaction.requested` | `WebIO` | `{id, key, kind, prompt, choices?, default?}` |
 | `interaction.resolved` | `WebIO` / API | `{id, key, value \| cancelled}` |
 | `run.started` | `TurnService` | `{run_id, surface, prompt_id, agent, runtime, model}` |

@@ -19,7 +19,7 @@ from open_maestro.config.models import ModelResolver
 from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
 from open_maestro.runtime.permissions import to_claude_cli_mode
-from open_maestro.runtime.stream_printer import create_printer, pump_stream
+from open_maestro.runtime.stream_printer import bus_event_forwarder, create_printer, pump_stream
 
 if TYPE_CHECKING:
     from open_maestro.runtime.claude_sdk import ClaudeSDKRuntime
@@ -303,7 +303,11 @@ class ClaudeCLIRuntime(AgentRuntime):
                 cwd=self._cwd if config is None or config.cwd is None else config.cwd,
             )
 
-            stdout_task = asyncio.create_task(pump_stream(process.stdout, stdout_printer))
+            # stdout carries stream-json: forward tool activity to the EventBus
+            # (MAE-112). stderr is diagnostics only and stays terminal-only.
+            stdout_task = asyncio.create_task(
+                pump_stream(process.stdout, stdout_printer, on_event=bus_event_forwarder())
+            )
             stderr_task = asyncio.create_task(pump_stream(process.stderr, stderr_printer))
 
             try:
