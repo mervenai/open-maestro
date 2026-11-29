@@ -120,7 +120,8 @@ def _source_from_dict(data: dict[str, Any]) -> GitSource:
         name=str(data["name"]),
         url=str(data["url"]),
         kind=str(data["kind"]),
-        ref=str(data.get("ref", "main")),
+        # An absent ``ref`` follows the remote default branch (MAE-151).
+        ref=str(data["ref"]) if data.get("ref") else None,
         subdir=str(data.get("subdir", "")),
         exclude=list(data.get("exclude", [])),
         last_sync=_parse_datetime(data.get("last_sync")),
@@ -134,8 +135,9 @@ def _source_to_dict(source: GitSource) -> dict[str, Any]:
         "name": source.name,
         "url": source.url,
         "kind": source.kind,
-        "ref": source.ref,
     }
+    if source.ref:
+        result["ref"] = source.ref
     if source.subdir:
         result["subdir"] = source.subdir
     if source.exclude:
