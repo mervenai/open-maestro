@@ -18,7 +18,12 @@ import logging
 import os
 from pathlib import Path
 
-from mcp.server.fastmcp import FastMCP
+from open_maestro.mcp import MCP_INSTALL_HINT, MCPNotInstalledError
+
+try:
+    from mcp.server.fastmcp import FastMCP
+except ImportError as exc:  # the optional [mcp] extra is not installed
+    raise MCPNotInstalledError(MCP_INSTALL_HINT) from exc
 
 from open_maestro.memory import create_memory_client
 from open_maestro.milestones import mutations

@@ -540,7 +540,7 @@ then re-run `mcp-vector-search index` in the project.
 
 ### MCP servers
 
-**Maestro's milestone tools (v3.2.0+):** run once per project —
+**Maestro's milestone tools (v3.2.0+):** the server needs the `[mcp]` extra (`pip install 'open-maestro[mcp]'`); then run once per project —
 
 ```bash
 maestro --mcp-init

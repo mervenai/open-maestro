@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-from open_maestro.mcp import server as mcp_server
 from open_maestro.mcp.init_config import write_mcp_config
 from open_maestro.milestones import mutations
 from open_maestro.milestones.commands import handle_add_epic_command
@@ -22,6 +21,10 @@ from open_maestro.milestones.models import (
 )
 from open_maestro.milestones.store import MilestoneStore
 from open_maestro.milestones.templates import default_software_template
+
+# The MCP server needs the optional [mcp] extra (MAE-131).
+pytest.importorskip("mcp")
+from open_maestro.mcp import server as mcp_server  # noqa: E402
 
 
 def _sample_plan(project_path: Path) -> MilestonePlan:
