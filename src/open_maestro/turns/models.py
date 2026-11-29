@@ -1,0 +1,140 @@
+"""Value types for one REPL/API turn (MAE-110, design doc §7.4).
+
+Dataclasses, matching ``InteractiveState`` and ``AgentConfig``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, fields
+from typing import Any
+
+from open_maestro.awaiting_input import AwaitingInputBatch
+from open_maestro.runtime.base import AgentResult
+
+
+class TUICancelled(Exception):  # noqa: N818 - public name, referenced widely
+    """Raised when the user cancels a questionary TUI with Escape."""
+
+
+@dataclass
+class ConversationState:
+    """Why: the part of a conversation a turn reads and advances, independent
+    of any terminal, so the REPL and a future API share one turn pipeline.
+    What: session continuity, transcript, handoff tail, turn counter,
+    milestone context and the queued awaiting-input rulings.
+    Test: ``TurnService.run`` on a fresh state bumps ``turn`` to 1 and appends
+    two history entries.
+    """
+
+    history: list[dict[str, str]] = field(default_factory=list)
+    session_id: str | None = None
+    # Runtime that produced session_id (e.g. "kimi-cli", "claude-cli").
+    # Used to avoid resuming a session on a different backend.
+    session_runtime: str | None = None
+    # Tail of the previous turn's final text, used to hand execution-style
+    # follow-ups ("ok, proceed with the next steps") to the next turn
+    # explicitly even when native backend resume is active (MSTRO-113).
+    prior_turn_output: str | None = None
+    turn: int = 0
+    # Epic/milestone context for the most recently shown suggested prompts.
+    current_epic_id: str | None = None
+    current_milestone_id: str | None = None
+    # A synthesized user message queued by the awaiting-input handshake and
+    # consumed as the next turn's input (the lead's rulings on an agent's
+    # questions, sent back into the same backend session).
+    pending_user_message: str | None = None
+
+
+@dataclass
+class TurnRequest:
+    """Why: one explicit description of a turn instead of locals scattered
+    through ``run_interactive``.
+    What: the task text plus per-turn pins and toggles. ``input_answers`` set
+    means playbook inputs are pre-supplied and not asked; ``permission_mode``
+    overrides ``TurnSettings.permission_mode`` for this turn only.
+    Test: ``TurnRequest(text="x")`` is a free-form turn with every toggle at its default.
+    """
+
+    text: str
+    prompt_id: str | None = None
+    prompt_title: str | None = None
+    edited: bool = False
+    read_only: bool = False
+    agent_id: str | None = None
+    model: str | None = None
+    runtime: str | None = None
+    chain: bool = True
+    swarm: bool = True
+    dry_run: bool = False
+    show_plan: bool = False
+    prefer_local: bool = False
+    reasoning: bool = False
+    fast: bool = False
+    permission_mode: str | None = None
+    input_answers: dict[str, str] | None = None
+    synthesized: bool = False
+    from_playbook: bool = False
+
+
+@dataclass
+class TurnSettings:
+    """Why: the turn reads ~20 parsed CLI flags; naming them decouples the
+    service from ``argparse``.
+    What: process-wide turn options; ``from_args`` copies same-named attributes.
+    Test: ``TurnSettings.from_args(Namespace(max_turns=3)).max_turns == 3``.
+    """
+
+    permission_mode: str | None = None
+    allowed_tools: list[str] | None = None
+    block_tools: list[str] | None = None
+    deny_dangerous: bool = False
+    max_turns: int | None = None
+    latency_tolerance: str | None = None
+    max_cost_level: str | None = None
+    latency_preference: str | None = None
+    cost_preference: str | None = None
+    coding_strength: str | None = None
+    context_tokens: int | None = None
+    vision: bool = False
+    reasoning: bool = False
+    prefer_local: bool = False
+    dry_run: bool = False
+    show_plan: bool = False
+    no_llm_route: bool = False
+    no_memory: bool = False
+    api_key: str | None = None
+    base_url: str | None = None
+    mcp_servers: dict[str, Any] | None = None
+
+    @classmethod
+    def from_args(cls, args: Any, **overrides: Any) -> TurnSettings:
+        """Why/What: build settings from an ``argparse.Namespace`` (missing
+        attributes keep their defaults), then apply ``overrides``.
+        Test: from_args(Namespace(vision=True), max_turns=2) -> vision=True, max_turns=2.
+        """
+        values = {f.name: getattr(args, f.name) for f in fields(cls) if hasattr(args, f.name)}
+        return cls(**{**values, **overrides})
+
+
+@dataclass
+class TurnOutcome:
+    """Why: callers render or serialize a turn without re-deriving its effects.
+    What: the result (None when the turn stopped early), ids, the selected
+    runtime/model, user-facing notices, the awaiting-input batch (returned,
+    never asked) and cancel/error status. ``executed`` is True once
+    ``pm.handle`` was attempted; ``session_id`` is set only when this turn
+    updated it.
+    Test: a cancelled turn has ``cancelled=True``, ``result=None``, ``executed=True``.
+    """
+
+    run_id: str
+    result: AgentResult | None = None
+    session_id: str | None = None
+    runtime: str | None = None
+    model: str | None = None
+    artifact_warning: str | None = None
+    milestone_update: str | None = None
+    awaiting: AwaitingInputBatch | None = None
+    cancelled: bool = False
+    error: str | None = None
+    executed: bool = False
