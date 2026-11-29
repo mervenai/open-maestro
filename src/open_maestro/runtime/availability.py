@@ -159,6 +159,11 @@ def is_runtime_available(runtime_name: str) -> bool:
         if not _sdk_package_available("openai"):
             return False
         return _openai_sdk_cloud_available() or _openai_sdk_local_available()
+    if runtime_name == "scripted":
+        # Usable once a script is configured (MAE-130); never network-probed.
+        from open_maestro.runtime.scripted import ScriptedRuntime
+
+        return ScriptedRuntime().is_available()
     return False
 
 

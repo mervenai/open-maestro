@@ -869,6 +869,12 @@ async def main_async() -> int:
     runtime = create_runtime(args.runtime, config=runtime_config)
     if not runtime.is_available() and not (args.dry_run or args.show_plan):
         print(f"Runtime '{runtime.runtime_name}' is not available", file=sys.stderr)
+        if runtime.runtime_name == "scripted":
+            print(
+                "Set OPEN_MAESTRO_SCRIPT=<path to a YAML event script> "
+                "(see src/open_maestro/runtime/scripted.py).",
+                file=sys.stderr,
+            )
         return 1
 
     memory = None

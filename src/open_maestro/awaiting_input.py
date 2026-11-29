@@ -11,7 +11,8 @@ the same backend session — so a wall of agent output never buries the ask.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 import yaml
@@ -95,6 +96,23 @@ def load(project_dir: Path, since: float | None = None) -> AwaitingInputBatch | 
         created_at=str(raw.get("created_at") or ""),
         questions=questions,
     )
+
+
+def write(project_dir: Path, batch: AwaitingInputBatch) -> Path:
+    """Write *batch* as the awaiting-input marker and return its path.
+
+    Why: callers that raise questions in code (the scripted runtime, MAE-130)
+    need the exact schema ``load`` reads, not a hand-rolled copy of it.
+    What: dumps the batch (``created_at`` stamped now if empty) to
+    ``.open-maestro/awaiting-input.yaml``, overwriting any existing marker.
+    Test: ``write`` a batch, then assert ``load`` returns equal questions.
+    """
+    data = asdict(batch)
+    data["created_at"] = batch.created_at or datetime.now().isoformat(timespec="seconds")
+    path = marker_path(project_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    return path
 
 
 def clear(project_dir: Path) -> None:

@@ -21,6 +21,7 @@ from open_maestro.awaiting_input import (
     load,
     normalize_answer,
     parse_bulk_answers,
+    write,
 )
 
 MARKER_DIR = ".open-maestro"
@@ -118,6 +119,33 @@ class TestLoadMarker:
 
     def test_clear_tolerates_missing_marker(self, tmp_path):
         clear(tmp_path)  # no crash
+
+
+class TestWriteMarker:
+    """``write`` is the inverse of ``load`` (MAE-130: the scripted runtime uses it)."""
+
+    def test_write_round_trips_through_load(self, tmp_path):
+        batch = AwaitingInputBatch(
+            source="scripted",
+            questions=[
+                AwaitedQuestion(id="Q1", question="Ship it?", options=["yes", "no"]),
+                AwaitedQuestion(id="Q2", audience="client/M3", blocks="P2"),
+            ],
+        )
+        path = write(tmp_path, batch)
+        assert path == tmp_path / MARKER_DIR / "awaiting-input.yaml"
+        loaded = load(tmp_path, since=time.time())
+        assert loaded is not None
+        assert loaded.created_at  # stamped when the batch had none
+        assert loaded.questions == batch.questions
+        assert loaded.source == "scripted"
+
+    def test_write_keeps_explicit_created_at(self, tmp_path):
+        batch = AwaitingInputBatch(
+            created_at="2026-11-13T09:00:00", questions=[AwaitedQuestion(id="Q1")]
+        )
+        write(tmp_path, batch)
+        assert load(tmp_path).created_at == "2026-11-13T09:00:00"
 
 
 class TestParseBulkAnswers:
