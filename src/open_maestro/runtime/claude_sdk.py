@@ -15,6 +15,7 @@ from open_maestro.config.capabilities import TaskProfile
 from open_maestro.config.models import ModelResolver
 from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import AgentResult, AgentRuntime
+from open_maestro.runtime.permissions import to_claude_cli_mode
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
@@ -123,7 +124,8 @@ class ClaudeSDKRuntime(AgentRuntime):
         if config is not None and config.blocked_tools:
             options_kwargs["disallowed_tools"] = list(config.blocked_tools)
         if config is not None and config.permission_mode:
-            options_kwargs["permission_mode"] = config.permission_mode
+            # MAE-141: the SDK forwards this verbatim to `claude --permission-mode`.
+            options_kwargs["permission_mode"] = to_claude_cli_mode(config.permission_mode)
         if config is not None and config.mcp_servers:
             options_kwargs["mcp_servers"] = config.mcp_servers
         if resume_session:

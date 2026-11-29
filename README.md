@@ -283,12 +283,16 @@ adapters map vendor-neutral config fields to provider-specific CLI flags:
 | `model` | `-m` | `--model` | `model=` |
 | `allowed_tools` | system prompt* | `--allowedTools` | tool filter |
 | `blocked_tools` | system prompt* | `--disallowedTools` | tool filter |
-| `permission_mode` | `--auto` / `--yolo` | `--permission-mode` | not applicable |
+| `permission_mode` | `--auto` / `--yolo` | `--permission-mode` (mapped†) | not applicable |
 | `mcp_servers` | unsupported | `--mcp-config` (temp JSON) | not yet |
 | `max_turns` | ignored | `--max-turns` | loop limit |
 
 *Kimi prompt mode has no native allow/block flags, so restrictions are injected
 into the system prompt.
+
+†The Claude CLI and Claude Agent SDK use their own mode names, so Maestro maps them
+(`runtime/permissions.py`): `allow`→`acceptEdits`, `auto`→`auto`,
+`yolo`→`bypassPermissions`, `read-only`→`plan`.
 
 ## MCP server auto-configuration
 
