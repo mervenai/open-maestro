@@ -11,12 +11,10 @@ import pytest
 import yaml
 
 from open_maestro.milestones import (
-    Artifact,
     Blocker,
     Epic,
     Milestone,
     MilestoneDetector,
-    MilestonePlan,
     MilestoneStatus,
 )
 from open_maestro.milestones.auto_populate import _build_work_epic, _parse_epics
@@ -72,7 +70,9 @@ class TestModels:
             order=1,
             milestones=[
                 Milestone(id="m1", name="M1", order=1, weight=10, status=MilestoneStatus.COMPLETED),
-                Milestone(id="m2", name="M2", order=2, weight=10, status=MilestoneStatus.NOT_STARTED),
+                Milestone(
+                    id="m2", name="M2", order=2, weight=10, status=MilestoneStatus.NOT_STARTED
+                ),
             ],
         )
         assert epic.completion() == 50
@@ -113,7 +113,10 @@ class TestMilestonePlan:
         plan.epics[0].milestones[4].status = MilestoneStatus.IN_PROGRESS  # implementation
         plan.epics[0].milestones[5].status = MilestoneStatus.IN_PROGRESS  # qa
         plan._recompute_summary()
-        assert set(plan.summary.current_milestone_ids) == {"default/implementation", "default/qa-integration"}
+        assert set(plan.summary.current_milestone_ids) == {
+            "default/implementation",
+            "default/qa-integration",
+        }
 
     def test_blocker_rollup(self):
         plan = default_software_template("test-project")
@@ -199,11 +202,13 @@ class TestMilestoneStore:
         store = MilestoneStore(tmp_path)
         store.open_maestro_dir.mkdir(parents=True, exist_ok=True)
         store.file_path.write_text(
-            yaml.safe_dump({
-                "project_id": tmp_path.name,
-                "schema_version": "1.0",
-                "milestones": [{"id": "m1", "name": "M1", "order": 1, "weight": 10}],
-            }),
+            yaml.safe_dump(
+                {
+                    "project_id": tmp_path.name,
+                    "schema_version": "1.0",
+                    "milestones": [{"id": "m1", "name": "M1", "order": 1, "weight": 10}],
+                }
+            ),
             encoding="utf-8",
         )
         with pytest.raises(RuntimeError):
@@ -285,7 +290,9 @@ class TestMilestoneCommands:
         result = handle_track_command(tmp_path, ["design-blueprint", "in_progress"])
         assert "Updated milestone" in result
         plan = store.load()
-        assert plan.get_milestone("default", "design-blueprint").status == MilestoneStatus.IN_PROGRESS
+        assert (
+            plan.get_milestone("default", "design-blueprint").status == MilestoneStatus.IN_PROGRESS
+        )
 
     def test_prompt_context_includes_current_milestones(self, tmp_path):
         store = MilestoneStore(tmp_path)
@@ -336,7 +343,9 @@ class TestMilestoneDetector:
         detector = MilestoneDetector(tmp_path)
         suggestions = detector.detect(plan)
         by_key = {(s.epic_id, s.milestone_id): s for s in suggestions}
-        assert by_key[("default", "design-blueprint")].suggested_status == MilestoneStatus.IN_PROGRESS
+        assert (
+            by_key[("default", "design-blueprint")].suggested_status == MilestoneStatus.IN_PROGRESS
+        )
 
     def test_ordering_constraint_prevents_later_complete(self, tmp_path):
         store = MilestoneStore(tmp_path)
@@ -363,7 +372,10 @@ class TestMilestoneDetector:
             plan, suggestions, confirmed_ids={"default/intake-discovery"}
         )
         assert plan.get_milestone("default", "intake-discovery").status == MilestoneStatus.COMPLETED
-        assert plan.get_milestone("default", "execution-planning").status == MilestoneStatus.NOT_STARTED
+        assert (
+            plan.get_milestone("default", "execution-planning").status
+            == MilestoneStatus.NOT_STARTED
+        )
 
     def test_detected_flag_set_on_artifacts(self, tmp_path):
         store = MilestoneStore(tmp_path)
@@ -431,7 +443,7 @@ class TestDashboard:
         html = export_dashboard_html(plan)
         assert "#02040b" in html  # merven background
         assert "#00bfaf" in html  # merven primary teal
-        assert "Inter" in html    # merven font
+        assert "Inter" in html  # merven font
         assert "Project progress dashboard" in html
 
     def test_html_escapes_content(self, tmp_path):
@@ -524,9 +536,7 @@ class TestDashboardServer:
                 body = resp.read().decode("utf-8")
                 assert "Project progress dashboard" in body
 
-            with urllib.request.urlopen(
-                "http://127.0.0.1:18080/api/dashboard", timeout=5
-            ) as resp:
+            with urllib.request.urlopen("http://127.0.0.1:18080/api/dashboard", timeout=5) as resp:
                 assert resp.status == 200
                 assert resp.headers.get_content_type() == "application/json"
         finally:
@@ -572,9 +582,7 @@ class TestMervenSync:
         # Simulate the merge logic from sync_from_merven.
         from open_maestro.milestones.merven_sync import _merge_status
 
-        existing_by_key = {
-            (e.id, m.id): m for e in existing.epics for m in e.milestones
-        }
+        existing_by_key = {(e.id, m.id): m for e in existing.epics for m in e.milestones}
         for epic in refreshed.epics:
             for milestone in epic.milestones:
                 local = existing_by_key.get((epic.id, milestone.id))
@@ -694,7 +702,6 @@ class TestSupabaseDashboardPublisher:
         return plan
 
     def _patch_post(self, monkeypatch, calls, response=None):
-        import httpx
 
         from open_maestro.milestones import supabase_publisher
 
@@ -722,9 +729,7 @@ class TestSupabaseDashboardPublisher:
         self._patch_post(monkeypatch, calls)
 
         publisher = SupabaseDashboardPublisher()
-        response = publisher.publish(
-            self._plan(tmp_path), extra_metadata={"source": "maestro-cli"}
-        )
+        response = publisher.publish(self._plan(tmp_path), extra_metadata={"source": "maestro-cli"})
 
         token = response["project_token"]
         assert len(token) >= 32
@@ -738,18 +743,14 @@ class TestSupabaseDashboardPublisher:
         assert calls["json"]["project_token"] == token
         assert "overall_completion" in calls["json"]["dashboard_json"]
 
-        saved = yaml.safe_load(
-            (tmp_path / ".open-maestro" / "config.yaml").read_text()
-        )
+        saved = yaml.safe_load((tmp_path / ".open-maestro" / "config.yaml").read_text())
         assert saved["dashboard"]["project_token"] == token
 
     def test_second_publish_reuses_persisted_token(self, tmp_path, monkeypatch):
         existing = "existingtoken-0123456789abcdef"
         config_dir = tmp_path / ".open-maestro"
         config_dir.mkdir(parents=True)
-        (config_dir / "config.yaml").write_text(
-            f"dashboard:\n  project_token: {existing}\n"
-        )
+        (config_dir / "config.yaml").write_text(f"dashboard:\n  project_token: {existing}\n")
         calls = {}
         monkeypatch.setenv("MAESTRO_SUPABASE_URL", "https://xyz.supabase.co")
         monkeypatch.setenv("MAESTRO_SUPABASE_ANON_KEY", "service-key")
@@ -811,8 +812,7 @@ class TestParseEpics:
     def test_e_headings(self, tmp_path):
         doc = tmp_path / "epics.md"
         doc.write_text(
-            "# Feature Epics\n\n"
-            "### E1 — Audit Capture\n\n### E2 — Detection Engine\n",
+            "# Feature Epics\n\n### E1 — Audit Capture\n\n### E2 — Detection Engine\n",
             encoding="utf-8",
         )
         assert _parse_epics(doc) == [
@@ -823,8 +823,7 @@ class TestParseEpics:
     def test_ce_headings(self, tmp_path):
         doc = tmp_path / "epics.md"
         doc.write_text(
-            "# Feature Epics\n\n"
-            "## CE-1 — Data Foundation\n\n## CE-2 — Detection & Alerting\n",
+            "# Feature Epics\n\n## CE-1 — Data Foundation\n\n## CE-2 — Detection & Alerting\n",
             encoding="utf-8",
         )
         assert _parse_epics(doc) == [

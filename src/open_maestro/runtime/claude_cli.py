@@ -10,9 +10,9 @@ import re
 import shutil
 import tempfile
 import time
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Iterable
 from pathlib import Path
-from typing import Any, Iterable
+from typing import TYPE_CHECKING, Any
 
 from open_maestro.config.capabilities import TaskProfile
 from open_maestro.config.models import ModelResolver
@@ -20,6 +20,9 @@ from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
 from open_maestro.runtime.permissions import to_claude_cli_mode
 from open_maestro.runtime.stream_printer import create_printer, pump_stream
+
+if TYPE_CHECKING:
+    from open_maestro.runtime.claude_sdk import ClaudeSDKRuntime
 
 logger = logging.getLogger(__name__)
 
@@ -132,9 +135,7 @@ class ClaudeCLIRuntime(AgentRuntime):
     def is_available(self) -> bool:
         return shutil.which("claude") is not None
 
-    def _resolve_model(
-        self, model: str | None, profile: TaskProfile | None = None
-    ) -> str | None:
+    def _resolve_model(self, model: str | None, profile: TaskProfile | None = None) -> str | None:
         return self._resolver.resolve(model, self.runtime_name, profile=profile)
 
     def _build_args(
@@ -196,9 +197,7 @@ class ClaudeCLIRuntime(AgentRuntime):
                 # Preserve the caller's tool order (dict.fromkeys dedupes
                 # deterministically); a plain set() would randomize the CLI
                 # argument on every process.
-                allowed = _filter_claude_tool_names(
-                    dict.fromkeys(config.allowed_tools)
-                )
+                allowed = _filter_claude_tool_names(dict.fromkeys(config.allowed_tools))
                 # An agent-level allowlist must not silently lock out
                 # user-configured MCP servers: widen it with a per-server
                 # pattern for every server maestro is passing along.  (A
@@ -304,12 +303,8 @@ class ClaudeCLIRuntime(AgentRuntime):
                 cwd=self._cwd if config is None or config.cwd is None else config.cwd,
             )
 
-            stdout_task = asyncio.create_task(
-                pump_stream(process.stdout, stdout_printer)
-            )
-            stderr_task = asyncio.create_task(
-                pump_stream(process.stderr, stderr_printer)
-            )
+            stdout_task = asyncio.create_task(pump_stream(process.stdout, stdout_printer))
+            stderr_task = asyncio.create_task(pump_stream(process.stderr, stderr_printer))
 
             try:
                 await asyncio.wait_for(
@@ -335,7 +330,9 @@ class ClaudeCLIRuntime(AgentRuntime):
                 try:
                     await asyncio.wait_for(
                         asyncio.gather(
-                            stdout_task, stderr_task, process.wait(),
+                            stdout_task,
+                            stderr_task,
+                            process.wait(),
                             return_exceptions=True,
                         ),
                         timeout=10,
@@ -377,9 +374,7 @@ class ClaudeCLIRuntime(AgentRuntime):
         return self._parse_stream_output(stdout, duration_ms=duration_ms)
 
     @staticmethod
-    def _result_from_dict(
-        data: dict[str, Any], *, duration_ms: int | None = None
-    ) -> AgentResult:
+    def _result_from_dict(data: dict[str, Any], *, duration_ms: int | None = None) -> AgentResult:
         """Build an AgentResult from a parsed result payload."""
         text = data.get("result", data.get("text", ""))
         usage = data.get("usage") or {}
@@ -474,9 +469,7 @@ class ClaudeCLIRuntime(AgentRuntime):
         return ClaudeCLIRuntime._result_from_dict(data, duration_ms=duration_ms)
 
     @staticmethod
-    async def _working_heartbeat(
-        start: float, interval: float = 5.0
-    ) -> None:
+    async def _working_heartbeat(start: float, interval: float = 5.0) -> None:
         """Emit periodic runtime.working events while the CLI subprocess runs."""
         bus = EventBus()
         while True:
@@ -491,9 +484,7 @@ class ClaudeCLIRuntime(AgentRuntime):
     ) -> AgentResult:
         return await self._invoke(prompt, config=config)
 
-    def _try_sdk_runtime(
-        self, config: AgentConfig | None = None
-    ) -> "ClaudeSDKRuntime" | None:
+    def _try_sdk_runtime(self, config: AgentConfig | None = None) -> ClaudeSDKRuntime | None:
         """Return a Claude SDK runtime if the Agent SDK is installed and configured.
 
         The CLI runtime delegates ``run_with_hooks`` to the SDK runtime so that
@@ -520,8 +511,7 @@ class ClaudeCLIRuntime(AgentRuntime):
     async def run_with_hooks(
         self,
         prompt: str,
-        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]]
-        | None = None,
+        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]] | None = None,
         blocked_tools: set[str] | None = None,
         config: AgentConfig | None = None,
     ) -> AgentResult:
@@ -532,9 +522,7 @@ class ClaudeCLIRuntime(AgentRuntime):
         """
         sdk_runtime = self._try_sdk_runtime(config)
         if sdk_runtime is not None and (tool_guard is not None or blocked_tools):
-            logger.info(
-                "Claude CLI runtime delegating to claude-sdk for real tool interception"
-            )
+            logger.info("Claude CLI runtime delegating to claude-sdk for real tool interception")
             return await sdk_runtime.run_with_hooks(
                 prompt,
                 tool_guard=tool_guard,

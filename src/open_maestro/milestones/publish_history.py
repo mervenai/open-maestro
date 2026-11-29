@@ -30,7 +30,7 @@ class PublishHistoryRecord:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "PublishHistoryRecord":
+    def from_dict(cls, data: dict[str, Any]) -> PublishHistoryRecord:
         return cls(
             url=str(data.get("url", "")),
             project_token=str(data.get("project_token", "")),

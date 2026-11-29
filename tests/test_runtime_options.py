@@ -144,13 +144,11 @@ class TestClaudeCLIOptionMapping:
         allowed_index = args.index("--allowedTools")
         assert args[allowed_index + 1] == "Read,Bash"
 
-    def test_allowed_tools_widened_with_mcpServers_wrapper(self):
+    def test_allowed_tools_widened_with_mcpServers_wrapper(self):  # noqa: N802 - mirrors mcpServers key
         runtime = ClaudeCLIRuntime()
         config = AgentConfig(
             allowed_tools=["Read"],
-            mcp_servers={
-                "mcpServers": {"linear": {"url": "https://mcp.linear.app/mcp"}}
-            },
+            mcp_servers={"mcpServers": {"linear": {"url": "https://mcp.linear.app/mcp"}}},
         )
         args = runtime._build_args("do it", config=config)
         allowed_index = args.index("--allowedTools")

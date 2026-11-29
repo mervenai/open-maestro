@@ -99,8 +99,7 @@ def _milestone_artifact_paths(project_path: Path) -> set[str]:
             # current_milestone_ids are epic-qualified ("epic/milestone");
             # accept both forms.
             if current and (
-                milestone.id not in current
-                and f"{epic.id}/{milestone.id}" not in current
+                milestone.id not in current and f"{epic.id}/{milestone.id}" not in current
             ):
                 continue
             for artifact in milestone.artifacts:

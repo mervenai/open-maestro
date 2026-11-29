@@ -16,7 +16,6 @@ import logging
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 
 from open_maestro.milestones.dashboard import export_dashboard_html
 from open_maestro.milestones.models import Epic, Milestone, MilestonePlan, MilestoneStatus
@@ -187,7 +186,7 @@ def maybe_create_epics_doc(
 
     today = datetime.now().strftime("%Y-%m-%d")
     lines = [
-        f"# Feature Epics",
+        "# Feature Epics",
         "",
         f"**Date:** {today}",
         "**Source:** Intake & Discovery synthesis (auto-generated)",
@@ -234,16 +233,12 @@ def _parse_epics(doc_path: Path) -> list[tuple[str, str, str]]:
         stripped = raw_line.strip()
         match = heading_pattern.match(stripped)
         if match:
-            found.append(
-                (line_no, match.group(1), match.group(2), match.group(3).strip())
-            )
+            found.append((line_no, match.group(1), match.group(2), match.group(3).strip()))
             continue
         if stripped.startswith("|"):
             match = table_pattern.search(stripped)
             if match:
-                found.append(
-                    (line_no, match.group(1), match.group(2), match.group(3).strip())
-                )
+                found.append((line_no, match.group(1), match.group(2), match.group(3).strip()))
 
     # Deduplicate by epic prefix+number while preserving first-seen document order.
     seen: set[str] = set()

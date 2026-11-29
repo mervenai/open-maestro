@@ -35,8 +35,7 @@ class TestKimiCLIParsing:
             ("", "", None),  # empty output
             ("\n\n  \n", "", None),  # blank lines only
             (  # multiple assistant messages join with newline
-                '{"role":"assistant","content":"one"}\n'
-                '{"role":"assistant","content":"two"}',
+                '{"role":"assistant","content":"one"}\n{"role":"assistant","content":"two"}',
                 "one\ntwo",
                 None,
             ),
@@ -87,9 +86,7 @@ class TestKimiCLIParsing:
         assert result.metadata["resume_command"] == "c2"
 
     def test_parse_resume_hint_missing_fields(self):
-        result = KimiCLIRuntime._parse_output(
-            '{"role":"meta","type":"session.resume_hint"}'
-        )
+        result = KimiCLIRuntime._parse_output('{"role":"meta","type":"session.resume_hint"}')
         assert result.session_id is None
         assert result.metadata == {"resume_command": None}
 
@@ -203,7 +200,9 @@ class TestCLIDelegationToSDK:
             def __init__(self, *args, **kwargs):
                 pass
 
-            async def run_with_hooks(self, prompt, tool_guard=None, blocked_tools=None, config=None):
+            async def run_with_hooks(
+                self, prompt, tool_guard=None, blocked_tools=None, config=None
+            ):
                 return AgentResult(text="acp-delegated", metadata={"tool": "intercepted"})
 
         runtime._try_acp_runtime = lambda config=None: FakeACPRuntime()
@@ -244,7 +243,6 @@ class TestCLIDelegationToSDK:
 
     def test_kimi_cli_does_not_use_acp_by_default(self, monkeypatch):
         """ACP delegation is opt-in to avoid version-compatibility crashes."""
-        import os
 
         from open_maestro.runtime.kimi_cli import KimiCLIRuntime
 
@@ -276,7 +274,9 @@ class TestCLIDelegationToSDK:
             def __init__(self, *args, **kwargs):
                 pass
 
-            async def run_with_hooks(self, prompt, tool_guard=None, blocked_tools=None, config=None):
+            async def run_with_hooks(
+                self, prompt, tool_guard=None, blocked_tools=None, config=None
+            ):
                 return AgentResult(text="sdk-delegated", metadata={"tool": "intercepted"})
 
         runtime._try_sdk_runtime = lambda config=None: FakeSDKRuntime()
@@ -434,9 +434,7 @@ class TestAgentRegistry:
             name="Engineer",
             role="engineer",
             instructions="Writes code and tests.",
-            required_capabilities=RequiredCapabilities(
-                coding_strength=CodingStrength.HIGH
-            ),
+            required_capabilities=RequiredCapabilities(coding_strength=CodingStrength.HIGH),
         )
         researcher = AgentDefinition(
             id="researcher",
@@ -460,9 +458,7 @@ class TestAgentRegistry:
             name="Engineer",
             role="engineer",
             instructions="Writes code and tests.",
-            required_capabilities=RequiredCapabilities(
-                coding_strength=CodingStrength.HIGH
-            ),
+            required_capabilities=RequiredCapabilities(coding_strength=CodingStrength.HIGH),
         )
         researcher = AgentDefinition(
             id="researcher",
@@ -587,9 +583,7 @@ class TestRuntimeAutoDetection:
         monkeypatch.setattr(shutil, "which", lambda _bin: "/fake/bin")
         monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
         monkeypatch.setenv("OPENAI_BASE_URL", "http://localhost:11434/v1")
-        monkeypatch.setattr(
-            availability, "_ollama_models", lambda: {"llama3.3", "qwen2.5-coder"}
-        )
+        monkeypatch.setattr(availability, "_ollama_models", lambda: {"llama3.3", "qwen2.5-coder"})
 
         runtime, model = factory.select_runtime_for_task(TaskProfile())
         assert runtime != "openai-sdk" or not model.startswith(("llama", "qwen2.5"))
@@ -597,7 +591,7 @@ class TestRuntimeAutoDetection:
     def test_select_runtime_for_task_default_cost_floor_is_medium(self, monkeypatch):
         import shutil
 
-        from open_maestro.config.capabilities import CostLevel, TaskProfile
+        from open_maestro.config.capabilities import TaskProfile
         from open_maestro.runtime import availability, factory
 
         monkeypatch.setattr(shutil, "which", lambda _bin: "/fake/bin")
@@ -641,9 +635,7 @@ class TestRuntimePinning:
 
         from open_maestro.runtime import factory
 
-        monkeypatch.setattr(
-            shutil, "which", lambda b: "/fake/bin" if b == "claude" else None
-        )
+        monkeypatch.setattr(shutil, "which", lambda b: "/fake/bin" if b == "claude" else None)
         assert factory.runtime_for_model("opus") == "claude-cli"
         assert factory.runtime_for_model("claude-sonnet-5-5") == "claude-cli"
         assert factory.runtime_for_model("claude-opus") == "claude-cli"
@@ -653,9 +645,7 @@ class TestRuntimePinning:
 
         from open_maestro.runtime import factory
 
-        monkeypatch.setattr(
-            shutil, "which", lambda b: "/fake/bin" if b == "kimi" else None
-        )
+        monkeypatch.setattr(shutil, "which", lambda b: "/fake/bin" if b == "kimi" else None)
         assert factory.runtime_for_model("kimi-k3") == "kimi-cli"
 
     def test_runtime_for_model_unknown_returns_none(self, monkeypatch):
@@ -670,9 +660,7 @@ class TestRuntimePinning:
 
         from open_maestro.runtime import factory
 
-        monkeypatch.setattr(
-            shutil, "which", lambda b: "/fake/bin" if b == "kimi" else None
-        )
+        monkeypatch.setattr(shutil, "which", lambda b: "/fake/bin" if b == "kimi" else None)
         assert factory.runtime_for_model("opus") == "claude-cli"
 
 
@@ -714,9 +702,7 @@ class TestCLISubprocessCleanup:
         # see EOF and unwind during the test's live event loop; the long
         # sleep still models a child the runtime must kill on reader failure.
         script.write_text(
-            f'#!/bin/sh\nprintf "%s" "$$" > "{pid_file}"\n'
-            "exec 1>&- 2>&-\n"
-            "exec sleep 60\n"
+            f'#!/bin/sh\nprintf "%s" "$$" > "{pid_file}"\nexec 1>&- 2>&-\nexec sleep 60\n'
         )
         script.chmod(0o755)
 
@@ -753,9 +739,7 @@ class TestCLISubprocessCleanup:
 
         pid_file = tmp_path / "kimi.pid"
         self._install_fake_cli(tmp_path, "kimi", pid_file)
-        monkeypatch.setenv(
-            "PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}"
-        )
+        monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
         monkeypatch.setattr(kimi_cli, "pump_stream", self._flaky_reader(pid_file))
 
         with pytest.raises(ValueError, match="stream reader died"):
@@ -769,9 +753,7 @@ class TestCLISubprocessCleanup:
 
         pid_file = tmp_path / "claude.pid"
         self._install_fake_cli(tmp_path, "claude", pid_file)
-        monkeypatch.setenv(
-            "PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}"
-        )
+        monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
         monkeypatch.setattr(claude_cli, "pump_stream", self._flaky_reader(pid_file))
 
         with pytest.raises(ValueError, match="stream reader died"):

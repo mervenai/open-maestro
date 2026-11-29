@@ -163,7 +163,5 @@ def load_model_config(path: str | Path | None = None) -> dict[str, Any]:
                 with candidate.open("r", encoding="utf-8") as f:
                     return yaml.safe_load(f) or {}
             except Exception as exc:
-                raise RuntimeError(
-                    f"Failed to load model config from {candidate}: {exc}"
-                ) from exc
+                raise RuntimeError(f"Failed to load model config from {candidate}: {exc}") from exc
     return {}

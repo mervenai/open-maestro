@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import sys
 import types
-from pathlib import Path
 from unittest.mock import AsyncMock
 
 from open_maestro.interactive import (
@@ -102,16 +101,12 @@ def _fake_questionary(result: str):
         )
         return question
 
-    module = types.SimpleNamespace(
-        select=_make_question, text=_make_question, Choice=_Choice
-    )
+    module = types.SimpleNamespace(select=_make_question, text=_make_question, Choice=_Choice)
     return module
 
 
 class TestPlaybookGate:
-    async def test_playbook_code_prompt_in_docs_only_dir_asks(
-        self, tmp_path, monkeypatch
-    ):
+    async def test_playbook_code_prompt_in_docs_only_dir_asks(self, tmp_path, monkeypatch):
         other = tmp_path / "elsewhere"
         other.mkdir()
         monkeypatch.chdir(tmp_path)
@@ -122,9 +117,7 @@ class TestPlaybookGate:
         assert path == other
         assert "[Clarified repo location:" in updated
 
-    async def test_playbook_code_prompt_with_source_does_not_ask(
-        self, tmp_path, monkeypatch
-    ):
+    async def test_playbook_code_prompt_with_source_does_not_ask(self, tmp_path, monkeypatch):
         (tmp_path / "app.py").write_text("print('hi')")
         monkeypatch.chdir(tmp_path)
         monkeypatch.setitem(sys.modules, "questionary", _fake_questionary("/tmp/x"))
@@ -134,9 +127,7 @@ class TestPlaybookGate:
         assert path is None
         assert updated == CODE_NEEDING_PROMPT
 
-    async def test_playbook_plain_prompt_in_docs_only_dir_does_not_ask(
-        self, tmp_path, monkeypatch
-    ):
+    async def test_playbook_plain_prompt_in_docs_only_dir_does_not_ask(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         monkeypatch.setitem(sys.modules, "questionary", _fake_questionary("/tmp/x"))
         updated, path = await _maybe_clarify_repo_path(
@@ -145,9 +136,7 @@ class TestPlaybookGate:
         assert path is None
         assert updated == PLAIN_PROMPT
 
-    async def test_non_playbook_repo_analysis_still_asks(
-        self, tmp_path, monkeypatch
-    ):
+    async def test_non_playbook_repo_analysis_still_asks(self, tmp_path, monkeypatch):
         other = tmp_path / "elsewhere"
         other.mkdir()
         monkeypatch.chdir(tmp_path)
@@ -157,9 +146,7 @@ class TestPlaybookGate:
         )
         assert path == other
 
-    async def test_follow_up_still_skips_even_in_docs_only_dir(
-        self, tmp_path, monkeypatch
-    ):
+    async def test_follow_up_still_skips_even_in_docs_only_dir(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         monkeypatch.setitem(sys.modules, "questionary", _fake_questionary("/tmp/x"))
         updated, path = await _maybe_clarify_repo_path(
@@ -176,27 +163,16 @@ class TestNormalizeOrg:
         assert _normalize_org("M3-LLC-Development") == "M3-LLC-Development"
 
     def test_https_url(self):
-        assert (
-            _normalize_org("https://github.com/M3-LLC-Development")
-            == "M3-LLC-Development"
-        )
+        assert _normalize_org("https://github.com/M3-LLC-Development") == "M3-LLC-Development"
 
     def test_https_url_with_trailing_slash(self):
-        assert (
-            _normalize_org("https://github.com/M3-LLC-Development/")
-            == "M3-LLC-Development"
-        )
+        assert _normalize_org("https://github.com/M3-LLC-Development/") == "M3-LLC-Development"
 
     def test_org_plus_repo_url_takes_org_part(self):
-        assert (
-            _normalize_org("https://github.com/M3-LLC-Development/Core")
-            == "M3-LLC-Development"
-        )
+        assert _normalize_org("https://github.com/M3-LLC-Development/Core") == "M3-LLC-Development"
 
     def test_ssh_form(self):
-        assert (
-            _normalize_org("git@github.com:M3-LLC-Development") == "M3-LLC-Development"
-        )
+        assert _normalize_org("git@github.com:M3-LLC-Development") == "M3-LLC-Development"
 
     def test_empty_and_garbage(self):
         assert _normalize_org("") == ""

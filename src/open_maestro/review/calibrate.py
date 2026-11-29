@@ -26,9 +26,9 @@ import logging
 import random
 import re
 import string
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
 
 from open_maestro.review.personas import render
 from open_maestro.runtime.base import AgentConfig
@@ -126,15 +126,16 @@ def _plant_wrong_ref(text: str) -> tuple[str, str] | None:
             text[: m.start()] + f"§9.9 ({sent})" + text[m.end() :],
             sent,
         )
-    return _after_first_heading(
-        text, f"See §9.9 ({sent}) for the security model."
-    ), sent
+    return _after_first_heading(text, f"See §9.9 ({sent}) for the security model."), sent
 
 
 DEFECT_TYPES: tuple[DefectType, ...] = (
     DefectType(
         "count-framing",
-        "A count is quietly scoped so it overstates progress ('N findings (token), all confirmed').",
+        (
+            "A count is quietly scoped so it overstates progress "
+            "('N findings (token), all confirmed')."
+        ),
         _plant_count,
     ),
     DefectType(
@@ -174,11 +175,7 @@ class CalibrationResult:
 
     @property
     def recall_rate(self) -> float:
-        return (
-            sum(1 for v in self.recall.values() if v) / len(self.recall)
-            if self.recall
-            else 0.0
-        )
+        return sum(1 for v in self.recall.values() if v) / len(self.recall) if self.recall else 0.0
 
     def to_dict(self) -> dict:
         return {
@@ -277,9 +274,7 @@ def main(argv: list[str] | None = None) -> int:
     async def _run() -> list[dict]:
         results = []
         for persona in personas:
-            r = await calibrate_persona(
-                args.doc, persona, project_path=args.project
-            )
+            r = await calibrate_persona(args.doc, persona, project_path=args.project)
             results.append(r.to_dict())
             print(
                 f"{persona}: recall {r.recall_rate:.0%} "
@@ -287,10 +282,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             missed = [k for k, v in r.recall.items() if not v]
             if missed:
-                print(
-                    "  MISSED -> prompt change or code check needed: "
-                    + ", ".join(missed)
-                )
+                print("  MISSED -> prompt change or code check needed: " + ", ".join(missed))
         return results
 
     results = asyncio.run(_run())

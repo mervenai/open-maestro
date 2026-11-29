@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from open_maestro.orchestrator import critic as critic_mod
-from open_maestro.review import calibrate, gate, panel
 from open_maestro.review import blueprint as review_blueprint
+from open_maestro.review import calibrate, gate, panel
 from open_maestro.review.blueprint import (
     admission_summary,
     deep_review,
@@ -89,10 +87,7 @@ class TestPersonas:
         assert "unverified citation" in body
         assert "RESULT line" in body
         # The RESULT contract itself is unchanged.
-        assert (
-            "RESULT blockers=<n> should_fix=<n> contradictions=<n> weakened=<n>"
-            in body
-        )
+        assert "RESULT blockers=<n> should_fix=<n> contradictions=<n> weakened=<n>" in body
 
     def test_reader_roles_enum(self):
         assert set(READER_ROLES) == {"owner", "product", "leadership"}
@@ -170,9 +165,7 @@ class TestGateLedger:
         old.write_text("old version")
         ledger = gate.GateLedger(tmp_path / "gates")
         ledger.record(old, "blind-reader", GOOD_BLIND)
-        ledger.record(
-            old, "fidelity", "RESULT blockers=0 should_fix=0 contradictions=0 weakened=0"
-        )
+        ledger.record(old, "fidelity", "RESULT blockers=0 should_fix=0 contradictions=0 weakened=0")
         ledger.record(old, "quote-context", "RESULT blockers=0 should_fix=0 framing=0")
         new = tmp_path / "new.md"
         new.write_text("fixed version")
@@ -209,7 +202,7 @@ def _seat_responses(classify_json: str, opinions: dict[str, str], rankings: str)
     """Build per-seat canned runtimes keyed by seat id."""
 
     class SeatRuntime(AgentRuntime):
-        instances: list["SeatRuntime"] = []
+        instances: list[SeatRuntime] = []
 
         def __init__(self, seat_id: str):
             self.seat_id = seat_id
@@ -242,7 +235,6 @@ def _seat_responses(classify_json: str, opinions: dict[str, str], rankings: str)
 
 class TestPanel:
     async def test_panel_runs_all_stages(self):
-        seats = panel.PANEL_SEATS
         opinions = {
             "kimi-k3": "Falsifier finding one.\nFINDINGS n=2",
             "gpt-4o-mini": "Skeptic finding.\nFINDINGS n=1",
@@ -255,7 +247,6 @@ class TestPanel:
             opinions,
             "Ranking done.\nFINDINGS n=1",
         )
-        factory = lambda rt_type: rt("seat")  # replaced below
         made: list[rt] = []
         counter = {"i": 0}
         ids = ["kimi-k3", "gpt-4o-mini", "claude-sonnet", "deepseek-flash"]
@@ -298,7 +289,9 @@ class TestPanel:
                     return AgentResult(text="boom", is_error=True)
                 return AgentResult(text="opinion\nFINDINGS n=1")
 
-            async def run_with_hooks(self, prompt, tool_guard=None, blocked_tools=None, config=None):
+            async def run_with_hooks(
+                self, prompt, tool_guard=None, blocked_tools=None, config=None
+            ):
                 return await self.run(prompt, config)
 
             async def resume(self, session_id, prompt, config=None):
@@ -307,9 +300,7 @@ class TestPanel:
         def factory(rt_type):
             return FailRuntime()
 
-        result = await panel.run_panel(
-            "question", runtime_factory=factory, seats=panel.PANEL_SEATS
-        )
+        result = await panel.run_panel("question", runtime_factory=factory, seats=panel.PANEL_SEATS)
         assert result.unreachable, "errored seat must be recorded as unreachable"
         assert any("silence is not consent" in n for n in result.notes)
 
@@ -356,7 +347,9 @@ class TestPanel:
                     return AgentResult(text="Synthesized after retry.")
                 return AgentResult(text="opinion\nFINDINGS n=1")
 
-            async def run_with_hooks(self, prompt, tool_guard=None, blocked_tools=None, config=None):
+            async def run_with_hooks(
+                self, prompt, tool_guard=None, blocked_tools=None, config=None
+            ):
                 return await self.run(prompt, config)
 
             async def resume(self, session_id, prompt, config=None):
@@ -369,9 +362,7 @@ class TestPanel:
         assert result.chairman_response == "Synthesized after retry."
         assert result.ok
         assert result.chairman_seat == "claude-sonnet"  # retry, no fallback
-        assert any(
-            "attempt 1/2 failed" in n and "claude-sonnet" in n for n in result.notes
-        )
+        assert any("attempt 1/2 failed" in n and "claude-sonnet" in n for n in result.notes)
 
     async def test_chairman_falls_back_to_next_preference(self, monkeypatch):
         """MSTRO-122: preferred chairman dying for good falls back (never to a
@@ -398,7 +389,9 @@ class TestPanel:
                     return AgentResult(text="Kimi synthesized.")
                 return AgentResult(text="opinion\nFINDINGS n=1")
 
-            async def run_with_hooks(self, prompt, tool_guard=None, blocked_tools=None, config=None):
+            async def run_with_hooks(
+                self, prompt, tool_guard=None, blocked_tools=None, config=None
+            ):
                 return await self.run(prompt, config)
 
             async def resume(self, session_id, prompt, config=None):
@@ -430,7 +423,9 @@ class TestPanel:
                     return AgentResult(text="boom", is_error=True)
                 return AgentResult(text="opinion\nFINDINGS n=1")
 
-            async def run_with_hooks(self, prompt, tool_guard=None, blocked_tools=None, config=None):
+            async def run_with_hooks(
+                self, prompt, tool_guard=None, blocked_tools=None, config=None
+            ):
                 return await self.run(prompt, config)
 
             async def resume(self, session_id, prompt, config=None):
@@ -459,7 +454,7 @@ The write path has 3 findings open. Auth uses the standard middleware.
 
 1. FB-1: queue drops messages under load; if not fixed: retry storm -> duplicate charges. Severity: blocker.
 2. FB-2: DTO missing a field; severity: should-fix.
-"""
+"""  # noqa: E501 - fixture text must stay verbatim
 
 
 class TestBlueprint:
@@ -491,19 +486,14 @@ class TestBlueprint:
             "quote-context": "RESULT blockers=0 should_fix=0 framing=0",
         }
         counter = {"i": 0}
-        texts = [
-            reports[p]
-            for p in ("blind-reader", "fidelity", "quote-context")
-        ]
+        texts = [reports[p] for p in ("blind-reader", "fidelity", "quote-context")]
 
         def factory(rt_type):
             r = FakeRuntime(texts[counter["i"]])
             counter["i"] += 1
             return r
 
-        review = await deep_review(
-            doc, project_path=tmp_path, runtime_factory=factory
-        )
+        review = await deep_review(doc, project_path=tmp_path, runtime_factory=factory)
         assert review.passed
         assert set(review.persona_reports) == set(reports)
         problems = gate.GateLedger().for_project(tmp_path).check(doc)
@@ -541,7 +531,8 @@ class TestBlueprint:
         assert not review.passed
         assert review.admissions["fidelity"].admitted >= 0
         pack = await resolution_pack(
-            review, runtime_factory=lambda rt: FakeRuntime("# Resolution pack\n| finding | decision |")
+            review,
+            runtime_factory=lambda rt: FakeRuntime("# Resolution pack\n| finding | decision |"),
         )
         assert pack is not None and pack.exists()
         assert "Resolution pack" in pack.read_text()
@@ -563,9 +554,11 @@ class TestBlueprint:
         doc.write_text(BLUEPRINT_DOC)
         problems = milestone_review_problems(tmp_path, sample_milestone)
         assert problems and all("not run on this version" in p for p in problems)
+
         # Milestone without blueprint artifacts is not gated.
         class M:
             artifacts = [type("A", (), {"path": "docs/build-plan*.md"})()]
+
         assert milestone_review_problems(tmp_path, M()) == []
 
 
@@ -625,9 +618,7 @@ class TestCalibrate:
         is unconfigured on most machines — calibrating nothing."""
         doc = tmp_path / "bp.md"
         doc.write_text("# Blueprint\n\nThe design is recommended. 3 findings remain.\n")
-        runtime = FakeRuntime(
-            "RESULT blockers=0 should_fix=0 contradictions=0 weakened=0"
-        )
+        runtime = FakeRuntime("RESULT blockers=0 should_fix=0 contradictions=0 weakened=0")
         monkeypatch.setattr(
             review_blueprint,
             "_seat_persona_runtime",
@@ -646,9 +637,7 @@ def _make_git_project(tmp_path):
     import subprocess
 
     def git(*args):
-        subprocess.run(
-            ["git", *args], cwd=tmp_path, check=True, capture_output=True
-        )
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
 
     git("init", "-q")
     git("config", "user.email", "t@example.com")
@@ -665,9 +654,7 @@ def _make_git_project(tmp_path):
 class TestSelectDeepReviewTargets:
     def test_new_untracked_artifact_triggers(self, tmp_path, monkeypatch):
         _make_git_project(tmp_path)
-        monkeypatch.setattr(
-            review_blueprint, "blueprint_milestone_in_progress", lambda p: True
-        )
+        monkeypatch.setattr(review_blueprint, "blueprint_milestone_in_progress", lambda p: True)
         (tmp_path / "docs" / "blueprint-new.md").write_text("# New contract\n" * 40)
         targets = select_deep_review_targets(tmp_path, [])
         assert len(targets) == 1
@@ -676,60 +663,46 @@ class TestSelectDeepReviewTargets:
 
     def test_large_change_triggers(self, tmp_path, monkeypatch):
         doc = _make_git_project(tmp_path)
-        monkeypatch.setattr(
-            review_blueprint, "blueprint_milestone_in_progress", lambda p: True
-        )
+        monkeypatch.setattr(review_blueprint, "blueprint_milestone_in_progress", lambda p: True)
         with doc.open("a") as fh:
             fh.write("added line\n" * 200)
-        targets = select_deep_review_targets(
-            tmp_path, [("docs/blueprint-x.md", 200)]
-        )
+        targets = select_deep_review_targets(tmp_path, [("docs/blueprint-x.md", 200)])
         assert [t[1] for t in targets] == ["200 changed lines (>= 150)"]
 
     def test_version_marker_change_triggers(self, tmp_path, monkeypatch):
         doc = _make_git_project(tmp_path)
-        monkeypatch.setattr(
-            review_blueprint, "blueprint_milestone_in_progress", lambda p: True
-        )
-        doc.write_text(
-            doc.read_text().replace("Version: 1.0", "Version: 2.0", 1)
-        )
+        monkeypatch.setattr(review_blueprint, "blueprint_milestone_in_progress", lambda p: True)
+        doc.write_text(doc.read_text().replace("Version: 1.0", "Version: 2.0", 1))
         targets = select_deep_review_targets(tmp_path, [("docs/blueprint-x.md", 1)])
         assert [t[1] for t in targets] == ["version marker changed"]
 
     def test_small_edit_without_marker_skips(self, tmp_path, monkeypatch):
         doc = _make_git_project(tmp_path)
-        monkeypatch.setattr(
-            review_blueprint, "blueprint_milestone_in_progress", lambda p: True
-        )
+        monkeypatch.setattr(review_blueprint, "blueprint_milestone_in_progress", lambda p: True)
         with doc.open("a") as fh:
             fh.write("minor clarification\n")
         assert select_deep_review_targets(tmp_path, [("docs/blueprint-x.md", 1)]) == []
 
     def test_kill_switch_disables(self, tmp_path, monkeypatch):
         _make_git_project(tmp_path)
-        monkeypatch.setattr(
-            review_blueprint, "blueprint_milestone_in_progress", lambda p: True
-        )
+        monkeypatch.setattr(review_blueprint, "blueprint_milestone_in_progress", lambda p: True)
         monkeypatch.setenv("MAESTRO_DEEP_REVIEW", "off")
         (tmp_path / "docs" / "blueprint-new.md").write_text("# New\n")
         assert select_deep_review_targets(tmp_path, []) == []
 
     def test_no_in_progress_blueprint_milestone_skips(self, tmp_path, monkeypatch):
         _make_git_project(tmp_path)
-        monkeypatch.setattr(
-            review_blueprint, "blueprint_milestone_in_progress", lambda p: False
-        )
+        monkeypatch.setattr(review_blueprint, "blueprint_milestone_in_progress", lambda p: False)
         (tmp_path / "docs" / "blueprint-new.md").write_text("# New\n")
         assert select_deep_review_targets(tmp_path, []) == []
 
     def test_current_ledger_audit_suppresses(self, tmp_path, monkeypatch):
         _make_git_project(tmp_path)
-        monkeypatch.setattr(
-            review_blueprint, "blueprint_milestone_in_progress", lambda p: True
-        )
+        monkeypatch.setattr(review_blueprint, "blueprint_milestone_in_progress", lambda p: True)
         (tmp_path / "docs" / "blueprint-new.md").write_text("# New\n")
-        monkeypatch.setattr(review_blueprint.GateLedger, "check", lambda self, doc, profile="review": [])
+        monkeypatch.setattr(
+            review_blueprint.GateLedger, "check", lambda self, doc, profile="review": []
+        )
         assert select_deep_review_targets(tmp_path, []) == []
 
 
@@ -742,7 +715,6 @@ class TestNonGitChangeDetection:
 
     def _make_plain_project(self, tmp_path):
         """A non-git project with one pre-existing blueprint artifact."""
-        import os
 
         docs = tmp_path / "docs"
         docs.mkdir()
@@ -767,9 +739,7 @@ class TestNonGitChangeDetection:
         with doc.open("a") as fh:
             fh.write("four\nfive\n")
         self._touch(doc)
-        assert critic_mod._detect_changes(tmp_path, None) == [
-            ("docs/blueprint-x.md", 2)
-        ]
+        assert critic_mod._detect_changes(tmp_path, None) == [("docs/blueprint-x.md", 2)]
 
     def test_detect_changes_counts_new_file_full_length(self, tmp_path):
         critic_mod.reset_mtimes_snapshot(tmp_path)
@@ -779,9 +749,7 @@ class TestNonGitChangeDetection:
         new_doc = docs / "blueprint-new.md"
         new_doc.write_text("# New\n" * 40)
         self._touch(new_doc)
-        assert critic_mod._detect_changes(tmp_path, None) == [
-            ("docs/blueprint-new.md", 40)
-        ]
+        assert critic_mod._detect_changes(tmp_path, None) == [("docs/blueprint-new.md", 40)]
 
     def test_open_maestro_writes_do_not_count(self, tmp_path):
         critic_mod.reset_mtimes_snapshot(tmp_path)
@@ -803,62 +771,42 @@ class TestNonGitChangeDetection:
         with doc.open("a") as fh:
             fh.write("added line\n" * 60)
         self._touch(doc)
-        assert critic_mod.detect_artifact_changes(tmp_path, None) == [
-            "docs/design-notes.md"
-        ]
+        assert critic_mod.detect_artifact_changes(tmp_path, None) == ["docs/design-notes.md"]
 
     def test_new_untracked_artifact_triggers_no_git(self, tmp_path, monkeypatch):
         self._make_plain_project(tmp_path)
-        monkeypatch.setattr(
-            review_blueprint, "blueprint_milestone_in_progress", lambda p: True
-        )
+        monkeypatch.setattr(review_blueprint, "blueprint_milestone_in_progress", lambda p: True)
         (tmp_path / "docs" / "blueprint-new.md").write_text("# New contract\n" * 40)
-        targets = select_deep_review_targets(
-            tmp_path, critic_mod._detect_changes(tmp_path, None)
-        )
+        targets = select_deep_review_targets(tmp_path, critic_mod._detect_changes(tmp_path, None))
         assert len(targets) == 1
         assert targets[0][0].name == "blueprint-new.md"
         assert targets[0][1] == "new blueprint artifact"
 
-    def test_preexisting_artifact_not_flagged_as_new_no_git(
-        self, tmp_path, monkeypatch
-    ):
+    def test_preexisting_artifact_not_flagged_as_new_no_git(self, tmp_path, monkeypatch):
         """Untouched pre-existing blueprint: not a target, and not 'new'."""
         doc = self._make_plain_project(tmp_path)
-        monkeypatch.setattr(
-            review_blueprint, "blueprint_milestone_in_progress", lambda p: True
-        )
+        monkeypatch.setattr(review_blueprint, "blueprint_milestone_in_progress", lambda p: True)
         assert not review_blueprint._is_new_file(tmp_path, "docs/blueprint-x.md")
-        targets = select_deep_review_targets(
-            tmp_path, critic_mod._detect_changes(tmp_path, None)
-        )
+        targets = select_deep_review_targets(tmp_path, critic_mod._detect_changes(tmp_path, None))
         assert targets == []
         assert doc.name == "blueprint-x.md"  # untouched baseline preserved
 
     def test_large_change_triggers_no_git(self, tmp_path, monkeypatch):
         doc = self._make_plain_project(tmp_path)
-        monkeypatch.setattr(
-            review_blueprint, "blueprint_milestone_in_progress", lambda p: True
-        )
+        monkeypatch.setattr(review_blueprint, "blueprint_milestone_in_progress", lambda p: True)
         with doc.open("a") as fh:
             fh.write("added line\n" * 200)
         self._touch(doc)
-        targets = select_deep_review_targets(
-            tmp_path, critic_mod._detect_changes(tmp_path, None)
-        )
+        targets = select_deep_review_targets(tmp_path, critic_mod._detect_changes(tmp_path, None))
         assert [t[1] for t in targets] == ["200 changed lines (>= 150)"]
 
     def test_small_edit_skips_no_git(self, tmp_path, monkeypatch):
         doc = self._make_plain_project(tmp_path)
-        monkeypatch.setattr(
-            review_blueprint, "blueprint_milestone_in_progress", lambda p: True
-        )
+        monkeypatch.setattr(review_blueprint, "blueprint_milestone_in_progress", lambda p: True)
         with doc.open("a") as fh:
             fh.write("minor clarification\n")
         self._touch(doc)
-        targets = select_deep_review_targets(
-            tmp_path, critic_mod._detect_changes(tmp_path, None)
-        )
+        targets = select_deep_review_targets(tmp_path, critic_mod._detect_changes(tmp_path, None))
         assert targets == []
 
     def test_is_new_file_no_snapshot_treats_as_new(self, tmp_path, monkeypatch):
@@ -933,9 +881,7 @@ class TestPersonaSeating:
         # cut them mid-tool-use (error_max_turns).
         assert runtimes[0].configs[0].max_turns == review_blueprint.PERSONA_MAX_TURNS
 
-    async def test_persona_retries_once_with_double_budget_on_turn_cap(
-        self, tmp_path, monkeypatch
-    ):
+    async def test_persona_retries_once_with_double_budget_on_turn_cap(self, tmp_path, monkeypatch):
         """A seat cut off by the turn cap (error_max_turns) is retried once at
         2x budget on the same seat; the review passes when the retry lands."""
         doc = tmp_path / "blueprint.md"
@@ -946,9 +892,7 @@ class TestPersonaSeating:
                 self.prompts.append(prompt)
                 self.configs.append(config)
                 if config.max_turns == review_blueprint.PERSONA_MAX_TURNS:
-                    return AgentResult(
-                        text="error_max_turns: exceeded", is_error=True
-                    )
+                    return AgentResult(text="error_max_turns: exceeded", is_error=True)
                 return AgentResult(
                     text="RESULT blockers=0 should_fix=0 contradictions=0 weakened=0"
                 )
@@ -968,9 +912,7 @@ class TestPersonaSeating:
             review_blueprint.PERSONA_MAX_TURNS * 2,
         ]
 
-    async def test_persona_turn_cap_retry_gives_up_after_one(
-        self, tmp_path, monkeypatch
-    ):
+    async def test_persona_turn_cap_retry_gives_up_after_one(self, tmp_path, monkeypatch):
         """A seat that still fails at 2x budget is recorded as errored after
         exactly two attempts — the retry is bounded."""
         doc = tmp_path / "blueprint.md"
@@ -1021,8 +963,11 @@ class TestPersonaSeating:
         runtimes = [FakeRuntime(t) for t in self.REPORTS]
         calls = self._patch_router(
             monkeypatch,
-            [("kimi-cli", "kimi-code/k3"), ("openai-sdk", "deepseek-flash"),
-             ("claude-cli", "claude-sonnet")],
+            [
+                ("kimi-cli", "kimi-code/k3"),
+                ("openai-sdk", "deepseek-flash"),
+                ("claude-cli", "claude-sonnet"),
+            ],
         )
         self._patch_create(monkeypatch, runtimes)
 
@@ -1037,9 +982,7 @@ class TestPersonaSeating:
         # The second seat excludes the model the first persona used.
         assert "kimi-code/k3" in (calls[1]["exclude"] or set())
 
-    async def test_quota_exhaustion_marks_and_reseats(
-        self, tmp_path, monkeypatch
-    ):
+    async def test_quota_exhaustion_marks_and_reseats(self, tmp_path, monkeypatch):
         from open_maestro.runtime import quota as quota_mod
 
         class QuotaRuntime(FakeRuntime):
@@ -1053,10 +996,10 @@ class TestPersonaSeating:
         doc.write_text("# doc\n")
         dead = QuotaRuntime()
         seats = [
-            ("openai-sdk", "deepseek-flash"),   # persona 1, attempt 1 (dies)
-            ("kimi-cli", "kimi-code/k3"),      # persona 1, re-seat
-            ("kimi-cli", "kimi-code/k3"),      # persona 2
-            ("kimi-cli", "kimi-code/k3"),      # persona 3
+            ("openai-sdk", "deepseek-flash"),  # persona 1, attempt 1 (dies)
+            ("kimi-cli", "kimi-code/k3"),  # persona 1, re-seat
+            ("kimi-cli", "kimi-code/k3"),  # persona 2
+            ("kimi-cli", "kimi-code/k3"),  # persona 3
         ]
         runtimes = [dead] + [FakeRuntime(t) for t in self.REPORTS]
         self._patch_router(monkeypatch, seats)
@@ -1070,9 +1013,7 @@ class TestPersonaSeating:
         assert quota_mod.is_exhausted("deepseek-flash")
         quota_mod.clear()
 
-    async def test_falls_back_to_light_when_no_deep_model(
-        self, tmp_path, monkeypatch
-    ):
+    async def test_falls_back_to_light_when_no_deep_model(self, tmp_path, monkeypatch):
         doc = tmp_path / "blueprint.md"
         doc.write_text("# doc\n")
         runtime = FakeRuntime(self.REPORTS[1])
@@ -1082,9 +1023,7 @@ class TestPersonaSeating:
         )
         self._patch_create(monkeypatch, [runtime])
 
-        review = await deep_review(
-            doc, project_path=tmp_path, personas=("fidelity",)
-        )
+        review = await deep_review(doc, project_path=tmp_path, personas=("fidelity",))
 
         assert review.passed
         assert calls[0]["reasoning"] == "deep"
@@ -1115,7 +1054,6 @@ class TestPersonaSeating:
 
         assert model == "deepseek-flash"
         assert calls[0]["min_cost_level"] == CostLevel.LOW
-
 
 
 def _quota_error() -> AgentResult:

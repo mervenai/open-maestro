@@ -10,11 +10,11 @@ import openai
 import pytest
 
 from open_maestro.runtime.openai_sdk import (
+    _MAX_STREAM_ATTEMPTS,
     OpenAISDKRuntime,
     _client_timeout,
     _compact_for_overflow,
     _looks_like_context_overflow,
-    _MAX_STREAM_ATTEMPTS,
 )
 
 
@@ -36,7 +36,7 @@ class _FakeStream:
     def __init__(self, events: list[Any]):
         self._events = events
 
-    def __aiter__(self) -> "_FakeStream":
+    def __aiter__(self) -> _FakeStream:
         self._it = iter(self._events)
         return self
 
@@ -101,8 +101,7 @@ class TestStreamRetry:
 
     async def test_exhausts_attempts_and_reports_error(self):
         behaviors: list[Any] = [
-            [("raise", httpx.ReadTimeout("timed out"))]
-            for _ in range(_MAX_STREAM_ATTEMPTS)
+            [("raise", httpx.ReadTimeout("timed out"))] for _ in range(_MAX_STREAM_ATTEMPTS)
         ]
         completions = _FakeCompletions(behaviors)
         rt = _runtime(completions)
@@ -171,9 +170,7 @@ class TestTurnBudgetNudge:
 
         async def _spy_consume(client, resolved, messages, kwargs, preview_state):
             seen_messages.append(messages)
-            return await _fake_consume(
-                client, resolved, messages, kwargs, preview_state
-            )
+            return await _fake_consume(client, resolved, messages, kwargs, preview_state)
 
         rt._consume_stream = _spy_consume  # type: ignore[method-assign]
         rt._execute_tool = lambda *a, **k: _ok()  # type: ignore[method-assign]
@@ -202,24 +199,18 @@ class TestTurnBudgetNudge:
 def _bad_request(message: str) -> openai.BadRequestError:
     return openai.BadRequestError(
         f"Error code: 400 - {{'error': {{'message': '{message}'}}}}",
-        response=httpx.Response(
-            400, request=httpx.Request("POST", "http://x/v1/chat/completions")
-        ),
+        response=httpx.Response(400, request=httpx.Request("POST", "http://x/v1/chat/completions")),
         body={"error": {"message": message}},
     )
 
 
 class TestContextOverflow:
     def test_overflow_marker_detection(self):
-        assert _looks_like_context_overflow(
-            _bad_request("Prompt exceeds max length")
-        )
+        assert _looks_like_context_overflow(_bad_request("Prompt exceeds max length"))
         assert _looks_like_context_overflow(
             Exception("This model's maximum context length is 131072 tokens")
         )
-        assert not _looks_like_context_overflow(
-            _bad_request("model 'qwen-max' not found")
-        )
+        assert not _looks_like_context_overflow(_bad_request("model 'qwen-max' not found"))
 
     def test_compaction_placeholders_old_and_drops_orphans(self):
         msgs = [
@@ -267,10 +258,7 @@ class TestContextOverflow:
         rt = _runtime(completions)
         rt._build_messages = lambda prompt, config: [  # type: ignore[method-assign]
             {"role": "system", "content": "sys"},
-            *[
-                {"role": "user", "content": f"old {i} " + "x" * 500}
-                for i in range(20)
-            ],
+            *[{"role": "user", "content": f"old {i} " + "x" * 500} for i in range(20)],
             {"role": "user", "content": prompt},
         ]
         real_consume = rt._consume_stream
@@ -279,14 +267,10 @@ class TestContextOverflow:
 
         async def spy_consume(client, resolved, messages, kwargs, preview_state):
             calls["n"] += 1
-            sizes.append(
-                sum(len(str(m.get("content", ""))) for m in messages)
-            )
+            sizes.append(sum(len(str(m.get("content", ""))) for m in messages))
             if calls["n"] == 1:
                 raise _bad_request("Prompt exceeds max length")
-            return await real_consume(
-                client, resolved, messages, kwargs, preview_state
-            )
+            return await real_consume(client, resolved, messages, kwargs, preview_state)
 
         rt._consume_stream = spy_consume  # type: ignore[method-assign]
         result = await rt.run("task")
@@ -298,7 +282,6 @@ class TestContextOverflow:
     async def test_non_overflow_400_not_compacted(self):
         completions = _FakeCompletions([[_chunk("unused")]])
         rt = _runtime(completions)
-        real_consume = rt._consume_stream
         calls = {"n": 0}
 
         async def spy_consume(client, resolved, messages, kwargs, preview_state):

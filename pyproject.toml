@@ -54,9 +54,19 @@ packages = ["src/open_maestro"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+# Markdown (agent/skill prompt bodies, README) is content, not code: do not format it.
+extend-exclude = ["*.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "W", "N", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# Verbatim adversarial-review prompts; wrapping would alter prompt text.
+"src/open_maestro/review/personas.py" = ["E501"]
+# Inline HTML/CSS template f-strings; wrapping would alter rendered markup.
+"src/open_maestro/milestones/dashboard.py" = ["E501"]
+# models must import first: submodules import names back from the package.
+"src/open_maestro/milestones/__init__.py" = ["I001"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -29,7 +29,6 @@ from typing import Any
 
 import yaml
 
-
 TIER_MAP: dict[str, dict[str, Any]] = {
     "intensive": {
         "model": "reasoning",
@@ -180,9 +179,18 @@ def convert_agent(source_path: Path, existing: dict[str, dict[str, Any]]) -> dic
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Convert claude-mpm agents to Maestro format")
-    parser.add_argument("--source", required=True, type=Path, help="Flattened claude-mpm-agents directory")
-    parser.add_argument("--output", required=True, type=Path, help="Output directory for converted agents")
-    parser.add_argument("--skip-claude-mpm", action="store_true", default=True, help="Skip the claude-mpm/ vendor-specific folder")
+    parser.add_argument(
+        "--source", required=True, type=Path, help="Flattened claude-mpm-agents directory"
+    )
+    parser.add_argument(
+        "--output", required=True, type=Path, help="Output directory for converted agents"
+    )
+    parser.add_argument(
+        "--skip-claude-mpm",
+        action="store_true",
+        default=True,
+        help="Skip the claude-mpm/ vendor-specific folder",
+    )
     args = parser.parse_args()
 
     source = Path(args.source)

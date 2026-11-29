@@ -53,9 +53,7 @@ class TestStreamingHandler:
         stream = io.StringIO()
         fresh_bus.on(
             "*",
-            StreamingHandler(
-                stream=stream, format="json", include_timestamp=False
-            ),
+            StreamingHandler(stream=stream, format="json", include_timestamp=False),
         )
 
         import asyncio

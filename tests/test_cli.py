@@ -8,9 +8,7 @@ from open_maestro import cli
 class TestCLIParsing:
     def test_multi_word_prompt_joined(self):
         parser = cli._build_parser()
-        args = parser.parse_args(
-            ["--runtime", "kimi-cli", "the", "budget", "import", "feature"]
-        )
+        args = parser.parse_args(["--runtime", "kimi-cli", "the", "budget", "import", "feature"])
         assert " ".join(args.prompt) == "the budget import feature"
 
     def test_quoted_prompt_preserved(self):

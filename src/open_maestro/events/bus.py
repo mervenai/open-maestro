@@ -42,10 +42,7 @@ class EventBus:
 
     async def emit(self, event_type: str, payload: dict[str, Any]) -> None:
         """Emit *event_type* with *payload* to all matching handlers."""
-        handlers = (
-            self._handlers.get(event_type, [])
-            + self._handlers.get("*", [])
-        )
+        handlers = self._handlers.get(event_type, []) + self._handlers.get("*", [])
         for handler in handlers:
             try:
                 result = handler(event_type, payload)

@@ -15,7 +15,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import sys
 from typing import Any
 
 from rich.console import Console
@@ -176,9 +175,7 @@ class StreamPrinter:
                 # the difference between "still working" and "blocked".
                 detail = block.get("content")
                 if isinstance(detail, list):
-                    detail = " ".join(
-                        str(b.get("text", "")) for b in detail if isinstance(b, dict)
-                    )
+                    detail = " ".join(str(b.get("text", "")) for b in detail if isinstance(b, dict))
                 self._emit(f"← tool_result ERROR: {str(detail)[:160]}", style="bold red")
             return True
 

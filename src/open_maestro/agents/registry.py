@@ -58,18 +58,14 @@ class AgentRegistry:
 
         needs_writing = _task_requires_writing(task_description)
         needs_coding = _task_requires_coding(task_description)
-        task_words = set(
-            re.findall(r"[a-z][a-z0-9_]*", task_description.lower())
-        )
+        task_words = set(re.findall(r"[a-z][a-z0-9_]*", task_description.lower()))
         has_research_keywords = bool(_RESEARCH_KEYWORDS & task_words)
 
         scores: list[tuple[int, AgentDefinition]] = []
         for agent in self._agents.values():
             score = 0
             haystack = " ".join(
-                [agent.role, agent.name, agent.instructions]
-                + agent.tools
-                + agent.blocked_tools
+                [agent.role, agent.name, agent.instructions] + agent.tools + agent.blocked_tools
             ).lower()
             for kw in keywords:
                 if kw in agent.role.lower():
@@ -107,13 +103,66 @@ class AgentRegistry:
     def _extract_keywords(text: str) -> set[str]:
         """Extract meaningful keywords from a task description."""
         stop_words = {
-            "a", "an", "the", "and", "or", "for", "to", "in", "of", "on",
-            "with", "as", "is", "are", "was", "were", "be", "been", "this",
-            "that", "these", "those", "it", "its", "from", "by", "at", "use",
-            "using", "how", "what", "where", "when", "why", "who", "can",
-            "you", "please", "me", "my", "i", "we", "our", "should", "would",
-            "could", "will", "shall", "may", "might", "must", "do", "does",
-            "did", "have", "has", "had", "short", "python", "method",
+            "a",
+            "an",
+            "the",
+            "and",
+            "or",
+            "for",
+            "to",
+            "in",
+            "of",
+            "on",
+            "with",
+            "as",
+            "is",
+            "are",
+            "was",
+            "were",
+            "be",
+            "been",
+            "this",
+            "that",
+            "these",
+            "those",
+            "it",
+            "its",
+            "from",
+            "by",
+            "at",
+            "use",
+            "using",
+            "how",
+            "what",
+            "where",
+            "when",
+            "why",
+            "who",
+            "can",
+            "you",
+            "please",
+            "me",
+            "my",
+            "i",
+            "we",
+            "our",
+            "should",
+            "would",
+            "could",
+            "will",
+            "shall",
+            "may",
+            "might",
+            "must",
+            "do",
+            "does",
+            "did",
+            "have",
+            "has",
+            "had",
+            "short",
+            "python",
+            "method",
         }
 
         words = re.findall(r"[a-z][a-z0-9_]*", text.lower())
@@ -122,16 +171,48 @@ class AgentRegistry:
 
 # Keywords that suggest the task will mutate files or code.
 _WRITE_KEYWORDS: set[str] = {
-    "write", "create", "save", "produce", "generate", "output", "persist",
-    "edit", "update", "modify", "append", "delete", "remove", "refactor",
-    "implement", "build", "prd", "document", "documentation", "markdown",
+    "write",
+    "create",
+    "save",
+    "produce",
+    "generate",
+    "output",
+    "persist",
+    "edit",
+    "update",
+    "modify",
+    "append",
+    "delete",
+    "remove",
+    "refactor",
+    "implement",
+    "build",
+    "prd",
+    "document",
+    "documentation",
+    "markdown",
 }
 _WRITE_PATTERNS: set[str] = {".md", ".txt", ".py", ".js", ".ts", ".json", ".yaml", ".yml"}
 
 _CODING_KEYWORDS: set[str] = {
-    "code", "function", "class", "module", "test", "tests", "bug", "debug",
-    "refactor", "implement", "build", "compile", "parser", "serializer",
-    "endpoint", "handler", "integration", "feature",
+    "code",
+    "function",
+    "class",
+    "module",
+    "test",
+    "tests",
+    "bug",
+    "debug",
+    "refactor",
+    "implement",
+    "build",
+    "compile",
+    "parser",
+    "serializer",
+    "endpoint",
+    "handler",
+    "integration",
+    "feature",
 }
 
 _RESEARCH_KEYWORDS: set[str] = {

@@ -67,7 +67,5 @@ class TestAgentRegistryMerge:
     def test_merge_preserves_distinct_ids(self):
         a = AgentDefinition(id="engineer", name="Engineer", role="engineer")
         b = AgentDefinition(id="researcher", name="Researcher", role="research")
-        merged = AgentRegistry({"engineer": a}).merge(
-            AgentRegistry({"researcher": b})
-        )
+        merged = AgentRegistry({"engineer": a}).merge(AgentRegistry({"researcher": b}))
         assert {agent.id for agent in merged.list()} == {"engineer", "researcher"}

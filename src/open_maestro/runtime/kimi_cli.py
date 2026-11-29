@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
 
     from open_maestro.runtime.base import AgentConfig
+    from open_maestro.runtime.kimi_acp import KimiACPRuntime
 
 _termios: Any | None = None
 try:
@@ -36,10 +37,7 @@ logger = logging.getLogger(__name__)
 def _session_not_found(text: str) -> bool:
     """Return True if *text* indicates the requested Kimi session does not exist."""
     lowered = text.lower()
-    return (
-        'session' in lowered
-        and 'not found' in lowered
-    )
+    return "session" in lowered and "not found" in lowered
 
 
 def _normalize_kimi_session_id(session_id: str) -> str:
@@ -136,14 +134,10 @@ class KimiCLIRuntime(AgentRuntime):
     def is_available(self) -> bool:
         return shutil.which("kimi") is not None
 
-    def _resolve_model(
-        self, model: str | None, profile: TaskProfile | None = None
-    ) -> str | None:
+    def _resolve_model(self, model: str | None, profile: TaskProfile | None = None) -> str | None:
         return self._resolver.resolve(model, self.runtime_name, profile=profile)
 
-    def _build_prompt(
-        self, user_prompt: str, system_prompt: str | None = None
-    ) -> str:
+    def _build_prompt(self, user_prompt: str, system_prompt: str | None = None) -> str:
         """Kimi prompt mode has no --system-prompt, so we prepend it inline."""
         sp = system_prompt if system_prompt is not None else self._system_prompt
         if sp:
@@ -199,9 +193,7 @@ class KimiCLIRuntime(AgentRuntime):
                     "blocked tools will be enforced via system prompt only."
                 )
             if config.max_turns is not None:
-                logger.debug(
-                    "kimi-cli runtime does not support --max-turns; ignoring."
-                )
+                logger.debug("kimi-cli runtime does not support --max-turns; ignoring.")
             if config.mcp_servers:
                 logger.debug(
                     "kimi-cli runtime does not support passing MCP servers via CLI flags; "
@@ -245,12 +237,8 @@ class KimiCLIRuntime(AgentRuntime):
                 cwd=self._cwd if config is None or config.cwd is None else config.cwd,
             )
 
-            stdout_task = asyncio.create_task(
-                pump_stream(process.stdout, stdout_printer)
-            )
-            stderr_task = asyncio.create_task(
-                pump_stream(process.stderr, stderr_printer)
-            )
+            stdout_task = asyncio.create_task(pump_stream(process.stdout, stdout_printer))
+            stderr_task = asyncio.create_task(pump_stream(process.stderr, stderr_printer))
 
             try:
                 await asyncio.wait_for(
@@ -276,7 +264,9 @@ class KimiCLIRuntime(AgentRuntime):
                 try:
                     await asyncio.wait_for(
                         asyncio.gather(
-                            stdout_task, stderr_task, process.wait(),
+                            stdout_task,
+                            stderr_task,
+                            process.wait(),
                             return_exceptions=True,
                         ),
                         timeout=10,
@@ -348,9 +338,7 @@ class KimiCLIRuntime(AgentRuntime):
         )
 
     @staticmethod
-    async def _working_heartbeat(
-        start: float, interval: float = 5.0
-    ) -> None:
+    async def _working_heartbeat(start: float, interval: float = 5.0) -> None:
         """Emit periodic runtime.working events while the CLI subprocess runs."""
         bus = EventBus()
         while True:
@@ -365,9 +353,7 @@ class KimiCLIRuntime(AgentRuntime):
     ) -> AgentResult:
         return await self._invoke(prompt, config=config)
 
-    def _try_acp_runtime(
-        self, config: AgentConfig | None = None
-    ) -> "KimiACPRuntime" | None:
+    def _try_acp_runtime(self, config: AgentConfig | None = None) -> KimiACPRuntime | None:
         """Return a Kimi ACP runtime only when explicitly enabled.
 
         Auto-delegating ``kimi-cli`` to ACP has proven brittle across ACP
@@ -419,8 +405,7 @@ class KimiCLIRuntime(AgentRuntime):
     async def run_with_hooks(
         self,
         prompt: str,
-        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]]
-        | None = None,
+        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]] | None = None,
         blocked_tools: set[str] | None = None,
         config: AgentConfig | None = None,
     ) -> AgentResult:
@@ -432,9 +417,7 @@ class KimiCLIRuntime(AgentRuntime):
         """
         acp_runtime = self._try_acp_runtime(config)
         if acp_runtime is not None and (tool_guard is not None or blocked_tools):
-            logger.info(
-                "Kimi CLI runtime delegating to kimi-acp for real tool interception"
-            )
+            logger.info("Kimi CLI runtime delegating to kimi-acp for real tool interception")
             return await acp_runtime.run_with_hooks(
                 prompt,
                 tool_guard=tool_guard,
@@ -470,8 +453,7 @@ class KimiCLIRuntime(AgentRuntime):
         global _RESUME_BROKEN
         if _RESUME_BROKEN:
             logger.debug(
-                "Kimi CLI resume is disabled after a prior failure; "
-                "starting a fresh session."
+                "Kimi CLI resume is disabled after a prior failure; starting a fresh session."
             )
             return await self._invoke(prompt, config=config)
 

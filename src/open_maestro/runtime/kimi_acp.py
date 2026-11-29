@@ -64,8 +64,7 @@ class KimiACPToolClient:
 
     def __init__(
         self,
-        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]]
-        | None = None,
+        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]] | None = None,
         blocked_tools: set[str] | None = None,
         event_bus: EventBus | None = None,
     ) -> None:
@@ -266,9 +265,7 @@ class KimiACPToolClient:
             return acp.schema.WaitForTerminalExitResponse(exit_code=1)
         try:
             await process.wait()
-            return acp.schema.WaitForTerminalExitResponse(
-                exit_code=process.returncode
-            )
+            return acp.schema.WaitForTerminalExitResponse(exit_code=process.returncode)
         except Exception as exc:
             logger.warning("ACP wait_for_terminal_exit failed: %s", exc)
             return acp.schema.WaitForTerminalExitResponse(exit_code=1)
@@ -299,15 +296,11 @@ class KimiACPToolClient:
                 process.kill()
         return acp.schema.KillTerminalCommandResponse()
 
-    async def ext_method(
-        self, method: str, params: dict[str, Any]
-    ) -> dict[str, Any]:
+    async def ext_method(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         logger.warning("ACP ext_method not implemented: %s", method)
         return {}
 
-    async def ext_notification(
-        self, method: str, params: dict[str, Any]
-    ) -> None:
+    async def ext_notification(self, method: str, params: dict[str, Any]) -> None:
         logger.debug("ACP ext_notification: %s", method)
 
 
@@ -353,9 +346,7 @@ class KimiACPRuntime(AgentRuntime):
         except RuntimeError:
             return False
 
-    def _resolve_model(
-        self, model: str | None, profile: TaskProfile | None = None
-    ) -> str | None:
+    def _resolve_model(self, model: str | None, profile: TaskProfile | None = None) -> str | None:
         return self._resolver.resolve(model, "kimi-cli", profile=profile)
 
     async def _run_session(
@@ -365,8 +356,7 @@ class KimiACPRuntime(AgentRuntime):
         *,
         resume_session: str | None = None,
         fork_session: str | None = None,
-        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]]
-        | None = None,
+        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]] | None = None,
     ) -> AgentResult:
         acp = _import_acp()
 
@@ -381,9 +371,7 @@ class KimiACPRuntime(AgentRuntime):
         model = self._model
         if config is not None and config.model is not None:
             model = config.model
-        resolved_model = self._resolve_model(
-            model, profile=config.task_profile if config else None
-        )
+        resolved_model = self._resolve_model(model, profile=config.task_profile if config else None)
 
         cwd = self._cwd if config is None or config.cwd is None else config.cwd
         cwd = cwd or str(Path.cwd())
@@ -409,9 +397,7 @@ class KimiACPRuntime(AgentRuntime):
             try:
                 await conn.initialize(
                     protocol_version=acp.PROTOCOL_VERSION,
-                    client_info=acp.schema.Implementation(
-                        name="open-maestro", version="0.1.0"
-                    ),
+                    client_info=acp.schema.Implementation(name="open-maestro", version="0.1.0"),
                 )
 
                 if resume_session:
@@ -503,8 +489,7 @@ class KimiACPRuntime(AgentRuntime):
     async def run_with_hooks(
         self,
         prompt: str,
-        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]]
-        | None = None,
+        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]] | None = None,
         blocked_tools: set[str] | None = None,
         config: AgentConfig | None = None,
     ) -> AgentResult:
@@ -524,9 +509,7 @@ class KimiACPRuntime(AgentRuntime):
         prompt: str,
         config: AgentConfig | None = None,
     ) -> AgentResult:
-        return await self._run_session(
-            prompt, config, resume_session=session_id
-        )
+        return await self._run_session(prompt, config, resume_session=session_id)
 
     async def fork(
         self,
@@ -534,6 +517,4 @@ class KimiACPRuntime(AgentRuntime):
         prompt: str,
         config: AgentConfig | None = None,
     ) -> AgentResult:
-        return await self._run_session(
-            prompt, config, fork_session=session_id
-        )
+        return await self._run_session(prompt, config, fork_session=session_id)

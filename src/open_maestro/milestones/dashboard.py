@@ -192,24 +192,24 @@ def export_dashboard_html_from_data(data: dict[str, Any]) -> str:
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{_escape(data['project_name'])} — Project Dashboard</title>
+  <title>{_escape(data["project_name"])} — Project Dashboard</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     :root {{
-      --bg: {_MERVEN_COLORS['background']};
-      --fg: {_MERVEN_COLORS['foreground']};
-      --card: {_MERVEN_COLORS['card']};
-      --card-start: {_MERVEN_COLORS['card_gradient_start']};
-      --card-end: {_MERVEN_COLORS['card_gradient_end']};
-      --primary: {_MERVEN_COLORS['primary']};
-      --primary-fg: {_MERVEN_COLORS['primary_foreground']};
-      --muted: {_MERVEN_COLORS['muted']};
-      --muted-fg: {_MERVEN_COLORS['muted_foreground']};
-      --accent: {_MERVEN_COLORS['accent']};
-      --border: {_MERVEN_COLORS['border']};
-      --shadow: {_MERVEN_COLORS['shadow']};
+      --bg: {_MERVEN_COLORS["background"]};
+      --fg: {_MERVEN_COLORS["foreground"]};
+      --card: {_MERVEN_COLORS["card"]};
+      --card-start: {_MERVEN_COLORS["card_gradient_start"]};
+      --card-end: {_MERVEN_COLORS["card_gradient_end"]};
+      --primary: {_MERVEN_COLORS["primary"]};
+      --primary-fg: {_MERVEN_COLORS["primary_foreground"]};
+      --muted: {_MERVEN_COLORS["muted"]};
+      --muted-fg: {_MERVEN_COLORS["muted_foreground"]};
+      --accent: {_MERVEN_COLORS["accent"]};
+      --border: {_MERVEN_COLORS["border"]};
+      --shadow: {_MERVEN_COLORS["shadow"]};
     }}
     * {{ box-sizing: border-box; }}
     body {{
@@ -422,12 +422,12 @@ def export_dashboard_html_from_data(data: dict[str, Any]) -> str:
 <body>
   <div class="container">
     <header>
-      <h1>{_escape(data['project_name'])}</h1>
+      <h1>{_escape(data["project_name"])}</h1>
       <p>Project progress dashboard</p>
     </header>
 
     <section class="overall">
-      <div class="percent">{data['overall_completion']}%</div>
+      <div class="percent">{data["overall_completion"]}%</div>
       <div class="label">Overall Completion</div>
     </section>
 
@@ -466,7 +466,8 @@ def _derive_epic_status(epic: Epic) -> str:
     if considered and all(m.status == MilestoneStatus.COMPLETED for m in considered):
         return "completed"
     active = [
-        m for m in epic.milestones
+        m
+        for m in epic.milestones
         if m.status not in (MilestoneStatus.NOT_STARTED, MilestoneStatus.SKIPPED)
     ]
     if not active:
@@ -544,7 +545,7 @@ def _process_track_section(process_track: dict[str, Any] | None) -> str:
     milestones = process_track.get("milestones", [])
     rows = [milestones[i : i + 4] for i in range(0, len(milestones), 4)]
     row_html = "\n".join(
-        f"""<div class="gantt-row">\n{"\n".join(_milestone_bar(m) for m in row)}\n</div>"""
+        '<div class="gantt-row">\n' + "\n".join(_milestone_bar(m) for m in row) + "\n</div>"
         for row in rows
     )
     return f"""<section class="global-section">
@@ -560,14 +561,14 @@ def _epic_swimlane(epic: dict[str, Any]) -> str:
     steps = ["planning", "in_progress", "completed"]
     step_labels = ["Planning", "In Progress", "Complete"]
     step_html = "\n".join(
-        f"""<div class="status-step{' active' if s == status else ''}" style="--status-bg: {status_bg if s == status else 'var(--accent)'}; --status-fg: {status_fg if s == status else 'var(--muted-fg)'}">{label}</div>"""
+        f"""<div class="status-step{" active" if s == status else ""}" style="--status-bg: {status_bg if s == status else "var(--accent)"}; --status-fg: {status_fg if s == status else "var(--muted-fg)"}">{label}</div>"""
         for s, label in zip(steps, step_labels)
     )
 
     return f"""<section class="epic">
   <div class="epic-header">
-    <h2 class="epic-title">{_escape(epic['name'])}</h2>
-    <span class="epic-completion">{epic['completion']}% complete</span>
+    <h2 class="epic-title">{_escape(epic["name"])}</h2>
+    <span class="epic-completion">{epic["completion"]}% complete</span>
   </div>
   <div class="status-tracker">
     {step_html}
@@ -592,10 +593,10 @@ def _milestone_bar(m: dict[str, Any]) -> str:
     status_label = status.replace("_", " ")
     status_fg = _status_color(status)
     status_bg = _status_bg(status)
-    return f"""<div class="milestone-bar {status}" style="--fill: {m['completion']}%; --status-bg: {status_bg}; --status-fg: {status_fg};">
+    return f"""<div class="milestone-bar {status}" style="--fill: {m["completion"]}%; --status-bg: {status_bg}; --status-fg: {status_fg};">
       <div class="milestone-content">
-        <div class="milestone-name">{_escape(m['name'])}</div>
-        <span class="milestone-status">{status_label} {m['completion']}%</span>
+        <div class="milestone-name">{_escape(m["name"])}</div>
+        <span class="milestone-status">{status_label} {m["completion"]}%</span>
       </div>
     </div>"""
 
@@ -635,7 +636,12 @@ def _recent_deliverables(plan: MilestonePlan) -> list[str]:
         for milestone in sorted(epic.milestones, key=lambda m: m.order):
             for artifact in milestone.artifacts:
                 if artifact.detected and artifact.path.startswith("docs/"):
-                    name = artifact.path.replace("docs/", "").replace("/", " — ").replace("-", " ").replace("_", " ")
+                    name = (
+                        artifact.path.replace("docs/", "")
+                        .replace("/", " — ")
+                        .replace("-", " ")
+                        .replace("_", " ")
+                    )
                     deliverables.append(f"{epic.name} / {milestone.name}: {name.title()}")
     return deliverables[-5:]
 

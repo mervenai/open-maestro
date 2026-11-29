@@ -90,7 +90,7 @@ class _RemoteDashboardHandler(BaseHTTPRequestHandler):
             self._send(
                 500,
                 "text/plain; charset=utf-8",
-                f"Render error: {exc}".encode("utf-8"),
+                f"Render error: {exc}".encode(),
             )
 
     def do_POST(self) -> None:  # noqa: N802
@@ -110,14 +110,16 @@ class _RemoteDashboardHandler(BaseHTTPRequestHandler):
             self._send(
                 400,
                 "text/plain; charset=utf-8",
-                f"Invalid JSON: {exc}".encode("utf-8"),
+                f"Invalid JSON: {exc}".encode(),
             )
             return
 
         project_token = self.headers.get("X-Maestro-Project-Token")
         if not project_token:
             project_token = payload.get("project_token") or (
-                payload.get("dashboard", {}).get("project_id") if isinstance(payload.get("dashboard"), dict) else None
+                payload.get("dashboard", {}).get("project_id")
+                if isinstance(payload.get("dashboard"), dict)
+                else None
             )
         if not project_token:
             self._send(
@@ -136,7 +138,7 @@ class _RemoteDashboardHandler(BaseHTTPRequestHandler):
             self._send(
                 500,
                 "text/plain; charset=utf-8",
-                f"Storage error: {exc}".encode("utf-8"),
+                f"Storage error: {exc}".encode(),
             )
             return
 

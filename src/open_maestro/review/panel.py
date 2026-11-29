@@ -34,9 +34,9 @@ import json
 import logging
 import random
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from string import Template
-from typing import Awaitable, Callable
 
 from open_maestro.runtime.base import AgentConfig, AgentRuntime
 from open_maestro.runtime.factory import create_runtime
@@ -135,9 +135,7 @@ class PanelResult:
 
     @property
     def ok(self) -> bool:
-        return bool(self.chairman_response) and not self.chairman_response.startswith(
-            "ERROR"
-        )
+        return bool(self.chairman_response) and not self.chairman_response.startswith("ERROR")
 
 
 async def _run_seat(
@@ -254,10 +252,7 @@ async def run_panel(
         for seat in seats
     }
     opinions = await asyncio.gather(
-        *(
-            _run_seat(seat, opinion_prompts[seat.id], runtime_factory)
-            for seat in seats
-        ),
+        *(_run_seat(seat, opinion_prompts[seat.id], runtime_factory) for seat in seats),
         return_exceptions=True,
     )
     for seat, op in zip(seats, opinions):
@@ -281,9 +276,7 @@ async def run_panel(
     for seat in answered:
         others = [(s, result.opinions[s.id]) for s in answered if s.id != seat.id]
         random.shuffle(others)
-        labeled = "\n\n".join(
-            f"Response {chr(65 + i)}:\n{op}" for i, (_, op) in enumerate(others)
-        )
+        labeled = "\n\n".join(f"Response {chr(65 + i)}:\n{op}" for i, (_, op) in enumerate(others))
         ranking_prompt = (
             "You are ranking anonymized responses from other reviewers. You "
             "do not know which models wrote them; judge the text only. "
@@ -305,9 +298,7 @@ async def run_panel(
             result.notes.append(f"ranking from {seat.id} failed: {exc}")
 
     # Stage 3 — chairman synthesis with reviewer scoring.
-    discarded = [
-        sid for sid, op in result.opinions.items() if _findings_count(op) == 0
-    ]
+    discarded = [sid for sid, op in result.opinions.items() if _findings_count(op) == 0]
     for sid in discarded:
         result.notes.append(
             f"reviewer '{sid}' produced 0 findings — discarded, NOT counted as approval"
@@ -318,8 +309,7 @@ async def run_panel(
             "approval; silence is not consent"
         )
     digest = "\n\n".join(
-        f"=== Voice {i + 1} (anonymized) ===\n{op}"
-        for i, op in enumerate(result.opinions.values())
+        f"=== Voice {i + 1} (anonymized) ===\n{op}" for i, op in enumerate(result.opinions.values())
     )
     chair_prompt = (
         "You are the CHAIRMAN of an adversarial review panel. Compile the "
@@ -354,15 +344,12 @@ async def run_panel(
                     result.chairman_response = final
                     result.chairman_seat = chair.id
                     if chair is not chairman:
-                        result.notes.append(
-                            f"chairman fell back from {chairman.id} to {chair.id}"
-                        )
+                        result.notes.append(f"chairman fell back from {chairman.id} to {chair.id}")
                     break
                 except Exception as exc:  # noqa: BLE001 — any seat failure retries
                     last_exc = exc
                     result.notes.append(
-                        f"chairman {chair.id} attempt {attempt}/{CHAIRMAN_ATTEMPTS} "
-                        f"failed: {exc}"
+                        f"chairman {chair.id} attempt {attempt}/{CHAIRMAN_ATTEMPTS} failed: {exc}"
                     )
                     if attempt < CHAIRMAN_ATTEMPTS:
                         await asyncio.sleep(CHAIRMAN_RETRY_BACKOFF_S * attempt)

@@ -20,7 +20,7 @@ from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 
-from open_maestro.memory import MemoryClient, create_memory_client
+from open_maestro.memory import create_memory_client
 from open_maestro.milestones import mutations
 
 logger = logging.getLogger(__name__)
@@ -80,8 +80,7 @@ async def list_blockers(active_only: bool = True) -> str:
                     else f"resolved {blocker.resolved_at.date().isoformat()}"
                 )
                 rows.append(
-                    f"- [{state}] {blocker.id} [{epic.id}/{milestone.id}] "
-                    f"{blocker.description}"
+                    f"- [{state}] {blocker.id} [{epic.id}/{milestone.id}] {blocker.description}"
                 )
     if not rows:
         return "No blockers recorded." if not active_only else "No active blockers."
@@ -120,8 +119,7 @@ async def resolve_blocker(
     mutations.commit(session)
     await _record_memory(root, result["memory"])
     return (
-        f"Blocker {result['blocker_id']} on {result['location']} "
-        f"resolved {result['resolved_at']}."
+        f"Blocker {result['blocker_id']} on {result['location']} resolved {result['resolved_at']}."
     )
 
 
@@ -136,9 +134,7 @@ async def set_milestone_status(
     Optional `note` is appended to the milestone notes as a dated one-liner."""
     root = _project_root()
     session = mutations.open_session(root)
-    result = mutations.set_milestone_status(
-        session, epic_id, milestone_id, status, note
-    )
+    result = mutations.set_milestone_status(session, epic_id, milestone_id, status, note)
     mutations.commit(session)
     await _record_memory(root, result["memory"])
     return (

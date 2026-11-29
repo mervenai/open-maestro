@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import os
 import shutil
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
@@ -79,15 +79,11 @@ def _openai_sdk_cloud_available() -> bool:
     """Return True when the openai-sdk runtime looks configured for a cloud endpoint."""
     base_url = os.environ.get("OPENAI_BASE_URL", "").rstrip("/")
     # A localhost/loopback base URL is a local backend, not a cloud endpoint.
-    is_local_url = bool(base_url) and (
-        "localhost" in base_url or "127.0.0.1" in base_url
-    )
+    is_local_url = bool(base_url) and ("localhost" in base_url or "127.0.0.1" in base_url)
     if bool(os.environ.get("OPENAI_API_KEY") or (base_url and not is_local_url)):
         return True
     # A model-specific endpoint (e.g. Z.ai) also makes the runtime usable.
-    return any(
-        os.environ.get(endpoint.api_key_env) for endpoint in _configured_model_endpoints()
-    )
+    return any(os.environ.get(endpoint.api_key_env) for endpoint in _configured_model_endpoints())
 
 
 def _openai_sdk_local_available(identifier: str | None = None) -> bool:
@@ -98,9 +94,7 @@ def _openai_sdk_local_available(identifier: str | None = None) -> bool:
     """
     base_url = os.environ.get("OPENAI_BASE_URL", "").rstrip("/")
     is_ollama_endpoint = (
-        not base_url
-        or "localhost:11434" in base_url
-        or "127.0.0.1:11434" in base_url
+        not base_url or "localhost:11434" in base_url or "127.0.0.1:11434" in base_url
     )
 
     if is_ollama_endpoint:

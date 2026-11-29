@@ -78,12 +78,12 @@ def extract_open_items(path: Path) -> list[str]:
         bullet = _BULLET.match(raw)
         if not bullet:
             continue
-        content = line[bullet.end():].strip()
+        content = line[bullet.end() :].strip()
         checkbox = _CHECKBOX.match(content)
         if checkbox:
             if checkbox.group("box").lower() == "x":
                 continue  # resolved
-            content = content[checkbox.end():].strip()
+            content = content[checkbox.end() :].strip()
         if in_open_section or _contains_open_word(content):
             items.append(_clean_item(content))
     return items

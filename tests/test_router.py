@@ -102,9 +102,7 @@ class TestLLMTaskRouter:
         agent = await router.select("write tests for the parser", sample_registry)
         assert agent.id == "engineer"
 
-    async def test_retries_once_with_constrained_prompt_on_unknown_id(
-        self, sample_registry
-    ):
+    async def test_retries_once_with_constrained_prompt_on_unknown_id(self, sample_registry):
         # First response invents a plausible-but-nonexistent id (the observed
         # real-world drift); the constrained retry must recover a valid pick.
         runtime = FakeRuntime(
@@ -193,9 +191,7 @@ class TestLLMTaskRouterCapabilities:
         router = LLMTaskRouter(runtime=runtime)
 
         profile = TaskProfile(needs_vision=True)
-        selected = await router.select(
-            "explain this screenshot", registry, task_profile=profile
-        )
+        selected = await router.select("explain this screenshot", registry, task_profile=profile)
         assert selected.id == "visionary"
 
     async def test_keyword_fallback_penalizes_missing_reasoning(self):

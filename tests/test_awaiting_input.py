@@ -12,7 +12,6 @@ import time
 
 import pytest
 
-from open_maestro import awaiting_input
 from open_maestro.awaiting_input import (
     DEFER,
     AwaitedQuestion,
@@ -224,9 +223,7 @@ class TestAskAwaitingQuestions:
         async def fake_read_line(prompt: str = "> ") -> str:
             return next(iterator, "")
 
-        return asyncio.run(
-            _ask_awaiting_questions(self._batch(), read_line=fake_read_line)
-        )
+        return asyncio.run(_ask_awaiting_questions(self._batch(), read_line=fake_read_line))
 
     def test_skip_returns_none(self):
         assert self._run(["s"]) is None

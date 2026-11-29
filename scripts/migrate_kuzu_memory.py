@@ -58,9 +58,7 @@ def slug(text: str, max_len: int = 48) -> str:
 
 
 def run(cmd: list[str], timeout: int = 180, cwd: Path | None = None) -> str:
-    proc = subprocess.run(
-        cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd
-    )
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd)
     if proc.returncode != 0:
         raise RuntimeError(
             f"{' '.join(cmd[:5])} failed: {proc.stderr.strip() or proc.stdout.strip()}"
@@ -76,8 +74,14 @@ def export_kuzu_db(db_path: Path, workdir: Path) -> dict:
     out_dir.mkdir()
     run(
         [
-            "kuzu-memory", "--db-path", str(copy_dir / "memories.db"),
-            "memory", "export", "--include-archived", "--output", str(out_dir),
+            "kuzu-memory",
+            "--db-path",
+            str(copy_dir / "memories.db"),
+            "memory",
+            "export",
+            "--include-archived",
+            "--output",
+            str(out_dir),
         ]
     )
     backups = sorted(out_dir.glob("*.json"))
@@ -108,7 +112,7 @@ def note_for_memory(mem: dict) -> tuple[str, str]:
         f"knowledge_type: {knowledge}",
         f"memory_type: {mtype}",
         f"importance: {round(float(mem.get('importance') or 0.5), 3)}",
-        f"source: kuzu-migration",
+        "source: kuzu-migration",
         f"source_type: {mem.get('source_type') or 'unknown'}",
     ]
     if mem.get("session_id"):
@@ -264,7 +268,9 @@ def main() -> int:
     print(f"\n{'project':<40} {'memories':>8} {'written':>8} {'skipped':>8}  error")
     for r in rows:
         name = str(r["project"])
-        print(f"{name[:40]:<40} {r['memories']:>8} {r['written']:>8} {r['skipped']:>8}  {r['error']}")
+        print(
+            f"{name[:40]:<40} {r['memories']:>8} {r['written']:>8} {r['skipped']:>8}  {r['error']}"
+        )
     ok = all(not r["error"] for r in rows)
     print("\nDRY RUN — nothing written." if args.dry_run else "")
     return 0 if ok else 1

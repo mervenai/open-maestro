@@ -76,8 +76,7 @@ def create_runtime(
 
     if runtime_type not in _RUNTIMES:
         raise ValueError(
-            f"Unknown runtime type: {runtime_type!r}. "
-            f"Available: {', '.join(_RUNTIMES)}"
+            f"Unknown runtime type: {runtime_type!r}. Available: {', '.join(_RUNTIMES)}"
         )
 
     cls = _load_class(_RUNTIMES[runtime_type])
@@ -205,9 +204,7 @@ def select_runtime_for_task(
     # relax reasoning by one level so the strongest available local tool model
     # can take the task instead of immediately escalating to a frontier model.
     if not candidates and prefer_local and profile.reasoning_depth == ReasoningLevel.DEEP:
-        logger.info(
-            "No local model satisfies deep reasoning + tools; relaxing to light reasoning"
-        )
+        logger.info("No local model satisfies deep reasoning + tools; relaxing to light reasoning")
         relaxed_profile = TaskProfile(
             needs_tools=profile.needs_tools,
             needs_vision=profile.needs_vision,
@@ -229,9 +226,7 @@ def select_runtime_for_task(
 
     if not candidates:
         if runtime_type:
-            raise RuntimeError(
-                f"No model found for runtime '{runtime_type}' and task profile."
-            )
+            raise RuntimeError(f"No model found for runtime '{runtime_type}' and task profile.")
         raise RuntimeError("No available runtime can satisfy the task profile.")
 
     # Only enforce a strict latency window when we have real measurements.
@@ -363,9 +358,7 @@ def _build_candidates(
                 continue
 
             if prefer_local and model_entry.provider not in local_providers:
-                logger.debug(
-                    "Skipping %s / %s: not a local model", name, model_entry.id
-                )
+                logger.debug("Skipping %s / %s: not a local model", name, model_entry.id)
                 continue
 
             if max_cost_level is not None and _COST_RANK.get(
@@ -402,9 +395,7 @@ def _build_candidates(
             if model_id is None:
                 continue
 
-            if exclude and (
-                model_entry.id in exclude or model_id in exclude
-            ):
+            if exclude and (model_entry.id in exclude or model_id in exclude):
                 logger.debug(
                     "Skipping %s / %s: excluded (e.g. quota exhausted)",
                     name,
@@ -413,15 +404,11 @@ def _build_candidates(
                 continue
 
             if not is_model_available(name, model_entry):
-                logger.debug(
-                    "Skipping %s / %s: model not available", name, model_entry.id
-                )
+                logger.debug("Skipping %s / %s: model not available", name, model_entry.id)
                 continue
 
             measured = latency_cache.tokens_per_second(model_entry.id) is not None
-            latency_score = model_latency_score(
-                model_entry.id, capability, cache=latency_cache
-            )
+            latency_score = model_latency_score(model_entry.id, capability, cache=latency_cache)
 
             candidates.append(
                 (

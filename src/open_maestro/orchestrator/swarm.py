@@ -38,7 +38,6 @@ from open_maestro.config.capabilities import (
     TaskProfile,
     TaskProfiler,
 )
-from open_maestro.security.policy import _MUTATING_TOOLS
 from open_maestro.orchestrator import critic as critic_mod
 from open_maestro.orchestrator.chain import (
     ChainExecutor,
@@ -46,11 +45,11 @@ from open_maestro.orchestrator.chain import (
     StepResult,
 )
 from open_maestro.runtime.base import AgentConfig, AgentResult
+from open_maestro.security.policy import _MUTATING_TOOLS
 
 if TYPE_CHECKING:
     from open_maestro.agents.definition import AgentDefinition
     from open_maestro.agents.registry import AgentRegistry
-    from open_maestro.events.bus import EventBus
     from open_maestro.runtime.base import AgentRuntime
 
 logger = logging.getLogger(__name__)
@@ -104,9 +103,7 @@ _DIR_TOKEN_RE = re.compile(r"[./]?[\w-]+(?:/[\w.-]+)*/?")
 # Directories that may hold generated artifacts; a not-yet-existing write
 # target is only allowed when its first path segment lands under one of
 # these (case-insensitive).
-_ARTIFACT_DIRS = frozenset(
-    {"docs", "requirements", "prd", "tests", "scripts", "specs"}
-)
+_ARTIFACT_DIRS = frozenset({"docs", "requirements", "prd", "tests", "scripts", "specs"})
 
 # Marker written by interactive._assemble_prompt between the transcript and
 # the actual user input.
@@ -161,7 +158,7 @@ def _current_task_text(prompt: str) -> str:
     idx = prompt.rfind(_CURRENT_TASK_MARKER)
     if idx == -1:
         return prompt
-    return prompt[idx + len(_CURRENT_TASK_MARKER):]
+    return prompt[idx + len(_CURRENT_TASK_MARKER) :]
 
 
 def _inside_nested_git_repo(path: Path, root: Path) -> bool:
@@ -206,6 +203,7 @@ def _resolve_dir(token: str) -> Path | None:
         if rel.is_dir():
             return rel
     return None
+
 
 _SWARM_PLANNER_SYSTEM_PROMPT = """You are a multi-agent swarm planner.
 
@@ -287,8 +285,10 @@ class SwarmPlanner:
     ) -> SwarmPlan | None:
         """Return a swarm plan for *prompt*, or None if the task isn't a swarm."""
         llm_plan = await self._llm_plan(prompt, profile=profile)
-        planned = llm_plan if llm_plan is not None else self._heuristic_plan(
-            prompt, first_agent=first_agent
+        planned = (
+            llm_plan
+            if llm_plan is not None
+            else self._heuristic_plan(prompt, first_agent=first_agent)
         )
         if planned is None:
             return None
@@ -336,14 +336,10 @@ class SwarmPlanner:
             # Other distinct file paths the *prompt itself* names (not planner-
             # invented fragments) are independent deliverables that justify a
             # swarm even when a combined output is also requested.
-            prompt_named = {
-                p for p in _FILE_PATH_RE.findall(task) if p != explicit
-            }
+            prompt_named = {p for p in _FILE_PATH_RE.findall(task) if p != explicit}
             if not prompt_named:
                 return True
-        distinct_targets = {
-            w.target_file for w in plan.workers if w.target_file
-        }
+        distinct_targets = {w.target_file for w in plan.workers if w.target_file}
         return len(distinct_targets) <= 1
 
     def _ensure_explicit_output(self, plan: SwarmPlan, prompt: str) -> None:
@@ -400,9 +396,7 @@ class SwarmPlanner:
             lines.append(f"- id: {agent.id}")
             lines.append(f"  name: {agent.name}")
             lines.append(f"  role: {agent.role}")
-            lines.append(
-                f"  description: {agent.description or agent.instructions[:200]}"
-            )
+            lines.append(f"  description: {agent.description or agent.instructions[:200]}")
             lines.append("")
         lines.append(f"Task: {prompt}")
         if profile is not None:
@@ -430,11 +424,15 @@ class SwarmPlanner:
             return None
 
         try:
-            data = json.loads(result.text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip())
-        except json.JSONDecodeError:
-            logger.warning(
-                "Swarm planner returned non-JSON response: %s", result.text[:500]
+            data = json.loads(
+                result.text.strip()
+                .removeprefix("```json")
+                .removeprefix("```")
+                .removesuffix("```")
+                .strip()
             )
+        except json.JSONDecodeError:
+            logger.warning("Swarm planner returned non-JSON response: %s", result.text[:500])
             return None
         if not isinstance(data, dict):
             return None
@@ -649,11 +647,14 @@ class SwarmExecutor(ChainExecutor):
         max_turns: int | None = None,
         mcp_servers: dict[str, Any] | None = None,
     ) -> AgentResult:
-        await self._emit("swarm.started", {
-            "workers": len(plan.workers),
-            "leader": plan.use_leader,
-            "consistency": plan.consistency_check,
-        })
+        await self._emit(
+            "swarm.started",
+            {
+                "workers": len(plan.workers),
+                "leader": plan.use_leader,
+                "consistency": plan.consistency_check,
+            },
+        )
         digest = await self._run_leader(plan, base_profile=base_profile)
 
         # Critic baseline before fan-out so the aggregate pass can attribute
@@ -686,17 +687,18 @@ class SwarmExecutor(ChainExecutor):
             )
             return unblocked
 
-        async def _run_one(
-            idx: int, worker: SwarmWorker, attempt: int = 1
-        ) -> StepResult:
+        async def _run_one(idx: int, worker: SwarmWorker, attempt: int = 1) -> StepResult:
             async with semaphore:
-                await self._emit("swarm.worker_started", {
-                    "worker": idx,
-                    "total": len(plan.workers),
-                    "agent_id": worker.agent_id,
-                    "purpose": worker.purpose,
-                    "attempt": attempt,
-                })
+                await self._emit(
+                    "swarm.worker_started",
+                    {
+                        "worker": idx,
+                        "total": len(plan.workers),
+                        "agent_id": worker.agent_id,
+                        "purpose": worker.purpose,
+                        "attempt": attempt,
+                    },
+                )
                 try:
                     agent = self.registry.get(worker.agent_id)
                     step = HandoffStep(
@@ -774,29 +776,25 @@ class SwarmExecutor(ChainExecutor):
                         },
                     )
 
-                await self._emit("swarm.worker_completed", {
-                    "worker": idx,
-                    "total": len(plan.workers),
-                    "agent_id": worker.agent_id,
-                    "is_error": result.is_error,
-                })
+                await self._emit(
+                    "swarm.worker_completed",
+                    {
+                        "worker": idx,
+                        "total": len(plan.workers),
+                        "agent_id": worker.agent_id,
+                        "is_error": result.is_error,
+                    },
+                )
                 return StepResult(
-                    step=HandoffStep(
-                        agent_id=worker.agent_id, purpose=worker.purpose
-                    ),
-                    agent=agent
-                    if agent is not None
-                    else self._fallback_agent(worker),
+                    step=HandoffStep(agent_id=worker.agent_id, purpose=worker.purpose),
+                    agent=agent if agent is not None else self._fallback_agent(worker),
                     runtime_name=runtime_name,
                     model=config.model,
                     result=result,
                 )
 
         step_results: list[StepResult] = await asyncio.gather(
-            *[
-                _run_one(idx, worker)
-                for idx, worker in enumerate(plan.workers, start=1)
-            ]
+            *[_run_one(idx, worker) for idx, worker in enumerate(plan.workers, start=1)]
         )
 
         # MSTRO-125: re-seat each failed worker's slice once, on a live
@@ -822,9 +820,7 @@ class SwarmExecutor(ChainExecutor):
         extras: list[str] = []
 
         if self.critic_gate and baseline is not None:
-            current = dict(
-                critic_mod.detect_source_changes(Path.cwd(), before_ref)
-            )
+            current = dict(critic_mod.detect_source_changes(Path.cwd(), before_ref))
             changes = [
                 (path, lines - baseline.get(path, 0))
                 for path, lines in current.items()
@@ -892,9 +888,7 @@ class SwarmExecutor(ChainExecutor):
         profile = (
             replace(base_profile, cost_preference=CostLevel.LOW)
             if base_profile is not None
-            else TaskProfiler.from_prompt(
-                plan.original_prompt, cost_preference=CostLevel.LOW
-            )
+            else TaskProfiler.from_prompt(plan.original_prompt, cost_preference=CostLevel.LOW)
         )
         prompt = (
             "Condense the task/evidence below into a brief digest for a team of "
@@ -915,9 +909,7 @@ class SwarmExecutor(ChainExecutor):
         return result.text
 
     def _agent_by_role(self, role: str) -> AgentDefinition | None:
-        candidates = [
-            a for a in self.registry.list() if a.role.lower() == role.lower()
-        ]
+        candidates = [a for a in self.registry.list() if a.role.lower() == role.lower()]
         return candidates[0] if candidates else None
 
     async def _aggregate_critic(
@@ -937,13 +929,9 @@ class SwarmExecutor(ChainExecutor):
         try:
             critic = self.registry.get("code-critic")
         except KeyError:
-            logger.warning(
-                "Swarm critic gate: 'code-critic' agent not in registry; skipping"
-            )
+            logger.warning("Swarm critic gate: 'code-critic' agent not in registry; skipping")
             return ""
-        change_lines = "\n".join(
-            f"- {path} ({lines} lines)" for path, lines in changes
-        )
+        change_lines = "\n".join(f"- {path} ({lines} lines)" for path, lines in changes)
         prompt = (
             "Review the combined changes produced by a swarm of agents working "
             "in parallel. Judge the code in the repository against the original "
@@ -995,9 +983,7 @@ class SwarmExecutor(ChainExecutor):
         mcp_servers: dict[str, Any] | None,
     ) -> str:
         """Verify cross-references among worker artifacts. WARN-only."""
-        agent = self._agent_by_role("documentation") or self._agent_by_role(
-            "research"
-        )
+        agent = self._agent_by_role("documentation") or self._agent_by_role("research")
         if agent is None:
             agents = self.registry.list()
             agent = agents[0] if agents else None
@@ -1035,10 +1021,7 @@ class SwarmExecutor(ChainExecutor):
             return ""
         if result.is_error or not result.text.strip():
             return ""
-        return (
-            "\n\n---\nSwarm consistency check "
-            f"({agent.id}):\n{result.text.strip()}"
-        )
+        return f"\n\n---\nSwarm consistency check ({agent.id}):\n{result.text.strip()}"
 
     @staticmethod
     def _build_worker_prompt(
@@ -1140,7 +1123,7 @@ class SwarmExecutor(ChainExecutor):
                 + ". A planned deliverable did not land — the run is NOT "
                 "complete. Re-run the owning worker(s) with write access, or "
                 "invoke a single agent: `maestro --no-chain --no-swarm "
-                "--agent <id> \"...one file; do not split it...\"`."
+                '--agent <id> "...one file; do not split it..."`.'
             )
             lines.append("")
         if degraded:
@@ -1160,9 +1143,7 @@ class SwarmExecutor(ChainExecutor):
             lines.append("")
         for sr in step_results:
             lines.append(f"## {sr.agent.name} ({sr.agent.role})")
-            lines.append(
-                f"Runtime: {sr.runtime_name} | Model: {sr.model or 'unspecified'}"
-            )
+            lines.append(f"Runtime: {sr.runtime_name} | Model: {sr.model or 'unspecified'}")
             lines.append("")
             lines.append(sr.result.text)
             lines.append("")
@@ -1230,9 +1211,7 @@ class SwarmExecutor(ChainExecutor):
         for sr in step_results:
             if sr.result.is_error and sr.result.metadata.get("quota_exhausted"):
                 metadata["quota_exhausted"] = sr.result.metadata["quota_exhausted"]
-                metadata["quota_exhausted_model"] = sr.result.metadata.get(
-                    "quota_exhausted_model"
-                )
+                metadata["quota_exhausted_model"] = sr.result.metadata.get("quota_exhausted_model")
                 break
 
         return AgentResult(

@@ -49,9 +49,7 @@ class TestContextMonitor:
 
     def test_input_and_output_tokens_added(self):
         monitor = ContextMonitor(ContextBudget(max_context_tokens=1000))
-        result = AgentResult(
-            text="ok", input_tokens=100, output_tokens=50
-        )
+        result = AgentResult(text="ok", input_tokens=100, output_tokens=50)
         monitor.update(result)
         assert monitor.snapshot.input_tokens == 100
         assert monitor.snapshot.output_tokens == 50
@@ -98,9 +96,7 @@ class TestResumeLog:
 
 class TestCriticalThresholdKeepsAnswer:
     @pytest.mark.asyncio
-    async def test_critical_appends_warning_and_writes_log(
-        self, tmp_path, monkeypatch
-    ):
+    async def test_critical_appends_warning_and_writes_log(self, tmp_path, monkeypatch):
         """A critical threshold must not replace the user's answer with the
         resume-log template; the log goes to .open-maestro/resume-log.md."""
         monkeypatch.chdir(tmp_path)
@@ -122,11 +118,7 @@ class TestCriticalThresholdKeepsAnswer:
                 return await self.run(prompt, config)
 
         registry = AgentRegistry(
-            {
-                "researcher": AgentDefinition(
-                    id="researcher", name="Researcher", role="research"
-                )
-            }
+            {"researcher": AgentDefinition(id="researcher", name="Researcher", role="research")}
         )
         pm = ProjectManager(
             runtime=_LongRuntime(),
@@ -134,9 +126,7 @@ class TestCriticalThresholdKeepsAnswer:
             session_store=SessionStore(base_dirs=[tmp_path / "sessions"]),
             context_budget=ContextBudget(max_context_tokens=1000),
         )
-        result = await pm.handle(
-            "where did we leave off", agent_id="researcher"
-        )
+        result = await pm.handle("where did we leave off", agent_id="researcher")
         assert result.is_error is False
         # The answer survives...
         assert "the actual answer" in result.text
@@ -171,11 +161,7 @@ class TestProjectManagerContextSeeding:
         )
 
         registry = AgentRegistry(
-            {
-                "engineer": AgentDefinition(
-                    id="engineer", name="Engineer", role="engineer"
-                )
-            }
+            {"engineer": AgentDefinition(id="engineer", name="Engineer", role="engineer")}
         )
         pm = ProjectManager(
             runtime=FakeRuntime(),

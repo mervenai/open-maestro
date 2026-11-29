@@ -39,8 +39,16 @@ def kuzu_recall(root: Path, query: str, limit: int = 5) -> list[str]:
         copy = Path(td) / "db"
         shutil.copytree(root / ".kuzu-memory", copy, ignore=shutil.ignore_patterns("*.wal"))
         out = run(
-            ["kuzu-memory", "--db-path", str(copy / "memories.db"),
-             "memory", "recall", "--max-memories", str(limit), query]
+            [
+                "kuzu-memory",
+                "--db-path",
+                str(copy / "memories.db"),
+                "memory",
+                "recall",
+                "--max-memories",
+                str(limit),
+                query,
+            ]
         )
     lines = [line.strip().lstrip("- ") for line in out.splitlines() if line.strip()]
     return [line for line in lines if not line.startswith("No memories")][:limit]
@@ -49,15 +57,18 @@ def kuzu_recall(root: Path, query: str, limit: int = 5) -> list[str]:
 def bm_recall(root: Path, query: str, limit: int = 5) -> list[str]:
     projects = json.loads(run(["bm", "project", "list", "--local", "--json"]))
     name = next(
-        (p["name"] for p in projects.get("projects", [])
-         if p.get("local_path") and Path(p["local_path"]).expanduser().resolve() == root.resolve()),
+        (
+            p["name"]
+            for p in projects.get("projects", [])
+            if p.get("local_path")
+            and Path(p["local_path"]).expanduser().resolve() == root.resolve()
+        ),
         None,
     )
     if name is None:
         return ["<project not registered>"]
     out = run(
-        ["bm", "tool", "search", query, "--project", name,
-         "--page-size", str(limit), "--json"]
+        ["bm", "tool", "search", query, "--project", name, "--page-size", str(limit), "--json"]
     )
     data = json.loads(out)
     return [

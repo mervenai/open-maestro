@@ -38,8 +38,7 @@ def _client(tmp_path, monkeypatch, responses=None, projects=None):
             return json.dumps(
                 {
                     "projects": [
-                        {"name": name, "local_path": path}
-                        for name, path in registry.items()
+                        {"name": name, "local_path": path} for name, path in registry.items()
                     ]
                 }
             )
@@ -80,9 +79,7 @@ class TestRecall:
             ],
             "total": 2,
         }
-        client, calls = _client(
-            tmp_path, monkeypatch, {"tool search": json.dumps(payload)}
-        )
+        client, calls = _client(tmp_path, monkeypatch, {"tool search": json.dumps(payload)})
         out = await client.recall("outcome ownership", limit=3)
         assert out == ["chunk A", "# B\nfull body"]
         search_call = next(c for c in calls if c[:3] == ["bm", "tool", "search"])
@@ -90,9 +87,7 @@ class TestRecall:
         assert search_call[search_call.index("--page-size") + 1] == "3"
         assert search_call[search_call.index("--project") + 1] == "probe"
 
-    async def test_recall_unregistered_project_returns_empty(
-        self, tmp_path, monkeypatch
-    ):
+    async def test_recall_unregistered_project_returns_empty(self, tmp_path, monkeypatch):
         client, _ = _client(tmp_path, monkeypatch, projects=["other"])
         assert await client.recall("anything") == []
 
@@ -173,10 +168,7 @@ class TestStore:
 
     def test_title_from_first_meaningful_line(self, tmp_path):
         client = BasicMemoryClient.__new__(BasicMemoryClient)
-        assert (
-            client._title_for("# Heading line\nbody")
-            == "heading-line"
-        )
+        assert client._title_for("# Heading line\nbody") == "heading-line"
         assert client._title_for("\n\n  spaced   \nmore") == "spaced"
 
 
@@ -234,9 +226,7 @@ class TestCreateMemoryClient:
 
     def test_autodetect_prefers_bm(self, monkeypatch):
         monkeypatch.delenv("MAESTRO_MEMORY_BACKEND", raising=False)
-        monkeypatch.setattr(
-            "shutil.which", lambda name: "/usr/bin/bm" if name == "bm" else None
-        )
+        monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/bm" if name == "bm" else None)
         assert isinstance(create_memory_client("/tmp/x"), BasicMemoryClient)
 
     def test_autodetect_falls_back_to_kuzu(self, monkeypatch):

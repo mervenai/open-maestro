@@ -144,9 +144,7 @@ class AgentLoader:
         )
         for source in skill_sources or []:
             if source.content_path.exists():
-                tier = SkillRegistry.from_directory(
-                    source.content_path, exclude=source.exclude
-                )
+                tier = SkillRegistry.from_directory(source.content_path, exclude=source.exclude)
                 merged = dict(skill_registry._skills)
                 merged.update(tier._skills)
                 skill_registry = SkillRegistry(merged)
@@ -165,28 +163,20 @@ def _resolve_inheritance(registry: AgentRegistry) -> AgentRegistry:
     Agents whose id starts with ``base-`` are treated as abstract templates and
     are not included in the final registry unless nothing extends them.
     """
-    all_agents: dict[str, AgentDefinition] = {
-        agent.id: agent for agent in registry.list()
-    }
-    base_ids: set[str] = {
-        agent_id for agent_id in all_agents if agent_id.startswith("base-")
-    }
+    all_agents: dict[str, AgentDefinition] = {agent.id: agent for agent in registry.list()}
+    base_ids: set[str] = {agent_id for agent_id in all_agents if agent_id.startswith("base-")}
     resolved: dict[str, AgentDefinition] = {}
 
     def resolve(agent_id: str, visited: set[str]) -> AgentDefinition:
         if agent_id in resolved:
             return resolved[agent_id]
         if agent_id in visited:
-            raise ValueError(
-                f"Cyclic agent inheritance detected at '{agent_id}'"
-            )
+            raise ValueError(f"Cyclic agent inheritance detected at '{agent_id}'")
         visited.add(agent_id)
 
         agent = all_agents.get(agent_id)
         if agent is None:
-            raise ValueError(
-                f"Agent '{agent_id}' extends unknown agent '{agent.extends}'"
-            )
+            raise ValueError(f"Agent '{agent_id}' extends unknown agent '{agent.extends}'")
 
         if agent.extends:
             base = resolve(agent.extends, visited)
@@ -204,9 +194,7 @@ def _resolve_inheritance(registry: AgentRegistry) -> AgentRegistry:
     )
 
 
-def _resolve_skills(
-    registry: AgentRegistry, skill_registry: SkillRegistry
-) -> AgentRegistry:
+def _resolve_skills(registry: AgentRegistry, skill_registry: SkillRegistry) -> AgentRegistry:
     """Append referenced skill content to each agent's instructions.
 
     Skills are loaded from the same tiered directories as agents and are

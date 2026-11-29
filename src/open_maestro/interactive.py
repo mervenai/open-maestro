@@ -29,11 +29,15 @@ from open_maestro.agents.registry import AgentRegistry
 from open_maestro.awaiting_input import (
     DEFER,
     AwaitingInputBatch,
-    clear as clear_awaiting_input,
     format_answers_message,
-    load as load_awaiting_input,
     normalize_answer,
     parse_bulk_answers,
+)
+from open_maestro.awaiting_input import (
+    clear as clear_awaiting_input,
+)
+from open_maestro.awaiting_input import (
+    load as load_awaiting_input,
 )
 from open_maestro.config.capabilities import (
     CodingStrength,
@@ -158,9 +162,7 @@ class InteractiveState:
     suggested_prompts: list[tuple[str, str, str]] = field(default_factory=list)
     # Prompts queued by /select for execution in subsequent turns.
     # Each tuple is (prompt_id, rendered_text, edited, title, read_only).
-    pending_prompts: list[tuple[str, str, bool, str, bool]] = field(
-        default_factory=list
-    )
+    pending_prompts: list[tuple[str, str, bool, str, bool]] = field(default_factory=list)
     # read_only flags by prompt_id for the most recently suggested prompts,
     # so queued playbook turns can forbid mutating code repos (MSTRO-109).
     suggested_prompt_read_only: dict[str, bool] = field(default_factory=dict)
@@ -205,7 +207,7 @@ def _banner(
         "  /fast             toggle fast/cheap preference\n"
         "  /local            prefer local models; ask before escalating to frontier\n"
         "  /chain            toggle multi-agent chain mode (default: on)\n"
-    "  /swarm            toggle parallel swarm mode inside chain mode (default: on)\n"
+        "  /swarm            toggle parallel swarm mode inside chain mode (default: on)\n"
         "  /reset            clear conversation history\n"
         "  /help             show this message\n"
         "  /exit, /quit      leave interactive mode\n"
@@ -227,9 +229,7 @@ def _build_task_profile(
         latency_preference = (
             LatencyHint(args.latency_preference) if args.latency_preference else None
         )
-        cost_preference = (
-            CostLevel(args.cost_preference) if args.cost_preference else None
-        )
+        cost_preference = CostLevel(args.cost_preference) if args.cost_preference else None
 
     return TaskProfiler.from_prompt(
         prompt,
@@ -323,9 +323,7 @@ def _turn_includes_history(state: InteractiveState, turn_runtime: str) -> bool:
     return False
 
 
-def _restore_latest_session(
-    state: InteractiveState, store: SessionStore
-) -> SessionRecord | None:
+def _restore_latest_session(state: InteractiveState, store: SessionStore) -> SessionRecord | None:
     """Restore the most recent project session into *state* (MSTRO-111).
 
     The backend session id otherwise lives only in memory, so restarting
@@ -378,9 +376,7 @@ def _handoff_excerpt(prior_output: str) -> str:
     When the output has a Recommendations/Next steps section, hand off from
     there to the end; otherwise hand off the tail.
     """
-    match = re.search(
-        r"(?im)^#{1,4}\s.*(recommendations|next steps).*$", prior_output
-    )
+    match = re.search(r"(?im)^#{1,4}\s.*(recommendations|next steps).*$", prior_output)
     if match:
         section = prior_output[match.start() :]
         if len(section) <= _HANDOFF_EXCERPT_CAP:
@@ -444,7 +440,7 @@ def _strip_plan_prefix(user_input: str, state: InteractiveState) -> str | None:
             continue
         if len(text) > len(prefix) and not text[len(prefix)].isspace():
             continue  # e.g. "/planx" — not this command
-        remainder = text[len(prefix):].strip()
+        remainder = text[len(prefix) :].strip()
         if not remainder:
             return None  # bare "/plan": let _handle_command acknowledge it
         setattr(state, attr, True)
@@ -504,9 +500,8 @@ async def _handle_command(
 
     if cmd == "local":
         state.prefer_local = not state.prefer_local
-        return (
-            f"Local preference: {'on' if state.prefer_local else 'off'}."
-            + (" Maestro will ask before escalating to a frontier model." if state.prefer_local else "")
+        return f"Local preference: {'on' if state.prefer_local else 'off'}." + (
+            " Maestro will ask before escalating to a frontier model." if state.prefer_local else ""
         )
 
     if cmd == "chain":
@@ -538,10 +533,7 @@ async def _handle_command(
         state.model = args[0]
         rt = runtime_for_model(state.model)
         if rt:
-            return (
-                f"Model override set to '{state.model}' "
-                f"(runtime {rt}) for this session."
-            )
+            return f"Model override set to '{state.model}' (runtime {rt}) for this session."
         return f"Model override set to '{state.model}' for this session."
 
     if cmd == "remember":
@@ -564,10 +556,10 @@ async def _handle_command(
     if cmd == "memory":
         if memory is None:
             return "Memory is not available (no memory backend installed)."
-        query = " ".join(args) if args else " ".join(
-            turn["content"]
-            for turn in state.history[-6:]
-            if turn["role"] == "user"
+        query = (
+            " ".join(args)
+            if args
+            else " ".join(turn["content"] for turn in state.history[-6:] if turn["role"] == "user")
         )
         try:
             memories = await memory.recall(query)
@@ -593,12 +585,8 @@ async def _handle_command(
         )
         state.current_epic_id = epic_id
         state.current_milestone_id = milestone_id
-        state.suggested_prompts = [
-            (t.id, t.title, rendered) for t, rendered in prompts
-        ]
-        state.suggested_prompt_read_only = {
-            t.id: t.read_only for t, _ in prompts
-        }
+        state.suggested_prompts = [(t.id, t.title, rendered) for t, rendered in prompts]
+        state.suggested_prompt_read_only = {t.id: t.read_only for t, _ in prompts}
         # Show milestone context without the prompt list; the TUI will present
         # the prompts and let the user pick, edit, or skip them in one step.
         info = handle_next_command(Path.cwd(), include_prompts=False)
@@ -674,17 +662,14 @@ async def _handle_command(
         except TUICancelled:
             return "Cancelled."
 
-        prompts = get_prompts_for_milestone(
-            Path.cwd(), milestone.id, plan=plan, epic_id=epic_id
-        )
+        prompts = get_prompts_for_milestone(Path.cwd(), milestone.id, plan=plan, epic_id=epic_id)
         if not prompts:
             return f"No prompts available for '{milestone.name}' in {epic_id}."
 
         state.current_epic_id = epic_id
         state.current_milestone_id = milestone.id
         state.suggested_prompts = [
-            (template.id, template.title, rendered)
-            for template, rendered in prompts
+            (template.id, template.title, rendered) for template, rendered in prompts
         ]
         state.suggested_prompt_read_only = {
             template.id: template.read_only for template, _ in prompts
@@ -752,12 +737,8 @@ async def _handle_command(
             prompts = get_prompts_for_milestone(
                 Path.cwd(), milestone_id, plan=plan, epic_id=epic_id
             )
-            state.suggested_prompts = [
-                (t.id, t.title, rendered) for t, rendered in prompts
-            ]
-            state.suggested_prompt_read_only = {
-                t.id: t.read_only for t, _ in prompts
-            }
+            state.suggested_prompts = [(t.id, t.title, rendered) for t, rendered in prompts]
+            state.suggested_prompt_read_only = {t.id: t.read_only for t, _ in prompts}
         return result
 
     if cmd == "select":
@@ -875,9 +856,7 @@ _PROJECT_MANAGEMENT_PHRASES = {
     "sprints",
 }
 
-_PATH_RE = re.compile(
-    r"(?:\s|^)((?:~|\.\.?)?/[a-zA-Z0-9_./-]+)(?:\s|$)"
-)
+_PATH_RE = re.compile(r"(?:\s|^)((?:~|\.\.?)?/[a-zA-Z0-9_./-]+)(?:\s|$)")
 
 # Remote repository URLs (http, https, git, ssh).
 _URL_RE = re.compile(
@@ -1003,9 +982,24 @@ _CODE_DEPENDENT_KEYWORDS = {
 }
 
 _SOURCE_PROBE_SKIP_DIRS = {
-    ".git", ".hg", ".svn", "node_modules", ".venv", "venv", "env",
-    "__pycache__", ".idea", ".vscode", "dist", "build", ".next",
-    "target", "bin", "obj", ".cache", "vendor",
+    ".git",
+    ".hg",
+    ".svn",
+    "node_modules",
+    ".venv",
+    "venv",
+    "env",
+    "__pycache__",
+    ".idea",
+    ".vscode",
+    "dist",
+    "build",
+    ".next",
+    "target",
+    "bin",
+    "obj",
+    ".cache",
+    "vendor",
 }
 
 
@@ -1127,9 +1121,7 @@ def _looks_like_follow_up(
 
     # Contains follow-up phrasing and does NOT also request new repo exploration.
     has_follow_up_phrase = any(phrase in lowered for phrase in _FOLLOW_UP_PHRASES)
-    requests_new_repo_work = any(
-        action in lowered for action in _REPO_ANALYSIS_ACTIONS
-    )
+    requests_new_repo_work = any(action in lowered for action in _REPO_ANALYSIS_ACTIONS)
     if has_follow_up_phrase and not requests_new_repo_work:
         return True
 
@@ -1225,9 +1217,7 @@ async def _maybe_clarify_repo_path(
     ]
     for candidate in candidates:
         if candidate != cwd:
-            choices.append(
-                questionary.Choice(title=str(candidate), value=str(candidate))
-            )
+            choices.append(questionary.Choice(title=str(candidate), value=str(candidate)))
     if remote_urls:
         choices.append(
             questionary.Choice(
@@ -1235,14 +1225,8 @@ async def _maybe_clarify_repo_path(
                 value=f"__clone__:{remote_urls[0]}",
             )
         )
-    choices.append(
-        questionary.Choice(title="Clone remote repo...", value="__clone_prompt__")
-    )
-    choices.append(
-        questionary.Choice(
-            title="Select repos from a GitHub org...", value="__org__"
-        )
-    )
+    choices.append(questionary.Choice(title="Clone remote repo...", value="__clone_prompt__"))
+    choices.append(questionary.Choice(title="Select repos from a GitHub org...", value="__org__"))
     choices.append(questionary.Choice(title="Other local path...", value="__other__"))
 
     question = questionary.select(
@@ -1528,8 +1512,7 @@ async def _clone_org_repos(
         for r in repos
     ]
     question = questionary.checkbox(
-        "Select repos to clone (Space to check, <a> for all, "
-        "Enter to confirm, Esc to cancel):",
+        "Select repos to clone (Space to check, <a> for all, Enter to confirm, Esc to cancel):",
         choices=choices,
     )
     _add_escape_binding(question)
@@ -1636,9 +1619,7 @@ def _load_prompt_inputs() -> dict[str, dict[str, str]]:
 def _save_prompt_inputs(store: dict[str, dict[str, str]]) -> None:
     store_path = _prompt_inputs_file()
     store_path.parent.mkdir(parents=True, exist_ok=True)
-    store_path.write_text(
-        yaml.safe_dump(store, sort_keys=True), encoding="utf-8"
-    )
+    store_path.write_text(yaml.safe_dump(store, sort_keys=True), encoding="utf-8")
 
 
 async def _ask_playbook_inputs(prompt_id: str, prompt_text: str) -> str:
@@ -1679,9 +1660,7 @@ async def _ask_playbook_inputs(prompt_id: str, prompt_text: str) -> str:
         try:
             if sys.stdin.isatty():
                 loop = asyncio.get_event_loop()
-                answer = await loop.run_in_executor(
-                    None, _read_input_simple, question
-                )
+                answer = await loop.run_in_executor(None, _read_input_simple, question)
             else:
                 answer = await _read_line(question)
         except (EOFError, KeyboardInterrupt):
@@ -1698,9 +1677,7 @@ async def _ask_playbook_inputs(prompt_id: str, prompt_text: str) -> str:
     if new_stored != stored or (new_stored and prompt_id not in store):
         store[prompt_id] = new_stored
         _save_prompt_inputs(store)
-    captured = ", ".join(
-        f"{k}={v}" if v else f"{k}=(blank)" for k, v in answers.items()
-    )
+    captured = ", ".join(f"{k}={v}" if v else f"{k}=(blank)" for k, v in answers.items())
     print(f"[Inputs captured] {captured}")
     return apply_input_answers(prompt_text, template.inputs, answers)
 
@@ -1720,8 +1697,10 @@ async def _ask_awaiting_questions(
         read_line = _read_line
 
     def _recap() -> None:
-        print(f"\n[maestro] AGENT AWAITING INPUT — {len(batch.questions)} question(s)"
-              + (f" from {batch.source}:" if batch.source else ":"))
+        print(
+            f"\n[maestro] AGENT AWAITING INPUT — {len(batch.questions)} question(s)"
+            + (f" from {batch.source}:" if batch.source else ":")
+        )
         for idx, question in enumerate(batch.questions, 1):
             detail = f" ({question.id}, {question.audience})"
             print(f"  {idx}{detail} {question.question}")
@@ -1739,7 +1718,11 @@ async def _ask_awaiting_questions(
     while True:
         _recap()
         try:
-            mode = (await read_line("[o]ne-by-one / [b]ulk paste / [d]ecline all / [s]kip now: ")).strip().lower()
+            mode = (
+                (await read_line("[o]ne-by-one / [b]ulk paste / [d]ecline all / [s]kip now: "))
+                .strip()
+                .lower()
+            )
         except (EOFError, KeyboardInterrupt):
             print()
             return None
@@ -1749,7 +1732,9 @@ async def _ask_awaiting_questions(
             answers = {question.id: DEFER for question in batch.questions}
             _summary(answers)
             try:
-                confirm = (await read_line("Send 'declined to rule' for all? [Y/n]: ")).strip().lower()
+                confirm = (
+                    (await read_line("Send 'declined to rule' for all? [Y/n]: ")).strip().lower()
+                )
             except (EOFError, KeyboardInterrupt):
                 print()
                 return None
@@ -1853,7 +1838,7 @@ def _format_choice_title(
     return f"{display_title}\n{indented}"
 
 
-class TUICancelled(Exception):
+class TUICancelled(Exception):  # noqa: N818 - public name, referenced widely
     """Raised when the user cancels a questionary TUI with Escape."""
 
 
@@ -2057,10 +2042,7 @@ async def _select_previous_milestone_tui(
     choices = []
     for epic_id, milestone in candidates:
         status_label = milestone.status.value.replace("_", " ")
-        title = (
-            f"{milestone.name} ({epic_id}) — {status_label} "
-            f"({milestone.completion()}%)"
-        )
+        title = f"{milestone.name} ({epic_id}) — {status_label} ({milestone.completion()}%)"
         choices.append(questionary.Choice(title=title, value=(epic_id, milestone)))
 
     question = questionary.select(
@@ -2078,9 +2060,7 @@ async def _confirm_escalation(runtime: str, model: str) -> bool:
     """Ask the user for permission to escalate from a local to a frontier model."""
     import questionary
 
-    question = questionary.confirm(
-        f"No capable local model found. Escalate to {runtime}/{model}?"
-    )
+    question = questionary.confirm(f"No capable local model found. Escalate to {runtime}/{model}?")
     _add_escape_binding(question)
     result = await question.application.run_async()
     return bool(result)
@@ -2135,9 +2115,7 @@ def _echo_user_prompt(text: str) -> None:
     if sys.stdout.isatty() and "NO_COLOR" not in os.environ:
         from prompt_toolkit import HTML, print_formatted_text
 
-        print_formatted_text(
-            HTML(f"<{color}><b>&gt; {html.escape(text)}</b></{color}>")
-        )
+        print_formatted_text(HTML(f"<{color}><b>&gt; {html.escape(text)}</b></{color}>"))
         return
     print(f"> {text}")
 
@@ -2206,9 +2184,7 @@ def _read_input_tui(prompt: str = "> ") -> str:
             buf.cursor_down()
 
     color = os.environ.get("MAESTRO_PROMPT_COLOR", "ansiyellow")
-    label = (
-        HTML(f"<b><{color}>&gt;</{color}></b> ") if prompt == "> " else prompt
-    )
+    label = HTML(f"<b><{color}>&gt;</{color}></b> ") if prompt == "> " else prompt
     from prompt_toolkit.styles import Style
 
     session = PromptSession(
@@ -2257,23 +2233,17 @@ def _format_milestone_status(plan: Any) -> str:
         f"Overall: {plan.summary.overall_completion}% complete",
     ]
     if plan.summary.current_milestone_ids:
-        lines.append(
-            "Current: " + ", ".join(plan.summary.current_milestone_ids)
-        )
+        lines.append("Current: " + ", ".join(plan.summary.current_milestone_ids))
     if plan.summary.next_milestone_ids:
         lines.append("Next: " + ", ".join(plan.summary.next_milestone_ids))
     if plan.summary.active_blockers:
-        lines.append(
-            f"Blockers: {len(plan.summary.active_blockers)} active"
-        )
+        lines.append(f"Blockers: {len(plan.summary.active_blockers)} active")
     lines.append("")
     for epic in sorted(plan.epics, key=lambda x: x.order):
         lines.append(f"Epic: {epic.name} ({epic.completion()}%)")
         for m in sorted(epic.milestones, key=lambda x: x.order):
             marker = "✓" if m.status == MilestoneStatus.COMPLETED else "○"
-            lines.append(
-                f"  {marker} {m.name}: {m.status.value} ({m.completion()}%)"
-            )
+            lines.append(f"  {marker} {m.name}: {m.status.value} ({m.completion()}%)")
         lines.append("")
     return "\n".join(lines)
 
@@ -2445,9 +2415,7 @@ async def run_interactive(args: Any) -> int:
     if memory is not None:
         try:
             if not await memory.ensure_initialized():
-                logger.warning(
-                    "Project memory could not be initialized for %s", Path.cwd()
-                )
+                logger.warning("Project memory could not be initialized for %s", Path.cwd())
         except Exception as exc:
             logger.warning("memory backend unavailable: %s", exc)
             memory = None
@@ -2489,9 +2457,7 @@ async def run_interactive(args: Any) -> int:
     # dir is deliberately excluded — it aggregates sessions from every
     # project and resuming one of those here would pull in the wrong context.
     restore_dirs = (
-        [args.session_dir]
-        if args.session_dir
-        else [Path.cwd() / ".open-maestro" / "sessions"]
+        [args.session_dir] if args.session_dir else [Path.cwd() / ".open-maestro" / "sessions"]
     )
     restored = _restore_latest_session(state, SessionStore(base_dirs=restore_dirs))
 
@@ -2661,7 +2627,9 @@ async def run_interactive(args: Any) -> int:
                         frontier_runtime, frontier_model = select_runtime_for_task(
                             profile,
                             latency_tolerance=args.latency_tolerance,
-                            max_cost_level=CostLevel(args.max_cost_level) if args.max_cost_level else None,
+                            max_cost_level=CostLevel(args.max_cost_level)
+                            if args.max_cost_level
+                            else None,
                             prefer_local=False,
                             exclude=quota_mod.exhausted(),
                         )
@@ -2722,12 +2690,7 @@ async def run_interactive(args: Any) -> int:
         # instead of executing the stated recommendations.
         handoff_input = user_input
         if (
-            not (
-                state.dry_run_next
-                or state.show_plan_next
-                or args.dry_run
-                or args.show_plan
-            )
+            not (state.dry_run_next or state.show_plan_next or args.dry_run or args.show_plan)
             and state.prior_turn_output
             and _is_execution_follow_up(user_input)
         ):
@@ -2736,9 +2699,7 @@ async def run_interactive(args: Any) -> int:
                 f"{_handoff_excerpt(state.prior_turn_output)}"
             )
 
-        prompt = _assemble_prompt(
-            handoff_input, state.history if include_history else []
-        )
+        prompt = _assemble_prompt(handoff_input, state.history if include_history else [])
         logger.debug(
             "Assembled prompt: %s bytes, history turns=%d, resume=%s",
             len(prompt.encode()),
@@ -2759,21 +2720,14 @@ async def run_interactive(args: Any) -> int:
         if hasattr(runtime, "_event_bus"):
             runtime._event_bus = event_bus
 
-        if not runtime.is_available() and not (
-            state.dry_run_next or state.show_plan_next
-        ):
+        if not runtime.is_available() and not (state.dry_run_next or state.show_plan_next):
             print(
                 f"Runtime '{runtime.runtime_name}' is not available",
                 file=sys.stderr,
             )
             continue
 
-        dry_run = (
-            state.dry_run_next
-            or state.show_plan_next
-            or args.dry_run
-            or args.show_plan
-        )
+        dry_run = state.dry_run_next or state.show_plan_next or args.dry_run or args.show_plan
 
         router = (
             None
@@ -2932,9 +2886,7 @@ async def run_interactive(args: Any) -> int:
                 answers = await _ask_awaiting_questions(batch)
                 if answers is not None:
                     clear_awaiting_input(Path.cwd())
-                    state.pending_user_message = format_answers_message(
-                        batch, answers
-                    )
+                    state.pending_user_message = format_answers_message(batch, answers)
 
         state.history.append({"role": "user", "content": user_input})
         state.history.append({"role": "assistant", "content": result.text})
@@ -2954,9 +2906,7 @@ def _resolve_agent_tiers(explicit: Path | None) -> tuple[Path | None, Path | Non
     bundled_dir = (Path(__file__).resolve().parent / "_bundled_agents").resolve()
     if not bundled_dir.exists():
         # Development layout: project-root/agents/
-        bundled_dir = (
-            Path(__file__).resolve().parent.parent.parent / "agents"
-        ).resolve()
+        bundled_dir = (Path(__file__).resolve().parent.parent.parent / "agents").resolve()
 
     if explicit is None and not project_dir.exists():
         project_dir = None

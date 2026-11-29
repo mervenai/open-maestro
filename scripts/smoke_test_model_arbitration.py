@@ -50,9 +50,7 @@ def test_cheapest_capable_model() -> None:
 def test_max_cost_level() -> None:
     _clear_env()
     os.environ["OPENAI_API_KEY"] = "sk-test"
-    runtime, model = factory.select_runtime_for_task(
-        TaskProfile(), max_cost_level=CostLevel.LOW
-    )
+    runtime, model = factory.select_runtime_for_task(TaskProfile(), max_cost_level=CostLevel.LOW)
     print(f"Max cost level LOW: {runtime} / {model}")
     assert model == "gpt-4o-mini"
 
@@ -62,9 +60,7 @@ def test_latency_tolerance() -> None:
     os.environ["OPENAI_API_KEY"] = "sk-test"
     # With tolerance 1.0 only the fastest models survive. The exact winner
     # depends on declared latency hints, but it should still be openai-sdk.
-    runtime, model = factory.select_runtime_for_task(
-        TaskProfile(), latency_tolerance=1.0
-    )
+    runtime, model = factory.select_runtime_for_task(TaskProfile(), latency_tolerance=1.0)
     print(f"Latency tolerance 1.0: {runtime} / {model}")
     assert runtime == "openai-sdk"
 
@@ -76,9 +72,7 @@ def test_prefer_local_with_mocked_ollama() -> None:
     with mock.patch.object(
         availability, "_ollama_models", return_value={"llama3.3", "qwen2.5-coder", "llama3.1:8b"}
     ):
-        runtime, model = factory.select_runtime_for_task(
-            TaskProfile(), prefer_local=True
-        )
+        runtime, model = factory.select_runtime_for_task(TaskProfile(), prefer_local=True)
         print(f"Prefer local (Ollama mocked): {runtime} / {model}")
         assert runtime == "openai-sdk"
         assert model in {"llama3.3", "qwen2.5-coder", "llama3.1:8b"}
@@ -89,9 +83,7 @@ def test_local_endpoint_does_not_serve_cloud_models() -> None:
     os.environ["OPENAI_BASE_URL"] = "http://localhost:11434/v1"
 
     with mock.patch.object(availability, "_ollama_models", return_value={"llama3.3"}):
-        runtime, model = factory.select_runtime_for_task(
-            TaskProfile(), runtime_type="openai-sdk"
-        )
+        runtime, model = factory.select_runtime_for_task(TaskProfile(), runtime_type="openai-sdk")
         print(f"Local endpoint only (no API key): {runtime} / {model}")
         assert model == "llama3.3"
 

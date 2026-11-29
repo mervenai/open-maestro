@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- (MAE-142) `uv.lock` refreshed to match `pyproject.toml` 3.8.0 (only the editable `open-maestro` entry changes), so `uv run`/`uv sync` no longer dirty the tree.
+- (MAE-143) ruff lint + format baseline: `ruff check .` and `ruff format --check .` pass with zero errors (157 lint errors and 92 unformatted `.py` files before). Safe auto-fixes and formatting only, plus a few hand fixes that change no behaviour: undefined names in annotations (`Any`, `ClaudeSDKRuntime`, `KimiACPRuntime`) now imported (the last two under `TYPE_CHECKING`); a backslash-in-f-string in `milestones/dashboard.py` (a `SyntaxError` on Python 3.11) rewritten as plain concatenation with identical output; dead test locals removed. Markdown is excluded from `ruff format`, since agent/skill prompt bodies are content. Remaining `noqa`/per-file ignores are justified inline.
+
 ### Fixed
 - (MAE-141) map Maestro permission modes to Claude CLI values; non-`auto` modes previously passed through unchanged. `claude` rejected `allow`, `yolo` and `read-only` outright. The claude-cli and claude-sdk runtimes now send `allow`→`acceptEdits`, `auto`→`auto`, `yolo`→`bypassPermissions`, `read-only`→`plan` via `runtime/permissions.py:to_claude_cli_mode`, and an unknown mode raises `ValueError` naming the valid set. Maestro's public vocabulary and the in-process `PermissionPolicy` are unchanged.
 

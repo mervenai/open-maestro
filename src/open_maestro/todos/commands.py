@@ -96,9 +96,7 @@ def _handle_list(store: TodoStore, args: list[str]) -> str:
     if show_all:
         items = store.list()
     else:
-        items = store.list(
-            status=[TodoStatus.PENDING, TodoStatus.IN_PROGRESS, TodoStatus.BLOCKED]
-        )
+        items = store.list(status=[TodoStatus.PENDING, TodoStatus.IN_PROGRESS, TodoStatus.BLOCKED])
     if tags:
         tag_set = set(tags)
         items = [i for i in items if tag_set & set(i.tags)]

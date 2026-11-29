@@ -202,9 +202,7 @@ def make_client(project: Path, monkeypatch):
     # Tools resolve the project root from the environment.
     monkeypatch.setenv("MAESTRO_PROJECT_ROOT", str(project))
     # No kuzu-memory CLI in tests: memory writes must silently no-op.
-    monkeypatch.setattr(
-        mcp_server, "_record_memory", lambda root, content: asyncio.sleep(0)
-    )
+    monkeypatch.setattr(mcp_server, "_record_memory", lambda root, content: asyncio.sleep(0))
     from mcp.shared.memory import create_connected_server_and_client_session
 
     # The in-memory session context manager is single-use; hand out fresh ones.

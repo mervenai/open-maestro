@@ -71,9 +71,7 @@ def _prerequisite_prompt_ran(
     """
     if not template.after:
         return True
-    prerequisites = (
-        [template.after] if isinstance(template.after, str) else list(template.after)
-    )
+    prerequisites = [template.after] if isinstance(template.after, str) else list(template.after)
     return any(
         _single_prerequisite_ran(
             prereq, playbook, milestone_id, epic_id, project_root, prompt_history
@@ -126,23 +124,19 @@ def get_current_or_next_milestone_prompts(
         return [], None, None
 
     epic_id, milestone = target
-    prompts = get_prompts_for_milestone(
-        project_path, milestone.id, plan=plan, epic_id=epic_id
-    )
+    prompts = get_prompts_for_milestone(project_path, milestone.id, plan=plan, epic_id=epic_id)
     playbook = load_playbook(project_path, plan=plan)
     root = project_root if project_root is not None else project_path
     prompts = [
         pair
         for pair in prompts
-        if _prerequisite_prompt_ran(
-            pair[0], playbook, milestone.id, epic_id, root, prompt_history
-        )
+        if _prerequisite_prompt_ran(pair[0], playbook, milestone.id, epic_id, root, prompt_history)
     ]
     return prompts, epic_id, milestone.id
 
 
 def _resolve_milestone(plan: MilestonePlan, ref: str) -> tuple[str, Milestone] | None:
-    """Resolve a milestone reference of the form ``epic_id/milestone_id`` or just ``milestone_id``."""
+    """Resolve a milestone reference: ``epic_id/milestone_id`` or just ``milestone_id``."""
     if "/" in ref:
         epic_id, milestone_id = ref.split("/", 1)
         milestone = plan.get_milestone(epic_id, milestone_id)
@@ -199,10 +193,7 @@ def handle_next_command(project_path: Path, include_prompts: bool = True) -> str
                 current.append((epic.id, milestone))
 
     detector = MilestoneDetector(project_path)
-    suggestions = {
-        (s.epic_id, s.milestone_id): s
-        for s in detector.detect(plan)
-    }
+    suggestions = {(s.epic_id, s.milestone_id): s for s in detector.detect(plan)}
 
     if current:
         lines = ["Current milestones in progress:"]
@@ -261,7 +252,10 @@ def handle_next_command(project_path: Path, include_prompts: bool = True) -> str
 def handle_complete_command(project_path: Path, args: list[str]) -> str:
     """Mark a milestone as completed (with optional force override)."""
     if not args:
-        return "Usage: /complete <epic-id>/<milestone-id> [--force] or /complete <milestone-id> [--force]"
+        return (
+            "Usage: /complete <epic-id>/<milestone-id> [--force] "
+            "or /complete <milestone-id> [--force]"
+        )
 
     ref = args[0]
     force = "--force" in args[1:]
@@ -274,10 +268,7 @@ def handle_complete_command(project_path: Path, args: list[str]) -> str:
 
     epic_id, milestone = resolved
     detector = MilestoneDetector(project_path)
-    suggestions = {
-        (s.epic_id, s.milestone_id): s
-        for s in detector.detect(plan)
-    }
+    suggestions = {(s.epic_id, s.milestone_id): s for s in detector.detect(plan)}
     suggestion = suggestions.get((epic_id, milestone.id))
 
     if not force and suggestion and suggestion.suggested_status != MilestoneStatus.COMPLETED:
@@ -296,7 +287,8 @@ def handle_complete_command(project_path: Path, args: list[str]) -> str:
             listed = "\n".join(f"  - {p}" for p in review_problems)
             return (
                 f"Adversarial review gate not passed for '{milestone.name}' in {epic_id}.\n"
-                f"The design artifacts below have no passing audit on their current bytes:\n{listed}\n"
+                "The design artifacts below have no passing audit on their current bytes:\n"
+                f"{listed}\n"
                 f"Run `maestro --review <doc>` (then `/complete ... --force` to override)."
             )
 
@@ -311,7 +303,9 @@ def handle_complete_command(project_path: Path, args: list[str]) -> str:
 def handle_blocker_command(project_path: Path, args: list[str]) -> str:
     """Record a blocker against a milestone."""
     if len(args) < 2:
-        return "Usage: /blocker <epic-id>/<milestone-id> <reason> or /blocker <milestone-id> <reason>"
+        return (
+            "Usage: /blocker <epic-id>/<milestone-id> <reason> or /blocker <milestone-id> <reason>"
+        )
 
     ref = args[0]
     reason = " ".join(args[1:])
@@ -349,7 +343,10 @@ def handle_track_command(project_path: Path, args: list[str]) -> str:
     try:
         status = MilestoneStatus(status_str)
     except ValueError:
-        return f"Invalid status '{status_str}'. Use one of: not_started, in_progress, blocked, completed, skipped"
+        return (
+            f"Invalid status '{status_str}'. "
+            "Use one of: not_started, in_progress, blocked, completed, skipped"
+        )
 
     store = MilestoneStore(project_path)
     plan = store.load()
@@ -381,9 +378,7 @@ def handle_prompts_command(project_path: Path, args: list[str]) -> str:
     store = MilestoneStore(project_path)
     plan = store.load()
 
-    prompt_pairs = get_prompts_for_milestone(
-        project_path, milestone_id, plan=plan, epic_id=epic_id
-    )
+    prompt_pairs = get_prompts_for_milestone(project_path, milestone_id, plan=plan, epic_id=epic_id)
     if not prompt_pairs:
         return f"No prompts found for milestone '{milestone_id}'."
 

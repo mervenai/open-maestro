@@ -91,9 +91,7 @@ class TestClaudeSDKRuntime:
         async def fake_query(*, prompt, options):
             # The SDK would call can_use_tool for each tool use.
             if options.can_use_tool:
-                decision = await options.can_use_tool(
-                    "Write", {"path": "x"}, None
-                )
+                decision = await options.can_use_tool("Write", {"path": "x"}, None)
                 assert isinstance(decision, FakePermissionResultDeny)
             yield FakeClaudeEvent("done")
 
@@ -115,9 +113,7 @@ class TestClaudeSDKRuntime:
     async def test_blocked_tools_create_guard(self, claude_sdk_mock):
         async def fake_query(*, prompt, options):
             if options.can_use_tool:
-                decision = await options.can_use_tool(
-                    "Bash", {"command": "ls"}, None
-                )
+                decision = await options.can_use_tool("Bash", {"command": "ls"}, None)
                 assert isinstance(decision, FakePermissionResultDeny)
             yield FakeClaudeEvent("ok")
 

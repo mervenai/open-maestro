@@ -79,9 +79,7 @@ class MCPClient:
                         server_name,
                     )
             except Exception as exc:
-                logger.warning(
-                    "Failed to connect to MCP server '%s': %s", server_name, exc
-                )
+                logger.warning("Failed to connect to MCP server '%s': %s", server_name, exc)
 
         return self
 
@@ -94,9 +92,7 @@ class MCPClient:
         """Return all tools exposed by connected MCP servers."""
         return list(self._tools.values())
 
-    async def _call_tool(
-        self, server_name: str, tool_name: str, arguments: dict[str, Any]
-    ) -> str:
+    async def _call_tool(self, server_name: str, tool_name: str, arguments: dict[str, Any]) -> str:
         session = self._sessions.get(server_name)
         if session is None:
             return f"Error: MCP server '{server_name}' is not connected."

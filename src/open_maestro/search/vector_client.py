@@ -17,9 +17,7 @@ class VectorSearchClient:
     def __init__(self, project_root: str | None = None):
         self.project_root = project_root
         if not shutil.which("mcp-vector-search"):
-            raise RuntimeError(
-                "mcp-vector-search CLI is not installed or not on PATH"
-            )
+            raise RuntimeError("mcp-vector-search CLI is not installed or not on PATH")
 
     async def search_code(
         self,
@@ -64,6 +62,4 @@ class VectorSearchClient:
         try:
             return json.loads(lines[-1])
         except json.JSONDecodeError as exc:
-            raise RuntimeError(
-                f"Could not parse mcp-vector-search output: {stdout[:500]}"
-            ) from exc
+            raise RuntimeError(f"Could not parse mcp-vector-search output: {stdout[:500]}") from exc

@@ -128,10 +128,8 @@ def _compact_for_overflow(
             if isinstance(content, str) and len(content) > max_chars:
                 half = max_chars // 2
                 m["content"] = (
-                    content[:half]
-                    + f"\n...[middle {len(content) - max_chars} chars "
-                    "omitted to fit context]...\n"
-                    + content[-half:]
+                    content[:half] + f"\n...[middle {len(content) - max_chars} chars "
+                    "omitted to fit context]...\n" + content[-half:]
                 )
             out.append(m)
             continue
@@ -149,16 +147,8 @@ def _compact_for_overflow(
     # Boundary case: a tool result can fall inside the kept window while its
     # assistant message (one slot older) was dropped. OpenAI-compatible APIs
     # reject such orphaned tool messages, so drop them too.
-    live_call_ids = {
-        tc.get("id")
-        for m in out
-        for tc in (m.get("tool_calls") or [])
-    }
-    return [
-        m
-        for m in out
-        if m.get("role") != "tool" or m.get("tool_call_id") in live_call_ids
-    ]
+    live_call_ids = {tc.get("id") for m in out for tc in (m.get("tool_calls") or [])}
+    return [m for m in out if m.get("role") != "tool" or m.get("tool_call_id") in live_call_ids]
 
 
 def _import_openai() -> Any:
@@ -208,9 +198,7 @@ def _extract_json_objects_with_spans(text: str) -> list[tuple[int, int, Any]]:
                 depth -= 1
                 if depth == 0:
                     try:
-                        objects.append(
-                            (start, j + 1, json.loads(text[start : j + 1]))
-                        )
+                        objects.append((start, j + 1, json.loads(text[start : j + 1])))
                     except json.JSONDecodeError:
                         pass
                     i = j
@@ -231,8 +219,8 @@ def _ollama_api_base() -> str | None:
     """Return the OpenAI-compatible Ollama base URL if the server is reachable."""
     host = _ollama_host()
     try:
-        import urllib.request
         import urllib.error
+        import urllib.request
 
         req = urllib.request.Request(
             f"{host}/api/tags",
@@ -269,11 +257,7 @@ class OpenAISDKRuntime(AgentRuntime):
         # Auto-detect a local Ollama endpoint when no explicit cloud credentials
         # or base URL are provided. This keeps the runtime consistent with the
         # availability probe that already lets Ollama models be selected.
-        if (
-            not self._api_key
-            and not self._base_url
-            and not os.environ.get("OPENAI_API_KEY")
-        ):
+        if not self._api_key and not self._base_url and not os.environ.get("OPENAI_API_KEY"):
             ollama_base = _ollama_api_base()
             if ollama_base:
                 self._base_url = ollama_base
@@ -343,8 +327,10 @@ class OpenAISDKRuntime(AgentRuntime):
             # Local OpenAI-compatible endpoints (Ollama, vLLM, LM Studio) do not
             # require a real API key, but the OpenAI client refuses to initialize
             # without one.  Pass a placeholder when we are targeting localhost.
-            if not self._api_key and self._base_url and (
-                "localhost" in self._base_url or "127.0.0.1" in self._base_url
+            if (
+                not self._api_key
+                and self._base_url
+                and ("localhost" in self._base_url or "127.0.0.1" in self._base_url)
             ):
                 kwargs["api_key"] = "not-needed"
             kwargs["timeout"] = _client_timeout(self._timeout_seconds)
@@ -371,17 +357,13 @@ class OpenAISDKRuntime(AgentRuntime):
             except Exception as exc:
                 logger.debug("Capability registry unavailable: %s", exc)
                 self._registry = CapabilityRegistry({})
-        entry = self._registry.model_for_identifier(
-            self.runtime_name, resolved_model
-        )
+        entry = self._registry.model_for_identifier(self.runtime_name, resolved_model)
         endpoint = entry.endpoint if entry is not None else None
         if endpoint is None or endpoint.runtime != self.runtime_name:
             provider = entry.provider.lower() if entry is not None else ""
 
             def _non_local(url: str | None) -> bool:
-                return bool(url) and (
-                    "localhost" not in url and "127.0.0.1" not in url
-                )
+                return bool(url) and ("localhost" not in url and "127.0.0.1" not in url)
 
             # Note: self._base_url may hold the Ollama endpoint autodetected
             # in __init__; a loopback URL is not a generic credential.
@@ -415,9 +397,7 @@ class OpenAISDKRuntime(AgentRuntime):
             self._endpoint_clients[endpoint.base_url] = client
         return client
 
-    def _resolve_model(
-        self, model: str | None, profile: TaskProfile | None = None
-    ) -> str | None:
+    def _resolve_model(self, model: str | None, profile: TaskProfile | None = None) -> str | None:
         return self._resolver.resolve(model, self.runtime_name, profile=profile)
 
     def _estimate_cost(
@@ -431,13 +411,10 @@ class OpenAISDKRuntime(AgentRuntime):
         """
         if self._registry is None:
             return None
-        entry = self._registry.model_for_identifier(
-            self.runtime_name, resolved_model
-        )
+        entry = self._registry.model_for_identifier(self.runtime_name, resolved_model)
         caps = entry.capabilities if entry is not None else None
         if caps is None or (
-            caps.price_input_per_million is None
-            and caps.price_output_per_million is None
+            caps.price_input_per_million is None and caps.price_output_per_million is None
         ):
             return None
         cost = 0.0
@@ -479,8 +456,7 @@ class OpenAISDKRuntime(AgentRuntime):
             tools = tools + [
                 tool
                 for tool in extra_tools
-                if (allowed is None or tool.name in allowed)
-                and tool.name not in blocked
+                if (allowed is None or tool.name in allowed) and tool.name not in blocked
             ]
         schemas = [tool.to_openai_schema() for tool in tools]
         mapping = {tool.name: tool for tool in tools}
@@ -517,8 +493,7 @@ class OpenAISDKRuntime(AgentRuntime):
     async def run_with_hooks(
         self,
         prompt: str,
-        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]]
-        | None = None,
+        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]] | None = None,
         blocked_tools: set[str] | None = None,
         config: AgentConfig | None = None,
     ) -> AgentResult:
@@ -532,8 +507,7 @@ class OpenAISDKRuntime(AgentRuntime):
         self,
         prompt: str,
         config: AgentConfig | None = None,
-        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]]
-        | None = None,
+        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]] | None = None,
     ) -> AgentResult:
         mcp_servers = (config.mcp_servers if config is not None else None) or {}
         mcp_server_list = mcp_servers.get("mcpServers", mcp_servers)
@@ -554,16 +528,13 @@ class OpenAISDKRuntime(AgentRuntime):
                     is_error=True,
                 )
 
-        return await self._run_tool_loop(
-            prompt, config=config, tool_guard=tool_guard
-        )
+        return await self._run_tool_loop(prompt, config=config, tool_guard=tool_guard)
 
     async def _run_tool_loop(
         self,
         prompt: str,
         config: AgentConfig | None = None,
-        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]]
-        | None = None,
+        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]] | None = None,
         extra_tools: list[Any] | None = None,
     ) -> AgentResult:
         model = self._model
@@ -574,10 +545,7 @@ class OpenAISDKRuntime(AgentRuntime):
         if not resolved or resolved.lower() == "default":
             # Fall back to the best registry match for this runtime/profile,
             # then to the hardcoded alias table, before giving up.
-            resolved = (
-                self._resolver.select_for_task(self.runtime_name, profile)
-                or "gpt-4o"
-            )
+            resolved = self._resolver.select_for_task(self.runtime_name, profile) or "gpt-4o"
 
         client = self._client_for_model(resolved)
         messages = self._build_messages(prompt, config)
@@ -657,16 +625,12 @@ class OpenAISDKRuntime(AgentRuntime):
                                 continue
                             raise
                     if outcome is None:
-                        raise RuntimeError(
-                            f"stream retries exhausted for model '{resolved}'"
-                        )
+                        raise RuntimeError(f"stream retries exhausted for model '{resolved}'")
                     # The loop either sets outcome or raises.
                     outcome = outcome or {}
                     accumulated_content = outcome.get("content", "")
                     tool_buffers = outcome.get("tool_buffers", {})
-                    emitted_tool_indices = outcome.get(
-                        "emitted_tool_indices", set()
-                    )
+                    emitted_tool_indices = outcome.get("emitted_tool_indices", set())
                     finish_reason = outcome.get("finish_reason")
                     total_output_tokens += outcome.get("completion_tokens", 0)
                     last_input_tokens = outcome.get("prompt_tokens", 0)
@@ -761,9 +725,7 @@ class OpenAISDKRuntime(AgentRuntime):
                         {
                             "tool_name": tool_name,
                             "tool_input": tool_input,
-                            "allowed": not result_text.startswith(
-                                "Error: use of tool"
-                            ),
+                            "allowed": not result_text.startswith("Error: use of tool"),
                             "result": result_text,
                         },
                     )
@@ -781,9 +743,7 @@ class OpenAISDKRuntime(AgentRuntime):
                 text="Reached the maximum number of tool turns without a final response.",
                 duration_ms=duration_ms,
                 num_turns=turns,
-                cost_usd=self._estimate_cost(
-                    resolved, last_input_tokens, total_output_tokens
-                ),
+                cost_usd=self._estimate_cost(resolved, last_input_tokens, total_output_tokens),
                 input_tokens=last_input_tokens,
                 output_tokens=total_output_tokens,
                 tokens_used=last_input_tokens + total_output_tokens,
@@ -886,11 +846,7 @@ class OpenAISDKRuntime(AgentRuntime):
                     # Emit again once the arguments parse as
                     # complete JSON, so the detail (path, pattern,
                     # etc.) appears.
-                    if (
-                        idx not in emitted_tool_indices
-                        and func["name"]
-                        and func["arguments"]
-                    ):
+                    if idx not in emitted_tool_indices and func["name"] and func["arguments"]:
                         try:
                             tool_input = parse_tool_input(func["arguments"])
                             await self._emit_tool_call(func["name"], tool_input)
@@ -910,9 +866,7 @@ class OpenAISDKRuntime(AgentRuntime):
             "completion_tokens": completion_tokens,
         }
 
-    async def _emit_tool_call(
-        self, tool_name: str, tool_input: dict[str, Any]
-    ) -> None:
+    async def _emit_tool_call(self, tool_name: str, tool_input: dict[str, Any]) -> None:
         """Emit a tool.call event so the UI can show interim progress."""
         await self._event_bus.emit(
             "tool.call",
@@ -1001,8 +955,7 @@ class OpenAISDKRuntime(AgentRuntime):
         tool_name: str,
         tool_input: dict[str, Any],
         tool_map: dict[str, Any],
-        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]]
-        | None,
+        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]] | None,
     ) -> str:
         """Run a single tool, honouring the optional tool_guard."""
         allowed = True

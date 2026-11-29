@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import Any
 
 from open_maestro.todos.models import TodoItem, TodoStatus
 
@@ -154,7 +153,5 @@ class TodoStore:
             desc = f" — {item.description}" if item.description else ""
             lines.append(f"- [{item.status.value}] {item.id}: {item.title}{tag_str}{desc}")
         lines.append("")
-        lines.append(
-            "When you complete one of these tasks, ask the user to run `/todo done <id>`."
-        )
+        lines.append("When you complete one of these tasks, ask the user to run `/todo done <id>`.")
         return "\n".join(lines)

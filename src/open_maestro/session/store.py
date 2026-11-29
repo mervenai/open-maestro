@@ -70,12 +70,7 @@ class SessionStore:
 
     def _record_path(self, session_id: str, base_dir: Path) -> Path:
         # Slugify the session id to avoid path traversal.
-        safe_id = (
-            session_id.replace("/", "_")
-            .replace("\\", "_")
-            .replace("..", "_")
-            .strip(".")
-        )
+        safe_id = session_id.replace("/", "_").replace("\\", "_").replace("..", "_").strip(".")
         return base_dir / f"{safe_id}.yaml"
 
     def _find_existing(self, session_id: str) -> Path | None:
@@ -94,9 +89,7 @@ class SessionStore:
             except OSError:
                 logger.warning("Cannot create session directory %s", base_dir)
                 continue
-        raise RuntimeError(
-            f"Cannot create any session storage directory: {self._base_dirs}"
-        )
+        raise RuntimeError(f"Cannot create any session storage directory: {self._base_dirs}")
 
     def save(self, record: SessionRecord) -> Path:
         """Persist *record* atomically, creating or updating as needed."""

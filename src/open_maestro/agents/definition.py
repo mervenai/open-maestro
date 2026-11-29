@@ -29,9 +29,7 @@ class AgentDefinition:
     blocked_tools: list[str] = field(default_factory=list)
     skills: list[str] = field(default_factory=list)
     max_turns: int | None = None
-    required_capabilities: RequiredCapabilities = field(
-        default_factory=RequiredCapabilities
-    )
+    required_capabilities: RequiredCapabilities = field(default_factory=RequiredCapabilities)
     description: str = ""
     instructions: str = ""
     extra: dict[str, Any] = field(default_factory=dict)
@@ -57,9 +55,7 @@ class AgentDefinition:
         base_sp = base.system_prompt
         child_sp = child.system_prompt
         merged_instructions = (
-            f"{base_sp}\n\n{child_sp}"
-            if base_sp and child_sp
-            else (child_sp or base_sp)
+            f"{base_sp}\n\n{child_sp}" if base_sp and child_sp else (child_sp or base_sp)
         )
 
         return AgentDefinition(
@@ -71,12 +67,8 @@ class AgentDefinition:
             tools=_union_lists(base.tools, child.tools),
             blocked_tools=_union_lists(base.blocked_tools, child.blocked_tools),
             skills=_union_lists(base.skills, child.skills),
-            max_turns=(
-                child.max_turns if child.max_turns is not None else base.max_turns
-            ),
-            required_capabilities=base.required_capabilities.merge(
-                child.required_capabilities
-            ),
+            max_turns=(child.max_turns if child.max_turns is not None else base.max_turns),
+            required_capabilities=base.required_capabilities.merge(child.required_capabilities),
             description=child.description or base.description,
             instructions=merged_instructions,
             extra={**base.extra, **child.extra},
@@ -119,9 +111,7 @@ class AgentDefinition:
             blocked_tools=_normalize_list(meta.get("blocked_tools")),
             skills=_normalize_list(meta.get("skills")),
             max_turns=meta.get("max_turns"),
-            required_capabilities=RequiredCapabilities.from_dict(
-                meta.get("required_capabilities")
-            ),
+            required_capabilities=RequiredCapabilities.from_dict(meta.get("required_capabilities")),
             description=meta.get("description", ""),
             instructions=instructions,
             extra=meta.get("extra", {}),

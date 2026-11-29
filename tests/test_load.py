@@ -49,9 +49,7 @@ def _make_repo(project: Path, name: str) -> None:
 
 
 def test_prompt_paths_counted(tmp_path: Path) -> None:
-    load = estimate_source_load(
-        "Compare docs/a.md with docs/b.md and src/x.py", tmp_path
-    )
+    load = estimate_source_load("Compare docs/a.md with docs/b.md and src/x.py", tmp_path)
     assert load.artifacts == 3
     assert load.level == LoadLevel.MEDIUM  # medium_artifacts default is 3
 
@@ -103,29 +101,21 @@ def test_apply_low_is_noop() -> None:
 
 def test_apply_medium_never_bumps_reasoning() -> None:
     profile = _profile(context_tokens_estimate=8000)
-    out = apply_source_load(
-        profile, SourceLoad(artifacts=3, level=LoadLevel.MEDIUM)
-    )
+    out = apply_source_load(profile, SourceLoad(artifacts=3, level=LoadLevel.MEDIUM))
     assert out.reasoning_depth == ReasoningLevel.LIGHT
     assert out.context_tokens_estimate == 64000
 
 
 def test_apply_high_bumps_reasoning_and_context() -> None:
     profile = _profile(context_tokens_estimate=8000)
-    out = apply_source_load(
-        profile, SourceLoad(artifacts=6, level=LoadLevel.HIGH)
-    )
+    out = apply_source_load(profile, SourceLoad(artifacts=6, level=LoadLevel.HIGH))
     assert out.reasoning_depth == ReasoningLevel.DEEP
     assert out.context_tokens_estimate == 128000
 
 
 def test_apply_never_lowers() -> None:
-    profile = _profile(
-        reasoning_depth=ReasoningLevel.DEEP, context_tokens_estimate=256000
-    )
-    out = apply_source_load(
-        profile, SourceLoad(artifacts=6, level=LoadLevel.HIGH)
-    )
+    profile = _profile(reasoning_depth=ReasoningLevel.DEEP, context_tokens_estimate=256000)
+    out = apply_source_load(profile, SourceLoad(artifacts=6, level=LoadLevel.HIGH))
     assert out.reasoning_depth == ReasoningLevel.DEEP
     assert out.context_tokens_estimate == 256000
 
@@ -154,7 +144,6 @@ def test_thresholds_user_editable(tmp_path: Path, monkeypatch) -> None:
 
 def test_gpt4o_mini_excluded_under_high_load() -> None:
     from open_maestro.config.capabilities import _score_model
-    from open_maestro.config.models import ModelResolver
 
     resolver = ModelResolver()
     mini = next(
@@ -167,8 +156,6 @@ def test_gpt4o_mini_excluded_under_high_load() -> None:
     assert _score_model(mini, _profile()) is not None
 
     # High-load profile: the deep-reasoning hard bar excludes it outright.
-    high = apply_source_load(
-        _profile(), SourceLoad(artifacts=6, level=LoadLevel.HIGH)
-    )
+    high = apply_source_load(_profile(), SourceLoad(artifacts=6, level=LoadLevel.HIGH))
     assert high.reasoning_depth == ReasoningLevel.DEEP
     assert _score_model(mini, high) is None
