@@ -278,7 +278,15 @@ async def test_stale_lock_reclaimed_by_turn(
 
 
 def _run_cli(cwd: Path, home: Path) -> subprocess.CompletedProcess[str]:
-    env = {**os.environ, "MAESTRO_MEMORY_BACKEND": "none", "HOME": str(home)}
+    # A dummy OpenAI key makes the openai SDK runtime "available", so the
+    # --dry-run turn resolves a runtime without claude/kimi on PATH (CI has
+    # neither); --dry-run never calls the API.
+    env = {
+        **os.environ,
+        "MAESTRO_MEMORY_BACKEND": "none",
+        "HOME": str(home),
+        "OPENAI_API_KEY": "sk-test",
+    }
     return subprocess.run(
         [
             sys.executable,
