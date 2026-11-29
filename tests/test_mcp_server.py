@@ -285,6 +285,33 @@ def test_mcp_read_tools_report_not_initialized(uninit_client, tmp_path: Path, to
     assert not (tmp_path / ".open-maestro").exists()
 
 
+_ALL_TOOL_CALLS = [
+    ("get_state", {}),
+    ("list_blockers", {}),
+    ("add_blocker", {"epic_id": "default", "milestone_id": "build-planning", "description": "x"}),
+    ("resolve_blocker", {"blocker_id": "B-1", "resolution": "done"}),
+    (
+        "set_milestone_status",
+        {"epic_id": "default", "milestone_id": "build-planning", "status": "in_progress"},
+    ),
+    ("add_epic", {"epic_id": "feat-x", "name": "Feature X"}),
+]
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"), _ALL_TOOL_CALLS, ids=[t for t, _ in _ALL_TOOL_CALLS]
+)
+def test_mcp_all_tools_reply_not_initialized_identically(
+    uninit_client, tmp_path: Path, tool: str, arguments: dict
+):
+    """MAE-149: every milestone tool answers a missing plan with the same
+    non-error `not_initialized:` text, and write tools create nothing."""
+    text = _call(uninit_client(), tool, arguments)
+    assert text.startswith(mcp_server.NOT_INITIALIZED)
+    assert str(tmp_path / ".open-maestro" / "milestones.yaml") in text
+    assert not (tmp_path / ".open-maestro").exists()
+
+
 # --- config init ------------------------------------------------------------
 
 
