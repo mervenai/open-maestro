@@ -1,0 +1,38 @@
+- agent_id: engineer
+  cost_usd: 0.0125
+  forked_from: null
+  input_tokens: 200
+  last_output: 'Fake response #3: done.
+
+
+    ---
+
+    Vendor: fake
+
+    Model: fake-model
+
+    Runtime: fake'
+  metadata:
+    is_error: false
+  model: fake-model
+  num_turns: 1
+  output_tokens: 80
+  prompt_summary: 'Current task: List three next steps for the status update.
+
+
+    [Previous turn''s output — act on this]
+
+    Fake response #2: done.
+
+
+    ---
+
+    Vendor: fake
+
+    Model: fake-model
+
+    Runtime: fake'
+  resumed_from: golden-session-1
+  runtime_name: fake
+  session_id: golden-session-1
+  tokens_used: 280
