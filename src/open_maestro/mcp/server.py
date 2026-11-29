@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 
 mcp = FastMCP("maestro")
 
-#: Leading token of a read tool's reply when the project has no plan (MAE-115).
+#: Leading token of every tool's reply when the project has no plan (MAE-115, MAE-149).
 NOT_INITIALIZED = "not_initialized:"
 
 
@@ -80,7 +80,7 @@ async def _record_memory(root: Path, content: str) -> None:
 
 
 def _not_initialized(exc: mutations.NoPlanError) -> str:
-    """Why: read tools must report a missing plan as a normal, parseable reply.
+    """Why: every milestone tool must report a missing plan as a normal, parseable reply.
     What: ``"not_initialized: <NoPlanError message>"``; nothing is written.
     Test: call get_state on an empty project; reply starts with NOT_INITIALIZED.
     """
@@ -131,9 +131,14 @@ async def list_blockers(active_only: bool = True) -> str:
 async def add_blocker(epic_id: str, milestone_id: str, description: str) -> str:
     """Record a new active blocker on a milestone. Keep description to one
     line (what blocks, who owns the next step, doc pointer); details belong in
-    the decision register or design-decisions doc, not here."""
+    the decision register or design-decisions doc, not here. Replies
+    `not_initialized: ...` (not an error) and writes nothing when the project
+    has no milestone plan."""
     root = _project_root()
-    session = mutations.open_session(root)
+    try:
+        session = mutations.open_session(root)
+    except mutations.NoPlanError as exc:
+        return _not_initialized(exc)
     result = mutations.add_blocker(session, epic_id, milestone_id, description)
     mutations.commit(session)
     await _record_memory(root, result["memory"])
@@ -152,9 +157,14 @@ async def resolve_blocker(
     """Mark a blocker resolved. `resolution` is a dated one-liner appended to
     the blocker's description (verdict + decision source); the full analysis
     stays in the register/design-decisions doc. `date` is ISO (default today).
-    The blocker drops off the dashboard once resolved."""
+    The blocker drops off the dashboard once resolved. Replies
+    `not_initialized: ...` (not an error) and writes nothing when the project
+    has no milestone plan."""
     root = _project_root()
-    session = mutations.open_session(root)
+    try:
+        session = mutations.open_session(root)
+    except mutations.NoPlanError as exc:
+        return _not_initialized(exc)
     result = mutations.resolve_blocker(session, blocker_id, resolution, date)
     mutations.commit(session)
     await _record_memory(root, result["memory"])
@@ -171,9 +181,14 @@ async def set_milestone_status(
     note: str | None = None,
 ) -> str:
     """Flip a milestone status (not_started|in_progress|blocked|completed|skipped).
-    Optional `note` is appended to the milestone notes as a dated one-liner."""
+    Optional `note` is appended to the milestone notes as a dated one-liner.
+    Replies `not_initialized: ...` (not an error) and writes nothing when the
+    project has no milestone plan."""
     root = _project_root()
-    session = mutations.open_session(root)
+    try:
+        session = mutations.open_session(root)
+    except mutations.NoPlanError as exc:
+        return _not_initialized(exc)
     result = mutations.set_milestone_status(session, epic_id, milestone_id, status, note)
     mutations.commit(session)
     await _record_memory(root, result["memory"])
@@ -195,9 +210,14 @@ async def add_epic(
     max(existing)+1 and must not collide with another epic. With skip_intake
     (default) the project-wide intake-discovery/execution-planning copies start
     skipped (reactivate with set_milestone_status). Errors name the cause:
-    invalid or duplicate id/order, or the plan changed on disk (retry)."""
+    invalid or duplicate id/order, or the plan changed on disk (retry). Replies
+    `not_initialized: ...` (not an error) and writes nothing when the project
+    has no milestone plan."""
     root = _project_root()
-    session = mutations.open_session(root)
+    try:
+        session = mutations.open_session(root)
+    except mutations.NoPlanError as exc:
+        return _not_initialized(exc)
     result = mutations.add_epic(session, epic_id, name, order=order, skip_intake=skip_intake)
     mutations.commit(session)
     await _record_memory(root, result["memory"])

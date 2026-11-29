@@ -100,7 +100,7 @@ Backlogged in the story CSV; none block the e0 exit criterion.
 
 - **MAE-147.** `_discover_milestones_interactive` calls `store.load()` (which auto-creates) before `store.exists()`, so the first-launch discovery prompt never fires.
 - **MAE-148.** The review gate (`review/blueprint.py` ~140) uses the default `load()` and silently creates a plan in uninitialised projects.
-- **MAE-149.** Milestone MCP read tools reply `not_initialized: ...` text while write tools raise a tool error (`isError`).
+- **MAE-149.** Milestone MCP read tools replied `not_initialized: ...` text while write tools raised a tool error (`isError`); fixed: all six tools now reply `not_initialized: ...` text (Done).
 - **MAE-150.** Piped stdin to `maestro --interactive` is joined into one multi-line draft instead of one command per line.
 - **MAE-151.** `GitSource.ref` defaults to `main`, so source repos whose default branch is `master` fail to clone unless `ref` is set.
 - **MAE-152.** The test suite depended on the environment (Ollama, API keys, git default branch); fixed in PR #22 (Done).
