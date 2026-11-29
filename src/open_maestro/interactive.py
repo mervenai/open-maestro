@@ -36,17 +36,6 @@ from open_maestro.awaiting_input import (
 from open_maestro.awaiting_input import (
     clear as clear_awaiting_input,
 )
-from open_maestro.awaiting_input import (
-    load as load_awaiting_input,
-)
-from open_maestro.config.capabilities import (
-    CodingStrength,
-    CostLevel,
-    LatencyHint,
-    ReasoningLevel,
-    TaskProfile,
-    TaskProfiler,
-)
 from open_maestro.context.budget import ContextBudget
 from open_maestro.events.bus import EventBus
 from open_maestro.events.progress import InteractiveProgressHandler, ProgressIndicator
@@ -59,7 +48,6 @@ from open_maestro.milestones import (
     MilestoneStatus,
     MilestoneStore,
     PromptHistoryStore,
-    advance_milestone_on_prompt,
     apply_input_answers,
     format_run_indicator,
     get_current_or_next_milestone_prompts,
@@ -70,25 +58,36 @@ from open_maestro.milestones import (
     handle_next_command,
     handle_prompts_command,
     handle_track_command,
-    load_playbook,
 )
 from open_maestro.monitor.live import Monitor
 from open_maestro.orchestrator.critic import CODE_EXTENSIONS
-from open_maestro.orchestrator.load import apply_source_load, estimate_source_load
-from open_maestro.orchestrator.pm import ProjectManager
-from open_maestro.orchestrator.router import LLMTaskRouter
-from open_maestro.runtime import quota as quota_mod
-from open_maestro.runtime.base import AgentConfig
+from open_maestro.runtime.base import AgentResult
 from open_maestro.runtime.factory import (
     create_runtime,
     runtime_for_model,
-    select_runtime_for_task,
 )
 from open_maestro.search.vector_client import VectorSearchClient
 from open_maestro.session.store import SessionRecord, SessionStore
 from open_maestro.sources.config import SourceRegistry
 from open_maestro.sources.sync import sync_source
 from open_maestro.todos.commands import handle_todo_command
+from open_maestro.turns.models import (
+    ConversationState,
+    TUICancelled,
+    TurnOutcome,
+    TurnRequest,
+    TurnSettings,
+)
+from open_maestro.turns.prompting import (  # noqa: F401 - re-exported for callers/tests
+    _assemble_prompt,
+    _handoff_excerpt,
+    _is_execution_follow_up,
+    _looks_like_decision,
+    _playbook_template,
+    _turn_includes_history,
+    _warn_if_artifact_missing,
+)
+from open_maestro.turns.service import HeadlessPrompts, TurnCall, TurnService
 
 logger = logging.getLogger(__name__)
 
@@ -136,18 +135,13 @@ def _save_readline_history() -> None:
 
 
 @dataclass
-class InteractiveState:
-    """Mutable state for an interactive Maestro session."""
+class InteractiveState(ConversationState):
+    """Mutable state for an interactive Maestro session.
 
-    history: list[dict[str, str]] = field(default_factory=list)
-    session_id: str | None = None
-    # Runtime that produced session_id (e.g. "kimi-cli", "claude-cli").
-    # Used to avoid resuming a session on a different backend.
-    session_runtime: str | None = None
-    # Tail of the previous turn's final text, used to hand execution-style
-    # follow-ups ("ok, proceed with the next steps") to the next turn
-    # explicitly even when native backend resume is active (MSTRO-113).
-    prior_turn_output: str | None = None
+    The conversation fields a turn advances live on ``ConversationState``
+    (MAE-110); the rest are REPL toggles and prompt-picker state.
+    """
+
     agent_id: str | None = None
     model: str | None = None
     show_plan_next: bool = False
@@ -157,7 +151,6 @@ class InteractiveState:
     chain: bool = True
     swarm: bool = True
     prefer_local: bool = False
-    turn: int = 0
     # Prompts most recently shown by /next or /prompts, available for selection
     # by typing their number (1-indexed). Each tuple is (prompt_id, title, rendered_text).
     suggested_prompts: list[tuple[str, str, str]] = field(default_factory=list)
@@ -167,13 +160,6 @@ class InteractiveState:
     # read_only flags by prompt_id for the most recently suggested prompts,
     # so queued playbook turns can forbid mutating code repos (MSTRO-109).
     suggested_prompt_read_only: dict[str, bool] = field(default_factory=dict)
-    # Epic/milestone context for the most recently shown suggested prompts.
-    current_epic_id: str | None = None
-    current_milestone_id: str | None = None
-    # A synthesized user message queued by the awaiting-input handshake and
-    # consumed as the next turn's input (the lead's rulings on an agent's
-    # questions, sent back into the same backend session).
-    pending_user_message: str | None = None
 
 
 def _banner(
@@ -216,114 +202,6 @@ def _banner(
     )
 
 
-def _build_task_profile(
-    prompt: str,
-    state: InteractiveState,
-    args: Any,
-) -> TaskProfile:
-    """Build a task profile from the current state and CLI defaults."""
-    reasoning_depth = ReasoningLevel.DEEP if state.reasoning else None
-    if state.fast:
-        latency_preference = LatencyHint.LOW
-        cost_preference = CostLevel.LOW
-    else:
-        latency_preference = (
-            LatencyHint(args.latency_preference) if args.latency_preference else None
-        )
-        cost_preference = CostLevel(args.cost_preference) if args.cost_preference else None
-
-    return TaskProfiler.from_prompt(
-        prompt,
-        reasoning_depth=reasoning_depth,
-        coding_strength=CodingStrength(args.coding_strength) if args.coding_strength else None,
-        context_tokens_estimate=args.context_tokens,
-        latency_preference=latency_preference,
-        cost_preference=cost_preference,
-        needs_vision=args.vision or None,
-    )
-
-
-async def _store_turn_memory(
-    state: InteractiveState,
-    result: Any,
-    memory: MemoryClient,
-) -> None:
-    """Store a concise summary of the just-completed turn to project memory."""
-    user_prompt = ""
-    for turn in reversed(state.history):
-        if turn["role"] == "user":
-            user_prompt = turn["content"]
-            break
-
-    summary = result.text[:800].strip()
-    content = (
-        f"Turn {state.turn}: {user_prompt}\n"
-        f"Agent: {result.metadata.get('selected_agent', 'unknown')}\n"
-        f"Finding: {summary}"
-    )
-    memory_type = "decision" if _looks_like_decision(user_prompt) else "note"
-    try:
-        await memory.store(
-            content,
-            memory_type=memory_type,
-            metadata={
-                "source": "interactive",
-                "turn": state.turn,
-                "session_id": state.session_id or "",
-            },
-        )
-    except Exception as exc:
-        logger.warning("Failed to store turn memory: %s", exc)
-
-
-def _looks_like_decision(prompt: str) -> bool:
-    """Heuristic for whether a prompt produced a decision or finding."""
-    keywords = {
-        "decide",
-        "decision",
-        "conclude",
-        "conclusion",
-        "finding",
-        "recommend",
-        "choose",
-        "select",
-    }
-    lowered = prompt.lower()
-    return any(kw in lowered for kw in keywords)
-
-
-def _assemble_prompt(prompt: str, history: list[dict[str, str]]) -> str:
-    """Combine conversation history with the current user prompt."""
-    parts: list[str] = []
-    if history:
-        parts.append("Conversation so far:")
-        for turn in history:
-            role = turn["role"].capitalize()
-            parts.append(f"{role}: {turn['content']}")
-        parts.append("")
-    parts.append(f"Current task: {prompt}")
-    return "\n".join(parts)
-
-
-def _turn_includes_history(state: InteractiveState, turn_runtime: str) -> bool:
-    """False when the turn will natively resume a backend session.
-
-    A resumed session (e.g. ``kimi -r <id> -p ...``) already carries the full
-    conversation, so re-injecting the transcript would duplicate the entire
-    history and models lose anchoring on recent turns.  The transcript is the
-    continuity mechanism for fresh sessions only — including when resume is
-    known-broken (kimi prompt-mode sessions can be ephemeral) or the session
-    belongs to a different runtime.
-    """
-    if not state.session_id or state.session_runtime != turn_runtime:
-        return True
-    if turn_runtime == "kimi-cli":
-        from open_maestro.runtime import kimi_cli
-
-        return kimi_cli.resume_broken()
-    return False
-
-
 def _restore_latest_session(state: InteractiveState, store: SessionStore) -> SessionRecord | None:
     """Restore the most recent project session into *state* (MSTRO-111).
 
@@ -345,86 +223,6 @@ def _restore_latest_session(state: InteractiveState, store: SessionStore) -> Ses
     state.session_runtime = record.runtime_name
     state.prior_turn_output = record.last_output
     return record
-
-
-# Execution-intent phrasings for follow-ups that refer to the previous
-# turn's output ("ok, proceed with the recommended next steps").  Distinct
-# from _FOLLOW_UP_PHRASES, which matches *questions about* prior work.
-_EXECUTION_FOLLOW_UP_RE = re.compile(
-    r"(?i)\b("
-    r"proceed|continue|go ahead|execute|follow up|next steps?|do (?:it|that|the)"
-    r"|finish|complete the|apply the|run the|implement the|work on the"
-    r")\b"
-)
-
-# Cap for the handoff block injected into execution-style follow-ups.
-_HANDOFF_EXCERPT_CAP = 4000
-
-
-def _is_execution_follow_up(prompt: str) -> bool:
-    """True when *prompt* asks to act on the previous turn's output.
-
-    Short prompts only: long prompts carry their own context and don't need
-    a handoff injection.
-    """
-    text = prompt.strip()
-    return len(text) <= 400 and bool(_EXECUTION_FOLLOW_UP_RE.search(text))
-
-
-def _handoff_excerpt(prior_output: str) -> str:
-    """Pick the most useful slice of the prior turn's text for a handoff.
-
-    When the output has a Recommendations/Next steps section, hand off from
-    there to the end; otherwise hand off the tail.
-    """
-    match = re.search(r"(?im)^#{1,4}\s.*(recommendations|next steps).*$", prior_output)
-    if match:
-        section = prior_output[match.start() :]
-        if len(section) <= _HANDOFF_EXCERPT_CAP:
-            return section
-    return prior_output[-_HANDOFF_EXCERPT_CAP:]
-
-
-# Result phrasings that indicate the agent finished without writing and
-# expected someone else to persist its output ("read-only worker" role-play).
-_NO_WRITE_HANDOFF_PATTERN = re.compile(
-    r"(?i)("
-    r"hand(?:ing)? off to (?:the )?lead"
-    r"|read[- ]only (?:worker|task|run|mode|step)"
-    r"|no artifact written"
-    r"|no files? (?:were )?(?:written|modified|created)"
-    r"|nothing was written"
-    r")"
-)
-
-_ARTIFACT_TARGET_RE = re.compile(r"^Write the output to (.+?)\.\s*$", re.MULTILINE)
-
-
-def _warn_if_artifact_missing(prompt: str, result_text: str, cwd: Path) -> str | None:
-    """Return a warning string when a turn looks like a no-write handoff.
-
-    Playbook prompts end with "Write the output to <path>." — if the result
-    reads like a read-only worker handing off to a lead, and the target file
-    does not exist, the artifact was silently lost. The warning tells the user
-    exactly what to ask for next. Returns None when there is nothing to warn
-    about (no target, target written, or result looks like a normal
-    completion).
-    """
-    match = _ARTIFACT_TARGET_RE.search(prompt)
-    if not match:
-        return None
-    target = match.group(1).strip()
-    if not target or "{" in target:
-        return None
-    if (cwd / target).exists():
-        return None
-    if not _NO_WRITE_HANDOFF_PATTERN.search(result_text or ""):
-        return None
-    return (
-        f"WARNING: the result reads like a no-write handoff, but "
-        f"'{target}' was not created. The analysis is in this session's "
-        f"context — reply with: write {target} with the content you drafted"
-    )
 
 
 def _strip_plan_prefix(user_input: str, state: InteractiveState) -> str | None:
@@ -1576,30 +1374,6 @@ async def _clone_org_repos(
     )
 
 
-def _playbook_template(prompt_id: str):
-    """Return the playbook's PromptTemplate for *prompt_id* (None if unknown)."""
-    try:
-        playbook = load_playbook(Path.cwd())
-    except Exception:
-        return None
-    for deck in playbook.decks.values():
-        for template in deck.prompts:
-            if template.id == prompt_id:
-                return template
-    return None
-
-
-def _playbook_agent_hint(prompt_id: str) -> str:
-    """Return the playbook's agent_hint for *prompt_id* ('' if none/unknown).
-
-    Playbook authors name the right agent for each prompt; honoring the hint
-    avoids an LLM routing call that can drift to a plausible-sounding but
-    nonexistent agent.
-    """
-    template = _playbook_template(prompt_id)
-    return template.agent_hint if template is not None else ""
-
-
 def _prompt_inputs_file() -> Path:
     """Per-project store for playbook input answers (defaults on later runs)."""
     return Path.cwd() / ".open-maestro" / "prompt_inputs.yaml"
@@ -1842,10 +1616,6 @@ def _format_choice_title(
     return f"{display_title}\n{indented}"
 
 
-class TUICancelled(Exception):  # noqa: N818 - public name, referenced widely
-    """Raised when the user cancels a questionary TUI with Escape."""
-
-
 async def _run_with_interrupt(coro: Any, indicator: ProgressIndicator | None = None) -> Any:
     """Run *coro* and allow the user to cancel it with two Escape presses.
 
@@ -2068,6 +1838,103 @@ async def _confirm_escalation(runtime: str, model: str) -> bool:
     _add_escape_binding(question)
     result = await question.application.run_async()
     return bool(result)
+
+
+class TerminalPrompts(HeadlessPrompts):
+    """Why: TurnService is headless; the REPL keeps its questionary prompts,
+    progress spinner/monitor and Esc-Esc cancel without the service knowing.
+    What: delegates each interaction to the existing module helpers (looked up
+    at call time, so tests can patch them) and runs ``pm.handle`` under the
+    spinner (or ``--monitor``) inside ``_run_with_interrupt``. MAE-111 turns
+    this into ``TerminalIO`` behind the ``OperatorIO`` protocol.
+    Test: tests/test_interactive_golden.py drives a full REPL turn through it.
+    """
+
+    def __init__(self, indicator: ProgressIndicator, event_bus: EventBus, monitor: bool = False):
+        """Why/What: holds the REPL's spinner, bus (for --monitor) and monitor flag.
+        Test: TerminalPrompts(ProgressIndicator(), EventBus()).monitor is False."""
+        self.indicator = indicator
+        self.event_bus = event_bus
+        self.monitor = monitor
+
+    async def ask_playbook_inputs(self, prompt_id: str, prompt_text: str) -> str:
+        """Why/What: asks via ``_ask_playbook_inputs``. Test: golden "INPUT NEEDED" lines."""
+        return await _ask_playbook_inputs(prompt_id, prompt_text)
+
+    async def maybe_clarify_repo_path(
+        self,
+        prompt: str,
+        history: list[dict[str, str]],
+        memory: MemoryClient | None,
+        from_playbook: bool = False,
+    ) -> tuple[str, Path | None]:
+        """Why/What: delegates to ``_maybe_clarify_repo_path``. Test: test_repo_clarify.py."""
+        return await _maybe_clarify_repo_path(prompt, history, memory, from_playbook=from_playbook)
+
+    async def confirm_escalation(self, runtime: str, model: str) -> bool:
+        """Why/What: delegates to ``_confirm_escalation``. Test: Esc raises TUICancelled."""
+        return await _confirm_escalation(runtime, model)
+
+    def notify(self, message: str, *, error: bool = False) -> None:
+        """Why/What: prints a mid-turn notice (stderr when error). Test: capsys."""
+        print(message, file=sys.stderr if error else sys.stdout)
+
+    async def execute(self, turn: TurnCall, *, turn_number: int) -> AgentResult:
+        """Why: the spinner, --monitor view and Esc-Esc cancel wrap only the
+        agent run, never the questionary prompts before it.
+        What: starts the spinner (unless --monitor), runs ``turn`` under
+        ``_run_with_interrupt``, prints the cancel/error line and re-raises.
+        Test: Esc Esc -> "Cancelled by user." and TUICancelled propagates.
+        """
+
+        async def _body() -> Any:
+            if self.monitor:
+                async with Monitor(self.event_bus) as monitor:
+                    monitor.state.turn = turn_number
+                    return await turn()
+            return await turn()
+
+        self.indicator.set_message("Thinking")
+        if not self.monitor:
+            self.indicator.start()
+        try:
+            return await _run_with_interrupt(_body(), indicator=self.indicator)
+        except TUICancelled:
+            print("Cancelled by user.")
+            raise
+        except Exception as exc:
+            logger.exception("Task handling failed")
+            print(f"Error: {exc}", file=sys.stderr)
+            raise
+        finally:
+            if not self.monitor:
+                await self.indicator.stop()
+
+    async def present(self, outcome: TurnOutcome, state: ConversationState) -> None:
+        """Why: the REPL prints the turn and collects awaiting-input rulings
+        before the turn's memory write (which can take seconds).
+        What: separator, result text, artifact warning, session line, milestone
+        message; then asks the awaiting questions and queues the rulings as the
+        next turn's input (same backend session).
+        Test: tests/test_interactive_golden.py transcript (turn blocks).
+        """
+        assert outcome.result is not None
+        _echo_turn_separator(state.turn)
+        print(f"{outcome.result.text}\n")
+        if outcome.artifact_warning:
+            print(outcome.artifact_warning + "\n")
+        if outcome.session_id:
+            print(f"[session: {outcome.session_id}]")
+        if outcome.milestone_update:
+            print(outcome.milestone_update)
+        # Awaiting-input handshake: surface the agent's questions compactly
+        # (banner + one-by-one/bulk rulings) instead of leaving them buried in
+        # the turn output.
+        if outcome.awaiting is not None:
+            answers = await _ask_awaiting_questions(outcome.awaiting)
+            if answers is not None:
+                clear_awaiting_input(Path.cwd())
+                state.pending_user_message = format_answers_message(outcome.awaiting, answers)
 
 
 def _read_input_with_paste(prompt: str = "> ") -> str:
@@ -2440,7 +2307,18 @@ async def run_interactive(args: Any) -> int:
     if args.stream:
         event_bus.on("*", StreamingHandler(format=args.stream_format))
 
-    mcp_config = load_mcp_config(args.mcp_config)
+    service = TurnService(
+        Path.cwd(),
+        TurnSettings.from_args(args, mcp_servers=load_mcp_config(args.mcp_config)),
+        registry,
+        memory,
+        session_store,
+        search,
+        context_budget,
+        event_bus,
+        io=TerminalPrompts(indicator, event_bus, monitor=args.monitor),
+        runtime_factory=create_runtime,
+    )
 
     # Chain mode defaults to ON in interactive (the /chain toggle and swarm
     # mode live inside it); argparse uses None as "not specified" because
@@ -2559,344 +2437,32 @@ async def run_interactive(args: Any) -> int:
             print(cmd_result)
             continue
 
-        state.turn += 1
-
-        # Honor the playbook's agent_hint for a selected prompt: the author
-        # already chose the agent, so skip the LLM router for this turn. A
-        # hint naming an unknown agent falls through to routing as before.
-        turn_agent_id = state.agent_id
-        if pending_prompt_id is not None:
-            user_input = await _ask_playbook_inputs(pending_prompt_id, user_input)
-            hint = _playbook_agent_hint(pending_prompt_id)
-            if hint:
-                try:
-                    registry.get(hint)
-                    turn_agent_id = hint
-                except KeyError:
-                    print(f"→ Playbook agent hint '{hint}' not in registry; routing normally")
-
-        # Ask for repo location when an analysis task's target is ambiguous.
-        # Playbook prompts queued by /next are already scoped to the current
-        # project, so skip the clarification unless they contain an explicit URL
-        # or filesystem path. Synthesized awaiting-input rulings are lead prose
-        # that routinely names project files — never clarify those.
-        if not synthesized_input:
-            clarified_prompt, _ = await _maybe_clarify_repo_path(
-                user_input, state.history, memory, from_playbook=from_playbook
-            )
-            user_input = clarified_prompt
-
-        profile = _build_task_profile(user_input, state, args)
-
-        # Measure source load (artifacts/repos touched) and raise the
-        # profile's requirements before runtime selection, so heavy turns
-        # are excluded from cheap light-reasoning models by the hard bars.
-        load = estimate_source_load(user_input, Path.cwd())
-        profile = apply_source_load(
-            profile,
-            load,
-            reasoning_overridden=bool(state.reasoning or args.reasoning),
-        )
-
-        # Per-turn runtime selection: pick the cheapest backend that can handle
-        # this specific task profile, unless the user pinned a runtime/model.
-        turn_runtime = args.runtime
-        turn_model = state.model
-        prefer_local = state.prefer_local or args.prefer_local
-        if turn_runtime is None and turn_model is not None:
-            # A pinned model implies its runtime: without this the router
-            # picked any runtime and the alias resolved against the wrong
-            # backend (or failed there). Unknown pins fall through to the
-            # router unchanged.
-            turn_runtime = runtime_for_model(turn_model)
-        if turn_runtime is None:
-            try:
-                selected_runtime, selected_model = select_runtime_for_task(
-                    profile,
-                    latency_tolerance=args.latency_tolerance,
-                    max_cost_level=CostLevel(args.max_cost_level) if args.max_cost_level else None,
-                    # No cost floor: capability scoring already enforces
-                    # minimum reasoning/coding bars, so cheap capable models
-                    # (e.g. DeepSeek-Flash) take routine tasks and premium
-                    # tiers keep deep-reasoning work.
-                    min_cost_level=CostLevel.LOW,
-                    prefer_local=prefer_local,
-                    # Skip models whose quota died earlier this session.
-                    exclude=quota_mod.exhausted(),
-                )
-            except RuntimeError as exc:
-                if state.prefer_local:
-                    # Ask permission before escalating to a frontier (cloud) model.
-                    try:
-                        frontier_runtime, frontier_model = select_runtime_for_task(
-                            profile,
-                            latency_tolerance=args.latency_tolerance,
-                            max_cost_level=CostLevel(args.max_cost_level)
-                            if args.max_cost_level
-                            else None,
-                            prefer_local=False,
-                            exclude=quota_mod.exhausted(),
-                        )
-                    except RuntimeError:
-                        print(f"Error: {exc}", file=sys.stderr)
-                        print(
-                            "No local or frontier model can handle this task.",
-                            file=sys.stderr,
-                        )
-                        continue
-                    try:
-                        approved = await _confirm_escalation(frontier_runtime, frontier_model)
-                    except TUICancelled:
-                        print("Escalation cancelled.", file=sys.stderr)
-                        continue
-                    if not approved:
-                        print("Escalation declined. Keeping the previous state.", file=sys.stderr)
-                        continue
-                    turn_runtime = frontier_runtime
-                    if turn_model is None:
-                        turn_model = frontier_model
-                    print(f"Escalating to {turn_runtime}/{turn_model}.")
-                elif args.prefer_local:
-                    print(f"Error: {exc}", file=sys.stderr)
-                    print(
-                        "No local models are available. Start Ollama or set "
-                        "OPENAI_BASE_URL to a local OpenAI-compatible endpoint "
-                        "(e.g., http://localhost:11434/v1).",
-                        file=sys.stderr,
-                    )
-                    continue
-                else:
-                    print(f"Error: {exc}", file=sys.stderr)
-                    print(
-                        "Check that a backend is installed and configured "
-                        "(kimi, claude, openai SDK, or a local endpoint via "
-                        "OPENAI_BASE_URL).",
-                        file=sys.stderr,
-                    )
-                    continue
-            turn_runtime = selected_runtime
-            if turn_model is None:
-                turn_model = selected_model
-
-        # Continuity strategy for this turn: a native session resume carries
-        # the conversation in the backend, so the prompt is current-task-only;
-        # a fresh session needs the transcript injected for continuity.
-        # (`_turn_includes_history` is False exactly when a healthy same-
-        # runtime session exists and will be resumed.)
-        include_history = _turn_includes_history(state, turn_runtime)
-        can_resume = not include_history
-        effective_session_id = state.session_id if can_resume else None
-
-        # MSTRO-113: execution-style follow-ups ("ok, proceed with the
-        # recommended next steps") get the prior turn's output injected
-        # explicitly.  Native resume carries the conversation but models can
-        # lose anchoring in a long resumed thread and produce adjacent work
-        # instead of executing the stated recommendations.
-        handoff_input = user_input
-        if (
-            not (state.dry_run_next or state.show_plan_next or args.dry_run or args.show_plan)
-            and state.prior_turn_output
-            and _is_execution_follow_up(user_input)
-        ):
-            handoff_input = (
-                f"{user_input}\n\n[Previous turn's output — act on this]\n"
-                f"{_handoff_excerpt(state.prior_turn_output)}"
-            )
-
-        prompt = _assemble_prompt(handoff_input, state.history if include_history else [])
-        logger.debug(
-            "Assembled prompt: %s bytes, history turns=%d, resume=%s",
-            len(prompt.encode()),
-            len(state.history) if include_history else 0,
-            bool(effective_session_id),
-        )
-
-        runtime_config = AgentConfig(
-            extra={
-                "api_key": args.api_key,
-                "base_url": args.base_url,
-            }
-        )
-        runtime = create_runtime(turn_runtime, config=runtime_config)
-        # Wire the orchestration event bus into runtimes that can emit events.
-        # Without this, tool.call/runtime.working events from the openai-sdk
-        # backend are lost to a separate default event bus.
-        if hasattr(runtime, "_event_bus"):
-            runtime._event_bus = event_bus
-
-        if not runtime.is_available() and not (state.dry_run_next or state.show_plan_next):
-            print(
-                f"Runtime '{runtime.runtime_name}' is not available",
-                file=sys.stderr,
-            )
-            continue
-
-        dry_run = state.dry_run_next or state.show_plan_next or args.dry_run or args.show_plan
-
-        router = (
-            None
-            if args.no_llm_route or dry_run
-            else LLMTaskRouter(runtime=runtime, model=turn_model or "fast")
-        )
-
-        pm = ProjectManager(
-            runtime=runtime,
-            registry=registry,
-            memory=memory if not args.no_memory else None,
-            search=search,
-            router=router,
-            session_store=session_store,
-            context_budget=context_budget,
-            event_bus=event_bus,
-        )
-
-        indicator.set_message("Thinking")
-        if not args.monitor:
-            indicator.start()
-
-        async def _execute_turn() -> Any:
-            if args.monitor:
-                async with Monitor(event_bus) as monitor:
-                    monitor.state.turn = state.turn
-                    return await pm.handle(
-                        prompt,
-                        agent_id=turn_agent_id,
-                        task_profile=profile,
-                        model=turn_model,
-                        allowed_tools=args.allowed_tools,
-                        blocked_tools=args.block_tools,
-                        read_only=pending_read_only,
-                        permission_mode=args.permission_mode,
-                        deny_dangerous=args.deny_dangerous,
-                        max_turns=args.max_turns,
-                        mcp_servers=mcp_config,
-                        session_id=effective_session_id,
-                        resume=effective_session_id is not None,
-                        dry_run=dry_run,
-                        chain=state.chain,
-                        swarm=state.swarm,
-                        runtime_config=runtime_config,
-                        prefer_local=state.prefer_local,
-                    )
-            return await pm.handle(
-                prompt,
-                agent_id=turn_agent_id,
-                task_profile=profile,
-                model=turn_model,
-                allowed_tools=args.allowed_tools,
-                blocked_tools=args.block_tools,
+        outcome = await service.run(
+            TurnRequest(
+                text=user_input,
+                prompt_id=pending_prompt_id,
+                prompt_title=selected_title,
+                edited=pending_edited,
                 read_only=pending_read_only,
-                permission_mode=args.permission_mode,
-                deny_dangerous=args.deny_dangerous,
-                max_turns=args.max_turns,
-                mcp_servers=mcp_config,
-                session_id=effective_session_id,
-                resume=effective_session_id is not None,
-                dry_run=dry_run,
+                agent_id=state.agent_id,
+                model=state.model,
+                runtime=args.runtime,
                 chain=state.chain,
                 swarm=state.swarm,
-                runtime_config=runtime_config,
+                dry_run=state.dry_run_next,
+                show_plan=state.show_plan_next,
                 prefer_local=state.prefer_local,
-            )
-
-        try:
-            turn_started = time.time()
-            result = await _run_with_interrupt(_execute_turn(), indicator=indicator)
-        except TUICancelled:
-            print("Cancelled by user.")
-            continue
-        except Exception as exc:
-            logger.exception("Task handling failed")
-            print(f"Error: {exc}", file=sys.stderr)
-            continue
-        finally:
-            if not args.monitor:
-                await indicator.stop()
+                reasoning=state.reasoning,
+                fast=state.fast,
+                synthesized=synthesized_input,
+                from_playbook=from_playbook,
+            ),
+            state,
+        )
+        # The one-shot /dry and /plan flags clear once the agent run was attempted.
+        if outcome.executed:
             state.dry_run_next = False
             state.show_plan_next = False
-
-        _echo_turn_separator(state.turn)
-        print(f"{result.text}\n")
-
-        artifact_warning = _warn_if_artifact_missing(prompt, result.text, Path.cwd())
-        if artifact_warning:
-            print(artifact_warning + "\n")
-
-        if not dry_run and result.session_id:
-            sid = result.session_id
-            if sid.startswith("session_"):
-                maybe_uuid = sid[8:]
-                if re.match(
-                    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-                    maybe_uuid,
-                    re.IGNORECASE,
-                ):
-                    sid = maybe_uuid
-            state.session_id = sid
-            # Record the runtime that actually owns the returned session — the
-            # orchestrator may have fallen back to a different runtime than the
-            # one selected for the turn, and resume eligibility depends on this.
-            state.session_runtime = pm.runtime.runtime_name
-            print(f"[session: {state.session_id}]")
-
-        # MSTRO-113: keep the tail of this turn's output for handoff to an
-        # execution-style follow-up, even if the session id was not returned.
-        if not dry_run and result.text:
-            state.prior_turn_output = result.text[-_HANDOFF_EXCERPT_CAP:]
-
-        # Record that a suggested playbook prompt was executed and advance the
-        # milestone status if appropriate.
-        if (
-            not dry_run
-            and pending_prompt_id
-            and state.current_epic_id
-            and state.current_milestone_id
-        ):
-            try:
-                history_store = PromptHistoryStore(Path.cwd())
-                history_store.record(
-                    epic_id=state.current_epic_id,
-                    milestone_id=state.current_milestone_id,
-                    prompt_id=pending_prompt_id,
-                    prompt_title=selected_title or pending_prompt_id,
-                    edited=pending_edited,
-                )
-            except Exception as exc:
-                logger.warning("Failed to record prompt run history: %s", exc)
-
-            try:
-                update_msg = advance_milestone_on_prompt(
-                    Path.cwd(),
-                    state.current_epic_id,
-                    state.current_milestone_id,
-                )
-                if update_msg:
-                    print(update_msg)
-            except Exception as exc:
-                logger.debug("Failed to advance milestone status: %s", exc)
-
-        # Awaiting-input handshake: an agent that ended its turn with
-        # questions wrote a marker; surface the ask compactly (banner +
-        # one-by-one/bulk rulings) instead of leaving it buried in the turn
-        # output. Rulings are queued as the next turn's input so they land in
-        # the same backend session.
-        if not dry_run:
-            try:
-                batch = load_awaiting_input(Path.cwd(), since=turn_started)
-            except Exception as exc:  # never break the REPL on a bad marker
-                logger.warning("awaiting-input check failed: %s", exc)
-                batch = None
-            if batch is not None:
-                answers = await _ask_awaiting_questions(batch)
-                if answers is not None:
-                    clear_awaiting_input(Path.cwd())
-                    state.pending_user_message = format_answers_message(batch, answers)
-
-        state.history.append({"role": "user", "content": user_input})
-        state.history.append({"role": "assistant", "content": result.text})
-
-        if not dry_run and memory is not None:
-            await _store_turn_memory(state, result, memory)
 
     _save_readline_history()
     return 0

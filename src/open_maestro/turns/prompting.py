@@ -1,0 +1,239 @@
+"""Pure per-turn helpers, moved verbatim from ``interactive.py`` (MAE-110).
+
+Task profiling, prompt assembly, resume/handoff decisions, the no-write
+artifact check, turn memory and playbook lookups. No terminal I/O here;
+``interactive`` re-exports these names for existing callers and tests.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from pathlib import Path
+from typing import Any
+
+from open_maestro.config.capabilities import (
+    CodingStrength,
+    CostLevel,
+    LatencyHint,
+    ReasoningLevel,
+    TaskProfile,
+    TaskProfiler,
+)
+from open_maestro.memory import MemoryClient
+from open_maestro.milestones import load_playbook
+from open_maestro.turns.models import ConversationState, TurnRequest, TurnSettings
+
+logger = logging.getLogger(__name__)
+
+
+def _build_task_profile(
+    prompt: str,
+    state: TurnRequest,
+    args: TurnSettings,
+) -> TaskProfile:
+    """Build a task profile from the current state and CLI defaults."""
+    reasoning_depth = ReasoningLevel.DEEP if state.reasoning else None
+    if state.fast:
+        latency_preference = LatencyHint.LOW
+        cost_preference = CostLevel.LOW
+    else:
+        latency_preference = (
+            LatencyHint(args.latency_preference) if args.latency_preference else None
+        )
+        cost_preference = CostLevel(args.cost_preference) if args.cost_preference else None
+
+    return TaskProfiler.from_prompt(
+        prompt,
+        reasoning_depth=reasoning_depth,
+        coding_strength=CodingStrength(args.coding_strength) if args.coding_strength else None,
+        context_tokens_estimate=args.context_tokens,
+        latency_preference=latency_preference,
+        cost_preference=cost_preference,
+        needs_vision=args.vision or None,
+    )
+
+
+async def _store_turn_memory(
+    state: ConversationState,
+    result: Any,
+    memory: MemoryClient,
+) -> None:
+    """Store a concise summary of the just-completed turn to project memory."""
+    user_prompt = ""
+    for turn in reversed(state.history):
+        if turn["role"] == "user":
+            user_prompt = turn["content"]
+            break
+
+    summary = result.text[:800].strip()
+    content = (
+        f"Turn {state.turn}: {user_prompt}\n"
+        f"Agent: {result.metadata.get('selected_agent', 'unknown')}\n"
+        f"Finding: {summary}"
+    )
+    memory_type = "decision" if _looks_like_decision(user_prompt) else "note"
+    try:
+        await memory.store(
+            content,
+            memory_type=memory_type,
+            metadata={
+                "source": "interactive",
+                "turn": state.turn,
+                "session_id": state.session_id or "",
+            },
+        )
+    except Exception as exc:
+        logger.warning("Failed to store turn memory: %s", exc)
+
+
+def _looks_like_decision(prompt: str) -> bool:
+    """Heuristic for whether a prompt produced a decision or finding."""
+    keywords = {
+        "decide",
+        "decision",
+        "conclude",
+        "conclusion",
+        "finding",
+        "recommend",
+        "choose",
+        "select",
+    }
+    lowered = prompt.lower()
+    return any(kw in lowered for kw in keywords)
+
+
+def _assemble_prompt(prompt: str, history: list[dict[str, str]]) -> str:
+    """Combine conversation history with the current user prompt."""
+    parts: list[str] = []
+    if history:
+        parts.append("Conversation so far:")
+        for turn in history:
+            role = turn["role"].capitalize()
+            parts.append(f"{role}: {turn['content']}")
+        parts.append("")
+    parts.append(f"Current task: {prompt}")
+    return "\n".join(parts)
+
+
+def _turn_includes_history(state: ConversationState, turn_runtime: str) -> bool:
+    """False when the turn will natively resume a backend session.
+
+    A resumed session (e.g. ``kimi -r <id> -p ...``) already carries the full
+    conversation, so re-injecting the transcript would duplicate the entire
+    history and models lose anchoring on recent turns.  The transcript is the
+    continuity mechanism for fresh sessions only — including when resume is
+    known-broken (kimi prompt-mode sessions can be ephemeral) or the session
+    belongs to a different runtime.
+    """
+    if not state.session_id or state.session_runtime != turn_runtime:
+        return True
+    if turn_runtime == "kimi-cli":
+        from open_maestro.runtime import kimi_cli
+
+        return kimi_cli.resume_broken()
+    return False
+
+
+# Execution-intent phrasings for follow-ups that refer to the previous
+# turn's output ("ok, proceed with the recommended next steps").  Distinct
+# from _FOLLOW_UP_PHRASES, which matches *questions about* prior work.
+_EXECUTION_FOLLOW_UP_RE = re.compile(
+    r"(?i)\b("
+    r"proceed|continue|go ahead|execute|follow up|next steps?|do (?:it|that|the)"
+    r"|finish|complete the|apply the|run the|implement the|work on the"
+    r")\b"
+)
+
+# Cap for the handoff block injected into execution-style follow-ups.
+_HANDOFF_EXCERPT_CAP = 4000
+
+
+def _is_execution_follow_up(prompt: str) -> bool:
+    """True when *prompt* asks to act on the previous turn's output.
+
+    Short prompts only: long prompts carry their own context and don't need
+    a handoff injection.
+    """
+    text = prompt.strip()
+    return len(text) <= 400 and bool(_EXECUTION_FOLLOW_UP_RE.search(text))
+
+
+def _handoff_excerpt(prior_output: str) -> str:
+    """Pick the most useful slice of the prior turn's text for a handoff.
+
+    When the output has a Recommendations/Next steps section, hand off from
+    there to the end; otherwise hand off the tail.
+    """
+    match = re.search(r"(?im)^#{1,4}\s.*(recommendations|next steps).*$", prior_output)
+    if match:
+        section = prior_output[match.start() :]
+        if len(section) <= _HANDOFF_EXCERPT_CAP:
+            return section
+    return prior_output[-_HANDOFF_EXCERPT_CAP:]
+
+
+# Result phrasings that indicate the agent finished without writing and
+# expected someone else to persist its output ("read-only worker" role-play).
+_NO_WRITE_HANDOFF_PATTERN = re.compile(
+    r"(?i)("
+    r"hand(?:ing)? off to (?:the )?lead"
+    r"|read[- ]only (?:worker|task|run|mode|step)"
+    r"|no artifact written"
+    r"|no files? (?:were )?(?:written|modified|created)"
+    r"|nothing was written"
+    r")"
+)
+
+_ARTIFACT_TARGET_RE = re.compile(r"^Write the output to (.+?)\.\s*$", re.MULTILINE)
+
+
+def _warn_if_artifact_missing(prompt: str, result_text: str, cwd: Path) -> str | None:
+    """Return a warning string when a turn looks like a no-write handoff.
+
+    Playbook prompts end with "Write the output to <path>." — if the result
+    reads like a read-only worker handing off to a lead, and the target file
+    does not exist, the artifact was silently lost. The warning tells the user
+    exactly what to ask for next. Returns None when there is nothing to warn
+    about (no target, target written, or result looks like a normal
+    completion).
+    """
+    match = _ARTIFACT_TARGET_RE.search(prompt)
+    if not match:
+        return None
+    target = match.group(1).strip()
+    if not target or "{" in target:
+        return None
+    if (cwd / target).exists():
+        return None
+    if not _NO_WRITE_HANDOFF_PATTERN.search(result_text or ""):
+        return None
+    return (
+        f"WARNING: the result reads like a no-write handoff, but "
+        f"'{target}' was not created. The analysis is in this session's "
+        f"context — reply with: write {target} with the content you drafted"
+    )
+
+
+def _playbook_template(prompt_id: str):
+    """Return the playbook's PromptTemplate for *prompt_id* (None if unknown)."""
+    try:
+        playbook = load_playbook(Path.cwd())
+    except Exception:
+        return None
+    for deck in playbook.decks.values():
+        for template in deck.prompts:
+            if template.id == prompt_id:
+                return template
+    return None
+
+
+def _playbook_agent_hint(prompt_id: str) -> str:
+    """Return the playbook's agent_hint for *prompt_id* ('' if none/unknown).
+
+    Playbook authors name the right agent for each prompt; honoring the hint
+    avoids an LLM routing call that can drift to a plausible-sounding but
+    nonexistent agent.
+    """
+    template = _playbook_template(prompt_id)
+    return template.agent_hint if template is not None else ""
