@@ -6,7 +6,7 @@ Dataclasses, matching ``InteractiveState`` and ``AgentConfig``.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields
-from typing import Any
+from typing import Any, Literal
 
 from open_maestro.awaiting_input import AwaitingInputBatch
 from open_maestro.runtime.base import AgentResult
@@ -74,6 +74,8 @@ class TurnRequest:
     input_answers: dict[str, str] | None = None
     synthesized: bool = False
     from_playbook: bool = False
+    # Which surface started the turn; recorded on the run record (MAE-113).
+    surface: Literal["repl", "ui", "cli"] = "repl"
 
 
 @dataclass

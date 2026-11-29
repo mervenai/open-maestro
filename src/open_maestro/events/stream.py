@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, TextIO
 
+from open_maestro.events.context import RUN_ID_KEY
+
 
 @dataclass
 class StreamingHandler:
@@ -35,10 +37,9 @@ class StreamingHandler:
             self._emit_text(event_type, payload)
 
     def _emit_json(self, event_type: str, payload: dict[str, Any]) -> None:
-        record = {"event": event_type, **payload}
-        if self.include_timestamp:
-            record["ts"] = datetime.now(UTC).isoformat()
-        self.stream.write(json.dumps(record, default=str) + "\n")
+        self.stream.write(
+            ndjson_line(event_type, payload, include_timestamp=self.include_timestamp)
+        )
         self.stream.flush()
 
     def _emit_text(self, event_type: str, payload: dict[str, Any]) -> None:
@@ -48,6 +49,20 @@ class StreamingHandler:
         message = _format_event_text(event_type, payload)
         self.stream.write(f"{prefix}[{event_type}] {message}\n")
         self.stream.flush()
+
+
+def ndjson_line(event_type: str, payload: dict[str, Any], *, include_timestamp: bool = True) -> str:
+    """Why: ``--stream --stream-format json`` and the per-run event log
+    (``runs/<id>.ndjson``, MAE-113) must serialise events identically.
+    What: one JSON object plus newline: ``event``, ``run_id`` (null outside a
+    turn, MAE-114), the payload keys, and ``ts`` when ``include_timestamp``.
+    Test: ndjson_line("x", {"a": 1}, include_timestamp=False) ==
+    '{"event": "x", "run_id": null, "a": 1}' + newline.
+    """
+    record: dict[str, Any] = {"event": event_type, RUN_ID_KEY: None, **payload}
+    if include_timestamp:
+        record["ts"] = datetime.now(UTC).isoformat()
+    return json.dumps(record, default=str) + "\n"
 
 
 def _format_event_text(event_type: str, payload: dict[str, Any]) -> str:

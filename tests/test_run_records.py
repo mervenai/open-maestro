@@ -1,0 +1,324 @@
+"""Per-turn run records (MAE-113) and their event log.
+
+Turn-level tests drive ``TurnService.run`` with the recording runtime from
+``tests/test_turn_service.py``; store-level tests use ``RunRecordStore``
+directly with fixed timestamps. Everything lives under ``tmp_path``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from test_turn_service import (
+    MARKER_YAML,
+    RecordingRuntime,
+    _playbook_request,
+    _playbook_state,
+    _service,
+    project,  # noqa: F401 - pytest fixture
+)
+
+from open_maestro.awaiting_input import marker_path
+from open_maestro.events.bus import EventBus
+from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
+from open_maestro.turns import ConversationState, TurnOutcome, TurnRequest
+from open_maestro.turns.records import (
+    PROMPT_MAX_BYTES,
+    RunRecord,
+    RunRecordStore,
+    RunStatus,
+)
+from open_maestro.turns.service import TurnService
+
+T0 = datetime(2026, 11, 26, 14, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def fresh_bus() -> Iterator[None]:
+    """Each test gets its own singleton bus, so no subscriber leaks across tests."""
+    EventBus._instance = None
+    yield
+    EventBus._instance = None
+
+
+def _free(text: str = "hello", **overrides: Any) -> TurnRequest:
+    return TurnRequest(text=text, runtime="fake", chain=False, **overrides)
+
+
+def _runs(root: Path) -> Path:
+    return root / ".open-maestro" / "runs"
+
+
+def _only_record(root: Path) -> dict[str, Any]:
+    (path,) = _runs(root).glob("*.yaml")
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+class UsageRuntime(RecordingRuntime):
+    """Why/What: the recording runtime plus tokens, a critic verdict and a
+    claude-style permission denial, so every usage field is populated.
+    Test: its result has input_tokens=100, output_tokens=40."""
+
+    async def _result(self, method: str, prompt: str, session_id: str | None, config: Any):
+        result: AgentResult = await super()._result(method, prompt, session_id, config)
+        result.input_tokens, result.output_tokens = 100, 40
+        result.metadata.update(
+            critic_verdict="WARN",
+            permission_denials=[{"tool_name": "Bash", "tool_input": {"command": "git push"}}],
+        )
+        result.text = "R" * 600
+        return result
+
+
+def _with_runtime(service: TurnService, runtime_cls: type[RecordingRuntime], calls, on_call=None):
+    def factory(name: str, config: AgentConfig | None = None) -> AgentRuntime:
+        return runtime_cls(calls, on_call)
+
+    service.runtime_factory = factory
+    return service
+
+
+# --- TurnService integration ------------------------------------------------
+
+
+async def test_record_is_running_while_the_turn_executes(project: Path) -> None:  # noqa: F811
+    seen: list[dict[str, Any]] = []
+    outcome = await _service(project, [], on_call=lambda: seen.append(_only_record(project))).run(
+        _free(), ConversationState()
+    )
+    (during,) = seen
+    assert during["id"] == outcome.run_id
+    assert during["status"] == "running" and during["ended"] is None
+    assert during["surface"] == "repl" and during["prompt"] == "hello"
+
+
+async def test_completed_record_has_usage_session_and_result_files(
+    project: Path,  # noqa: F811
+) -> None:
+    calls: list[dict[str, Any]] = []
+    service = _with_runtime(_service(project, calls), UsageRuntime, calls)
+    outcome = await service.run(
+        _playbook_request(input_answers={"client": "Acme"}), _playbook_state()
+    )
+
+    rec = _only_record(project)
+    assert rec["status"] == "completed" and rec["ended"] is not None
+    assert rec["started"] <= rec["ended"]
+    assert rec["tokens"] == {"input": 100, "output": 40}
+    assert rec["cost"] == 0.01
+    assert rec["session_id"] == outcome.session_id == "123e4567-e89b-12d3-a456-426614174000"
+    # The read-only handoff (analyst) ends on the engineer, which wrote the result.
+    assert (rec["runtime"], rec["model"], rec["agent"]) == ("fake", "fake-model", "engineer")
+    assert (rec["prompt_id"], rec["epic_id"], rec["milestone_id"]) == (
+        "golden-001",
+        "default",
+        "intake-discovery",
+    )
+    assert rec["critic_verdict"] == "WARN"
+    assert rec["permission_denials"] == [{"tool": "Bash", "input_summary": "command=git push"}]
+    assert rec["awaiting"] == 0 and rec["error"] is None
+    assert rec["result_excerpt"] == "R" * 500
+    assert outcome.result is not None and outcome.result.text.startswith("R" * 600)
+    assert (_runs(project) / f"{outcome.run_id}.md").read_text(
+        encoding="utf-8"
+    ) == outcome.result.text
+
+
+async def test_free_form_turn_has_no_epic_and_prompt_is_capped(project: Path) -> None:  # noqa: F811
+    state = ConversationState(current_epic_id="default", current_milestone_id="intake-discovery")
+    await _service(project, []).run(_free("é" * 5000, surface="cli"), state)
+    rec = _only_record(project)
+    assert rec["epic_id"] is None and rec["milestone_id"] is None and rec["prompt_id"] is None
+    assert rec["surface"] == "cli"
+    assert len(rec["prompt"].encode("utf-8")) <= PROMPT_MAX_BYTES
+    assert rec["prompt"] == "é" * (PROMPT_MAX_BYTES // 2)
+
+
+async def test_cancelled_turn_record(project: Path) -> None:  # noqa: F811
+    def cancel() -> None:
+        raise asyncio.CancelledError
+
+    outcome = await _service(project, [], on_call=cancel).run(_free(), ConversationState())
+    assert outcome.cancelled
+    rec = _only_record(project)
+    assert rec["status"] == "cancelled" and rec["ended"] is not None
+    assert not (_runs(project) / f"{outcome.run_id}.md").exists()
+
+
+async def test_outer_task_cancel_finalizes_cancelled(project: Path) -> None:  # noqa: F811
+    started = asyncio.Event()
+
+    async def block() -> None:
+        started.set()
+        await asyncio.Event().wait()
+
+    task = asyncio.create_task(
+        _service(project, [], on_call=block).run(_free(), ConversationState())
+    )
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    rec = _only_record(project)
+    assert rec["status"] == "cancelled" and rec["ended"] is not None
+
+
+async def test_failed_turn_record_has_error(project: Path) -> None:  # noqa: F811
+    def boom() -> None:
+        raise RuntimeError("backend exploded")
+
+    await _service(project, [], on_call=boom).run(_free(), ConversationState())
+    rec = _only_record(project)
+    assert rec["status"] == "failed" and rec["ended"] is not None
+    assert "backend exploded" in rec["error"]
+
+
+async def test_aborted_turn_is_failed(project: Path) -> None:  # noqa: F811
+    await _service(project, [], available=False).run(_free(), ConversationState())
+    rec = _only_record(project)
+    assert rec["status"] == "failed" and "not available" in rec["error"]
+
+
+async def test_unexpected_exception_finalizes_failed_and_propagates(
+    project: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = _service(project, [])
+
+    async def explode(*_args: Any) -> TurnOutcome:
+        raise ValueError("bug in the turn")
+
+    monkeypatch.setattr(service, "_run", explode)
+    with pytest.raises(ValueError, match="bug in the turn"):
+        await service.run(_free(), ConversationState())
+    rec = _only_record(project)
+    assert rec["status"] == "failed" and rec["error"] == "ValueError: bug in the turn"
+
+
+async def test_awaiting_input_record(project: Path) -> None:  # noqa: F811
+    marker = marker_path(project)
+    await _service(
+        project, [], on_call=lambda: marker.write_text(MARKER_YAML, encoding="utf-8")
+    ).run(_free(), ConversationState())
+    rec = _only_record(project)
+    assert rec["status"] == "awaiting_input" and rec["awaiting"] == 1
+
+
+async def test_ndjson_sidecar_holds_only_its_turns_events(project: Path) -> None:  # noqa: F811
+    """Two turns interleaved in separate tasks each log only their own events,
+    including ones emitted from a child task (as chain/swarm steps are)."""
+    bus = EventBus()
+    a_in, b_in = asyncio.Event(), asyncio.Event()
+
+    def emitter(name: str, mine: asyncio.Event, other: asyncio.Event):
+        async def on_call() -> None:
+            await bus.emit("marker", {"turn": name, "phase": 1})
+            mine.set()
+            await other.wait()  # the other turn is now mid-flight too
+            await asyncio.create_task(bus.emit("chain.step_started", {"turn": name}))
+
+        return on_call
+
+    out_a, out_b = await asyncio.gather(
+        _service(project, [], on_call=emitter("A", a_in, b_in)).run(_free(), ConversationState()),
+        _service(project, [], on_call=emitter("B", b_in, a_in)).run(_free(), ConversationState()),
+    )
+    await bus.emit("marker", {"turn": "outside"})  # no turn: logged nowhere
+
+    for outcome, name in ((out_a, "A"), (out_b, "B")):
+        path = _runs(project) / f"{outcome.run_id}.ndjson"
+        events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        assert events and {e["run_id"] for e in events} == {outcome.run_id}
+        assert {e["turn"] for e in events if "turn" in e} == {name}
+        names = [e["event"] for e in events]
+        assert "marker" in names and "chain.step_started" in names
+        assert "runtime.started" in names  # pm.handle's own events are captured
+        assert all("ts" in e for e in events)
+    assert len(bus._handlers["*"]) == 0  # recorder unsubscribed
+
+
+# --- RunRecordStore -----------------------------------------------------------
+
+
+def _record(i: int, **fields: Any) -> RunRecord:
+    return RunRecord(id=f"RUN{i:04d}", started=T0 + timedelta(minutes=i), **fields)
+
+
+def test_list_recent_orders_by_started_desc(tmp_path: Path) -> None:
+    store = RunRecordStore(tmp_path)
+    for i in (2, 0, 1):
+        store.open(_record(i))
+    assert [r.id for r in store.list_recent(limit=10)] == ["RUN0002", "RUN0001", "RUN0000"]
+    assert [r.id for r in store.list_recent(limit=2)] == ["RUN0002", "RUN0001"]
+    assert store.get("RUN0001") is not None and store.get("missing") is None
+
+
+def test_prune_keeps_newest_200_and_removes_siblings(tmp_path: Path) -> None:
+    store = RunRecordStore(tmp_path)
+    for i in range(205):
+        rec = _record(i)
+        store.open(rec)
+        store.append_event(rec.id, "x", {})
+        (store.path(rec.id, ".md")).write_text("r", encoding="utf-8")
+    assert store.prune(keep=500) == []
+
+    store.finalize(_record(205))  # finalize prunes to the default 200
+    ids = {p.stem for p in store.runs_dir.glob("*.yaml")}
+    assert len(ids) == 200
+    assert ids == {f"RUN{i:04d}" for i in range(6, 206)}
+    for gone in range(6):
+        for suffix in (".yaml", ".ndjson", ".md"):
+            assert not store.path(f"RUN{gone:04d}", suffix).exists()
+    assert store.path("RUN0006", ".ndjson").exists()
+
+
+def test_finalize_rewrites_and_writes_result(tmp_path: Path) -> None:
+    store = RunRecordStore(tmp_path)
+    rec = _record(1)
+    store.open(rec)
+    assert store.get(rec.id).status is RunStatus.RUNNING
+    rec.status = RunStatus.COMPLETED
+    store.finalize(rec, "full text")
+    loaded = store.get(rec.id)
+    assert loaded is not None and loaded.status is RunStatus.COMPLETED and loaded.ended is not None
+    assert store.path(rec.id, ".md").read_text(encoding="utf-8") == "full text"
+
+
+def test_atomic_write_leaves_no_tmp_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = RunRecordStore(tmp_path)
+    store.open(_record(1))
+    store.finalize(_record(2), "text")
+    assert sorted(p.name for p in store.runs_dir.iterdir()) == [
+        "RUN0001.yaml",
+        "RUN0002.md",
+        "RUN0002.yaml",
+    ]
+
+    def fail_replace(self: Path, target: Path) -> Path:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "replace", fail_replace)
+    with pytest.raises(OSError, match="disk full"):
+        store.open(_record(3))
+    assert not list(store.runs_dir.glob(".*"))  # temp file cleaned up
+    assert not store.path("RUN0003").exists()
+
+
+async def test_record_write_failure_never_breaks_the_turn(
+    project: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(*_args: Any, **_kwargs: Any) -> None:
+        raise OSError("read-only fs")
+
+    monkeypatch.setattr(RunRecordStore, "_write", fail)
+    monkeypatch.setattr(RunRecordStore, "append_event", fail)
+    outcome = await _service(project, []).run(_free(), ConversationState())
+    assert outcome.result is not None and outcome.error is None

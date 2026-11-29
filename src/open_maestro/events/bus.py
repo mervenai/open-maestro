@@ -12,6 +12,8 @@ from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from open_maestro.events.context import RUN_ID_KEY, run_id
+
 logger = logging.getLogger(__name__)
 
 EventHandler = Callable[[str, dict[str, Any]], Awaitable[None] | None]
@@ -49,7 +51,15 @@ class EventBus:
                 pass
 
     async def emit(self, event_type: str, payload: dict[str, Any]) -> None:
-        """Emit *event_type* with *payload* to all matching handlers."""
+        """Emit *event_type* with *payload* to all matching handlers.
+
+        Inside a turn (the ``run_id`` context variable is set) a payload without
+        ``run_id`` is copied with it added (MAE-114), so every emitter's events
+        are attributable to their run without changing the emitter.
+        """
+        rid = run_id.get()
+        if rid is not None and RUN_ID_KEY not in payload:
+            payload = {**payload, RUN_ID_KEY: rid}
         handlers = self._handlers.get(event_type, []) + self._handlers.get("*", [])
         for handler in handlers:
             try:

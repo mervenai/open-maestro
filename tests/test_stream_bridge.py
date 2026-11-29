@@ -188,7 +188,9 @@ async def test_ndjson_stream_consumer_serialises_bridged_events(
 
     records = [json.loads(line) for line in out.getvalue().splitlines() if line]
     bridged = [r for r in records if r["event"] in BUS_EVENT_TYPES]
-    assert bridged == [{"event": name, **payload} for name, payload in CLAUDE_EXPECTED]
+    # Outside a turn the NDJSON record carries run_id: null (MAE-114).
+    expected = [{"event": name, "run_id": None, **payload} for name, payload in CLAUDE_EXPECTED]
+    assert bridged == expected
 
 
 async def test_pump_stream_forwards_only_bus_events_and_survives_callback_errors(

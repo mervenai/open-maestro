@@ -67,6 +67,7 @@ from open_maestro.turns.prompting import (
     _turn_includes_history,
     _warn_if_artifact_missing,
 )
+from open_maestro.turns.records import RunRecorder
 
 logger = logging.getLogger(__name__)
 
@@ -198,7 +199,10 @@ class TurnService:
         rid = new_run_id()
         token = run_id_var.set(rid)
         try:
-            return await self._run(req, state, rid)
+            # MAE-113: runs/<id>.yaml (+ .ndjson event log, .md result).
+            with RunRecorder.for_turn(self.project_root, self.bus, rid, req, state) as record:
+                record.outcome = await self._run(req, state, rid)
+                return record.outcome
         finally:
             run_id_var.reset(token)
 
