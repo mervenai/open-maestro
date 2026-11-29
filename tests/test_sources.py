@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import subprocess
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from open_maestro.sources.config import (
 )
 from open_maestro.sources.sync import (
     GitSource,
+    _fast_forward,
     resolve_remote_default_branch,
     sync_source,
 )
@@ -323,3 +325,37 @@ class TestAgentLoaderSources:
         )
         fe = registry.get("fe")
         assert "Use hooks" in fe.instructions
+
+
+class TestGitArgumentInjection:
+    """impl-005 scan (2026-11-30): a source URL or ref starting with ``-`` must
+    reach git as a repository/ref, never as an option such as ``--upload-pack``
+    (CWE-88), which git runs as a local command."""
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda url: resolve_remote_default_branch(url),
+            lambda url: sync_source(GitSource(name="evil", kind="agents", url=url)),
+            lambda url: sync_source(GitSource(name="evil", kind="agents", url=url, ref="main")),
+        ],
+        ids=["resolve-default-branch", "clone-unset-ref", "clone-explicit-ref"],
+    )
+    def test_option_like_url_is_not_executed(self, tmp_path: Path, call):
+        marker = tmp_path / "pwned"
+
+        with contextlib.suppress(RuntimeError):  # git rejects the bogus repository
+            call(f"--upload-pack=touch {marker};false")
+
+        assert not marker.exists()
+
+    def test_option_like_ref_is_not_executed_on_fetch(self, tmp_path: Path, tmp_git_repo: Path):
+        # A ref reaches fetch only when the remote advertises it, so call the
+        # fast-forward step directly rather than through sync_source.
+        source = sync_source(GitSource(name="demo", kind="agents", url=str(tmp_git_repo)))
+        marker = tmp_path / "pwned"
+
+        with contextlib.suppress(RuntimeError):
+            _fast_forward(source.checkout_path, f"--upload-pack=touch {marker};false")
+
+        assert not marker.exists()
