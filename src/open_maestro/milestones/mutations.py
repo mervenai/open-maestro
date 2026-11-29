@@ -21,13 +21,21 @@ advance together from a single call.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
+from open_maestro.milestones.auto_populate import build_work_epic
 from open_maestro.milestones.models import Blocker, MilestonePlan, MilestoneStatus
 from open_maestro.milestones.store import MilestoneStore
+
+# Mirrors the ``Epic.id`` field pattern in models.py; checked up front so the
+# caller gets a one-line reason instead of a pydantic dump.
+_EPIC_ID_RE = re.compile(r"^[a-z0-9_-]+$")
 
 
 class DriftError(RuntimeError):
@@ -40,6 +48,10 @@ class NoPlanError(RuntimeError):
 
 class UnknownRefError(ValueError):
     """An epic, milestone, or blocker id did not resolve."""
+
+
+class InvalidEpicError(ValueError):
+    """A new epic was rejected: bad id/name, duplicate id, or duplicate order."""
 
 
 @dataclass
@@ -261,5 +273,78 @@ def set_milestone_status(
             f"{session.plan.project_id}: milestone {epic_id}/{milestone_id} "
             f"{old_status.value} -> {new_status.value} ({day})"
             + (f": {note_text}" if note_text else "")
+        ),
+    }
+
+
+def add_epic(
+    session: MutationSession,
+    epic_id: str,
+    name: str,
+    order: int | None = None,
+    skip_intake: bool = True,
+    description: str | None = None,
+) -> dict[str, Any]:
+    """Append a work epic scaffolded with the 8 standard lifecycle milestones.
+
+    Why: phase epics (e0..e3 in the operator-console build plan) were only
+    addable by hand-editing ``milestones.yaml``; this makes it a typed,
+    drift-guarded mutation shared by the MCP server and the REPL.
+    What: validates ``epic_id`` against ``^[a-z0-9_-]+$`` and uniqueness,
+    auto-assigns ``order = max(existing) + 1`` when None, rejects a duplicate
+    or < 1 order, builds the epic via ``auto_populate.build_work_epic`` (with
+    ``intake-discovery``/``execution-planning`` SKIPPED when ``skip_intake``),
+    stores ``description`` as the epic notes, and re-validates the whole plan.
+    The summary is recomputed by :func:`commit`.
+    Test: open a session on a 1-epic plan, ``add_epic(s, "e1-x", "X")``,
+    ``commit(s)``; the reloaded plan has 2 epics, the new one with order 2 and
+    8 milestones; a second call with ``"e1-x"`` raises InvalidEpicError.
+    """
+    epic_id = epic_id.strip()
+    name = name.strip()
+    if not _EPIC_ID_RE.match(epic_id):
+        raise InvalidEpicError(
+            f"Invalid epic id '{epic_id}': use lowercase letters, digits, '-' or '_' "
+            "(pattern ^[a-z0-9_-]+$)."
+        )
+    if not name:
+        raise InvalidEpicError("Epic name must not be empty.")
+    plan = session.plan
+    if plan.get_epic(epic_id) is not None:
+        raise InvalidEpicError(f"Epic '{epic_id}' already exists.")
+    taken = {e.order for e in plan.epics}
+    if order is None:
+        order = max(taken, default=0) + 1
+    elif order < 1:
+        raise InvalidEpicError(f"Invalid epic order {order}: must be >= 1.")
+    elif order in taken:
+        holder = next(e.id for e in plan.epics if e.order == order)
+        raise InvalidEpicError(f"Epic order {order} is already used by '{holder}'.")
+
+    epic = build_work_epic(
+        epic_id,
+        name,
+        order,
+        skip_intake=skip_intake,
+        notes=description.strip() if description else "",
+    )
+    plan.epics.append(epic)
+    try:
+        # List appends bypass field validators; re-run the full plan validation.
+        MilestonePlan.model_validate(plan.model_dump())
+    except ValidationError as exc:
+        plan.epics.remove(epic)
+        raise InvalidEpicError(f"Plan invalid after adding '{epic_id}': {exc}") from exc
+
+    day = date.today().isoformat()
+    skipped = [m.id for m in epic.milestones if m.status == MilestoneStatus.SKIPPED]
+    return {
+        "epic": epic.id,
+        "name": epic.name,
+        "order": epic.order,
+        "milestones": [{"id": m.id, "status": m.status.value} for m in epic.milestones],
+        "memory": (
+            f"{plan.project_id}: epic {epic.id} ('{epic.name}', order {epic.order}) "
+            f"added ({day})" + (f"; skipped: {', '.join(skipped)}" if skipped else "")
         ),
     }

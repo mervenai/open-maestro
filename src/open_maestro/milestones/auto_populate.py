@@ -274,22 +274,33 @@ _SKIP_NOTES = {
 }
 
 
-def _build_work_epic(order: int, prefix: str, number: str, name: str) -> Epic:
+def build_work_epic(
+    epic_id: str,
+    name: str,
+    order: int,
+    *,
+    skip_intake: bool = True,
+    notes: str = "",
+) -> Epic:
     """Create a work epic with the standard 8 lifecycle milestones.
 
-    Intake & Discovery and Execution Planning are scaffolded as SKIPPED —
-    they are project-wide phases executed on the default track; the work-epic
-    copies exist only so an epic with real epic-level work can reactivate
-    them (the milestone slot doubles as the parking spot for epic-specific
-    gates such as an external dependency).
+    Why: auto-population and ``mutations.add_epic`` must scaffold work epics
+    identically, so the template lives in exactly one place.
+    What: returns an ``Epic`` whose milestones are the 8 standard lifecycle
+    milestones with orders 1..8. When ``skip_intake`` (the default), Intake &
+    Discovery and Execution Planning are scaffolded as SKIPPED — they are
+    project-wide phases executed on the default track; the work-epic copies
+    exist only so an epic with real epic-level work can reactivate them (the
+    milestone slot doubles as the parking spot for epic-specific gates such as
+    an external dependency). Model validation (id regex, order >= 1) applies.
+    Test: ``build_work_epic("e1-x", "X", 2)`` has 8 milestones, two SKIPPED;
+    with ``skip_intake=False`` all are NOT_STARTED.
     """
-    slug = _slugify(name)
-    epic_id = f"{prefix}{number}-{slug}" if slug else f"{prefix}{number}"
     milestones: list[Milestone] = []
     for milestone_order, ((milestone_id, milestone_name), weight) in enumerate(
         _STANDARD_MILESTONES, start=1
     ):
-        skipped = milestone_id in _SKIP_BY_DEFAULT
+        skipped = skip_intake and milestone_id in _SKIP_BY_DEFAULT
         milestones.append(
             Milestone(
                 id=milestone_id,
@@ -307,7 +318,22 @@ def _build_work_epic(order: int, prefix: str, number: str, name: str) -> Epic:
         order=order,
         status=MilestoneStatus.NOT_STARTED,
         milestones=milestones,
+        notes=notes,
     )
+
+
+def _build_work_epic(order: int, prefix: str, number: str, name: str) -> Epic:
+    """Build an auto-populated work epic, deriving its id from the epic doc.
+
+    Why: epic-doc entries (``E1 — Name``) map to ids like ``e1-name``.
+    What: slugifies ``name`` into ``<prefix><number>-<slug>`` and delegates to
+    :func:`build_work_epic` with the project-wide phases skipped.
+    Test: ``_build_work_epic(2, "ce", "1", "Data Foundation").id ==
+    "ce1-data-foundation"``.
+    """
+    slug = _slugify(name)
+    epic_id = f"{prefix}{number}-{slug}" if slug else f"{prefix}{number}"
+    return build_work_epic(epic_id, name, order)
 
 
 def maybe_populate_work_epics(

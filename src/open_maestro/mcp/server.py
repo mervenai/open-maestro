@@ -162,6 +162,31 @@ async def set_milestone_status(
     )
 
 
+@mcp.tool()
+async def add_epic(
+    epic_id: str,
+    name: str,
+    order: int | None = None,
+    skip_intake: bool = True,
+) -> str:
+    """Add a work epic scaffolded with the 8 standard lifecycle milestones.
+    `epic_id` must match ^[a-z0-9_-]+$ and be unique; `order` defaults to
+    max(existing)+1 and must not collide with another epic. With skip_intake
+    (default) the project-wide intake-discovery/execution-planning copies start
+    skipped (reactivate with set_milestone_status). Errors name the cause:
+    invalid or duplicate id/order, or the plan changed on disk (retry)."""
+    root = _project_root()
+    session = mutations.open_session(root)
+    result = mutations.add_epic(session, epic_id, name, order=order, skip_intake=skip_intake)
+    mutations.commit(session)
+    await _record_memory(root, result["memory"])
+    milestones = " ".join(f"{m['id']}({m['status']})" for m in result["milestones"])
+    return (
+        f"Epic {result['epic']} ('{result['name']}') added at order {result['order']}: "
+        f"{milestones}."
+    )
+
+
 def run_stdio() -> None:
     """Serve the tools over stdio (invoked by `maestro --mcp-serve`)."""
     mcp.run(transport="stdio")
