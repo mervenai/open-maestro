@@ -559,6 +559,7 @@ version = "3.8.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
+    { name = "prompt-toolkit" },
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "questionary" },
@@ -573,12 +574,16 @@ claude-sdk = [
     { name = "claude-agent-sdk" },
 ]
 dev = [
+    { name = "mcp" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
 ]
 kimi-acp = [
     { name = "agent-client-protocol" },
+]
+mcp = [
+    { name = "mcp" },
 ]
 openai = [
     { name = "openai" },
@@ -590,7 +595,10 @@ requires-dist = [
     { name = "anthropic", marker = "extra == 'anthropic'", specifier = ">=0.30" },
     { name = "claude-agent-sdk", marker = "extra == 'claude-sdk'", specifier = ">=0.2" },
     { name = "httpx", specifier = ">=0.27" },
+    { name = "mcp", marker = "extra == 'dev'", specifier = ">=1.2,<2" },
+    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.2,<2" },
     { name = "openai", marker = "extra == 'openai'", specifier = ">=1.0" },
+    { name = "prompt-toolkit", specifier = ">=3.0" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.23" },
@@ -599,7 +607,7 @@ requires-dist = [
     { name = "rich", specifier = ">=13.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.5" },
 ]
-provides-extras = ["openai", "anthropic", "claude-sdk", "kimi-acp", "dev"]
+provides-extras = ["openai", "anthropic", "claude-sdk", "kimi-acp", "mcp", "dev"]
 
 [[package]]
 name = "openai"

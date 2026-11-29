@@ -615,7 +615,13 @@ async def main_async() -> int:
     if args.mcp_serve:
         # Inside main_async's event loop: use the async entry point (the
         # blocking mcp.run() cannot nest inside a running loop).
-        from open_maestro.mcp.server import mcp as _mcp_server
+        from open_maestro.mcp import MCPNotInstalledError
+
+        try:
+            from open_maestro.mcp.server import mcp as _mcp_server
+        except MCPNotInstalledError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
 
         await _mcp_server.run_stdio_async()
         return 0
