@@ -20,6 +20,12 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_SYNC_TTL_SECONDS = 24 * 60 * 60
 
+# Branch used when a source has no explicit ``ref`` and the remote HEAD
+# cannot be resolved (MAE-151).
+FALLBACK_BRANCH = "main"
+# Git config key in the checkout recording the branch resolved at clone time.
+_RESOLVED_REF_KEY = "open-maestro.resolvedRef"
+
 
 @dataclass
 class GitSource:
@@ -28,7 +34,8 @@ class GitSource:
     name: str
     url: str
     kind: str  # "agents" or "skills"
-    ref: str = "main"
+    # Branch/tag to track. None follows the remote default branch (MAE-151).
+    ref: str | None = None
     subdir: str = ""
     exclude: list[str] = field(default_factory=list)
     last_sync: datetime | None = None
@@ -120,6 +127,56 @@ def _get_local_head(path: Path) -> str | None:
         return None
 
 
+def resolve_remote_default_branch(url: str) -> str:
+    """Return the branch the remote HEAD points at.
+
+    Why: a source whose default branch is not ``main`` (e.g. ``master``)
+    failed to clone unless ``ref`` was configured (MAE-151).
+    What: parses ``ref: refs/heads/<name>\tHEAD`` from
+    ``git ls-remote --symref <url> HEAD``; returns ``FALLBACK_BRANCH`` when
+    the remote is unreachable or does not advertise a symbolic HEAD.
+    Test: a local repo with HEAD -> master yields "master"; a missing path
+    yields "main".
+    """
+    try:
+        result = _run_git("ls-remote", "--symref", url, "HEAD")
+    except Exception as exc:
+        logger.warning(
+            "Could not resolve default branch for %s (%s); using %s", url, exc, FALLBACK_BRANCH
+        )
+        return FALLBACK_BRANCH
+    for line in result.stdout.splitlines():
+        target, _, name = line.partition("\t")
+        if name.strip() == "HEAD" and target.startswith("ref: refs/heads/"):
+            return target.removeprefix("ref: refs/heads/").strip()
+    logger.warning("Remote %s advertises no default branch; using %s", url, FALLBACK_BRANCH)
+    return FALLBACK_BRANCH
+
+
+def _recorded_ref(path: Path) -> str | None:
+    """Why: update-check and update must use the branch chosen at clone time,
+    even when the registry carrying the source was not saved.
+    What: reads the resolved branch from the checkout's git config, or None.
+    Test: after cloning a source with no ``ref``, this returns the remote's
+    default branch.
+    """
+    result = _run_git("config", "--get", _RESOLVED_REF_KEY, cwd=path, check=False)
+    value = result.stdout.strip()
+    return value or None
+
+
+def _tracked_ref(source: GitSource, path: Path) -> str:
+    """Why: one place decides which branch a source syncs (MAE-151).
+    What: the explicit ``ref`` if set, else the branch recorded in the
+    checkout, else a fresh remote-HEAD resolution (legacy checkouts).
+    Test: explicit ``ref="feature"`` wins; no ``ref`` on a master-default
+    clone returns "master".
+    """
+    if source.ref:
+        return source.ref
+    return _recorded_ref(path) or resolve_remote_default_branch(source.url)
+
+
 def _clone(url: str, path: Path, ref: str) -> None:
     """Clone *url* into *path* and check out *ref*."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -150,7 +207,10 @@ def sync_source(
 
     if not path.exists():
         logger.info("Cloning %s source '%s' from %s", source.kind, source.name, source.url)
-        _clone(source.url, path, source.ref)
+        ref = source.ref or resolve_remote_default_branch(source.url)
+        _clone(source.url, path, ref)
+        if not source.ref:
+            _run_git("config", _RESOLVED_REF_KEY, ref, cwd=path)
         source.last_remote_head = _get_local_head(path)
         source.last_sync = datetime.now(UTC)
         return source
@@ -167,7 +227,8 @@ def sync_source(
     except Exception as exc:
         logger.warning("Could not update remote URL for '%s': %s", source.name, exc)
 
-    remote_head = _get_remote_head(source.url, source.ref, path)
+    ref = _tracked_ref(source, path)
+    remote_head = _get_remote_head(source.url, ref, path)
     local_head = _get_local_head(path)
 
     if remote_head is None:
@@ -188,7 +249,7 @@ def sync_source(
         local_head[:8] if local_head else "unknown",
         remote_head[:8],
     )
-    _fast_forward(path, source.ref)
+    _fast_forward(path, ref)
     source.last_remote_head = remote_head
     source.last_sync = datetime.now(UTC)
     return source
