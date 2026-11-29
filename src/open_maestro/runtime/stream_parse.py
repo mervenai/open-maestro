@@ -27,6 +27,9 @@ Bus payloads (all keys always present unless marked optional):
   reason?}``, one per entry of the claude result event's
   ``permission_denials``. Claude's entries carry ``tool_name``, ``tool_use_id``
   and ``tool_input``; ``reason`` is copied only if a future CLI adds one.
+
+``bus_event_forwarder`` (``stream_printer.py``) adds ``source: "cli-stream"``
+(``events.bus.CLI_STREAM_SOURCE``) to every published payload; parsers do not.
 """
 
 from __future__ import annotations

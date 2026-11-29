@@ -334,9 +334,9 @@ All stories are in `docs/maestro-user-stories.csv` with Status `Backlog`. MAE-13
 
 | Event | Emitted by | Payload |
 |---|---|---|
-| `tool.call` / `tool.result` (newly from claude-cli and kimi-cli) | stream bridge (**implemented, MAE-112**) | `{tool_name, input_summary, tool_use_id?}` / `{tool_name, is_error, summary, tool_use_id?}` (claude only for `tool.result`); `tool_name` matches the SDK runtimes' key |
-| `runtime.text` | stream bridge (**implemented, MAE-112**) | `{delta, truncated?}`, delta capped at 2,048 characters |
-| `runtime.permission_denied` | stream bridge (**implemented, MAE-112**) | `{tool_name, input_summary, tool_use_id?, reason?}`, one per `permission_denials` entry of the claude result event, emitted after it |
+| `tool.call` / `tool.result` (newly from claude-cli and kimi-cli) | stream bridge (**implemented, MAE-112**) | `{tool_name, input_summary, tool_use_id?, source}` / `{tool_name, is_error, summary, tool_use_id?, source}` (claude only for `tool.result`); `tool_name` matches the SDK runtimes' key; `source` is always `"cli-stream"` (SDK-runtime `tool.*` events carry no `source`), and the REPL progress handler skips `tool.*` events with it because `StreamPrinter` already renders them, so REPL output is unchanged (`--monitor` and `--stream` still get them) |
+| `runtime.text` | stream bridge (**implemented, MAE-112**) | `{delta, truncated?, source}`, delta capped at 2,048 characters; `source` = `"cli-stream"` |
+| `runtime.permission_denied` | stream bridge (**implemented, MAE-112**) | `{tool_name, input_summary, tool_use_id?, reason?, source}`, one per `permission_denials` entry of the claude result event, emitted after it; `source` = `"cli-stream"` |
 | `interaction.requested` | `WebIO` | `{id, key, kind, prompt, choices?, default?}` |
 | `interaction.resolved` | `WebIO` / API | `{id, key, value \| cancelled}` |
 | `run.started` | `TurnService` | `{run_id, surface, prompt_id, agent, runtime, model}` |

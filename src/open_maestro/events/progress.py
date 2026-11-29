@@ -6,6 +6,8 @@ import asyncio
 import sys
 from typing import Any
 
+from open_maestro.events.bus import CLI_STREAM_SOURCE, EVENT_SOURCE_KEY
+
 
 class InteractiveProgressHandler:
     """Print concise, high-level progress messages during interactive mode.
@@ -45,6 +47,14 @@ class InteractiveProgressHandler:
                 print(message, file=self.file, flush=True)
 
     def _message_for(self, event_type: str, payload: dict[str, Any]) -> str | None:
+        if event_type in {"tool.call", "tool.result"} and (
+            payload.get(EVENT_SOURCE_KEY) == CLI_STREAM_SOURCE
+        ):
+            # claude-cli / kimi-cli tool activity is already rendered by
+            # StreamPrinter ("[claude] → Read: ..."); printing it here too
+            # would change REPL output (Phase 0 rule). Bus consumers such as
+            # --monitor and --stream still receive these events.
+            return None
         if event_type == "runtime.working":
             # Update the spinner message to show elapsed time instead of
             # printing a new line every heartbeat interval. If the runtime

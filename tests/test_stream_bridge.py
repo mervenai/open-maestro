@@ -23,7 +23,8 @@ from unittest.mock import patch
 
 import pytest
 
-from open_maestro.events.bus import EventBus
+from open_maestro.events.bus import CLI_STREAM_SOURCE, EVENT_SOURCE_KEY, EventBus
+from open_maestro.events.progress import InteractiveProgressHandler
 from open_maestro.events.stream import StreamingHandler
 from open_maestro.runtime.base import AgentConfig
 from open_maestro.runtime.claude_cli import ClaudeCLIRuntime
@@ -84,7 +85,7 @@ async def _run_with_fixture(runtime: Any, fixture: str, tmp_path: Path) -> Any:
         return await runtime._invoke("hi", config=AgentConfig(cwd=str(tmp_path)))
 
 
-CLAUDE_EXPECTED: list[tuple[str, dict[str, Any]]] = [
+_CLAUDE_PAYLOADS: list[tuple[str, dict[str, Any]]] = [
     ("runtime.text", {"delta": "I'll read the README first."}),
     (
         "tool.call",
@@ -132,6 +133,14 @@ CLAUDE_EXPECTED: list[tuple[str, dict[str, Any]]] = [
 ]
 
 
+def _tagged(events: list[tuple[str, dict[str, Any]]]) -> list[tuple[str, dict[str, Any]]]:
+    """Add the bridge's ``source`` marker to every expected payload."""
+    return [(name, {**payload, EVENT_SOURCE_KEY: CLI_STREAM_SOURCE}) for name, payload in events]
+
+
+CLAUDE_EXPECTED = _tagged(_CLAUDE_PAYLOADS)
+
+
 async def test_claude_cli_publishes_stream_events_on_bus_in_order(
     bus: EventBus, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -157,13 +166,15 @@ async def test_kimi_cli_publishes_stream_events_on_bus_in_order(
     )
 
     assert result.metadata["resume_command"] == "kimi --session kimi-sess-1"
-    assert [e for e in seen if e[0] != "runtime.working"] == [
-        ("runtime.text", {"delta": "Let me look at the README."}),
-        ("tool.call", {"tool_name": "ReadFile", "input_summary": "path=README.md"}),
-        ("tool.call", {"tool_name": "Shell", "input_summary": "command=ls -la"}),
-        ("tool.call", {"tool_name": "tool", "input_summary": "{}"}),
-        ("runtime.text", {"delta": "# Open Maestro"}),
-    ]
+    assert [e for e in seen if e[0] != "runtime.working"] == _tagged(
+        [
+            ("runtime.text", {"delta": "Let me look at the README."}),
+            ("tool.call", {"tool_name": "ReadFile", "input_summary": "path=README.md"}),
+            ("tool.call", {"tool_name": "Shell", "input_summary": "command=ls -la"}),
+            ("tool.call", {"tool_name": "tool", "input_summary": "{}"}),
+            ("runtime.text", {"delta": "# Open Maestro"}),
+        ]
+    )
 
 
 async def test_ndjson_stream_consumer_serialises_bridged_events(
@@ -223,3 +234,44 @@ async def test_pump_stream_accepts_sync_callback_and_printers_returning_none() -
 
     await pump_stream(_reader(b"x\n"), _LegacyPrinter(), on_event=got.append)
     assert len(got) == 1
+
+
+async def test_repl_progress_handler_ignores_bridged_tool_events(
+    bus: EventBus, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Phase 0: REPL output is unchanged; the printer already renders CLI tools.
+
+    Wire the REPL progress handler exactly as ``interactive.py`` does and run
+    a real claude-cli turn: every bridged event reaches the bus, yet the
+    handler writes nothing to stderr (no duplicate ``→ reading`` lines).
+    """
+    bus.on("*", InteractiveProgressHandler())
+    await _run_with_fixture(
+        ClaudeCLIRuntime(cwd=str(tmp_path)), "claude-read-tool.ndjson", tmp_path
+    )
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize(
+    ("event_type", "payload"),
+    [
+        ("tool.call", {"tool_name": "Read", "input_summary": "file_path=a.md"}),
+        ("tool.result", {"tool_name": "Bash", "is_error": True, "allowed": False}),
+    ],
+)
+async def test_progress_handler_skips_cli_stream_tool_events(
+    event_type: str, payload: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    handler = InteractiveProgressHandler()
+    await handler(event_type, {**payload, EVENT_SOURCE_KEY: CLI_STREAM_SOURCE})
+    assert capsys.readouterr().err == ""
+
+
+async def test_progress_handler_still_prints_sdk_tool_events(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """SDK runtimes publish unmarked payloads; their REPL lines are unchanged."""
+    handler = InteractiveProgressHandler()
+    await handler("tool.call", {"tool_name": "Read", "tool_input": {"path": "src/main.py"}})
+    await handler("tool.result", {"tool_name": "Bash", "allowed": False})
+    assert capsys.readouterr().err == "→ reading: src/main.py\n→ Blocked Bash\n"

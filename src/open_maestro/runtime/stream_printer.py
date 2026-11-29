@@ -27,7 +27,7 @@ from rich.console import Console
 from rich.markdown import Markdown
 from rich.text import Text
 
-from open_maestro.events.bus import EventBus
+from open_maestro.events.bus import CLI_STREAM_SOURCE, EVENT_SOURCE_KEY, EventBus
 from open_maestro.runtime.stream_parse import (
     META,
     RAW,
@@ -193,15 +193,17 @@ def bus_event_forwarder(bus: EventBus | None = None) -> EventCallback:
     Why: claude-cli and kimi-cli tool activity must reach the EventBus the same
     way the SDK runtimes publish theirs (``await bus.emit(name, payload)``).
     What: returns an async callback emitting ``event.type``/``event.payload``
-    for ``ParsedEvent.is_bus_event`` events; printer-only events are dropped.
+    for ``ParsedEvent.is_bus_event`` events, each payload tagged
+    ``source="cli-stream"`` so consumers can tell bridged events from SDK ones;
+    printer-only events are dropped.
     Test: subscribe ``bus.on("*", h)``, await the callback with a ``tool.call``
-    and a ``raw`` event, and assert ``h`` saw only ``tool.call``.
+    and a ``raw`` event, and assert ``h`` saw only ``tool.call``, tagged.
     """
     target = bus or EventBus()
 
     async def forward(event: ParsedEvent) -> None:
         if event.is_bus_event:
-            await target.emit(event.type, dict(event.payload))
+            await target.emit(event.type, {**event.payload, EVENT_SOURCE_KEY: CLI_STREAM_SOURCE})
 
     return forward
 
