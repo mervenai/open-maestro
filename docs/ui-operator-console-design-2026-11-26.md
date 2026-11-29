@@ -1,10 +1,10 @@
 # Operator Console UI Wrapper Design for Open Maestro
 
-- **Date:** 2026-11-26 (v0.1); revised 2026-11-27 (v0.2), 2026-11-28 (v0.3, v0.3.1), 2026-11-29 (v0.3.2)
-- **Status:** Draft v0.3.2 (decisions locked; open items listed in §13.1)
-- **Related:** `docs/milestone-guided-experience-design.md`, `docs/DASHBOARD.md`, `docs/code-critic-gate-plan.md`, `docs/requirements/Merven platform prototype.html` and `docs/requirements/AutonomyAI.png` (both untracked; they exist only in the primary checkout, see the note below)
+- **Date:** 2026-11-26 (v0.1); revised 2026-11-27 (v0.2), 2026-11-28 (v0.3, v0.3.1), 2026-11-29 (v0.3.2, v0.3.3)
+- **Status:** Draft v0.3.3 (decisions locked; open items listed in §13.1)
+- **Related:** `docs/milestone-guided-experience-design.md`, `docs/DASHBOARD.md`, `docs/code-critic-gate-plan.md`, `docs/requirements/Merven platform prototype.html` and `docs/requirements/AutonomyAI.png` (both tracked since PR #12)
 
-> The two `docs/requirements/` inputs are directional material. At the time of writing they are not committed to the repository.
+> The two `docs/requirements/` inputs are directional material. They are now tracked in the repository (PR #12).
 
 ### Document status (read this first)
 
@@ -13,7 +13,7 @@
 - **Unresolved items by severity (§13.1):** 11 non-decision items (4 with Status Open: OQ-1, OQ-2, OQ-3, R-1; 7 with Mitigation planned). By severity: Critical 0, High 4 (OQ-3, R-1, R-3, R-8), Medium 4 (OQ-1, R-2, R-5, R-7), Low 3 (OQ-2, R-4, R-6).
 - **Design-freeze blockers:** none. No item is Critical. Each High item must be closed before the phase named in its "Target phase" column exits; that is a phase-exit condition, not a design-freeze blocker. The first High **risk**, R-1, remains Open (§13.1); MAE-126 owns the mitigation: verifying cancel on `kimi-acp`/`openai-sdk` and recording partial artifacts in the run record.
 - **Owners:** decisions and open items are owned by role, not by name: **Product owner (Operator Console)**, **Tech lead (Operator Console)** and **Security reviewer**. The owner of each item is in §13.1.
-- **What changed since the previous round:** see §15 Change history (v0.2, review gate `068da645211d8f00`; v0.3, review gate `9763756ce6380ea2`; v0.3.1, review gate `2f53ae8ebb64c1e2`; v0.3.2, review gate `246ae6eb383b5776`, this round).
+- **What changed since the previous round:** see §15 Change history (v0.2, review gate `068da645211d8f00`; v0.3, review gate `9763756ce6380ea2`; v0.3.1, review gate `2f53ae8ebb64c1e2`; v0.3.2, review gate `246ae6eb383b5776`; v0.3.3, requirements inputs tracked and backlog MAE-142-146 referenced, this round).
 - **Final vs conditional:** three classes. **Final (locked):** the "Locked decisions" paragraph in §1, the §2 non-goals, §5.1, §7.2, §7.7, §7.10, and register rows D-1 … D-9. **Conditional:** §11 Phases 2-4 (re-planned at each phase start), the OQ-n and R-n rows of §13.1, and Appendix C payloads (illustrative, finalised by the OpenAPI schema). **Plan of record** (everything else, including §5.2, §6-§10, §11 Phases 0-1, §12, §14 and Appendices A-B): current and binding, changed only through an entry in §15.
 - **Corrections:** open a pull request against this file, or comment on the relevant MAE story in `docs/maestro-user-stories.csv` / Jira. The Tech lead (design owner) triages corrections.
 
@@ -427,3 +427,4 @@ The server formats the answers with `format_answers_message`, clears the marker,
 | 2026-11-28 | v0.3 | Fidelity round-3 fixes (gate `9763756ce6380ea2`). §5.2 Agent config: the mode shown is always `auto`; read-only prompts are constrained by the blocked-tool set (`pm.py:274-277`), not by a `read-only` mode; D-6 and OQ-3 aligned, OQ-3 now tracked by MAE-141. §11 Phase 0 exit criterion now requires only a minimal unit-test script shipped with the runtime (`tests/fixtures/scripted/minimal.yaml`); the demo fixture project and `demo/script.yaml` are Phase 1 (rest of MAE-130); §9, §12, §14 and D-7 aligned. Appendix B `cost` recomputed at configured prices (`config/default_capabilities.yaml:82-83`: 41,210 × $4/M + 6,893 × $20/M = $0.30). `factory.py:27-31` → `27-33`. Appendix C `POST /api/runs` gains `runtime` and `permission_mode`. §14 adds MAE-138..141. |
 | 2026-11-28 | v0.3.1 | round-4: D-9 story range, factory.py citation (`factory.py:27-33` → `26-32`), R-1 status wording (gate `2f53ae8ebb64c1e2`) |
 | 2026-11-29 | v0.3.2 | round-5: version bookkeeping, REPL side-effect wording (gate `246ae6eb383b5776`) |
+| 2026-11-29 | v0.3.3 | requirements inputs now tracked (PR #12); backlog MAE-142–146 referenced |

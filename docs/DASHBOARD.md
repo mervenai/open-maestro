@@ -236,11 +236,13 @@ must be identical.
 
 ```bash
 export MAESTRO_DASHBOARD_URL="https://api.staging.merven.ai/maestro/dashboard"
-export MAESTRO_DASHBOARD_API_KEY="ff10f1dc1d1d41099aa9ae5d21db8423521841ec80d05f9ef3b7e14b309bc73b"
+export MAESTRO_DASHBOARD_API_KEY="<your-api-key>"
 export MAESTRO_DASHBOARD_PROJECT_TOKEN="project-token"
 
 maestro --publish-dashboard "$MAESTRO_DASHBOARD_URL"
 ```
+
+Generate your own key (e.g. `openssl rand -hex 32`); never commit a real value.
 
 Or pass everything inline:
 
