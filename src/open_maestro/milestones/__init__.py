@@ -52,7 +52,7 @@ from open_maestro.milestones.publish_history import (
     PublishHistoryRecord,
 )
 from open_maestro.milestones.server import serve_dashboard, stop_dashboard_server
-from open_maestro.milestones.store import MilestoneStore
+from open_maestro.milestones.store import MilestoneNotInitialized, MilestoneStore
 from open_maestro.milestones.supabase_publisher import (
     SupabaseDashboardPublisher,
     load_project_token,
@@ -73,6 +73,7 @@ __all__ = [
     "MilestoneStatus",
     "Summary",
     "MilestoneStore",
+    "MilestoneNotInitialized",
     "MilestoneDetector",
     "DetectionSuggestion",
     "summarize_suggestions",

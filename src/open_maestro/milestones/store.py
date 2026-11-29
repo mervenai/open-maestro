@@ -86,6 +86,18 @@ def _normalize_legacy_milestones(raw: dict[str, Any]) -> dict[str, Any]:
     return raw
 
 
+class MilestoneNotInitialized(FileNotFoundError):  # noqa: N818 -- name fixed by MAE-115 spec
+    """No milestone plan exists and the caller asked not to create one.
+
+    Why: read-only consumers (MCP read tools, dashboard/API GETs) must tell
+    "not initialised" apart from "empty plan" without writing to disk.
+    What: raised by ``MilestoneStore.load(create_if_missing=False)``; a
+    ``FileNotFoundError`` so generic missing-file handlers still catch it.
+    Test: load(create_if_missing=False) on an empty tmp dir raises this and
+    leaves the dir empty.
+    """
+
+
 class MilestoneStore:
     """Load and save milestone plans to ``.open-maestro/milestones.yaml``."""
 
@@ -100,12 +112,17 @@ class MilestoneStore:
         """Return True if a milestone plan already exists for this project."""
         return self.file_path.exists()
 
-    def load(self) -> MilestonePlan:
+    def load(self, *, create_if_missing: bool = True) -> MilestonePlan:
         """Load the milestone plan from disk.
 
-        If no plan exists, initialize one from the default software template.
+        If no plan exists and ``create_if_missing`` is True (the default),
+        initialize one from the default software template and save it. With
+        ``create_if_missing=False`` nothing is written and
+        :class:`MilestoneNotInitialized` is raised instead (MAE-115).
         """
         if not self.exists():
+            if not create_if_missing:
+                raise MilestoneNotInitialized(f"No milestone plan at {self.file_path}")
             logger.info("No milestone plan found; creating default template at %s", self.file_path)
             plan = default_software_template(
                 project_id=_normalize_project_id(self.project_path.name),

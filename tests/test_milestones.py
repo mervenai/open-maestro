@@ -32,7 +32,11 @@ from open_maestro.milestones.dashboard import (
 )
 from open_maestro.milestones.publisher import DashboardPublisher, PublishError
 from open_maestro.milestones.server import serve_dashboard, stop_dashboard_server
-from open_maestro.milestones.store import MilestoneStore, _normalize_project_id
+from open_maestro.milestones.store import (
+    MilestoneNotInitialized,
+    MilestoneStore,
+    _normalize_project_id,
+)
 from open_maestro.milestones.supabase_publisher import (
     SupabaseDashboardPublisher,
     load_project_token,
@@ -155,6 +159,31 @@ class TestMilestoneStore:
         assert plan.project_id == tmp_path.name
         assert len(plan.epics) == 1
         assert len(plan.epics[0].milestones) == 8
+
+    def test_load_without_create_raises_and_writes_nothing(self, tmp_path):
+        """MAE-115: a read-only load must not bootstrap a plan."""
+        store = MilestoneStore(tmp_path)
+        with pytest.raises(MilestoneNotInitialized) as exc:
+            store.load(create_if_missing=False)
+        assert isinstance(exc.value, FileNotFoundError)
+        assert str(store.file_path) in str(exc.value)
+        assert list(tmp_path.iterdir()) == []
+
+    def test_load_default_still_creates_plan(self, tmp_path):
+        """MAE-115: default arguments keep the create-on-load behaviour."""
+        store = MilestoneStore(tmp_path)
+        plan = store.load()
+        assert store.file_path.is_file()
+        assert plan.project_id == tmp_path.name
+
+    def test_load_without_create_reads_existing_plan(self, tmp_path):
+        store = MilestoneStore(tmp_path)
+        created = store.load()
+        before = store.file_path.read_bytes()
+        loaded = store.load(create_if_missing=False)
+        assert loaded.project_id == created.project_id
+        assert [e.id for e in loaded.epics] == [e.id for e in created.epics]
+        assert store.file_path.read_bytes() == before
 
     def test_roundtrip(self, tmp_path):
         store = MilestoneStore(tmp_path)
@@ -541,6 +570,23 @@ class TestDashboardServer:
                 assert resp.headers.get_content_type() == "application/json"
         finally:
             stop_dashboard_server(server)
+
+    def test_server_returns_404_when_not_initialized(self, tmp_path):
+        """MAE-115: GETs on an uninitialised project answer 404 and write nothing."""
+        import urllib.error
+        import urllib.request
+
+        server = serve_dashboard(tmp_path, host="127.0.0.1", port=0, blocking=False)
+        port = server.server_address[1]
+        try:
+            for path in ("/", "/api/dashboard", "/dashboard.md"):
+                with pytest.raises(urllib.error.HTTPError) as exc:
+                    urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=5)
+                assert exc.value.code == 404
+                assert b"not initialized" in exc.value.read()
+        finally:
+            stop_dashboard_server(server)
+        assert not (tmp_path / ".open-maestro").exists()
 
 
 class TestMervenSync:

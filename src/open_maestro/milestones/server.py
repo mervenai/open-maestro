@@ -13,7 +13,7 @@ from open_maestro.milestones.dashboard import (
     export_dashboard_json,
     export_dashboard_markdown,
 )
-from open_maestro.milestones.store import MilestoneStore
+from open_maestro.milestones.store import MilestoneNotInitialized, MilestoneStore
 
 logger = logging.getLogger(__name__)
 
@@ -24,8 +24,9 @@ class _DashboardHandler(BaseHTTPRequestHandler):
     project_path: Path = Path.cwd()
 
     def _load_plan(self):
+        """Read-only load: a GET must never bootstrap a plan (MAE-115)."""
         store = MilestoneStore(self.project_path)
-        return store.load()
+        return store.load(create_if_missing=False)
 
     def _respond(self, status: int, content_type: str, body: bytes) -> None:
         self.send_response(status)
@@ -51,6 +52,13 @@ class _DashboardHandler(BaseHTTPRequestHandler):
                 self._respond(200, "text/markdown; charset=utf-8", md.encode("utf-8"))
             else:
                 self._respond(404, "text/plain; charset=utf-8", b"Not found")
+        except MilestoneNotInitialized as exc:
+            self._respond(
+                404,
+                "text/plain; charset=utf-8",
+                f"Milestone plan not initialized: {exc}. "
+                "Run maestro in the project first to create one.".encode(),
+            )
         except Exception as exc:
             logger.exception("Dashboard request failed")
             self._respond(
