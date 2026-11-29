@@ -1,0 +1,9 @@
+- method: run_with_hooks
+  model: fake-model
+  session_id: null
+- method: run_with_hooks
+  model: fake-model
+  session_id: null
+- method: resume
+  model: fake-model
+  session_id: golden-session-1

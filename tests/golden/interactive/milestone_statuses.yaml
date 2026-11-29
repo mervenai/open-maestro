@@ -1,0 +1,11 @@
+default:
+  milestones:
+    build-planning: not_started
+    demo-delivery: not_started
+    design-blueprint: not_started
+    execution-planning: not_started
+    implementation: not_started
+    intake-discovery: in_progress
+    qa-integration: not_started
+    retrospective-findings: not_started
+  status: in_progress
