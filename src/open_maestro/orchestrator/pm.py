@@ -100,6 +100,34 @@ def _with_sole_agent_directive(prompt: str) -> str:
     return prompt.rstrip("\n") + "\n\n" + _SOLE_AGENT_DIRECTIVE
 
 
+_READ_ONLY_NOTICE = """\
+Read-only turn: file writes and shell commands are blocked for this turn
+(permission mode `plan` plus `--disallowedTools Edit,Write`). Do not attempt to
+create or edit files, notebooks or other artifacts, and do not run shell
+commands. This overrides any instruction to write, place or save artifacts:
+report your findings in your response instead."""
+
+
+def _is_read_only_turn(read_only: bool, permission_mode: str | None) -> bool:
+    """Why: MAE-146 — both entry points to a read-only turn must get the notice.
+    What: True for a ``read_only`` playbook prompt or ``--permission-mode read-only``.
+    Test: ``(True, None)`` and ``(False, "read-only")`` are True; ``(False, "allow")`` False.
+    """
+    return read_only or permission_mode == "read-only"
+
+
+def _with_read_only_notice(system_prompt: str | None) -> str:
+    """Why: MAE-146 — a read-only agent that is not told writes are blocked burns
+    the turn attempting artifacts the runtime refuses.
+    What: Appends the read-only notice to *system_prompt* (idempotent).
+    Test: The result contains ``_READ_ONLY_NOTICE`` once, even when applied twice.
+    """
+    base = system_prompt or ""
+    if _READ_ONLY_NOTICE in base:
+        return base
+    return f"{base}\n\n{_READ_ONLY_NOTICE}".strip()
+
+
 @dataclass
 class OrchestrationContext:
     """Context assembled for a delegated task."""
@@ -111,6 +139,7 @@ class OrchestrationContext:
     enriched_prompt: str = ""
     source_load: Any | None = None
     executed_as_chain: bool = False
+    read_only: bool = False
 
 
 _MAX_QUOTA_FALLBACKS = 3
@@ -270,6 +299,7 @@ class ProjectManager:
         # not mutate code repos. Merge the policy's mutating tools into the
         # blocked set so every runtime path (single, chain, swarm) enforces
         # it; the guard text then also lands in the system prompt.
+        ctx.read_only = _is_read_only_turn(read_only, permission_mode)
         if read_only:
             merged_blocked = set(blocked_tools or ())
             merged_blocked.update(_MUTATING_TOOLS)
@@ -689,7 +719,11 @@ class ProjectManager:
                     ctx,
                     profile,
                     resolved_model,
-                    prompt=_with_sole_agent_directive(ctx.enriched_prompt),
+                    prompt=(
+                        ctx.enriched_prompt
+                        if ctx.read_only
+                        else _with_sole_agent_directive(ctx.enriched_prompt)
+                    ),
                     agent=ctx.selected_agent,
                     allowed_tools=allowed_tools,
                     blocked_tools=blocked_tools,
@@ -1106,6 +1140,10 @@ class ProjectManager:
         if todo_text:
             new_system_prompt = f"{config.system_prompt or ''}\n\n{todo_text}".strip()
             config = replace(config, system_prompt=new_system_prompt)
+
+        # MAE-146: read-only turns state up front that writes are blocked.
+        if ctx.read_only:
+            config = replace(config, system_prompt=_with_read_only_notice(config.system_prompt))
 
         policy = PermissionPolicy(
             mode=permission_mode or "allow",

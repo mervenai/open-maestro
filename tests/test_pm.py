@@ -1102,6 +1102,110 @@ class TestReadOnlyPrompts:
         assert "Bash" not in blocked
 
 
+# MAE-146: captured from origin/main @ 7ad426d before the read-only notice
+# landed. A normal (non-read-only) turn must keep rendering exactly this.
+_BASELINE_USER_PROMPT = (
+    "Task: summarise the module layout\n\nProject root: {root}\nPlace generated "
+    "artifacts inside this project. Use existing subfolders when they exist and make "
+    "sense: docs/ for documentation and PRDs, requirements/ for requirements documents, "
+    "scripts/ for tooling, tests/ for test files, src/ for source code. Create a new "
+    "folder only when the artifact clearly belongs there and no relevant folder "
+    "exists.\n\nYou are the 'Engineer' specialist. Use your assigned role and tools to "
+    "complete the task.\n\n# Output formatting rules\n- Use clear Markdown hierarchy: a "
+    "single top-level `#` title, then `##` sections, `###` subsections.\n- Format tables "
+    "with proper Markdown syntax: a header row, a separator line `|---|---|`, and "
+    "aligned cells.\n- Keep table rows concise; wrap or split cells that would exceed "
+    "~60 characters.\n- Prefer bullet lists over dense paragraphs for sets of items, "
+    "findings, or options.\n- Use inline code for file paths, identifiers, command "
+    "names, and short code snippets.\n- Use fenced code blocks only for multi-line code "
+    "or configuration.\n- Avoid emoji unless the user uses them first.\n- End with a "
+    "brief 'Bottom line' or 'Next steps' section when appropriate.\n\n---\nSole-agent "
+    "directive: you are the only agent executing this task. There is no\nlead agent "
+    "and no merge step in this run. Do not role-play a read-only worker\nand do not "
+    "hand off writes to another agent — complete the task yourself,\nincluding writing "
+    "every artifact the task asks for. If you produce content that\nbelongs in a file, "
+    "write the file in this turn.\n"
+)
+_WRITE_EVERY_ARTIFACT = "writing every artifact the task asks for"
+_READ_ONLY_NOTICE_MARKER = "Read-only turn"
+
+
+def _baseline_registry() -> AgentRegistry:
+    engineer = AgentDefinition(
+        id="engineer",
+        name="Engineer",
+        role="engineer",
+        tools=["Read", "Edit", "Write", "Bash"],
+        instructions="You build things.",
+    )
+    return AgentRegistry({"engineer": engineer})
+
+
+class TestReadOnlyPromptNotice:
+    """MAE-146: read-only turns tell the agent writes are blocked."""
+
+    @pytest.fixture(autouse=True)
+    def _project(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        self.root = Path.cwd()
+
+    async def _run(self, **kwargs) -> FakeRuntime:
+        runtime = FakeRuntime()
+        pm = ProjectManager(runtime=runtime, registry=_baseline_registry(), critic_gate=False)
+        await pm.handle(
+            "summarise the module layout", agent_id="engineer", use_memory=False, **kwargs
+        )
+        return runtime
+
+    async def test_normal_turn_prompt_is_byte_identical_to_baseline(self):
+        runtime = await self._run()
+
+        assert runtime.last_prompt == _BASELINE_USER_PROMPT.replace("{root}", str(self.root))
+        assert runtime.last_config is not None
+        assert runtime.last_config.system_prompt == "You build things."
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [{"read_only": True}, {"permission_mode": "read-only"}],
+        ids=["read_only_playbook", "read_only_permission_mode"],
+    )
+    async def test_read_only_turn_has_notice_and_no_write_instruction(self, kwargs):
+        runtime = await self._run(**kwargs)
+
+        assert runtime.last_config is not None
+        system_prompt = runtime.last_config.system_prompt or ""
+        assert system_prompt.startswith("You build things.")
+        assert _READ_ONLY_NOTICE_MARKER in system_prompt
+        assert "permission mode `plan`" in system_prompt
+        assert "--disallowedTools Edit,Write" in system_prompt
+        assert "report your findings in your response" in system_prompt
+        assert _WRITE_EVERY_ARTIFACT not in (runtime.last_prompt or "")
+        assert _WRITE_EVERY_ARTIFACT not in system_prompt
+
+    async def test_read_only_handoff_writer_also_gets_notice(self):
+        # The handoff itself is pinned by the interactive golden; MAE-146 only
+        # guarantees every agent on a read-only turn is told writes are blocked.
+        runtime = FakeRuntime()
+        researcher = AgentDefinition(
+            id="researcher", name="Researcher", role="research", tools=["Read"]
+        )
+        engineer = AgentDefinition(
+            id="engineer", name="Engineer", role="engineer", tools=["Read", "Write"]
+        )
+        registry = AgentRegistry({"researcher": researcher, "engineer": engineer})
+        pm = ProjectManager(runtime=runtime, registry=registry, critic_gate=False)
+
+        result = await pm.handle(
+            "write a PRD and codebase analysis to analysis.md",
+            agent_id="researcher",
+            read_only=True,
+            use_memory=False,
+        )
+
+        assert result.metadata.get("handoff_from") == "researcher"
+        assert _READ_ONLY_NOTICE_MARKER in (runtime.last_config.system_prompt or "")
+
+
 class TestCloneGuard:
     """MSTRO-109: pre-implementation turns revert clone mutations."""
 
