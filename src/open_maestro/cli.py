@@ -324,8 +324,11 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="DOC",
         help=(
             "Run the adversarial review personas (blind-reader, fidelity, "
-            "quote-context) against a design artifact and record the gate. "
-            "Exit 0 only if every persona passes."
+            "quote-context) against a design artifact and record the gate "
+            "(profile 'deep-review', the same one /complete checks). "
+            "quote-context needs a companion docs/blueprint*.md other than DOC; "
+            "without one it is recorded as skipped, not failed. "
+            "Exit 0 only if every persona that runs passes."
         ),
     )
     parser.add_argument(
@@ -486,27 +489,30 @@ def _build_parser() -> argparse.ArgumentParser:
 
 async def _run_review_command(args: argparse.Namespace) -> int:
     """`maestro --review <doc>`: run the gating personas and print the verdict."""
-    from open_maestro.review.blueprint import deep_review
-    from open_maestro.review.gate import GateLedger
+    from open_maestro.review import blueprint as review_blueprint
+    from open_maestro.review.gate import PROFILES, GateLedger
 
     doc = Path(args.review).expanduser().resolve()
     if not doc.is_file():
         print(f"Review target not found: {doc}", file=sys.stderr)
         return 2
     project = Path.cwd()
-    review = await deep_review(doc, project_path=project)
+    review = await review_blueprint.deep_review(doc, project_path=project)
     print(review.register_text())
-    problems = GateLedger().for_project(project).check(doc)
+    profile = review_blueprint.GATE_PROFILE
+    problems = GateLedger().for_project(project).check(doc, profile=profile)
     if review.errors:
         print("\nErrors:")
         for persona, err in review.errors.items():
             print(f"  - {persona}: {err}")
     if problems:
-        print("\nGate: FAIL")
+        print(f"\nGate: FAIL (profile {profile})")
         for p in problems:
             print(f"  - {p}")
         return 1
-    print("\nGate: all required audits passed on this version")
+    print(f"\nGate: PASS (profile {profile}: {', '.join(PROFILES[profile])})")
+    for persona, reason in review.skipped.items():
+        print(f"  - {persona}: skipped ({reason})")
     return 0
 
 

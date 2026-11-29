@@ -61,7 +61,17 @@ THRESHOLDS: dict[str, dict[str, tuple[str, int]]] = {
 PROFILES: dict[str, list[str]] = {
     "review": ["blind-reader", "fidelity", "quote-context", "noise", "panel"],
     "brief": ["blind-reader", "fidelity", "noise"],
+    # What ``deep_review`` runs (``maestro --review``, the auto deep review)
+    # and therefore what ``/complete`` can demand (MAE-140). noise and panel
+    # stay in "review" for callers that run them; nothing records them
+    # automatically, so requiring them made the CLI gate unpassable.
+    "deep-review": ["blind-reader", "fidelity", "quote-context"],
 }
+
+# Gates that may be recorded as skipped (not applicable to this artifact)
+# instead of run. quote-context audits a review against the blueprint it
+# reviews; with no companion document there is nothing to audit (MAE-140).
+SKIPPABLE: frozenset[str] = frozenset({"quote-context"})
 
 OPS = {"==": lambda a, b: a == b, "<=": lambda a, b: a <= b, ">=": lambda a, b: a >= b}
 
@@ -170,6 +180,31 @@ class GateLedger:
         )
         return v, fails
 
+    def record_skip(self, doc: str | Path, gate: str, reason: str) -> None:
+        """Record that *gate* does not apply to this version of *doc*.
+
+        Why: a persona whose inputs do not exist (quote-context without a
+        companion blueprint) must not be run against the doc itself, which
+        guarantees a spurious blocker, nor block the gate as "not run".
+        What: appends ``{"result": "skipped", "reason": ...}``; ``check``
+        treats it as satisfied. Only gates in ``SKIPPABLE`` may be skipped.
+        Test: record_skip quote-context then check(profile="deep-review")
+        has no quote-context problem; record_skip fidelity raises GateError.
+        """
+        if gate not in SKIPPABLE:
+            raise GateError(f"gate {gate!r} cannot be skipped; skippable: {sorted(SKIPPABLE)}")
+        self._append(
+            sha(doc),
+            {
+                "gate": gate,
+                "result": "skipped",
+                "reason": reason,
+                "counts": {},
+                "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            },
+        )
+        logger.info("gate %s on %s: skipped (%s)", gate, sha(doc), reason)
+
     def check(self, doc: str | Path, profile: str = "review") -> list[str]:
         """Return problems; empty means the artifact may pass the gate."""
         h = sha(doc)
@@ -181,7 +216,7 @@ class GateLedger:
             rec = latest.get(gate)
             if rec is None:
                 probs.append(f"{gate}: not run on this version ({h})")
-            elif rec["result"] != "pass":
+            elif rec["result"] not in ("pass", "skipped"):
                 probs.append(f"{gate}: failed {rec['counts']}")
         return probs
 
@@ -189,7 +224,8 @@ class GateLedger:
         h = sha(doc)
         lines = [f"{doc} sha {h}"]
         for rec in self._records(h):
-            lines.append(f"  {rec['at']} {rec['gate']:<14} {rec['result']:<5} {rec['counts']}")
+            detail = rec.get("reason") or rec["counts"]
+            lines.append(f"  {rec['at']} {rec['gate']:<14} {rec['result']:<5} {detail}")
         return "\n".join(lines)
 
     def carry(
@@ -206,6 +242,8 @@ class GateLedger:
         latest = {r["gate"]: r for r in self._records(old_sha)}
         for gate, key in CARRY.items():
             rec = latest.get(gate)
+            if rec is not None and rec["result"] == "skipped":
+                continue  # not applicable on the old version; carried as skipped
             if rec is None or rec["counts"].get(key) != 0:
                 raise GateError(f"{gate} on {old_sha} is missing or has {key} != 0")
             if gate == "blind-reader" and rec["result"] != "pass":
@@ -216,7 +254,8 @@ class GateLedger:
                 sha(new),
                 {
                     "gate": gate,
-                    "result": "pass",
+                    "result": "skipped" if latest[gate]["result"] == "skipped" else "pass",
+                    **({"reason": latest[gate]["reason"]} if "reason" in latest[gate] else {}),
                     "counts": latest[gate]["counts"],
                     "carried_from": old_sha,
                     "delta": d,

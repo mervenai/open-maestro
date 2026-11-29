@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from open_maestro.review.gate import GateLedger
+from open_maestro.review.gate import PROFILES, GateLedger
 from open_maestro.review.personas import render
 from open_maestro.runtime.base import AgentConfig, AgentRuntime
 
@@ -54,9 +54,16 @@ DEEP_REVIEW_HEADER_LINES = 50  # version-marker window from the top of the file
 # event (v3.1, "Version: 2.0", "supersedes ...") — not just any number pair.
 VERSION_MARKER_RE = re.compile(r"(?i)(version\s*[:=]?\s*v?\d|\bv\d+\.\d|supersedes)")
 
-# Personas that gate a blueprint artifact (the "review" profile minus noise
-# triage and panel, which run separately or by the caller).
-GATING_PERSONAS: tuple[str, ...] = ("blind-reader", "fidelity", "quote-context")
+# The gate profile every automatic consumer evaluates: what deep_review
+# runs (``maestro --review``, the auto deep review) is what ``/complete``
+# demands, so a CLI pass clears the milestone gate (MAE-140). The full
+# "review" profile (adds noise triage and panel) stays available to callers
+# that run those audits themselves.
+GATE_PROFILE = "deep-review"
+GATING_PERSONAS: tuple[str, ...] = tuple(PROFILES[GATE_PROFILE])
+
+# Recorded when quote-context has nothing to compare the doc against.
+NO_COMPANION_REASON = "no companion document"
 
 SECURITY_MARKERS: tuple[str, ...] = (
     "security",
@@ -267,7 +274,7 @@ def select_deep_review_targets(
         if not doc.is_file():
             continue
         try:
-            if not ledger.check(doc):
+            if not ledger.check(doc, profile=GATE_PROFILE):
                 continue  # passing audit already recorded for these bytes
         except Exception as exc:
             logger.debug("deep review: ledger check failed for %s: %s", rel, exc)
@@ -314,6 +321,8 @@ class DeepReviewResult:
     persona_verdicts: dict[str, tuple[str, list[str]]] = field(default_factory=dict)
     admissions: dict[str, FindingSummary] = field(default_factory=dict)
     errors: dict[str, str] = field(default_factory=dict)
+    # Personas not run because they do not apply to this doc -> reason.
+    skipped: dict[str, str] = field(default_factory=dict)
     # Absolute paths of the persisted per-persona reports (empty when the
     # write failed or nothing ran). The gate ledger keeps only counts; these
     # files carry the quoted findings a later turn needs to act on.
@@ -338,6 +347,9 @@ class DeepReviewResult:
             path = self.report_paths.get(persona)
             if path:
                 lines.append(f"- report: {path}")
+            lines.append("")
+        for persona, reason in self.skipped.items():
+            lines.append(f"## {persona}: SKIPPED ({reason})")
             lines.append("")
         if self.errors:
             lines.append("## Errored personas")
@@ -432,12 +444,15 @@ def _seat_persona_runtime(
 def _default_persona_kwargs(doc: Path, project_path: Path) -> dict[str, str]:
     """Sensible default substitutions for the gating personas."""
     docs_dir = project_path / "docs"
-    blueprints = sorted(docs_dir.glob("blueprint*.md"))
+    me = doc.resolve()
+    # Companions exclude the doc itself: pointing quote-context's blueprint
+    # input at the doc guaranteed an INPUT-1 blocker (MAE-140).
+    blueprints = sorted(p for p in docs_dir.glob("blueprint*.md") if p.resolve() != me)
     prds = sorted(
         p
         for p in list(docs_dir.glob("*PRD*.md"))
         + list((project_path / "requirements").glob("*.md"))
-        if p.is_file()
+        if p.is_file() and p.resolve() != me
     )
     questions = "\n".join(
         f"{i}. {q}"
@@ -465,12 +480,31 @@ def _default_persona_kwargs(doc: Path, project_path: Path) -> dict[str, str]:
         "repos_dir": str(project_path),
         "id_mapping": "(identity mapping)",
         "blueprint": str(blueprints[0]) if blueprints else str(doc),
-        "prd": str(prds[0]) if prds else str(doc),
+        "prd": str(prds[0]) if prds else "(none available)",
         "prototype": "(none available)",
         "delta_diff": "(delta runs supply this)",
         "final_doc": str(doc),
         "sources": str(doc),
     }
+
+
+def _skip_reason(persona_id: str, doc: Path, kwargs: dict[str, str]) -> str | None:
+    """Why *persona_id* does not apply to *doc*, or None when it should run.
+
+    Why: quote-context audits "$doc (a review of a blueprint)" against that
+    blueprint; with no companion the only candidate is the doc itself, and
+    the persona reports the self-reference as a blocker (MAE-140).
+    What: returns NO_COMPANION_REASON for quote-context when the blueprint
+    input (default or caller-supplied) resolves to the doc; else None.
+    Test: doc docs/blueprint-a.md with no other blueprint -> reason; add
+    docs/blueprint-b.md -> None.
+    """
+    if persona_id != "quote-context":
+        return None
+    blueprint = kwargs.get("blueprint", "")
+    if not blueprint or Path(blueprint).resolve() == doc.resolve():
+        return NO_COMPANION_REASON
+    return None
 
 
 async def deep_review(
@@ -517,6 +551,14 @@ async def deep_review(
 
         if persona_id not in PERSONAS:
             result.errors[persona_id] = "unknown persona"
+            continue
+        reason = _skip_reason(persona_id, doc, kwargs)
+        if reason is not None:
+            try:
+                ledger.record_skip(doc, persona_id, reason)
+                result.skipped[persona_id] = reason
+            except Exception as exc:
+                result.errors[persona_id] = f"ledger: {exc}"
             continue
         prompt = render(persona_id, **kwargs)
         reseats = 0
@@ -613,7 +655,7 @@ def _persist_persona_reports(result: DeepReviewResult, project: Path) -> None:
         logger.warning("deep review: could not persist persona reports: %s", exc)
 
 
-def blueprint_gate(project_path: str | Path, profile: str = "review") -> list[str]:
+def blueprint_gate(project_path: str | Path, profile: str = GATE_PROFILE) -> list[str]:
     """Problems blocking milestone exit: blueprint artifacts whose review
     gates have not passed on their current bytes.  Empty = clear."""
     ledger = GateLedger().for_project(project_path)
@@ -646,7 +688,7 @@ def milestone_review_problems(project_path: str | Path, milestone: Any) -> list[
     ledger = GateLedger().for_project(root)
     problems: list[str] = []
     for artifact in owned:
-        for prob in ledger.check(artifact):
+        for prob in ledger.check(artifact, profile=GATE_PROFILE):
             problems.append(f"{artifact.relative_to(root)}: {prob}")
     return problems
 
