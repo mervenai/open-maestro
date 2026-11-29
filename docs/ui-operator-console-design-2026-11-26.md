@@ -342,34 +342,39 @@ All stories are in `docs/maestro-user-stories.csv` with Status `Backlog`. MAE-13
 | `run.started` | `TurnService` | `{run_id, surface, prompt_id, agent, runtime, model}` |
 | `run.completed` | `TurnService` | `{run_id, status, tokens, cost, critic_verdict, awaiting}` |
 
-Every event forwarded over SSE is wrapped as `{seq, run_id, ts, type, payload}`.
+Every event forwarded over SSE is wrapped as `{seq, run_id, ts, type, payload}`. **run_id tagging is implemented (MAE-114):** `EventBus.emit` copies the payload and adds `run_id` from the turn's context variable (`events/context.py`, re-exported by `turns.context`) whenever it is set and the payload has none, so no emitter changed; tasks created inside the turn (chain steps, swarm workers, the claude-cli stream bridge) inherit it. Events outside a turn carry no `run_id` in the payload; the `--stream` NDJSON record always has the key (`null` outside a turn).
 
 ## Appendix B. Run record schema (`.open-maestro/runs/<id>.yaml`)
 
+**Implemented (MAE-113).** `open_maestro.turns.records`: `RunRecord` (pydantic) and `RunRecordStore(project_root)`; `TurnService.run` opens the record (`running`) before the turn and finalizes it on every exit path, including exceptions and task cancellation. Writes are atomic (temp file + rename) and never break a turn (failures are logged). After each finalize the store prunes to the newest 200 records, deleting each pruned record's `.ndjson`/`.md` siblings too.
+
 ```yaml
-id: run-20261126-142233-7f3a          # sortable, unique
-surface: ui                            # ui | repl
+id: 01M8KKFDA5HH54ZK4R29MFK6HZ          # the turn's run_id: a ULID, sorts by start time
+surface: repl                          # repl | ui | cli (TurnRequest.surface, default repl)
 status: completed                      # queued|running|awaiting_input|completed|failed|cancelled
-started: 2026-11-26T14:22:33Z
-ended: 2026-11-26T14:26:51Z
-prompt: "Produce the Design Blueprint data/API contract ..."
+started: '2026-11-26T14:22:33.520109Z'
+ended: '2026-11-26T14:26:51.473328Z'   # null while running
+prompt: "Produce the Design Blueprint data/API contract ..."   # capped at 2,048 UTF-8 bytes
 prompt_id: design-blueprint/contract   # null for free-form Ask
-epic_id: default
+epic_id: default                       # epic/milestone only when prompt_id is set
 milestone_id: design_blueprint
-agent: architect
+agent: architect                       # result.metadata.selected_agent, else last agent.selected
 runtime: claude-cli
 model: claude-opus-5-5
 session_id: 3b1c...                    # backend session, reused by follow-ups
-tokens: {input: 41210, output: 6893}
-cost: 0.30                             # USD, display only
-critic_verdict: WARN                   # PASS|WARN|BLOCK|null
-permission_denials:
-  - {tool: Bash, input_summary: "git push origin ..."}
+tokens: {input: 41210, output: 6893}   # null when the runtime reports neither
+cost: 0.30                             # USD, display only (AgentResult.cost_usd)
+critic_verdict: WARN                   # PASS|WARN|BLOCK|null (result.metadata.critic_verdict)
+permission_denials:                    # claude-cli result metadata, else runtime.permission_denied events
+  - {tool: Bash, input_summary: "command=git push origin ..."}
 artifact_warning: null
-error: null
-result_excerpt: "Wrote docs/blueprint-design-and-data-contract.md ..."
-# siblings: <id>.ndjson (event log), <id>.md (full result text)
+awaiting: 0                            # number of awaiting-input questions (status awaiting_input when > 0)
+error: null                            # outcome error, or "<Exception>: <msg>" for an escaped exception
+result_excerpt: "Wrote docs/blueprint-design-and-data-contract.md ..."   # first 500 characters
+# siblings: <id>.ndjson (event log), <id>.md (full result text, when there is one)
 ```
+
+Status mapping: `outcome.cancelled` or `CancelledError`/`KeyboardInterrupt` → `cancelled`; `outcome.error`, `result.is_error`, or any other exception → `failed`; an awaiting-input batch → `awaiting_input`; otherwise `completed`. `queued` is reserved for RunManager (§7.8). `<id>.ndjson` holds every bus event whose payload carries this `run_id`, serialised by `events.stream.ndjson_line` (the `--stream --stream-format json` format); it is not yet redacted or truncated (§7.7 applies that to the SSE feed). Drift from v0.3 fixed here: `id` is the ULID run id, not `run-<date>-<hex>`; `surface` gains `cli`; `awaiting` and `agent` were in the field list but missing from the example. The one-shot CLI path (`maestro "<prompt>"`, `cli.py`) calls `ProjectManager.handle` directly, not `TurnService`, so it writes no run record yet.
 
 ## Appendix C. Sample API payloads
 
@@ -428,3 +433,4 @@ The server formats the answers with `format_answers_message`, clears the marker,
 | 2026-11-28 | v0.3.1 | round-4: D-9 story range, factory.py citation (`factory.py:27-33` → `26-32`), R-1 status wording (gate `2f53ae8ebb64c1e2`) |
 | 2026-11-29 | v0.3.2 | round-5: version bookkeeping, REPL side-effect wording (gate `246ae6eb383b5776`) |
 | 2026-11-29 | v0.3.3 | requirements inputs now tracked (PR #12); backlog MAE-142–146 referenced |
+| 2026-11-29 | v0.3.4 | Appendix B marked implemented (MAE-113) with field drift corrected (ULID `id`, `cli` surface, `awaiting`, `agent`); Appendix A notes run_id tagging implemented (MAE-114) |

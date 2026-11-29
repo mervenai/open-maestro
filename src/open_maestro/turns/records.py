@@ -1,0 +1,400 @@
+"""Per-turn run records (MAE-113, design §7.9 and Appendix B).
+
+Every ``TurnService.run`` writes, under ``.open-maestro/runs/``:
+
+- ``<id>.yaml``: the ``RunRecord`` (written ``running`` when the turn opens,
+  rewritten with the final status when it ends);
+- ``<id>.ndjson``: every bus event tagged with this run's ``run_id``, one
+  ``events.stream.ndjson_line`` per event;
+- ``<id>.md``: the full result text (only when the turn produced one).
+
+``<id>`` is the turn's ``run_id`` (a ULID, so file names sort by start time).
+Records are pruned to the newest 200 after each finalize. Recording never
+breaks a turn: write failures are logged and the turn carries on.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import tempfile
+from datetime import UTC, datetime
+from enum import StrEnum
+from pathlib import Path
+from types import TracebackType
+from typing import Any, Literal
+
+import yaml
+from pydantic import BaseModel, Field, field_validator
+
+from open_maestro.events.bus import EventBus
+from open_maestro.events.context import RUN_ID_KEY
+from open_maestro.events.stream import ndjson_line
+from open_maestro.runtime.stream_parse import summarize_tool_input
+from open_maestro.turns.models import ConversationState, TurnOutcome, TurnRequest
+
+logger = logging.getLogger(__name__)
+
+RUNS_DIRNAME = "runs"
+DEFAULT_KEEP = 200
+PROMPT_MAX_BYTES = 2048
+RESULT_EXCERPT_CHARS = 500
+
+Surface = Literal["repl", "ui", "cli"]
+
+
+class RunStatus(StrEnum):
+    """Why: the UI and the REPL must agree on one run lifecycle vocabulary.
+    What: Appendix B's status enum. ``queued`` is reserved for RunManager (MAE-116+).
+    Test: RunStatus("awaiting_input") is RunStatus.AWAITING_INPUT.
+    """
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    AWAITING_INPUT = "awaiting_input"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class TokenUsage(BaseModel):
+    """Why/What: input/output token counts as the runtime reported them (None = unknown).
+    Test: TokenUsage(input=1, output=2).model_dump() == {"input": 1, "output": 2}."""
+
+    input: int | None = None
+    output: int | None = None
+
+
+class PermissionDenial(BaseModel):
+    """Why/What: one tool call the backend refused, as the Run detail screen shows it.
+    Test: PermissionDenial(tool="Bash", input_summary="git push").tool == "Bash"."""
+
+    tool: str
+    input_summary: str = ""
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _truncate_bytes(text: str, limit: int = PROMPT_MAX_BYTES) -> str:
+    """Why: a pasted brief must not bloat every record; 2 KB is enough to recognise it.
+    What: cuts ``text`` to at most ``limit`` UTF-8 bytes without splitting a character.
+    Test: _truncate_bytes("é" * 2000) encodes to <= 2048 bytes and decodes cleanly.
+    """
+    raw = text.encode("utf-8")
+    if len(raw) <= limit:
+        return text
+    return raw[:limit].decode("utf-8", errors="ignore")
+
+
+class RunRecord(BaseModel):
+    """Why: one durable, surface-independent record per turn so the UI can list
+    REPL and UI runs alike and usage can be rolled up from them (MAE-129, MAE-136).
+    What: Appendix B's fields; ``prompt`` is capped at 2 KB on assignment.
+    Test: RunRecord(id="x", started=now, prompt="a" * 5000).prompt has 2048 bytes.
+    """
+
+    model_config = {"validate_assignment": True}
+
+    id: str
+    surface: Surface = "repl"
+    status: RunStatus = RunStatus.RUNNING
+    started: datetime = Field(default_factory=_now)
+    ended: datetime | None = None
+    prompt: str = ""
+    prompt_id: str | None = None
+    epic_id: str | None = None
+    milestone_id: str | None = None
+    agent: str | None = None
+    runtime: str | None = None
+    model: str | None = None
+    session_id: str | None = None
+    tokens: TokenUsage | None = None
+    cost: float | None = None
+    critic_verdict: str | None = None
+    permission_denials: list[PermissionDenial] = Field(default_factory=list)
+    artifact_warning: str | None = None
+    awaiting: int = 0
+    error: str | None = None
+    result_excerpt: str | None = None
+
+    @field_validator("prompt")
+    @classmethod
+    def _cap_prompt(cls, value: str) -> str:
+        return _truncate_bytes(value)
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    """Why: a reader (the UI, a second process) must never see a half-written record.
+    What: writes to a hidden temp file in the same directory, then renames over ``path``.
+    Test: after a write, the directory holds ``path`` and no ``.*.tmp`` file.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        mode="w",
+        prefix=f".{path.name}-",
+        suffix=".tmp",
+        dir=path.parent,
+        delete=False,
+        encoding="utf-8",
+    ) as handle:
+        handle.write(text)
+        temp_path = Path(handle.name)
+    try:
+        temp_path.replace(path)
+    except OSError:
+        temp_path.unlink(missing_ok=True)
+        raise
+
+
+class RunRecordStore:
+    """Why: one place owning the ``.open-maestro/runs/`` layout and its retention.
+    What: open/finalize/get/list_recent/prune for records plus the event-log append.
+    Test: tests/test_run_records.py.
+    """
+
+    def __init__(self, project_root: Path) -> None:
+        self.runs_dir = Path(project_root) / ".open-maestro" / RUNS_DIRNAME
+
+    def path(self, run_id: str, suffix: str = ".yaml") -> Path:
+        """Why/What: the file for ``run_id`` with ``suffix`` (.yaml, .ndjson, .md).
+        Test: path("A", ".md").name == "A.md"."""
+        return self.runs_dir / f"{run_id}{suffix}"
+
+    def _write(self, record: RunRecord) -> Path:
+        path = self.path(record.id)
+        body = yaml.safe_dump(record.model_dump(mode="json"), sort_keys=False, allow_unicode=True)
+        _atomic_write(path, body)
+        return path
+
+    def open(self, record: RunRecord) -> Path:
+        """Why: a run must be visible as soon as it starts, not only when it ends.
+        What: sets status ``running`` and writes ``<id>.yaml``.
+        Test: open(RunRecord(id="A")) -> A.yaml with status running and no ended.
+        """
+        record.status = RunStatus.RUNNING
+        return self._write(record)
+
+    def finalize(self, record: RunRecord, result_text: str | None = None) -> Path:
+        """Why: the record's final status/usage replace the ``running`` snapshot.
+        What: sets ``ended`` (if unset), rewrites ``<id>.yaml``, writes the full
+        result to ``<id>.md`` when given, then prunes to the newest 200.
+        Test: finalize(record, "full text") -> A.md == "full text", ended set.
+        """
+        if record.ended is None:
+            record.ended = _now()
+        path = self._write(record)
+        if result_text:
+            _atomic_write(self.path(record.id, ".md"), result_text)
+        self.prune()
+        return path
+
+    def append_event(self, run_id: str, event_type: str, payload: dict[str, Any]) -> None:
+        """Why/What: append one event to ``<id>.ndjson`` in the ``--stream`` format.
+        Test: two appends -> two JSON lines with matching ``event`` names."""
+        self.runs_dir.mkdir(parents=True, exist_ok=True)
+        with self.path(run_id, ".ndjson").open("a", encoding="utf-8") as handle:
+            handle.write(ndjson_line(event_type, payload))
+
+    def get(self, run_id: str) -> RunRecord | None:
+        """Why/What: load one record, or None when missing or unreadable.
+        Test: get("missing") is None."""
+        return self._load(self.path(run_id))
+
+    @staticmethod
+    def _load(path: Path) -> RunRecord | None:
+        try:
+            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            return RunRecord.model_validate(data)
+        except FileNotFoundError:
+            return None
+        except Exception as exc:
+            logger.warning("Skipping unreadable run record %s: %s", path, exc)
+            return None
+
+    def list_recent(self, limit: int = 20) -> list[RunRecord]:
+        """Why: the Runs screen and pruning both need newest-first records.
+        What: every readable ``*.yaml`` sorted by ``started`` (then id) descending.
+        Test: records started at t1 < t2 < t3 list as [t3, t2, t1].
+        """
+        if not self.runs_dir.exists():
+            return []
+        records = [r for p in self.runs_dir.glob("*.yaml") if (r := self._load(p)) is not None]
+        records.sort(key=lambda r: (r.started, r.id), reverse=True)
+        return records[: max(limit, 0)]
+
+    def prune(self, keep: int = DEFAULT_KEEP) -> list[Path]:
+        """Why: run records accumulate one per turn; keep the newest ``keep`` (design §7.9).
+        What: mirrors ``SessionStore.prune``: removes ``<id>.yaml`` and its
+        ``.ndjson``/``.md`` siblings for every record outside the newest ``keep``.
+        Returns the removed paths. Unreadable YAML files are left alone.
+        Test: 205 records, prune(keep=200) -> the 5 oldest ids are gone.
+        """
+        if not self.runs_dir.exists():
+            return []
+        paths = list(self.runs_dir.glob("*.yaml"))
+        if len(paths) <= keep:
+            return []
+        keep_ids = {r.id for r in self.list_recent(limit=keep)}
+        removed: list[Path] = []
+        for path in paths:
+            record = self._load(path)
+            if record is None or record.id in keep_ids:
+                continue
+            for suffix in (".yaml", ".ndjson", ".md"):
+                sibling = self.path(record.id, suffix)
+                try:
+                    sibling.unlink()
+                    removed.append(sibling)
+                except FileNotFoundError:
+                    continue
+                except OSError as exc:
+                    logger.warning("Failed to prune run file %s: %s", sibling, exc)
+        return removed
+
+
+def _denials(raw: Any) -> list[PermissionDenial]:
+    """Why/What: claude-cli's raw ``permission_denials`` -> ``PermissionDenial`` list.
+    Test: [{"tool_name": "Bash", "tool_input": {"command": "rm"}}] -> [tool="Bash"]."""
+    out: list[PermissionDenial] = []
+    for item in raw if isinstance(raw, list) else []:
+        if isinstance(item, dict):
+            out.append(
+                PermissionDenial(
+                    tool=str(item.get("tool_name") or "tool"),
+                    input_summary=summarize_tool_input(item.get("tool_input") or {}),
+                )
+            )
+    return out
+
+
+class RunRecorder:
+    """Why: keeps ``TurnService.run`` to a single ``with`` block for MAE-113.
+    What: on enter, writes the ``running`` record and subscribes to the bus for
+    this run's events (appended to ``<id>.ndjson``); on exit, unsubscribes,
+    maps the outcome or exception to a final status and finalizes. Never raises.
+    Set ``outcome`` before leaving the block.
+    Test: tests/test_run_records.py (completed/cancelled/failed/awaiting).
+    """
+
+    def __init__(self, store: RunRecordStore, bus: EventBus, record: RunRecord) -> None:
+        self.store = store
+        self.bus = bus
+        self.record = record
+        self.outcome: TurnOutcome | None = None
+        self._agent: str | None = None
+        self._denials: list[PermissionDenial] = []
+
+    @classmethod
+    def for_turn(
+        cls,
+        project_root: Path,
+        bus: EventBus,
+        run_id: str,
+        req: TurnRequest,
+        state: ConversationState,
+    ) -> RunRecorder:
+        """Why/What: the opening record for one ``TurnService.run`` call. Epic and
+        milestone come from ``state`` only for playbook prompts (as prompt history).
+        Test: a free-form request yields epic_id None even with state context."""
+        playbook = req.prompt_id is not None
+        record = RunRecord(
+            id=run_id,
+            surface=req.surface,
+            prompt=req.text,
+            prompt_id=req.prompt_id,
+            epic_id=state.current_epic_id if playbook else None,
+            milestone_id=state.current_milestone_id if playbook else None,
+            agent=req.agent_id,
+            runtime=req.runtime,
+            model=req.model,
+        )
+        return cls(RunRecordStore(project_root), bus, record)
+
+    def __enter__(self) -> RunRecorder:
+        try:
+            self.store.open(self.record)
+        except Exception as exc:
+            logger.warning("Failed to open run record %s: %s", self.record.id, exc)
+        self.bus.on("*", self._on_event)
+        return self
+
+    def _on_event(self, event_type: str, payload: dict[str, Any]) -> None:
+        if payload.get(RUN_ID_KEY) != self.record.id:
+            return
+        if event_type == "agent.selected" and payload.get("agent_id"):
+            self._agent = str(payload["agent_id"])
+        elif event_type == "runtime.permission_denied":
+            self._denials.append(
+                PermissionDenial(
+                    tool=str(payload.get("tool_name") or "tool"),
+                    input_summary=str(payload.get("input_summary") or ""),
+                )
+            )
+        try:
+            self.store.append_event(self.record.id, event_type, payload)
+        except Exception as exc:
+            logger.warning("Failed to log event for run %s: %s", self.record.id, exc)
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> Literal[False]:
+        self.bus.off("*", self._on_event)
+        result_text: str | None = None
+        try:
+            if exc is not None:
+                self._apply_exception(exc)
+            elif self.outcome is not None:
+                result_text = self._apply_outcome(self.outcome)
+            self.store.finalize(self.record, result_text)
+        except Exception as write_exc:
+            logger.warning("Failed to finalize run record %s: %s", self.record.id, write_exc)
+        return False
+
+    def _apply_exception(self, exc: BaseException) -> None:
+        if isinstance(exc, asyncio.CancelledError | KeyboardInterrupt):
+            self.record.status = RunStatus.CANCELLED
+        else:
+            self.record.status = RunStatus.FAILED
+            self.record.error = f"{type(exc).__name__}: {exc}"
+
+    def _apply_outcome(self, outcome: TurnOutcome) -> str | None:
+        """Why/What: copy usage and status from ``outcome``; returns the full result text.
+        Test: an outcome with awaiting (2 questions) -> awaiting_input, awaiting == 2."""
+        rec = self.record
+        rec.runtime = outcome.runtime or rec.runtime
+        rec.model = outcome.model or rec.model
+        rec.artifact_warning = outcome.artifact_warning
+        rec.awaiting = len(outcome.awaiting.questions) if outcome.awaiting else 0
+        rec.agent = self._agent or rec.agent
+        rec.permission_denials = self._denials
+        result = outcome.result
+        if result is not None:
+            meta = result.metadata
+            rec.agent = meta.get("selected_agent") or rec.agent
+            rec.session_id = outcome.session_id or result.session_id
+            if result.input_tokens is not None or result.output_tokens is not None:
+                rec.tokens = TokenUsage(input=result.input_tokens, output=result.output_tokens)
+            rec.cost = result.cost_usd
+            rec.critic_verdict = meta.get("critic_verdict")
+            rec.permission_denials = _denials(meta.get("permission_denials")) or self._denials
+            rec.result_excerpt = result.text[:RESULT_EXCERPT_CHARS] or None
+        rec.status = self._status(outcome)
+        return result.text if result is not None else None
+
+    def _status(self, outcome: TurnOutcome) -> RunStatus:
+        if outcome.cancelled:
+            return RunStatus.CANCELLED
+        if outcome.error is not None:
+            self.record.error = outcome.error
+            return RunStatus.FAILED
+        if outcome.result is not None and outcome.result.is_error:
+            self.record.error = self.record.result_excerpt or "runtime reported an error"
+            return RunStatus.FAILED
+        if self.record.awaiting:
+            return RunStatus.AWAITING_INPUT
+        return RunStatus.COMPLETED

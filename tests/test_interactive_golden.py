@@ -329,6 +329,12 @@ async def test_repl_turn_golden(
 
     _assert_golden("runtime_calls.yaml", _normalize(_dump(calls), root))
 
+    # Design §12 / MAE-113: each REPL turn also writes a completed run record.
+    # Asserted here rather than snapshotted, so the golden files stay unchanged.
+    runs = [yaml.safe_load(p.read_text(encoding="utf-8")) for p in (om / "runs").glob("*.yaml")]
+    assert len(runs) == 2, "expected one run record per scripted turn"
+    assert {(r["status"], r["surface"]) for r in runs} == {("completed", "repl")}
+
 
 @pytest.mark.parametrize(
     ("env", "refused"),
