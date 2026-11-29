@@ -34,6 +34,15 @@ def tmp_git_repo(tmp_path: Path) -> Path:
     )
 
     subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+    # Pin the branch name: the tests sync ref="main", but `git init` uses the
+    # host's init.defaultBranch (often "master", e.g. on CI runners).
+    # symbolic-ref works on every git version, unlike `git init -b` (>= 2.28).
+    subprocess.run(
+        ["git", "symbolic-ref", "HEAD", "refs/heads/main"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
     subprocess.run(
         ["git", "config", "user.email", "test@example.com"],
         cwd=repo,

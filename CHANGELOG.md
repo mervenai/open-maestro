@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `.github/workflows/ci.yml`: on push to `main` and on pull requests, Python 3.11 and 3.12 on ubuntu-latest run `uv sync --all-extras`, `ruff check .`, `ruff format --check .` and `pytest -q` with `CI=1`. No secrets, no model calls.
 
 ### Fixed
+- CI: tests no longer depend on git's default-branch name, a running local Ollama server (which stood in for an OPENAI_API_KEY), or filesystem listing order for tied timestamps. `tests/test_sources.py` pins its fixture repo to `main` with `git symbolic-ref` instead of relying on `init.defaultBranch`; `test_ollama_model_still_uses_local_client` stubs the Ollama probe before constructing the runtime, because autodetection runs in `__init__`; `test_list_recent_orders_by_updated_at` uses distinct fixed timestamps. Test-only change; CI had been red since it was added.
 - (MAE-141) map Maestro permission modes to Claude CLI values; non-`auto` modes previously passed through unchanged. `claude` rejected `allow`, `yolo` and `read-only` outright. The claude-cli and claude-sdk runtimes now send `allow`→`acceptEdits`, `auto`→`auto`, `yolo`→`bypassPermissions`, `read-only`→`plan` via `runtime/permissions.py:to_claude_cli_mode`, and an unknown mode raises `ValueError` naming the valid set. Maestro's public vocabulary and the in-process `PermissionPolicy` are unchanged.
 
 ## [3.8.0] - 2026-11-16

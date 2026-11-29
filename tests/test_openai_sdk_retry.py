@@ -132,13 +132,17 @@ class TestClientForModelGuard:
     def test_ollama_model_still_uses_local_client(self, monkeypatch):
         monkeypatch.delenv("OPENAI_API_KEY", raising=False)
         monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
-        rt = OpenAISDKRuntime(model="qwen2.5-coder:32b")
+        # Patch the Ollama probe *before* constructing the runtime: autodetection
+        # runs in __init__, so patching afterwards made this test depend on a
+        # real Ollama server listening on localhost (absent on CI).
         monkeypatch.setattr(
             "open_maestro.runtime.openai_sdk._ollama_api_base",
             lambda: "http://localhost:11434/v1",
         )
+        rt = OpenAISDKRuntime(model="qwen2.5-coder:32b")
         client = rt._client_for_model("qwen2.5-coder:32b")
         assert client is not None
+        assert "localhost:11434" in str(client.base_url)
 
 
 class TestTurnBudgetNudge:
