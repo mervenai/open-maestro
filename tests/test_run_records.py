@@ -283,6 +283,34 @@ def test_prune_keeps_newest_200_and_removes_siblings(tmp_path: Path) -> None:
     assert store.path("RUN0006", ".ndjson").exists()
 
 
+def test_prune_never_deletes_outside_runs_dir(tmp_path: Path) -> None:
+    # impl-005 scan (2026-11-30): `.open-maestro/` is not gitignored, so a cloned
+    # repo can ship records whose `id` walks out of runs/ (CWE-22).
+    store = RunRecordStore(tmp_path)
+    readme, outside = tmp_path / "README.md", tmp_path.parent / f"{tmp_path.name}-notes.md"
+    readme.write_text("keep", encoding="utf-8")
+    outside.write_text("keep", encoding="utf-8")
+    for i in range(200):
+        store.open(_record(i + 10))
+    store.runs_dir.joinpath("evil1.yaml").write_text(
+        "id: ../../README\nstarted: 1970-01-01T00:00:00Z\n", encoding="utf-8"
+    )
+    store.runs_dir.joinpath("evil2.yaml").write_text(
+        f"id: ../../../{outside.stem}\nstarted: 1970-01-01T00:00:00Z\n", encoding="utf-8"
+    )
+
+    store.finalize(_record(500))
+
+    assert readme.exists() and outside.exists()
+    assert not store.runs_dir.joinpath("evil1.yaml").exists()  # the stale record itself goes
+
+
+@pytest.mark.parametrize("bad", ["../x", "a/b", "/abs", ".."])
+def test_path_rejects_ids_that_are_not_one_file_name(tmp_path: Path, bad: str) -> None:
+    with pytest.raises(ValueError):
+        RunRecordStore(tmp_path).path(bad)
+
+
 def test_finalize_rewrites_and_writes_result(tmp_path: Path) -> None:
     store = RunRecordStore(tmp_path)
     rec = _record(1)

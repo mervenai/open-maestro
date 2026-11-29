@@ -89,7 +89,9 @@ def _run_git(
 def _get_remote_head(url: str, ref: str = "HEAD", local_path: Path | None = None) -> str | None:
     """Return the remote commit hash for *ref* via ``git ls-remote``."""
     try:
-        result = _run_git("ls-remote", url, ref)
+        # "--" ends options: a url/ref like "--upload-pack=cmd" must not
+        # become a git option (CWE-88, impl-005 scan 2026-11-30).
+        result = _run_git("ls-remote", "--", url, ref)
         lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
         if not lines:
             return None
@@ -139,7 +141,7 @@ def resolve_remote_default_branch(url: str) -> str:
     yields "main".
     """
     try:
-        result = _run_git("ls-remote", "--symref", url, "HEAD")
+        result = _run_git("ls-remote", "--symref", "--", url, "HEAD")
     except Exception as exc:
         logger.warning(
             "Could not resolve default branch for %s (%s); using %s", url, exc, FALLBACK_BRANCH
@@ -180,7 +182,7 @@ def _tracked_ref(source: GitSource, path: Path) -> str:
 def _clone(url: str, path: Path, ref: str) -> None:
     """Clone *url* into *path* and check out *ref*."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    _run_git("clone", "--depth", "1", "--branch", ref, url, str(path))
+    _run_git("clone", "--depth", "1", "--branch", ref, "--", url, str(path))
 
 
 def _fast_forward(path: Path, ref: str) -> None:
@@ -188,7 +190,7 @@ def _fast_forward(path: Path, ref: str) -> None:
     # Fetch only the latest commit for the requested ref.  Using an explicit
     # --depth 1 fetch keeps shallow clones small and reliably updates the
     # remote-tracking ref even when the local clone is behind.
-    _run_git("fetch", "--depth", "1", "origin", ref, cwd=path)
+    _run_git("fetch", "--depth", "1", "--", "origin", ref, cwd=path)
     _run_git("reset", "--hard", f"origin/{ref}", cwd=path)
 
 
@@ -210,7 +212,7 @@ def sync_source(
         ref = source.ref or resolve_remote_default_branch(source.url)
         _clone(source.url, path, ref)
         if not source.ref:
-            _run_git("config", _RESOLVED_REF_KEY, ref, cwd=path)
+            _run_git("config", "--", _RESOLVED_REF_KEY, ref, cwd=path)
         source.last_remote_head = _get_local_head(path)
         source.last_sync = datetime.now(UTC)
         return source

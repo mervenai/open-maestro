@@ -159,7 +159,9 @@ class RunRecordStore:
 
     def path(self, run_id: str, suffix: str = ".yaml") -> Path:
         """Why/What: the file for ``run_id`` with ``suffix`` (.yaml, .ndjson, .md).
-        Test: path("A", ".md").name == "A.md"."""
+        Test: path("A", ".md").name == "A.md"; path("../x") raises ValueError."""
+        if run_id in ("", ".", "..") or Path(run_id).name != run_id:
+            raise ValueError(f"Invalid run id {run_id!r}: must be a single file name")
         return self.runs_dir / f"{run_id}{suffix}"
 
     def _write(self, record: RunRecord) -> Path:
@@ -243,7 +245,9 @@ class RunRecordStore:
             if record is None or record.id in keep_ids:
                 continue
             for suffix in (".yaml", ".ndjson", ".md"):
-                sibling = self.path(record.id, suffix)
+                # From the file's own name, never the YAML ``id``: a cloned repo can
+                # ship ``id: ../../README`` (CWE-22, impl-005 scan 2026-11-30).
+                sibling = path.with_suffix(suffix)
                 try:
                     sibling.unlink()
                     removed.append(sibling)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -44,9 +45,9 @@ class _RemoteDashboardHandler(BaseHTTPRequestHandler):
         if not self.api_key:
             return True
         header = self.headers.get("Authorization", "")
-        if header.startswith("Bearer ") and header[7:] == self.api_key:
-            return True
-        return header == self.api_key
+        presented = header[7:] if header.startswith("Bearer ") else header
+        # Constant-time (impl-005 scan, 2026-11-30): == leaks the key prefix via timing.
+        return hmac.compare_digest(presented.encode(), self.api_key.encode())
 
     def _token_from_path(self) -> str | None:
         """Extract project token from GET paths like /maestro/dashboard/<token>/html."""
