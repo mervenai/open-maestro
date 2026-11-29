@@ -733,6 +733,16 @@ models:
       relative_cost: 0.05
 ```
 
+### `Another Maestro run is active in this project (pid N, ...)`
+
+Only one turn runs per project at a time, across the REPL, the web console and
+one-shot `maestro "<prompt>"` (MAE-116). The running turn holds
+`.open-maestro/run.lock` (`{pid, surface, run_id, started}`); the REPL skips the
+turn and a one-shot run exits with code 2. Wait for the other run to finish. A
+lock left by a crashed process (dead pid) or an unreadable lock file is
+reclaimed automatically; if the pid was reused by an unrelated live process,
+remove `.open-maestro/run.lock` by hand.
+
 ## Known limitations
 
 - CLI runtimes (`kimi-cli`, `claude-cli`) cannot intercept individual tool calls.

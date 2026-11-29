@@ -213,8 +213,12 @@ async def test_awaiting_input_record(project: Path) -> None:  # noqa: F811
 
 async def test_ndjson_sidecar_holds_only_its_turns_events(project: Path) -> None:  # noqa: F811
     """Two turns interleaved in separate tasks each log only their own events,
-    including ones emitted from a child task (as chain/swarm steps are)."""
+    including ones emitted from a child task (as chain/swarm steps are). The
+    turns use two projects: the run lock (MAE-116) refuses a second concurrent
+    turn in one project, and attribution is by run_id, not by project."""
     bus = EventBus()
+    project_b = project.parent / "project-b"
+    (project_b / ".open-maestro").mkdir(parents=True)
     a_in, b_in = asyncio.Event(), asyncio.Event()
 
     def emitter(name: str, mine: asyncio.Event, other: asyncio.Event):
@@ -228,12 +232,12 @@ async def test_ndjson_sidecar_holds_only_its_turns_events(project: Path) -> None
 
     out_a, out_b = await asyncio.gather(
         _service(project, [], on_call=emitter("A", a_in, b_in)).run(_free(), ConversationState()),
-        _service(project, [], on_call=emitter("B", b_in, a_in)).run(_free(), ConversationState()),
+        _service(project_b, [], on_call=emitter("B", b_in, a_in)).run(_free(), ConversationState()),
     )
     await bus.emit("marker", {"turn": "outside"})  # no turn: logged nowhere
 
-    for outcome, name in ((out_a, "A"), (out_b, "B")):
-        path = _runs(project) / f"{outcome.run_id}.ndjson"
+    for outcome, name, root in ((out_a, "A", project), (out_b, "B", project_b)):
+        path = _runs(root) / f"{outcome.run_id}.ndjson"
         events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
         assert events and {e["run_id"] for e in events} == {outcome.run_id}
         assert {e["turn"] for e in events if "turn" in e} == {name}

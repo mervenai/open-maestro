@@ -201,6 +201,8 @@ SSE fits because traffic is one-way push, browsers reconnect automatically with 
 
 A **cross-process lock**, `.open-maestro/run.lock`, stores `{pid, surface, run_id, started}`. A lock held by a dead pid is reclaimed. The REPL and the UI both honour it.
 
+**Status (2026-11-30): the lock is implemented (MAE-116).** `src/open_maestro/turns/lock.py` (`RunLock.acquire(surface, run_id)` → `LockHandle`, `RunLockHeld`). `TurnService.run` takes it before the run record opens and releases it on every exit (`CancelledError` included), so the REPL and the future UI share it; the one-shot CLI (`cli.py`, surface `cli`) takes it around `ProjectManager.handle`. A live holder means immediate refusal (no waiting): TurnService notifies a warning and returns `executed=False` with the message as `error` and writes no run record; the CLI exits 2. Reclaimed: a dead pid (`os.kill(pid, 0)` → `ESRCH`; `EPERM` counts as alive) or an unparsable file. Creation is exclusive and complete: the JSON goes to a temp file that is hard-linked to `run.lock`, so a reader never sees a half-written lock. A pid reused by an unrelated process reads as alive; the refusal tells the operator to remove the file. `RunManager` (409, queue, cancel) is still Phase 1.
+
 ### 7.9 Run records
 
 Each run writes `.open-maestro/runs/<id>.yaml`, `<id>.ndjson` and `<id>.md` (full result); the schema is in Appendix B. `TurnService` writes them, so REPL turns also appear in the UI. Run records are pruned to the newest 200. This is a separate policy for runs: it reuses the shape of `SessionStore.prune` (whose own default, `keep=50`, applies to sessions and has no production caller today) but not its number. Sessions and `prompt_history.yaml` are written as today.

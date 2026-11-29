@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import functools
 import logging
 import os
 import sys
@@ -52,6 +53,8 @@ from open_maestro.search.vector_client import VectorSearchClient
 from open_maestro.session.store import SessionStore
 from open_maestro.sources.config import SourceRegistry, default_source_name
 from open_maestro.sources.sync import GitSource, sync_source
+from open_maestro.turns.context import new_run_id
+from open_maestro.turns.lock import RunLock, RunLockHeld
 
 logger = logging.getLogger(__name__)
 
@@ -932,47 +935,38 @@ async def main_async() -> int:
     mcp_servers = mcp_config
 
     dry_run = args.dry_run or args.show_plan
-    if args.monitor:
-        async with Monitor(event_bus):
-            result = await pm.handle(
-                prompt,
-                agent_id=args.agent,
-                task_profile=profile,
-                model=args.model,
-                allowed_tools=args.allowed_tools,
-                blocked_tools=args.block_tools,
-                permission_mode=args.permission_mode,
-                deny_dangerous=args.deny_dangerous,
-                max_turns=args.max_turns,
-                mcp_servers=mcp_servers,
-                session_id=session_id or fork_session_id,
-                resume=resume,
-                fork=fork,
-                dry_run=dry_run,
-                chain=args.chain,
-                swarm=args.swarm,
-                runtime_config=runtime_config,
-            )
-    else:
-        result = await pm.handle(
-            prompt,
-            agent_id=args.agent,
-            task_profile=profile,
-            model=args.model,
-            allowed_tools=args.allowed_tools,
-            blocked_tools=args.block_tools,
-            permission_mode=args.permission_mode,
-            deny_dangerous=args.deny_dangerous,
-            max_turns=args.max_turns,
-            mcp_servers=mcp_servers,
-            session_id=session_id or fork_session_id,
-            resume=resume,
-            fork=fork,
-            dry_run=dry_run,
-            chain=args.chain,
-            swarm=args.swarm,
-            runtime_config=runtime_config,
-        )
+    handle = functools.partial(
+        pm.handle,
+        prompt,
+        agent_id=args.agent,
+        task_profile=profile,
+        model=args.model,
+        allowed_tools=args.allowed_tools,
+        blocked_tools=args.block_tools,
+        permission_mode=args.permission_mode,
+        deny_dangerous=args.deny_dangerous,
+        max_turns=args.max_turns,
+        mcp_servers=mcp_servers,
+        session_id=session_id or fork_session_id,
+        resume=resume,
+        fork=fork,
+        dry_run=dry_run,
+        chain=args.chain,
+        swarm=args.swarm,
+        runtime_config=runtime_config,
+    )
+    # MAE-116: the one-shot path shares the project's run lock with the REPL/UI.
+    try:
+        lock = RunLock(Path.cwd()).acquire("cli", new_run_id())
+    except RunLockHeld as held:
+        print(held.message, file=sys.stderr)
+        return 2
+    with lock:
+        if args.monitor:
+            async with Monitor(event_bus):
+                result = await handle()
+        else:
+            result = await handle()
     print(result.text)
     if not dry_run and result.session_id:
         print(f"\nSession: {result.session_id}")
