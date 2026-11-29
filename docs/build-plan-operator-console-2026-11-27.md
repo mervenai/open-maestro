@@ -72,27 +72,40 @@ The `default` epic covers the project-wide phases, which run once.
 
 ### 5.2 Story breakdown
 
-| Story | Summary | Sequencing | Branch | Primary files | Verification (design §12) | Prompt |
-|---|---|---|---|---|---|---|
-| MAE-138 | Test-session isolation; dashboard.html ignored | **First**; it blocks the golden fixture | `feat/MAE-138-test-session-isolation` | `tests/conftest.py`, `.gitignore` | Suite run → no new `.open-maestro/sessions/*`; `git check-ignore dashboard.html` | impl-001 |
-| MAE-139 | `add_epic` mutation plus MCP tool | Independent; early, so the epics need no hand edits | `feat/MAE-139-add-epic` | `milestones/mutations.py`, `mcp/server.py`, `tests/test_milestones.py`, `tests/test_mcp_server.py` | N+1 epics with 8 milestones; DriftError honoured; MCP round-trip | impl-001 |
-| MAE-140 | Review gate passable via `maestro --review` | Hygiene; independent; before any design-blueprint `/complete` | `fix/MAE-140-review-gate-profile` | `review/gate.py:62`, `cli.py:488`, `review/blueprint.py:58,441-478` | `--review` passing all personas it runs → gate PASS; no-PRD document → quote-context skipped/scoped with a message, not INPUT-1 | impl-001 |
-| MAE-141 | Map Maestro permission modes to Claude CLI values | Hygiene; before MAE-110 exposes `TurnRequest.permission_mode` | `fix/MAE-141-permission-mode-map` | `runtime/claude_cli.py:222-223`, `tests/` | Each Maestro mode maps to a valid `claude` value (documented); invalid value fails loudly; one test per mode | impl-001 |
-| MAE-142 | Refresh stale `uv.lock` | Hygiene; independent | `chore/MAE-142-refresh-uv-lock` | `uv.lock`, release checklist | `uv sync --all-extras` leaves `git status` clean; lock regenerated in release commits | impl-001 |
-| MAE-143 | Ruff lint and format baseline | Hygiene; **must land before MAE-110** | `chore/MAE-143-ruff-baseline` | repo-wide, formatting only | `ruff check .` and `ruff format --check .` exit 0; no behavioural diff; suite green | impl-001 |
-| MAE-145 | Golden test refuses `GOLDEN_UPDATE` under CI | Hygiene; independent | `fix/MAE-145-golden-ci-guard` | `tests/test_interactive_golden.py` | `CI=1 GOLDEN_UPDATE=1` fails and writes nothing; `GOLDEN_UPDATE=1` alone still regenerates | impl-001 |
-| MAE-131 (deps part) | Declare `prompt_toolkit` in core deps; add the `[mcp]` extra | **Early** (design D-7); after 138 | `feat/MAE-131-declare-deps` | `pyproject.toml` | `uv sync` clean; `import prompt_toolkit, mcp` works from a fresh venv with `[mcp]` | impl-001 |
-| MAE-130 (runtime part) | Scripted runtime `runtime/scripted.py`, registered in `runtime/factory.py` | **Early** (design D-7); after 138, before the golden fixture | `feat/MAE-130-scripted-runtime` | `runtime/scripted.py`, `runtime/factory.py`, `tests/test_scripted_runtime.py`, `tests/fixtures/scripted/minimal.yaml` | No network; deterministic replay of the minimal unit-test script (demo fixture and `demo/script.yaml` are e1) | impl-001 |
-| (fixture) | Golden transcript | After 138 and the two early parts above, before 110 | `feat/MAE-110-golden-transcript` | `tests/test_interactive_golden.py`, `tests/fixtures/golden/` | Green on main | build-003 |
-| MAE-115 | Side-effect-free milestone reads | Independent; it must land before MAE-120/122 | `feat/MAE-115-load-create-if-missing` | `milestones/store.py` | `load(create_if_missing=False)` writes nothing; 404 path tested | impl-001 |
-| MAE-112 | Stream → EventBus bridge | Independent (parallel) | `feat/MAE-112-stream-bridge` | `runtime/claude_cli.py`, `runtime/stream_printer.py` (`parse_claude_stream_line`, kimi parser) | Fixture tests: text, tool_use, tool_result, permission denials | impl-003 |
-| MAE-110 | TurnService | After the golden fixture; it blocks 111/113/114/116 | `feat/MAE-110-turn-service` | `turns/`, `bootstrap.py`, `interactive.py:2412-2943`; `TurnRequest.permission_mode` (new per-turn field; the CLI flag already reaches claude-cli via `pm.py:1087-1088` → `claude_cli.py:222-223`) | `tests/test_turn_service.py`: hint routing; awaiting batch returned, not asked; stale marker ignored; `permission_mode` reaches `AgentConfig`; golden unchanged (terminal output and prompt/milestone side effects) | impl-001 |
-| MAE-111 | OperatorIO / TerminalIO | After 110 | `feat/MAE-111-operator-io` | `turns/io.py`, `interactive.py` prompt helpers | Escalation through a stub IO; `OperatorCancelled` handled as Esc | impl-001 |
-| MAE-113 | Run records | After 110 | `feat/MAE-113-run-records` | `turns/` records, `.open-maestro/runs/`, prune(200) | REPL turns additionally write run records under `.open-maestro/runs/`; the golden run-record assertion (new `runs/*.yaml`, status `completed`) passes; cancel → `cancelled`; pruning tested | impl-001 |
-| MAE-114 | run_id contextvar tagging | After 110 | `feat/MAE-114-run-id-tagging` | `turns/`, `events/bus.py` | Chain and swarm events carry `run_id` | impl-003 |
-| MAE-116 | Cross-surface run lock | After 110 and 113 | `feat/MAE-116-run-lock` | `.open-maestro/run.lock` handling in `turns/` | A dead-pid lock is reclaimed; a second surface is refused | impl-003 |
+| Story | Status | Summary | Sequencing | Branch | Primary files | Verification (design §12) | Prompt |
+|---|---|---|---|---|---|---|---|
+| MAE-138 | Done (PR #13) | Test-session isolation; dashboard.html ignored | **First**; it blocks the golden fixture | `feat/MAE-138-test-session-isolation` | `tests/conftest.py`, `.gitignore` | Suite run → no new `.open-maestro/sessions/*`; `git check-ignore dashboard.html` | impl-001 |
+| MAE-139 | Done (PR #20) | `add_epic` mutation plus MCP tool | Independent; early, so the epics need no hand edits | `feat/MAE-139-add-epic` | `milestones/mutations.py`, `mcp/server.py`, `tests/test_milestones.py`, `tests/test_mcp_server.py` | N+1 epics with 8 milestones; DriftError honoured; MCP round-trip | impl-001 |
+| MAE-140 | Backlog | Review gate passable via `maestro --review` | Hygiene; independent; before any design-blueprint `/complete` | `fix/MAE-140-review-gate-profile` | `review/gate.py:62`, `cli.py:488`, `review/blueprint.py:58,441-478` | `--review` passing all personas it runs → gate PASS; no-PRD document → quote-context skipped/scoped with a message, not INPUT-1 | impl-001 |
+| MAE-141 | Done (PR #14) | Map Maestro permission modes to Claude CLI values | Hygiene; before MAE-110 exposes `TurnRequest.permission_mode` | `fix/MAE-141-permission-mode-map` | `runtime/claude_cli.py:222-223`, `tests/` | Each Maestro mode maps to a valid `claude` value (documented); invalid value fails loudly; one test per mode | impl-001 |
+| MAE-142 | Done (PR #18) | Refresh stale `uv.lock` | Hygiene; independent | `chore/MAE-142-refresh-uv-lock` | `uv.lock`, release checklist | `uv sync --all-extras` leaves `git status` clean; lock regenerated in release commits | impl-001 |
+| MAE-143 | Done (PR #18) | Ruff lint and format baseline | Hygiene; **must land before MAE-110** | `chore/MAE-143-ruff-baseline` | repo-wide, formatting only | `ruff check .` and `ruff format --check .` exit 0; no behavioural diff; suite green | impl-001 |
+| MAE-145 | Done (PR #18) | Golden test refuses `GOLDEN_UPDATE` under CI | Hygiene; independent | `fix/MAE-145-golden-ci-guard` | `tests/test_interactive_golden.py` | `CI=1 GOLDEN_UPDATE=1` fails and writes nothing; `GOLDEN_UPDATE=1` alone still regenerates | impl-001 |
+| MAE-131 (deps part) | Backlog | Declare `prompt_toolkit` in core deps; add the `[mcp]` extra | **Early** (design D-7); after 138 | `feat/MAE-131-declare-deps` | `pyproject.toml` | `uv sync` clean; `import prompt_toolkit, mcp` works from a fresh venv with `[mcp]` | impl-001 |
+| MAE-130 (runtime part) | Backlog | Scripted runtime `runtime/scripted.py`, registered in `runtime/factory.py` | **Early** (design D-7); after 138, before the golden fixture | `feat/MAE-130-scripted-runtime` | `runtime/scripted.py`, `runtime/factory.py`, `tests/test_scripted_runtime.py`, `tests/fixtures/scripted/minimal.yaml` | No network; deterministic replay of the minimal unit-test script (demo fixture and `demo/script.yaml` are e1) | impl-001 |
+| (fixture) | Done (PR #16) | Golden transcript | After 138 and the two early parts above, before 110 | `feat/MAE-110-golden-transcript` | `tests/test_interactive_golden.py`, `tests/fixtures/golden/` | Green on main | build-003 |
+| MAE-115 | Done (PR #19) | Side-effect-free milestone reads | Independent; it must land before MAE-120/122 | `feat/MAE-115-load-create-if-missing` | `milestones/store.py` | `load(create_if_missing=False)` writes nothing; 404 path tested | impl-001 |
+| MAE-112 | Backlog | Stream → EventBus bridge | Independent (parallel) | `feat/MAE-112-stream-bridge` | `runtime/claude_cli.py`, `runtime/stream_printer.py` (`parse_claude_stream_line`, kimi parser) | Fixture tests: text, tool_use, tool_result, permission denials | impl-003 |
+| MAE-110 | Backlog | TurnService | After the golden fixture; it blocks 111/113/114/116 | `feat/MAE-110-turn-service` | `turns/`, `bootstrap.py`, `interactive.py:2412-2943`; `TurnRequest.permission_mode` (new per-turn field; the CLI flag already reaches claude-cli via `pm.py:1087-1088` → `claude_cli.py:222-223`) | `tests/test_turn_service.py`: hint routing; awaiting batch returned, not asked; stale marker ignored; `permission_mode` reaches `AgentConfig`; golden unchanged (terminal output and prompt/milestone side effects) | impl-001 |
+| MAE-111 | Backlog | OperatorIO / TerminalIO | After 110 | `feat/MAE-111-operator-io` | `turns/io.py`, `interactive.py` prompt helpers | Escalation through a stub IO; `OperatorCancelled` handled as Esc | impl-001 |
+| MAE-113 | Backlog | Run records | After 110 | `feat/MAE-113-run-records` | `turns/` records, `.open-maestro/runs/`, prune(200) | REPL turns additionally write run records under `.open-maestro/runs/`; the golden run-record assertion (new `runs/*.yaml`, status `completed`) passes; cancel → `cancelled`; pruning tested | impl-001 |
+| MAE-114 | Backlog | run_id contextvar tagging | After 110 | `feat/MAE-114-run-id-tagging` | `turns/`, `events/bus.py` | Chain and swarm events carry `run_id` | impl-003 |
+| MAE-116 | Backlog | Cross-surface run lock | After 110 and 113 | `feat/MAE-116-run-lock` | `.open-maestro/run.lock` handling in `turns/` | A dead-pid lock is reclaimed; a second surface is refused | impl-003 |
 
 After the merges, run impl-005 (scan) and qa-001 (branch coverage from the traceability matrix).
+
+### 5.3 Findings during Phase 0 (slice 2)
+
+Backlogged in the story CSV; none block the e0 exit criterion.
+
+- **MAE-147.** `_discover_milestones_interactive` calls `store.load()` (which auto-creates) before `store.exists()`, so the first-launch discovery prompt never fires.
+- **MAE-148.** The review gate (`review/blueprint.py` ~140) uses the default `load()` and silently creates a plan in uninitialised projects.
+- **MAE-149.** Milestone MCP read tools reply `not_initialized: ...` text while write tools raise a tool error (`isError`).
+- **MAE-150.** Piped stdin to `maestro --interactive` is joined into one multi-line draft instead of one command per line.
+- **MAE-151.** `GitSource.ref` defaults to `main`, so source repos whose default branch is `master` fail to clone unless `ref` is set.
+- **MAE-152.** The test suite depended on the environment (Ollama, API keys, git default branch); fixed in PR #22 (Done).
+- **MAE-153.** The kimi stream parser (MAE-112) misses tool calls reported inside assistant messages.
+- **MAE-154.** `/add-epic` landed hidden from `/help` because the help text is pinned by the golden; show it once Phase 0 is complete.
 
 ## 6. Epic e1: Console MVP (`e1-console-mvp`)
 
@@ -241,11 +254,11 @@ Each epic closes demo-delivery with `release-001` and then `story-sync-001`. The
 - **Permission mode.** `--permission-mode` already reaches the claude-cli subprocess unmapped (`claude_cli.py:222-223`); only `auto` appears in the installed `claude --help` choices. MAE-141 maps or validates the value per runtime (design OQ-3). v1 always sends `auto`, and the Launch sheet shows it read-only with no picker; read-only prompts are constrained by the blocked-tool set (`pm.py:274-277`), not by a different permission mode (design D-6). Remote binding is not a v1 option (design D-2): MAE-117 refuses non-loopback hosts with no override.
 - **Stale local plan.** The primary checkout holds a 2026-10-01 default-only `milestones.yaml` with every milestone `not_started`. Back it up before adopting the Appendix.
 
-## 12. Story index (MAE-110 … MAE-146)
+## 12. Story index (MAE-110 … MAE-154)
 
 | Epic | Stories |
 |---|---|
-| e0-backend-seams | MAE-138 test-session isolation, MAE-139 add_epic, MAE-140 review gate via `--review`, MAE-141 permission-mode mapping, MAE-142 uv.lock refresh, MAE-143 ruff baseline, MAE-145 golden CI guard, MAE-131 deps declaration (part), MAE-130 scripted runtime (part), MAE-110 TurnService, MAE-111 OperatorIO, MAE-112 stream bridge, MAE-113 run records, MAE-114 run-id tagging, MAE-115 side-effect-free reads, MAE-116 run lock; found during Phase 0 slice 1: MAE-144 playbook prompt title for `/next`, MAE-146 read-only prompt notice |
+| e0-backend-seams | MAE-138 test-session isolation, MAE-139 add_epic, MAE-140 review gate via `--review`, MAE-141 permission-mode mapping, MAE-142 uv.lock refresh, MAE-143 ruff baseline, MAE-145 golden CI guard, MAE-131 deps declaration (part), MAE-130 scripted runtime (part), MAE-110 TurnService, MAE-111 OperatorIO, MAE-112 stream bridge, MAE-113 run records, MAE-114 run-id tagging, MAE-115 side-effect-free reads, MAE-116 run lock; found during Phase 0 slice 1: MAE-144 playbook prompt title for `/next`, MAE-146 read-only prompt notice; found during Phase 0 slice 2: MAE-147..154 (see §5.3) |
 | e1-console-mvp | MAE-117 launcher, MAE-118 auth, MAE-119 registry, MAE-120 init, MAE-121 dashboard, MAE-122 milestone board, MAE-123 launch, MAE-124 ask, MAE-125 SSE log, MAE-126 cancel, MAE-127 inbox, MAE-128 mid-turn interactions, MAE-129 runs, MAE-130 demo mode (rest), MAE-131 packaging (rest) |
 | e2-gates-review | MAE-132 critic blocking, MAE-133 persona reviews and ledger, MAE-134 artifact diff, MAE-135 blockers, todos and notes |
 | e3-admin | MAE-136 models, agents, sources and usage admin |
