@@ -1,0 +1,41 @@
+# Minimal script for the scripted runtime (MAE-130, Phase 0 part).
+# Schema: see the docstring of src/open_maestro/runtime/scripted.py.
+turns:
+  - events:
+      - delay_ms: 40
+        type: tool.call
+        payload:
+          tool_name: Read
+          tool_input: {file_path: docs/brief.md}
+      - delay_ms: 40
+        type: tool.result
+        payload:
+          tool_name: Read
+          allowed: true
+          result: "Acme Claims Portal brief (stub)"
+      - delay_ms: 20
+        type: runtime.text
+        payload:
+          delta: "Drafting the scripted summary."
+    write_files:
+      - path: docs/scripted-output.md
+        content: |
+          # Scripted output
+
+          Written by the scripted runtime from tests/fixtures/scripted/minimal.yaml.
+    awaiting_input:
+      source: scripted minimal fixture
+      questions:
+        - id: Q1
+          audience: lead
+          question: Approve the scripted summary?
+          recommendation: Approve.
+          blocks: docs/scripted-output.md sign-off
+          options: [approve, revise]
+    result:
+      text: "Scripted turn complete: wrote docs/scripted-output.md and asked 1 question."
+      tokens_in: 1200
+      tokens_out: 340
+      cost: 0.0116
+      metadata:
+        critic_verdict: WARN

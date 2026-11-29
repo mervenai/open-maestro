@@ -29,6 +29,10 @@ _RUNTIMES: dict[str, str] = {
     "claude-cli": "open_maestro.runtime.claude_cli.ClaudeCLIRuntime",
     "claude-sdk": "open_maestro.runtime.claude_sdk.ClaudeSDKRuntime",
     "openai-sdk": "open_maestro.runtime.openai_sdk.OpenAISDKRuntime",
+    # Demo/test only (MAE-130): explicit selection only. It has no capability
+    # registry entry, so select_runtime_for_task never picks it, and
+    # _auto_detect_runtime does not list it.
+    "scripted": "open_maestro.runtime.scripted.ScriptedRuntime",
 }
 
 
