@@ -18,6 +18,7 @@ from open_maestro.config.capabilities import TaskProfile
 from open_maestro.config.models import ModelResolver
 from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
+from open_maestro.runtime.permissions import to_claude_cli_mode
 from open_maestro.runtime.stream_printer import create_printer, pump_stream
 
 logger = logging.getLogger(__name__)
@@ -220,7 +221,8 @@ class ClaudeCLIRuntime(AgentRuntime):
                 )
 
             if config.permission_mode:
-                args.extend(["--permission-mode", config.permission_mode])
+                # MAE-141: claude rejects Maestro's names; translate them.
+                args.extend(["--permission-mode", to_claude_cli_mode(config.permission_mode)])
 
             if config.mcp_servers:
                 mcp_path = self._write_mcp_config(config.mcp_servers)

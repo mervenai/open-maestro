@@ -397,7 +397,10 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--permission-mode",
         choices=["allow", "auto", "yolo", "read-only"],
-        help="Permission mode for mutating/destructive tools",
+        help=(
+            "Permission mode for mutating/destructive tools. Claude runtimes receive "
+            "allow->acceptEdits, auto->auto, yolo->bypassPermissions, read-only->plan"
+        ),
     )
     parser.add_argument(
         "--deny-dangerous",
