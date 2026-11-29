@@ -1,0 +1,1180 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Maestro Operator Console</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: outer .shell (16px gutter) = 200px Sidebar | main column (sticky header + view) | collapsible Guided demo panel; <=720px stacks with a top scrolling nav. */
+:root {
+  --forest: #1a3c34;
+  --forest-2: #24503f;
+  --paper: #f7f6f3;
+  --surface: #fdfcfa;
+  --surface-2: #f0efea;
+  --surface-3: #e8e6df;
+  --line: #e2dfd7;
+  --line-strong: #cbc7bc;
+  --ink: #1b2420;
+  --ink-2: #4a5550;
+  --ink-3: #737d78;
+  --teal: #1fb5a5;
+  --teal-ink: #0b7a6f;
+  --teal-soft: #ddf2ee;
+  --good: #2c7d48;
+  --good-soft: #e2f0e5;
+  --warn: #9a5c00;
+  --warn-soft: #f8ecd5;
+  --crit: #b8342b;
+  --crit-soft: #f7e0dc;
+  --sidebar-bg: #1a3c34;
+  --sidebar-ink: #e7efe9;
+  --sidebar-ink-2: #a9c0b6;
+  --sidebar-active: #2a5547;
+  --sidebar-line: #2d5246;
+  --demo-bg: #1a3c34;
+  --demo-ink: #e9f3ef;
+  --diff-add: #e4f3e7;
+  --diff-add-ink: #1f5f33;
+  --shadow: 0 1px 2px rgb(27 36 32 / 0.06);
+  --focus: 0 0 0 2px var(--paper), 0 0 0 4px var(--teal);
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 10px;
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --forest: #2f6b5a; --forest-2: #3a7c69; --paper: #0e1412; --surface: #141c19; --surface-2: #1a2420; --surface-3: #212d28;
+    --line: #25312c; --line-strong: #34443d; --ink: #e5ece8; --ink-2: #a8b5ae; --ink-3: #7d8b84;
+    --teal: #34cdbb; --teal-ink: #5edccc; --teal-soft: #113430;
+    --good: #66c486; --good-soft: #142a1c; --warn: #e3a64c; --warn-soft: #2f2412; --crit: #f07b70; --crit-soft: #351a19;
+    --sidebar-bg: #101a17; --sidebar-ink: #dfe9e4; --sidebar-ink-2: #8fa69c; --sidebar-active: #1d3a31; --sidebar-line: #1f312b;
+    --demo-bg: #173a31; --demo-ink: #d8efe7; --diff-add: #13291b; --diff-add-ink: #8fdca7;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --forest: #2f6b5a; --forest-2: #3a7c69; --paper: #0e1412; --surface: #141c19; --surface-2: #1a2420; --surface-3: #212d28;
+  --line: #25312c; --line-strong: #34443d; --ink: #e5ece8; --ink-2: #a8b5ae; --ink-3: #7d8b84;
+  --teal: #34cdbb; --teal-ink: #5edccc; --teal-soft: #113430;
+  --good: #66c486; --good-soft: #142a1c; --warn: #e3a64c; --warn-soft: #2f2412; --crit: #f07b70; --crit-soft: #351a19;
+  --sidebar-bg: #101a17; --sidebar-ink: #dfe9e4; --sidebar-ink-2: #8fa69c; --sidebar-active: #1d3a31; --sidebar-line: #1f312b;
+  --demo-bg: #173a31; --demo-ink: #d8efe7; --diff-add: #13291b; --diff-add-ink: #8fdca7;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, h4 { text-wrap: balance; margin: 0; font-weight: 600; letter-spacing: -0.01em; }
+h1 { font-size: 1.45rem; } h2 { font-size: 1.05rem; } h3 { font-size: 0.95rem; } h4 { font-size: 0.85rem; }
+p { margin: 0; }
+a { color: var(--teal-ink); }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: none; box-shadow: var(--focus); border-radius: var(--r-sm); }
+.num, .tabular { font-variant-numeric: tabular-nums; }
+.muted { color: var(--ink-3); }
+.ink-2 { color: var(--ink-2); }
+.small { font-size: 0.8rem; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.stack > * + * { margin-top: 12px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.spacer { flex: 1; }
+
+/* DemoBanner */
+.demo-banner { background: var(--demo-bg); color: var(--demo-ink); font-size: 0.78rem; padding: 6px 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.demo-banner strong { font-family: var(--font-mono); font-weight: 500; letter-spacing: 0.08em; background: var(--teal); color: #06251f; padding: 1px 6px; border-radius: var(--r-sm); }
+
+/* Shell */
+.shell { display: grid; grid-template-columns: 200px minmax(0, 1fr) auto; gap: 16px; padding-inline: 16px; padding-block: 12px 40px; align-items: start; }
+.main-col { min-width: 0; grid-column: 2; grid-row: 1; }
+.sidebar { grid-column: 1; grid-row: 1; }
+.guide { grid-column: 3; grid-row: 1; }
+
+/* Sidebar / NavItem */
+.sidebar { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 12px); height: calc(100vh - 24px - env(safe-area-inset-top, 0px)); background: var(--sidebar-bg); color: var(--sidebar-ink); border-radius: var(--r-lg); padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+.brand { display: flex; align-items: center; gap: 8px; padding: 2px 8px 14px; font-weight: 600; }
+.brand svg { flex: none; }
+.brand small { display: block; font-weight: 400; color: var(--sidebar-ink-2); font-size: 0.72rem; }
+.nav-item { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 9px; border-radius: var(--r-md); color: var(--sidebar-ink); background: none; border: 0; width: 100%; text-align: left; cursor: pointer; font-size: 0.86rem; white-space: nowrap; }
+.nav-item:hover { background: var(--sidebar-active); }
+.nav-item[aria-current="page"] { background: var(--sidebar-active); box-shadow: inset 2px 0 0 var(--teal); }
+.nav-item svg { flex: none; opacity: 0.85; }
+.nav-item .count-badge { margin-left: auto; }
+.nav-item--planned { color: var(--sidebar-ink-2); }
+.nav-item--planned .nav-phase { margin-left: auto; font-size: 0.66rem; font-family: var(--font-mono); opacity: 0.85; }
+.nav-divider { height: 1px; background: var(--sidebar-line); margin: 10px 6px; border: 0; }
+.nav-label { font-size: 0.68rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--sidebar-ink-2); padding: 4px 9px 2px; }
+.sidebar-foot { margin-top: auto; padding-top: 10px; }
+
+/* Header */
+.app-header { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--paper); padding: 2px 0 12px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
+.app-header .row { row-gap: 6px; }
+.proj-switch { background: none; border: 0; padding: 2px 4px; margin-left: -4px; cursor: pointer; text-align: left; border-radius: var(--r-sm); }
+.proj-switch:hover { background: var(--surface-2); }
+.proj-name { font-weight: 600; font-size: 1rem; }
+.proj-epic { color: var(--ink-3); font-size: 0.8rem; }
+.lock-pill { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); font-size: 0.8rem; font-variant-numeric: tabular-nums; cursor: pointer; }
+.lock-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); }
+.lock-pill.is-running { border-color: var(--teal); color: var(--teal-ink); background: var(--teal-soft); }
+.lock-pill.is-running .dot { background: var(--teal); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.35; } }
+.trust-note { display: inline-flex; gap: 6px; align-items: center; color: var(--ink-2); font-size: 0.78rem; }
+.trust-note svg { color: var(--good); flex: none; }
+
+/* Button */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); cursor: pointer; font-weight: 500; font-size: 0.84rem; white-space: nowrap; text-decoration: none; }
+.btn:hover { background: var(--surface-2); }
+.btn--primary { background: var(--forest); border-color: var(--forest); color: #f3f7f4; }
+.btn--primary:hover { background: var(--forest-2); }
+.btn--accent { background: var(--teal); border-color: var(--teal); color: #05261f; }
+.btn--accent:hover { filter: brightness(0.96); background: var(--teal); }
+.btn--danger { color: var(--crit); border-color: color-mix(in srgb, var(--crit) 45%, var(--line)); }
+.btn--danger:hover { background: var(--crit-soft); }
+.btn--ghost { border-color: transparent; background: none; }
+.btn--sm { height: 26px; padding: 0 9px; font-size: 0.78rem; }
+.btn[disabled] { opacity: 0.5; cursor: not-allowed; }
+.btn--icon { width: 32px; padding: 0; }
+
+/* CodeChip / MonoText / CountBadge / StatusBadge */
+.code-chip { font-family: var(--font-mono); font-size: 0.76rem; background: var(--surface-2); border: 1px solid var(--line); padding: 0 5px; border-radius: var(--r-sm); white-space: nowrap; color: var(--ink-2); }
+.mono-text { font-family: var(--font-mono); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.count-badge { display: inline-flex; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: 600; font-variant-numeric: tabular-nums; background: var(--sidebar-active); color: var(--sidebar-ink-2); }
+.count-badge.is-lit { background: var(--teal); color: #05261f; }
+.status-badge { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 500; white-space: nowrap; background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--line); }
+.status-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.status-badge--completed, .status-badge--pass { background: var(--good-soft); color: var(--good); border-color: transparent; }
+.status-badge--in_progress, .status-badge--running { background: var(--teal-soft); color: var(--teal-ink); border-color: transparent; }
+.status-badge--warn, .status-badge--awaiting_input, .status-badge--blocked { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+.status-badge--failed, .status-badge--block { background: var(--crit-soft); color: var(--crit); border-color: transparent; }
+.status-badge--cancelled { color: var(--ink-3); }
+.tag-phase { font-family: var(--font-mono); font-size: 0.68rem; padding: 1px 6px; border-radius: var(--r-sm); background: var(--warn-soft); color: var(--warn); white-space: nowrap; }
+
+/* PageHeader */
+.page-header { display: flex; gap: 12px; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; margin-bottom: 16px; }
+.page-header p { color: var(--ink-2); margin-top: 4px; max-width: 64ch; }
+
+/* Card */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px; box-shadow: var(--shadow); min-width: 0; }
+.card-title { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.card-title h2 { font-size: 0.92rem; }
+.grid-2 { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; }
+.grid-even { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.section-gap { margin-top: 16px; }
+
+/* KpiCard / KpiRow */
+.kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.kpi-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px 14px; min-width: 0; }
+.kpi-label { font-size: 0.74rem; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.04em; }
+.kpi-value { font-size: 1.55rem; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 4px; letter-spacing: -0.02em; line-height: 1.15; }
+.kpi-value--text { font-size: 1.02rem; line-height: 1.3; letter-spacing: 0; }
+.kpi-sub { font-size: 0.76rem; color: var(--ink-2); margin-top: 4px; font-variant-numeric: tabular-nums; }
+.bar { height: 6px; background: var(--surface-3); border-radius: 999px; overflow: hidden; margin-top: 8px; }
+.bar > span { display: block; height: 100%; background: var(--teal); border-radius: inherit; transition: width 0.6s ease; }
+.bar--good > span { background: var(--good); }
+.kpi-card.is-bumped { border-color: var(--teal); }
+
+/* DataTable */
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+.data-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+.data-table th { text-align: left; font-weight: 500; color: var(--ink-3); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0 12px; height: 36px; border-bottom: 1px solid var(--line); white-space: nowrap; background: var(--surface-2); }
+.data-table td { padding: 0 12px; height: 44px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.data-table tr:last-child td { border-bottom: 0; }
+.data-table td.num, .data-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.data-table tbody tr:hover { background: var(--surface-2); }
+.data-table tr.is-current { background: color-mix(in srgb, var(--teal-soft) 55%, transparent); }
+.row-link { background: none; border: 0; padding: 0; color: var(--ink); font-weight: 500; cursor: pointer; text-align: left; }
+.row-link:hover { color: var(--teal-ink); text-decoration: underline; }
+
+/* MaskedCredential */
+.masked-credential { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 0.82rem; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md); padding: 6px 10px; letter-spacing: 0.04em; }
+
+/* LogStream */
+.log-stream { container-type: inline-size; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md); font-family: var(--font-mono); font-size: 0.76rem; line-height: 1.6; padding: 10px 0; height: 380px; overflow: auto; font-variant-numeric: tabular-nums; }
+.log-line { display: grid; grid-template-columns: 92px 150px minmax(0, 1fr); gap: 10px; padding: 1px 12px; align-items: baseline; }
+.log-line .ts { color: var(--ink-3); }
+.log-line .ty { color: var(--teal-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.log-line .msg { color: var(--ink); overflow-wrap: anywhere; }
+.log-line--tool .ty { color: var(--ink-2); }
+.log-line--text .msg { color: var(--ink-2); font-style: italic; }
+.log-line--warn { background: var(--warn-soft); }
+.log-line--warn .ty, .log-line--warn .lvl { color: var(--warn); }
+.log-line--sub .msg { color: var(--warn); }
+.log-line--done .ty { color: var(--good); }
+.log-line--crit .ty { color: var(--crit); }
+@container (max-width: 520px) { .log-line { grid-template-columns: 86px minmax(0, 1fr); } .log-line .msg { grid-column: 1 / -1; } }
+.log-line.is-new { animation: fadein 0.35s ease; }
+@keyframes fadein { from { opacity: 0; transform: translateY(2px); } }
+.log-empty { color: var(--ink-3); padding: 0 12px; }
+.metric-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; margin-bottom: 12px; }
+.metric-strip > div { background: var(--surface); padding: 8px 12px; }
+.metric-strip .v { font-family: var(--font-mono); font-size: 1rem; font-variant-numeric: tabular-nums; }
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; font-size: 0.84rem; }
+.kv dt { color: var(--ink-3); }
+.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
+/* InteractionCard */
+.interaction-card { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: var(--r-lg); padding: 16px; }
+.interaction-card + .interaction-card { margin-top: 12px; }
+.interaction-card .q { font-weight: 500; font-size: 0.95rem; margin: 6px 0 10px; }
+.reco { background: var(--surface-2); border-radius: var(--r-md); padding: 8px 10px; font-size: 0.84rem; }
+.reco b { font-weight: 600; }
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-md); overflow: hidden; }
+.seg button { border: 0; background: var(--surface); height: 30px; padding: 0 12px; cursor: pointer; font-size: 0.82rem; }
+.seg button + button { border-left: 1px solid var(--line-strong); }
+.seg button[aria-pressed="true"] { background: var(--forest); color: #f3f7f4; }
+textarea, input[type="text"], select { width: 100%; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-md); padding: 7px 9px; font-size: 0.86rem; }
+textarea { min-height: 64px; resize: vertical; }
+label.field { display: block; font-size: 0.8rem; color: var(--ink-2); margin-bottom: 4px; }
+.field-row + .field-row { margin-top: 12px; }
+.remembered { font-size: 0.7rem; color: var(--teal-ink); margin-left: 6px; }
+.check { display: inline-flex; gap: 6px; align-items: center; font-size: 0.84rem; cursor: pointer; }
+
+/* MilestoneColumn */
+.board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(230px, 1fr); gap: 12px; overflow-x: auto; padding-bottom: 8px; }
+.milestone-column { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px; display: flex; flex-direction: column; gap: 10px; min-height: 420px; }
+.milestone-column.is-current { border-color: var(--teal); box-shadow: inset 0 3px 0 var(--teal); }
+.milestone-column.is-done { background: color-mix(in srgb, var(--good-soft) 35%, var(--surface)); }
+.ms-order { font-family: var(--font-mono); font-size: 0.7rem; color: var(--ink-3); }
+.ms-list { list-style: none; padding: 0; margin: 0; font-size: 0.8rem; display: grid; gap: 4px; }
+.ms-list li { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 6px; align-items: start; }
+.ms-list .ok { color: var(--good); }
+.ms-list .no { color: var(--ink-3); }
+.ms-list .miss { color: var(--crit); }
+.ms-sec { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-3); }
+.blocker { background: var(--crit-soft); color: var(--ink); border-radius: var(--r-md); padding: 8px; font-size: 0.8rem; }
+.blocker b { color: var(--crit); font-weight: 600; }
+.gate-box { border: 1px dashed var(--line-strong); border-radius: var(--r-md); padding: 8px; font-size: 0.78rem; }
+.gate-box.is-ready { border-style: solid; border-color: var(--good); }
+
+/* PromptCard */
+.prompt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.prompt-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.prompt-card.is-selected { border-color: var(--teal); box-shadow: 0 0 0 1px var(--teal); }
+.prompt-card.is-locked { opacity: 0.72; }
+.prompt-card h3 { font-size: 0.9rem; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 0.76rem; color: var(--ink-2); }
+.history { font-size: 0.76rem; color: var(--ink-3); border-top: 1px solid var(--line); padding-top: 8px; margin-top: auto; font-variant-numeric: tabular-nums; }
+
+/* LaunchConfirm */
+.launch-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 340px); gap: 16px; margin-top: 16px; align-items: start; }
+.launch-confirm { background: var(--surface); border: 1px solid var(--forest); border-radius: var(--r-lg); overflow: hidden; }
+.launch-confirm header { background: var(--forest); color: #eef5f1; padding: 12px 16px; }
+.launch-confirm header p { color: #bcd3c9; font-size: 0.78rem; margin-top: 2px; }
+.launch-confirm .body { padding: 14px 16px; }
+.launch-confirm .foot { padding: 12px 16px; border-top: 1px solid var(--line); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.err-line { color: var(--crit); font-size: 0.8rem; }
+
+/* Guided demo panel */
+.guide { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 12px); width: 280px; max-height: calc(100vh - 24px - env(safe-area-inset-top, 0px)); overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px; }
+.guide[hidden] { display: none; }
+.guide ol { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
+.step-btn { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 8px; width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: var(--r-md); padding: 7px 8px; cursor: pointer; }
+.step-btn:hover { background: var(--surface-2); }
+.step-btn .n { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line-strong); display: grid; place-items: center; font-size: 0.72rem; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.step-btn .t { font-weight: 500; font-size: 0.84rem; }
+.step-btn .d { font-size: 0.76rem; color: var(--ink-3); display: block; margin-top: 2px; }
+.step-btn.is-current { border-color: var(--teal); background: var(--teal-soft); }
+.step-btn.is-current .n { background: var(--teal); border-color: var(--teal); color: #05261f; }
+.step-btn.is-done .n { background: var(--good-soft); color: var(--good); border-color: transparent; }
+
+/* Spotlight on a step target */
+.spotlight { box-shadow: 0 0 0 3px var(--teal) !important; animation: spot 1.4s ease-in-out 3; }
+@keyframes spot { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--teal) 30%, transparent) !important; } }
+
+/* Lists */
+.list { list-style: none; margin: 0; padding: 0; }
+.list li { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.list li:last-child { border-bottom: 0; }
+.list .grow { flex: 1; min-width: 0; }
+.empty { text-align: center; padding: 28px 12px; color: var(--ink-3); }
+.empty svg { color: var(--line-strong); margin-bottom: 6px; }
+.notice { border-radius: var(--r-md); padding: 10px 12px; background: var(--teal-soft); color: var(--ink); font-size: 0.84rem; border: 1px solid color-mix(in srgb, var(--teal) 35%, transparent); }
+.notice--warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+.planned { border: 1px dashed var(--line-strong); border-radius: var(--r-lg); padding: 16px; background: var(--surface); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; overflow-x: auto; }
+.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; cursor: pointer; color: var(--ink-2); white-space: nowrap; }
+.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--teal); font-weight: 500; }
+.finding { border-left: 3px solid var(--warn); padding: 6px 10px; background: var(--surface-2); border-radius: 0 var(--r-md) var(--r-md) 0; font-size: 0.84rem; }
+.finding + .finding { margin-top: 8px; }
+
+/* Diff */
+.diff { font-family: var(--font-mono); font-size: 0.76rem; line-height: 1.55; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+.diff table { border-collapse: collapse; min-width: 100%; }
+.diff td { padding: 0 10px; white-space: pre; vertical-align: top; }
+.diff .ln { color: var(--ink-3); text-align: right; user-select: none; width: 1%; font-variant-numeric: tabular-nums; border-right: 1px solid var(--line); }
+.diff .add { background: var(--diff-add); color: var(--diff-add-ink); }
+.diff .meta-line td { color: var(--ink-3); background: var(--surface-2); }
+.diff .hunk td { color: var(--teal-ink); background: var(--teal-soft); }
+
+/* Sparkline */
+.spark text { font-family: var(--font-mono); font-size: 10px; fill: var(--ink-3); }
+.spark .axis { stroke: var(--line); }
+.spark .line { stroke: var(--teal); fill: none; stroke-width: 2; }
+.spark .area { fill: var(--teal-soft); }
+.spark .pt { fill: var(--surface); stroke: var(--teal); stroke-width: 1.5; }
+.spark .pt-last { fill: var(--teal); }
+
+.toast { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); max-width: min(380px, calc(100vw - 32px)); background: var(--ink); color: var(--paper); padding: 10px 14px; border-radius: var(--r-md); font-size: 0.84rem; z-index: 20; box-shadow: 0 4px 16px rgb(0 0 0 / 0.18); }
+
+@media (max-width: 1100px) {
+  .grid-2, .launch-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 960px) {
+  .shell { grid-template-columns: 200px minmax(0, 1fr); }
+  .guide { grid-column: 1 / -1; grid-row: 2; position: static; width: auto; max-height: none; }
+}
+@media (max-width: 720px) {
+  .shell { grid-template-columns: minmax(0, 1fr); gap: 12px; padding-block: 8px 32px; }
+  .sidebar { position: static; height: auto; flex-direction: row; align-items: center; overflow-x: auto; overflow-y: hidden; padding: 6px; gap: 4px; border-radius: var(--r-lg); }
+  .brand { padding: 0 8px 0 4px; }
+  .brand small { display: none; }
+  .nav-item { width: auto; flex: none; }
+  .nav-item[aria-current="page"] { box-shadow: inset 0 -2px 0 var(--teal); }
+  .nav-divider { width: 1px; height: 20px; margin: 0 4px; flex: none; }
+  .nav-label { display: none; }
+  .nav-item--planned .nav-phase { margin-left: 4px; }
+  .sidebar-foot { margin-top: 0; padding-top: 0; display: flex; flex: none; }
+  .sidebar { grid-column: 1; grid-row: 1; }
+  .guide { grid-column: 1; grid-row: 2; }
+  .main-col { grid-column: 1; grid-row: 3; }
+  .log-stream { height: 360px; }
+  h1 { font-size: 1.25rem; }
+  .kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi-row .kpi-card:first-child { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head><body>
+<div class="demo-banner" role="note">
+  <strong>DEMO</strong>
+  <span>Scripted runtime · no tokens used · fixture project</span>
+  <span class="spacer"></span>
+  <span class="mono-text" style="opacity:.8">maestro --ui --demo</span>
+</div>
+
+<div class="shell">
+  <nav class="sidebar" id="sidebar" aria-label="Console">
+    <div class="brand">
+      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6" fill="#1fb5a5"/><path d="M6 17V8l6 5 6-5v9" stroke="#06251f" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Maestro<small>Operator console</small></span>
+    </div>
+    <div id="nav"></div>
+  </nav>
+
+  <aside class="guide" id="guide" aria-label="Guided demo"></aside>
+
+  <div class="main-col">
+    <header class="app-header" id="header"></header>
+    <main id="view" tabindex="-1"></main>
+  </div>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ---------- Fixture data (real Maestro vocabulary) ---------- */
+  var MODELS = {
+    "claude-opus-5-5": { name: "Claude Opus 5.5", runtime: "claude-cli", tier: "premium", cost_level: "high", relative_cost: 6.4, pin: 4.0, pout: 20.0 },
+    "claude-sonnet-5-5": { name: "Claude Sonnet 5.5", runtime: "claude-cli", tier: "standard", cost_level: "medium", relative_cost: 4.0, pin: null, pout: null },
+    "deepseek-flash": { name: "DeepSeek V4.1 Flash", runtime: "openai-sdk", tier: "standard", cost_level: "low", relative_cost: 0.4, pin: 0.30, pout: 1.20 }
+  };
+
+  var MILESTONES = [
+    { id: "intake-discovery", name: "Intake & Discovery", weight: 10, status: "completed", progress: 100,
+      exit: [["PRD/RFP read and summarized", 1], ["Scope IN/OUT documented", 1], ["Risk register created", 1], ["Sprint-blocking open questions identified", 1]],
+      artifacts: [["requirements/*", 1, "requirements/claims-intake-rfp.pdf"], ["docs/intake/*", 0, "docs/intake/stakeholder-notes.md"], ["docs/*synthesis*.md", 0, "docs/intake-synthesis.md"]], blockers: [] },
+    { id: "execution-planning", name: "Execution Planning", weight: 10, status: "completed", progress: 100,
+      exit: [["Architecture verified against real repos", 1], ["Design decisions ratified", 1], ["Repo/service impact map documented", 1]],
+      artifacts: [["docs/execution-plan*.md", 1, "docs/execution-plan-claims-intake.md"], ["docs/*architecture*.md", 0, "docs/claims-architecture.md"], ["docs/*decisions*.md", 0, "docs/design-decisions.md"]], blockers: [] },
+    { id: "design-blueprint", name: "Design Blueprint", weight: 15, status: "in_progress", progress: 40,
+      exit: [["Data/API contracts frozen and signed off", 0], ["UX/template/spec artifacts approved", 1], ["Jira stories with BDD acceptance criteria created", 1]],
+      artifacts: [["docs/blueprint*.md", 1, null, "docs/blueprint-claims-intake.md"], ["docs/*spec*.md", 1, "docs/template-spec.md"], ["docs/*contract*.md", 1, "docs/intake-api-contract-v0.md"], ["docs/jira*.csv", 0, "docs/jira-stories.csv"]], blockers: [] },
+    { id: "build-planning", name: "Build Planning", weight: 10, status: "not_started", progress: 0,
+      exit: [["Phased implementation plan created", 0], ["Traceability matrix FR → file/test", 0], ["Test fixtures prepared", 0], ["Dev environments smoke-tested", 0]],
+      artifacts: [["docs/build-plan*.md", 1, null], ["tests/fixtures/", 1, null], ["docs/*traceability*.md", 0, null]],
+      blockers: [{ id: "RR-2", text: "Client has not confirmed staging DB access", owner: "Acme IT", raised: "Nov 25", resolved: false }] },
+    { id: "implementation", name: "Implementation", weight: 30, status: "not_started", progress: 0,
+      exit: [["All P0 stories implemented", 0], ["Unit/integration tests passing", 0], ["Code merged to feature branch", 0], ["Security scan report produced with no unaddressed critical/high findings", 0]],
+      artifacts: [["src/", 0, null], ["tests/unit/", 0, null]], blockers: [] },
+    { id: "qa-integration", name: "QA & Integration", weight: 15, status: "not_started", progress: 0,
+      exit: [["E2E tests pass", 0], ["Security/scope verified", 0], ["UAT playbook executed", 0], ["Sign-off report produced", 0]],
+      artifacts: [["docs/qa/", 1, null], ["docs/*test-report*.md", 1, null], ["docs/*uat*.md", 1, null], ["tests/e2e*/", 0, null]], blockers: [] },
+    { id: "demo-delivery", name: "Demo & Delivery", weight: 5, status: "not_started", progress: 0,
+      exit: [["Demo delivered", 0], ["Handoff docs complete", 0], ["Stakeholder sign-off obtained", 0]],
+      artifacts: [["docs/demo/", 1, null], ["docs/*demo*.md", 0, null], ["build/*.pptx", 0, null]], blockers: [] },
+    { id: "retrospective-findings", name: "Retrospective & Findings", weight: 5, status: "not_started", progress: 0,
+      exit: [["Lessons learned documented", 0], ["Known issues captured", 0], ["Playbooks updated", 0], ["Team debrief complete", 0]],
+      artifacts: [["docs/findings/", 0, null], ["docs/*retrospective*.md", 0, null], ["docs/new-*-playbook.md", 0, null]], blockers: [] }
+  ];
+
+  var PROMPTS = [
+    { id: "design-001", title: "Draft data and API contract", agent_hint: "research", read_only: false, after: null, tags: ["specify", "backend"], target: "docs/blueprint-claims-intake.md",
+      inputs: [{ key: "epic_name", label: "Epic name", value: "Claims intake modernisation", remembered: true }, { key: "target_repo", label: "Target repo", value: "acme-claims-api", remembered: true }, { key: "contract_style", label: "Contract style (optional)", value: "", placeholder: "e.g. REST + OpenAPI 3.1", remembered: false }] },
+    { id: "design-002", title: "Diagram the blueprint — journey, repos, open questions", agent_hint: "documentation", read_only: false, after: "design-001", tags: ["specify", "diagrams"], target: "docs/diagrams/blueprint-user-journey.md" },
+    { id: "design-003", title: "Create UX/template spec", agent_hint: "research", read_only: false, after: null, tags: ["specify", "frontend"], target: "docs/template-spec.md" },
+    { id: "design-004", title: "Generate Jira stories with BDD acceptance criteria", agent_hint: "documentation", read_only: false, after: null, tags: ["specify", "planning"], target: "docs/jira-stories.csv" },
+    { id: "design-005", title: "Conduct design review and sign-off", agent_hint: "research", read_only: false, after: null, tags: ["decide", "verify"], target: "docs/design-signoff.md" }
+  ];
+
+  var PROMPT_TEXT = "Draft the data and API contract for the Claims intake modernisation epic.\nLabel the document as draft (e.g. v1.0-draft); this step drafts —\nthe contract is frozen by design-005 sign-off, never by this step.\nInclude:\n- Request/response DTOs with field types and validation rules\n- Idempotency, auth, and error-handling rules\n- Endpoint URLs and methods\n- Integration events and their payloads\nCite existing code patterns from the codebase.";
+
+  // Past runs, oldest first. Cost is computed from capabilities.yaml list prices.
+  var PAST = [
+    ["01JD6Q8T2V4K9XRM3C7HNB5WZA", "intake-001", "Read and summarize the PRD/RFP", "research", "claude-opus-5-5", 38420, 5210, 221, "completed", "Nov 18 10:02"],
+    ["01JD6RZ1M8E3QW5TJ0P4XGK2VB", "intake-002", "Identify existing service/code reuse", "research", "deepseek-flash", 52110, 4880, 178, "completed", "Nov 18 10:31"],
+    ["01JD9BC5N7H2RT8YK4D1QW6MFC", "intake-003", "Create a risk register", "research", "claude-opus-5-5", 29870, 3940, 132, "completed", "Nov 19 14:10"],
+    ["01JD9E4X3J6PV0ZS9A2LTB7NDD", "intake-004", "Create the epic breakdown", "product-owner", "claude-opus-5-5", 44300, 7120, 245, "completed", "Nov 19 15:02"],
+    ["01JDE7K2W5Q8MC1NV3R6HZ4TPE", "plan-001", "Verify architecture against real repos", "research", "claude-opus-5-5", 61050, 6300, 320, "completed", "Nov 21 09:15"],
+    ["01JDEF0G9B3XL6YT2W8KJ5RCSF", "plan-002", "Define ratified design decisions", "research", "claude-opus-5-5", 33900, 4410, 167, "completed", "Nov 21 11:40"],
+    ["01JDQ2H6T1R4NZ8VC5M0XKB3WG", null, "List risks touching claim attachments", "engineer", "deepseek-flash", 12400, 1900, 48, "completed", "Nov 25 16:22"],
+    ["01JDSX7P4C9WE2KG6Y1TN8QH5H", "design-003", "Create UX/template spec", "research", "claude-opus-5-5", 8200, 600, 51, "cancelled", "Nov 26 13:05"],
+    ["01JDYN3V8F5ZA1QJ7T4WC2MR6J", "design-003", "Create UX/template spec", "research", "claude-opus-5-5", 31600, 5020, 182, "completed", "Nov 28 15:12"],
+    ["01JE1A9R6K2TX5HB8N3VD0QZ7K", "design-004", "Generate Jira stories with BDD acceptance criteria", "documentation", "claude-opus-5-5", 40750, 8960, 236, "completed", "Today 09:41"]
+  ];
+
+  var QUESTIONS = [
+    { id: "1", reg: "OQ-3", prompt: "Should the claims intake API be REST with OpenAPI 3.1, or is the GraphQL gateway in scope for v1?",
+      reco: "REST with OpenAPI 3.1. Every acme-claims-api controller is REST today and the gateway has no claims schema yet.",
+      blocks: "Freezing endpoint URLs in the contract, and design-005 sign-off." },
+    { id: "2", reg: "OQ-4", prompt: "Where should uploaded claim documents sit until virus scanning completes: the existing S3 quarantine bucket or a new Azure Blob container?",
+      reco: "Reuse the S3 quarantine bucket (acme-docs-quarantine); it already emits the scan-complete event.",
+      blocks: "The upload DTO and the claims.document.quarantined event in section 5 of the contract." }
+  ];
+
+  var BLUEPRINT = [
+    "# Claims Intake Blueprint: Data and API Contract (v1.0-draft)",
+    "",
+    "Epic: Claims intake modernisation · Milestone: design-blueprint · Prompt: design-001",
+    "",
+    "## 1. Scope",
+    "- IN: first notice of loss (FNOL) web intake, document upload, status lookup",
+    "- OUT: adjuster assignment and payments (execution plan, section 3)",
+    "",
+    "## 2. Endpoints",
+    "| Method | URL | Anchor |",
+    "|---|---|---|",
+    "| POST | /api/claims/intake | [existing] IntakeController.cs:112 |",
+    "| POST | /api/claims/{id}/documents | [net-new] |",
+    "| GET | /api/claims/{id}/status | [existing] ClaimStatusController.cs:40 |",
+    "",
+    "## 3. DTOs",
+    "ClaimSubmissionDto",
+    "- policyNumber: string, required, ^[A-Z]{3}-\\d{7}$",
+    "- lossDate: date, required, not in the future",
+    "- lossType: enum {auto, property, liability}",
+    "- contact: ContactDto, required (email or phone)",
+    "- description: string, max 4000",
+    "",
+    "## 4. Idempotency, auth and errors",
+    "- Idempotency-Key header required on POST; a replay returns the original 201",
+    "- Auth: policyholder JWT via the existing ClaimsAuthPolicy [existing]",
+    "- Errors: RFC 7807 problem+json; 409 on a reused key with a different body",
+    "",
+    "## 5. Integration events",
+    "- claims.intake.submitted {claimId, policyNumber, lossType, submittedAt}",
+    "- claims.document.quarantined {claimId, documentId, sha256}",
+    "",
+    "## 6. Open design tasks",
+    "| ID | Item | Owner | Blocking |",
+    "|---|---|---|---|",
+    "| OQ-3 | REST + OpenAPI 3.1 vs GraphQL gateway | Acme architecture | yes |",
+    "| OQ-4 | Document store before virus scan | Acme IT | yes |",
+    "| RR-2 | Staging DB access not confirmed | Acme IT | build-planning |",
+    "",
+    "Sources checked: acme-claims-api @ 4e1a9c2 (2026-11-27)"
+  ];
+  function lineOf(s) { for (var i = 0; i < BLUEPRINT.length; i++) if (BLUEPRINT[i].indexOf(s) >= 0) return i + 1; return 1; }
+  var FINDINGS = [
+    { loc: "docs/blueprint-claims-intake.md:" + lineOf("/api/claims/intake"), text: "POST /api/claims/intake is anchored [existing] to IntakeController.cs:112, but that controller handles idempotency in an action filter, not the middleware this contract assumes. Flag the mechanism mismatch." },
+    { loc: "docs/blueprint-claims-intake.md:" + lineOf("lossType: enum"), text: "lossType values come from the PRD; the ratified prototype also shows travel. Take UI-facing enums from the highest-authority source and note the discrepancy." }
+  ];
+
+  var NOW_HHMM = (function () { var d = new Date(); return pad(d.getHours()) + ":" + pad(d.getMinutes()); })();
+
+  /* ---------- State ---------- */
+  var S = {
+    screen: "dashboard", gatesTab: "gates", step: 0, guideOpen: true,
+    projects: [
+      { id: "acme", name: "Acme Claims Portal", client: "Acme Insurance", path: "~/clients/acme-claims-portal", lastRun: "Today 09:41" },
+      { id: "m3", name: "M3 Budget Upload", client: "M3 Financial", path: "~/clients/m3-budget-upload", ms: "Implementation", pct: 62, lastRun: "Nov 27 16:05" },
+      { id: "oc", name: "Internal: Operator Console", client: "Open Maestro", path: "~/dev/open-maestro", ms: "Execution Planning", pct: 12, lastRun: "Nov 26 11:20" },
+      { id: "mobile", name: null, client: null, path: "~/clients/acme-claims-mobile", uninit: true }
+    ],
+    projectNote: null,
+    ms: JSON.parse(JSON.stringify(MILESTONES)),
+    artifact: false, designDone: false,
+    runs: [], activeId: null, viewId: null,
+    inbox: [], choices: {}, ruleText: {}, deferred: [], inboxSent: null,
+    selected: null, inputs: {}, model: "claude-opus-5-5", launchErr: null,
+    critAck: false, ask: { text: "", agent: "auto", model: "claude-opus-5-5", chain: true, swarm: false, dry: true, result: null },
+    history: { "design-003": "Nov 28 15:12 · completed", "design-004": "Today 09:41 · completed" },
+    bumped: false
+  };
+  var REDUCED = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  PAST.forEach(function (p) {
+    S.runs.push({ id: "run_" + p[0], promptId: p[1], title: p[2], agent: p[3], model: p[4], runtime: MODELS[p[4]].runtime,
+      tin: p[5], tout: p[6], dur: p[7], status: p[8], when: p[9], events: [], session: null, verdict: p[8] === "completed" && p[1] && p[1].indexOf("design") === 0 ? "PASS" : null, past: true });
+  });
+
+  /* ---------- Helpers ---------- */
+  function pad(n, w) { n = String(n); while (n.length < (w || 2)) n = "0" + n; return n; }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function fmtInt(n) { return Math.round(n).toLocaleString("en-US"); }
+  function costOf(model, tin, tout) { var m = MODELS[model]; if (!m || m.pin == null) return null; return tin * m.pin / 1e6 + tout * m.pout / 1e6; }
+  function fmtCost(c) { return c == null ? "n/a" : "$" + c.toFixed(2); }
+  function fmtDur(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + "m " + pad(s % 60) + "s"; }
+  function fmtClock(s) { s = Math.max(0, Math.floor(s)); return pad(Math.floor(s / 60)) + ":" + pad(s % 60); }
+  function fmtTs(ms) { var d = new Date(ms); return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()) + "." + pad(d.getMilliseconds(), 3); }
+  var CROCK = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+  function newRunId() { var s = "01JE1"; for (var i = 0; i < 21; i++) s += CROCK[Math.floor(Math.random() * 32)]; return "run_" + s; }
+  function shortId(id) { return id.slice(0, 12) + "…"; }
+  function ms(id) { for (var i = 0; i < S.ms.length; i++) if (S.ms[i].id === id) return S.ms[i]; return null; }
+  function overall() { var t = 0; S.ms.forEach(function (m) { t += m.weight * (m.status === "completed" ? 1 : m.status === "in_progress" ? m.progress / 100 : 0); }); return Math.round(t); }
+  function doneWeight() { var t = 0; S.ms.forEach(function (m) { if (m.status === "completed") t += m.weight; }); return t; }
+  function current() { for (var i = 0; i < S.ms.length; i++) if (S.ms[i].status !== "completed") return S.ms[i]; return S.ms[S.ms.length - 1]; }
+  function nextMs() { var c = current(), i = S.ms.indexOf(c); return S.ms[i + 1] || null; }
+  function activeBlockers() { var out = []; S.ms.forEach(function (m) { m.blockers.forEach(function (b) { if (!b.resolved) out.push({ ms: m, b: b }); }); }); return out; }
+  function runById(id) { for (var i = 0; i < S.runs.length; i++) if (S.runs[i].id === id) return S.runs[i]; return null; }
+  function activeRun() { return S.activeId ? runById(S.activeId) : null; }
+  function runCost(r) { return costOf(r.model, r.tin, r.tout); }
+  function elapsed(r) { if (r.past) return r.dur; var end = r.ended || Date.now(); return (end - r.startedAt) / 1000; }
+  function badge(status, label) { return '<span class="status-badge status-badge--' + esc(status) + '">' + esc(label || status.replace("_", " ")) + "</span>"; }
+  function chip(s) { return '<span class="code-chip">' + esc(s) + "</span>"; }
+  function missingArtifacts(m) { return m.artifacts.filter(function (a) { return a[1] && !a[2]; }); }
+  var ICONS = {
+    dashboard: '<path d="M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z"/>',
+    projects: '<path d="M3 6h7l2 2h9v11H3z"/>',
+    milestones: '<path d="M4 20V4M4 5h11l-2 3 2 3H4"/>',
+    launch: '<path d="M5 19l4-1 9-9a2.8 2.8 0 0 0-4-4l-9 9-1 4zM13 6l4 4"/>',
+    ask: '<path d="M4 5h16v11H9l-5 4z"/>',
+    runs: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+    inbox: '<path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 2h6l1-2h5"/>',
+    gates: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
+    todos: '<path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
+    admin: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
+    settings: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'
+  };
+  function icon(k, size) { return '<svg width="' + (size || 16) + '" height="' + (size || 16) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[k] + "</svg>"; }
+
+  /* ---------- Scripts for the scripted runtime ---------- */
+  function designScript(model) {
+    return [
+      { t: 0, type: "task.received", msg: "prompt_id=design-blueprint/design-001 surface=ui" },
+      { t: 600, type: "memory.recalled", msg: "4 notes · \"claims intake contract\" (D-4, D-6, OQ-2, RR-2)" },
+      { t: 1200, type: "agent.selected", msg: "research (agent_hint) · chain=true · critic=artifact-critic" },
+      { t: 1800, type: "runtime.started", msg: "claude-cli · " + model + " · permission_mode=auto · session 3b1c9e4a", tin: 8420 },
+      { t: 2600, type: "tool.call", kind: "tool", msg: "Read · {\"file_path\": \"docs/execution-plan-claims-intake.md\"}" },
+      { t: 3200, type: "tool.result", kind: "tool", msg: "Read · ok · 412 lines", tin: 6180 },
+      { t: 3900, type: "tool.call", kind: "tool", msg: "Grep · {\"pattern\": \"ClaimSubmission|IntakeController\", \"path\": \"acme-claims-api/src\"}" },
+      { t: 4600, type: "tool.result", kind: "tool", msg: "Grep · ok · 9 matches in 4 files", tin: 1240 },
+      { t: 5400, type: "runtime.text", kind: "text", msg: "Existing intake posts ClaimSubmissionDto to IntakeController; reusing that shape for the v1 contract…", tout: 412 },
+      { t: 6400, type: "tool.call", kind: "tool", msg: "Read · {\"file_path\": \"acme-claims-api/src/Claims/IntakeController.cs\"}" },
+      { t: 7000, type: "tool.result", kind: "tool", msg: "Read · ok · 188 lines", tin: 7960 },
+      { t: 8000, type: "runtime.text", kind: "text", msg: "Status lookup already exists in ClaimStatusController; document upload is net-new.", tout: 655 },
+      { t: 9000, type: "tool.call", kind: "tool", msg: "Grep · {\"pattern\": \"Idempotency-Key\", \"path\": \"acme-claims-api/src\"}" },
+      { t: 9600, type: "tool.result", kind: "tool", msg: "Grep · ok · 2 matches in 1 file", tin: 980 },
+      { t: 10600, type: "runtime.text", kind: "text", msg: "Drafting DTOs, idempotency rules and the open design tasks table (OQ-3, OQ-4)…", tout: 538 },
+      { t: 11800, type: "tool.call", kind: "tool", msg: "Write · {\"file_path\": \"docs/blueprint-claims-intake.md\", \"content\": \"# Claims Intake Blueprint…\"}", tout: 3904 },
+      { t: 12600, type: "tool.result", kind: "tool", msg: "Write · ok · " + BLUEPRINT.length + " lines", tin: 310, effect: "artifact" },
+      { t: 13400, type: "tool.call", kind: "tool", msg: "Edit · {\"file_path\": \".open-maestro/milestones.yaml\"} · mirror OQ-3, OQ-4 as design-blueprint blockers", tout: 486 },
+      { t: 14000, type: "tool.result", kind: "tool", msg: "Edit · ok", tin: 220 },
+      { t: 15000, type: "runtime.text", kind: "text", msg: "Contract drafted as v1.0-draft; two blocking questions need a ruling before design-005.", tout: 520 },
+      { t: 16200, type: "chain.critic_gate", kind: "warn", msg: "WARN · artifact-critic · 2 findings · advisory", tin: 15900, tout: 378, effect: "critic" },
+      { t: 17400, type: "runtime.completed", kind: "done", msg: "exit 0 · tokens 41,210 in / 6,893 out" },
+      { t: 18200, type: "session.saved", msg: "session 3b1c9e4a · .open-maestro/sessions/3b1c9e4a.yaml" },
+      { t: 18800, type: "run.completed", kind: "done", msg: "status=completed · critic_verdict=WARN · awaiting=2 (awaiting-input.yaml written)", effect: "complete" }
+    ];
+  }
+  function followScript(model) {
+    return [
+      { t: 0, type: "task.received", msg: "follow-up · rulings for batch " + (S.inboxSent ? S.inboxSent.batch : "") + " · same session" },
+      { t: 700, type: "runtime.started", msg: "claude-cli · " + model + " · resume session 3b1c9e4a", tin: 6200 },
+      { t: 1600, type: "tool.call", kind: "tool", msg: "Read · {\"file_path\": \"docs/blueprint-claims-intake.md\"}" },
+      { t: 2300, type: "tool.result", kind: "tool", msg: "Read · ok · " + BLUEPRINT.length + " lines", tin: 3100 },
+      { t: 3200, type: "runtime.text", kind: "text", msg: "Recording the ruling on OQ-3 as D-7; OQ-4 stays open and deferred.", tout: 380 },
+      { t: 4300, type: "tool.call", kind: "tool", msg: "Edit · {\"file_path\": \"docs/blueprint-claims-intake.md\"} · close OQ-3, append D-7 to design-decisions.md", tout: 840 },
+      { t: 5200, type: "tool.result", kind: "tool", msg: "Edit · ok", tin: 540 },
+      { t: 6200, type: "runtime.text", kind: "text", msg: "Endpoints are now REST + OpenAPI 3.1; OQ-4 remains a design-blueprint blocker.", tout: 200 },
+      { t: 7000, type: "runtime.completed", kind: "done", msg: "exit 0 · tokens 9,840 in / 1,420 out" },
+      { t: 7600, type: "session.saved", msg: "session 3b1c9e4a" },
+      { t: 8000, type: "run.completed", kind: "done", msg: "status=completed · awaiting=0", effect: "complete" }
+    ];
+  }
+  function askScript(model, runtime, agent) {
+    return [
+      { t: 0, type: "task.received", msg: "free-form · surface=ui" },
+      { t: 600, type: "agent.selected", msg: agent + " (router) · chain=" + S.ask.chain },
+      { t: 1200, type: "runtime.started", msg: runtime + " · " + model + " · permission_mode=auto", tin: 5400 },
+      { t: 2200, type: "tool.call", kind: "tool", msg: "Grep · {\"pattern\": \"" + "claim" + "\", \"path\": \"docs\"}" },
+      { t: 2900, type: "tool.result", kind: "tool", msg: "Grep · ok · 31 matches in 9 files", tin: 1120 },
+      { t: 4000, type: "runtime.text", kind: "text", msg: "Answer drafted from 9 project docs.", tout: 610 },
+      { t: 5200, type: "runtime.completed", kind: "done", msg: "exit 0", tout: 240 },
+      { t: 5800, type: "run.completed", kind: "done", msg: "status=completed", effect: "complete" }
+    ];
+  }
+
+  /* ---------- Run engine ---------- */
+  function startRun(opts) {
+    var a = activeRun();
+    if (a) return { error: "409 run_active · " + a.id + " holds .open-maestro/run.lock" };
+    var r = { id: newRunId(), promptId: opts.promptId, title: opts.title, agent: opts.agent, model: opts.model, runtime: MODELS[opts.model].runtime,
+      tin: 0, tout: 0, status: "running", startedAt: Date.now(), ended: null, events: [], script: opts.script, idx: 0, timers: [], kind: opts.kind,
+      session: "3b1c9e4a", verdict: null, when: "Today " + NOW_HHMM, followUp: !!opts.followUp };
+    S.runs.push(r); S.activeId = r.id; S.viewId = r.id;
+    if (REDUCED) { while (r.status === "running") applyNext(r); }
+    else r.script.forEach(function (ev, i) { r.timers.push(setTimeout(function () { if (r.status === "running" && r.idx === i) applyNext(r); }, ev.t)); });
+    return { run: r };
+  }
+  function applyNext(r) {
+    var ev = r.script[r.idx++]; if (!ev) return;
+    var rec = { ts: r.startedAt + ev.t, type: ev.type, kind: ev.kind || "", msg: ev.msg };
+    r.events.push(rec);
+    r.tin += ev.tin || 0; r.tout += ev.tout || 0;
+    if (ev.effect === "artifact") { S.artifact = true; var bm = ms("design-blueprint"); bm.artifacts[0][2] = "docs/blueprint-claims-intake.md"; }
+    if (ev.effect === "critic") { r.verdict = "WARN"; r.findings = FINDINGS; }
+    appendLog(r, rec);
+    if (ev.effect === "complete") finishRun(r, "completed");
+    else refreshLive();
+  }
+  function finishRun(r, status) {
+    r.status = status; r.ended = r.ended || Date.now(); r.timers.forEach(clearTimeout); r.timers = [];
+    if (S.activeId === r.id) S.activeId = null;
+    if (status === "completed" && r.kind === "design") {
+      var bm = ms("design-blueprint"); if (bm.status === "in_progress") bm.progress = 60;
+      S.inbox = QUESTIONS.slice(); S.inboxBatch = new Date(r.ended).toISOString().slice(0, 19) + "Z"; r.awaiting = 2;
+      S.history["design-001"] = "Today " + NOW_HHMM + " · completed · " + fmtCost(runCost(r));
+      r.result = "Wrote docs/blueprint-claims-intake.md (" + BLUEPRINT.length + " lines, v1.0-draft): 3 endpoints (2 [existing], 1 [net-new]), ClaimSubmissionDto with validation rules, Idempotency-Key and RFC 7807 error handling, 2 integration events, and an open design tasks table. OQ-3 and OQ-4 are mirrored into milestones.yaml as design-blueprint blockers. Two kickoff questions are waiting in the Inbox.";
+      toast("Run completed · 2 kickoff questions are waiting in the Inbox");
+    } else if (status === "completed" && r.followUp) {
+      r.result = "Recorded the OQ-3 ruling as D-7 (REST + OpenAPI 3.1) in docs/design-decisions.md and updated section 2 of the blueprint. OQ-4 is deferred and still blocks design-005.";
+      r.verdict = "PASS";
+    } else if (status === "completed") {
+      r.result = "Answer drafted from 9 project documents. Dry runs and free-form turns appear in Runs like any other turn.";
+    } else if (status === "cancelled") {
+      var rec = { ts: Date.now(), type: "run.completed", kind: "crit", msg: "status=cancelled · runtime process terminated" + (S.artifact && r.kind === "design" ? " · partial artifact recorded: docs/blueprint-claims-intake.md" : "") };
+      r.events.push(rec); appendLog(r, rec);
+      r.result = "Cancelled by the operator. Nothing after the last tool result ran." + (r.kind === "design" && !S.artifact ? " No artifact was written." : "");
+      toast("Run cancelled · lock released");
+    }
+    render();
+  }
+  function ensureDesignRun() {
+    var d = S.runs.filter(function (r) { return r.kind === "design" && r.status === "completed"; })[0];
+    if (d) return d;
+    var a = activeRun();
+    if (a && a.kind === "design") { while (a.status === "running") applyNext(a); return a; }
+    if (a) { a.timers.forEach(clearTimeout); while (a.status === "running") applyNext(a); }
+    var res = startRun({ promptId: "design-001", title: PROMPTS[0].title, agent: "research", model: S.model, script: designScript(S.model), kind: "design" });
+    var r = res.run; while (r.status === "running") applyNext(r); return r;
+  }
+
+  /* ---------- Live (targeted) updates ---------- */
+  function appendLog(r, rec) {
+    if (S.screen !== "run" || S.viewId !== r.id) return;
+    var box = document.getElementById("log"); if (!box) return;
+    var empty = box.querySelector(".log-empty"); if (empty) empty.remove();
+    var stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+    box.insertAdjacentHTML("beforeend", logLine(rec, !REDUCED));
+    if (rec.type === "chain.critic_gate" && r.findings) r.findings.forEach(function (f) { box.insertAdjacentHTML("beforeend", subLine(f)); });
+    if (stick) box.scrollTop = box.scrollHeight;
+  }
+  function logLine(e, isNew) {
+    var cls = "log-line" + (e.kind ? " log-line--" + e.kind : "") + (isNew ? " is-new" : "");
+    return '<div class="' + cls + '"><span class="ts">' + fmtTs(e.ts) + '</span><span class="ty">' + esc(e.type) + '</span><span class="msg">' + esc(e.msg) + "</span></div>";
+  }
+  function subLine(f) { return '<div class="log-line log-line--warn log-line--sub"><span class="ts"></span><span class="ty">  finding</span><span class="msg">' + esc(f.loc + " · " + f.text) + "</span></div>"; }
+  function refreshLive() {
+    renderHeader(); renderNav();
+    var r = S.viewId ? runById(S.viewId) : null;
+    if (S.screen === "run" && r) {
+      setText("m-tin", fmtInt(r.tin)); setText("m-tout", fmtInt(r.tout)); setText("m-cost", fmtCost(runCost(r))); setText("m-el", r.past ? fmtDur(r.dur) : fmtClock(elapsed(r)));
+    }
+    if (S.screen === "dashboard") { var lc = document.getElementById("live-card"); if (lc) lc.innerHTML = liveCardBody(); }
+  }
+  function setText(id, t) { var el = document.getElementById(id); if (el) el.textContent = t; }
+  setInterval(function () { if (S.activeId) refreshLive(); }, 1000);
+
+  /* ---------- Shell renderers ---------- */
+  var NAV = [["dashboard", "Dashboard"], ["projects", "Projects"], ["milestones", "Milestones"], ["launch", "Launch"], ["ask", "Ask"], ["runs", "Runs"], ["inbox", "Inbox"]];
+  function navActive(k) { return S.screen === k || (k === "runs" && S.screen === "run") || (k === "gates" && S.screen === "gates"); }
+  function renderNav() {
+    var h = "";
+    NAV.forEach(function (n) {
+      h += '<button class="nav-item" data-act="go" data-arg="' + n[0] + '"' + (navActive(n[0]) ? ' aria-current="page"' : "") + ">" + icon(n[0]) + "<span>" + n[1] + "</span>" +
+        (n[0] === "inbox" ? '<span class="count-badge' + (S.inbox.length ? " is-lit" : "") + '" aria-label="' + S.inbox.length + ' pending">' + S.inbox.length + "</span>" : "") + "</button>";
+    });
+    h += '<hr class="nav-divider"><div class="nav-label">Phase 2</div>';
+    h += '<button class="nav-item nav-item--planned" data-act="go" data-arg="gates"' + (S.screen === "gates" ? ' aria-current="page"' : "") + ">" + icon("gates") + '<span>Gates &amp; Review</span><span class="nav-phase">P2</span></button>';
+    h += '<button class="nav-item nav-item--planned" data-act="go" data-arg="todos"' + (S.screen === "todos" ? ' aria-current="page"' : "") + ">" + icon("todos") + '<span>Todos &amp; Notes</span><span class="nav-phase">P2</span></button>';
+    h += '<div class="nav-label">Phase 3</div>';
+    h += '<button class="nav-item nav-item--planned" data-act="go" data-arg="admin"' + (S.screen === "admin" ? ' aria-current="page"' : "") + ">" + icon("admin") + '<span>Admin</span><span class="nav-phase">P3</span></button>';
+    h += '<div class="sidebar-foot"><button class="nav-item" data-act="go" data-arg="settings"' + (S.screen === "settings" ? ' aria-current="page"' : "") + ">" + icon("settings") + "<span>Settings</span></button></div>";
+    var nav = document.getElementById("nav");
+    var f = document.activeElement, key = f && nav.contains(f) ? f.getAttribute("data-arg") : null;
+    nav.innerHTML = h; nav.style.display = "contents";
+    if (key) { var b = nav.querySelector('[data-arg="' + key + '"]'); if (b) b.focus(); }
+  }
+  function renderHeader() {
+    var a = activeRun();
+    var pill = a ? '<button class="lock-pill is-running" data-act="openrun" data-arg="' + a.id + '" data-k="pill"><span class="dot"></span>Running ' + esc(a.promptId || "free-form") + " · " + fmtClock(elapsed(a)) + "</button>"
+      : '<button class="lock-pill" data-act="go" data-arg="runs" data-k="pill" title=".open-maestro/run.lock is free"><span class="dot"></span>Idle · lock free</button>';
+    var h = '<div class="row"><button class="proj-switch" data-act="go" data-arg="projects" data-k="proj"><div class="proj-name">Acme Claims Portal</div><div class="proj-epic">Epic: Claims intake modernisation</div></button>' +
+      pill + '<span class="spacer"></span>' +
+      '<button class="btn btn--sm btn--ghost" data-act="theme" data-k="theme" aria-label="Toggle colour theme">Theme</button>' +
+      '<button class="btn btn--sm" data-act="guide" data-k="guide" aria-expanded="' + S.guideOpen + '" aria-controls="guide">Guided demo</button></div>' +
+      '<div class="trust-note" style="margin-top:6px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Runs locally with your credentials. Nothing leaves this machine.</div>';
+    var hd = document.getElementById("header"), f = document.activeElement, key = f && hd.contains(f) ? f.getAttribute("data-k") : null;
+    hd.innerHTML = h;
+    if (key) { var el = hd.querySelector('[data-k="' + key + '"]'); if (el) el.focus(); }
+  }
+
+  /* ---------- Guided demo ---------- */
+  var STEPS = [
+    { t: "Open the project", d: "Projects picker, then open Acme Claims Portal." },
+    { t: "Read the dashboard", d: "Overall %, current and next milestone, blockers, Inbox count." },
+    { t: "Check the milestones", d: "8 lifecycle columns, two complete, one blocker." },
+    { t: "Launch Design Blueprint", d: "design-001 with remembered inputs; the confirm sheet is the approval." },
+    { t: "Watch the run", d: "Live tool log, tokens and cost." },
+    { t: "Kickoff questions", d: "The agent asks two questions and the Inbox badge lights." },
+    { t: "Rule and defer", d: "Rule on one, defer the other; the follow-up uses the same session." },
+    { t: "Gates and reviews", d: "Critic verdict (WARN) and persona reviews.", p2: true },
+    { t: "Artifact diff", d: "What the run wrote to the blueprint.", p2: true },
+    { t: "Mark the milestone complete", d: "The Dashboard % moves; merven.ai is next." }
+  ];
+  function renderGuide() {
+    var g = document.getElementById("guide");
+    g.hidden = !S.guideOpen;
+    if (!S.guideOpen) return;
+    var h = '<div class="row"><h2>Guided demo</h2><span class="spacer"></span><button class="btn btn--sm btn--ghost" data-act="guide" aria-label="Collapse guided demo">Hide</button></div>' +
+      '<p class="small muted" style="margin-top:4px">Each step jumps to its screen and sets up the state. Phase 1 covers steps 1–7 and 10.</p><ol>';
+    STEPS.forEach(function (s, i) {
+      var cls = i === S.step ? " is-current" : i < S.step ? " is-done" : "";
+      h += '<li><button class="step-btn' + cls + '" data-act="step" data-arg="' + i + '"' + (i === S.step ? ' aria-current="step"' : "") + '><span class="n">' + (i < S.step ? "✓" : i + 1) + '</span><span><span class="t">' + esc(s.t) + "</span>" +
+        (s.p2 ? ' <span class="tag-phase">Phase 2 preview</span>' : "") + '<span class="d">' + esc(s.d) + "</span></span></button></li>";
+    });
+    h += '</ol><div class="row" style="margin-top:12px"><button class="btn btn--sm" data-act="step" data-arg="' + Math.max(0, S.step - 1) + '"' + (S.step === 0 ? " disabled" : "") + '>Back</button><span class="spacer"></span>' +
+      (S.step < STEPS.length - 1 ? '<button class="btn btn--sm btn--primary" data-act="step" data-arg="' + (S.step + 1) + '">Next: step ' + (S.step + 2) + "</button>" : '<button class="btn btn--sm" data-act="reset">Restart demo</button>') + "</div>";
+    g.innerHTML = h;
+  }
+  function spot(sel) {
+    setTimeout(function () {
+      var el = document.querySelector(sel); if (!el) return;
+      el.classList.add("spotlight");
+      if (el.scrollIntoView) el.scrollIntoView({ block: "nearest", behavior: REDUCED ? "auto" : "smooth" });
+      setTimeout(function () { el.classList.remove("spotlight"); }, 4500);
+    }, 60);
+  }
+  function runStep(i) {
+    S.step = i;
+    switch (i) {
+      case 0: go("projects"); spot('[data-act="openproj"][data-arg="acme"]'); break;
+      case 1: go("dashboard"); spot("#kpis"); break;
+      case 2: go("milestones"); spot(".milestone-column.is-current"); break;
+      case 3: S.selected = "design-001"; go("launch"); spot(".launch-confirm"); break;
+      case 4:
+        if (!S.runs.some(function (r) { return r.kind === "design"; }) || (activeRun() && activeRun().kind !== "design")) { var res = launchSelected(); if (res && res.error) toast(res.error); }
+        var dr = S.runs.filter(function (r) { return r.kind === "design"; }).slice(-1)[0];
+        if (dr) S.viewId = dr.id; go("run"); break;
+      case 5: ensureDesignRun(); if (!S.inbox.length && !S.inboxSent) S.inbox = QUESTIONS.slice(); go("inbox"); spot('[data-act="go"][data-arg="inbox"]'); break;
+      case 6:
+        ensureDesignRun();
+        if (!S.inboxSent) { if (!S.inbox.length) S.inbox = QUESTIONS.slice(); S.choices = { "1": "rule", "2": "defer" }; S.ruleText["1"] = QUESTIONS[0].reco; go("inbox"); spot("#send-rulings"); }
+        else go("runs");
+        break;
+      case 7: ensureDesignRun(); S.gatesTab = "gates"; go("gates"); spot("#critic-panel"); break;
+      case 8: ensureDesignRun(); S.gatesTab = "diff"; go("gates"); break;
+      case 9: ensureDesignRun(); go("milestones"); spot("#mark-complete"); break;
+    }
+    renderGuide();
+  }
+
+  /* ---------- Screens ---------- */
+  function pageHeader(title, sub, right) {
+    return '<div class="page-header"><div><h1>' + title + "</h1>" + (sub ? "<p>" + sub + "</p>" : "") + "</div>" + (right ? '<div class="row">' + right + "</div>" : "") + "</div>";
+  }
+
+  function vDashboard() {
+    var pct = overall(), cur = current(), nx = nextMs(), bl = activeBlockers();
+    var today = S.runs.filter(function (r) { return String(r.when).indexOf("Today") === 0; });
+    var todayCost = today.reduce(function (s, r) { return s + (runCost(r) || 0); }, 0);
+    var h = pageHeader("Dashboard", "Acme Claims Portal · epic Claims intake modernisation · fixture project");
+    h += '<div class="kpi-row" id="kpis">' +
+      '<div class="kpi-card' + (S.bumped ? " is-bumped" : "") + '"><div class="kpi-label">Overall</div><div class="kpi-value">' + pct + '%</div><div class="bar"><span style="width:' + pct + '%"></span></div><div class="kpi-sub">' + doneWeight() + " of 100 weight done" + (cur.status === "in_progress" ? " · " + esc(cur.name) + " at " + cur.progress + "%" : "") + "</div></div>" +
+      '<div class="kpi-card' + (S.bumped ? " is-bumped" : "") + '"><div class="kpi-label">Current / next</div><div class="kpi-value kpi-value--text">' + esc(cur.name) + '</div><div class="kpi-sub">Next: ' + esc(nx ? nx.name : "none") + "</div></div>" +
+      '<div class="kpi-card"><div class="kpi-label">Active blockers</div><div class="kpi-value">' + bl.length + '</div><div class="kpi-sub">' + (bl.length ? "on " + esc(bl[0].ms.id) : "none open") + "</div></div>" +
+      '<div class="kpi-card"><div class="kpi-label">Inbox pending</div><div class="kpi-value">' + S.inbox.length + '</div><div class="kpi-sub">' + (S.inbox.length ? "kickoff questions" : "nothing waiting") + "</div></div>" +
+      '<div class="kpi-card"><div class="kpi-label">Runs today · cost</div><div class="kpi-value">' + today.length + ' <span style="font-size:1rem;color:var(--ink-2)">· $' + todayCost.toFixed(2) + '</span></div><div class="kpi-sub">display only, no budget enforced</div></div></div>';
+    if (S.bumped) h += '<div class="notice" style="margin-bottom:16px">Design Blueprint is complete and the plan moved to Build Planning. Next step: publish progress to the merven.ai client dashboard (<span class="code-chip">milestones/supabase_publisher.py</span>), planned for Phase 4.</div>';
+    h += '<div class="grid-2"><section class="card"><div class="card-title"><h2>Live run</h2><span class="spacer"></span><span class="small muted">SSE · /api/events</span></div><div id="live-card">' + liveCardBody() + "</div></section>";
+    h += '<section class="card"><div class="card-title"><h2>Awaiting action</h2></div><ul class="list">' + awaitingItems() + "</ul></section></div>";
+    h += '<div class="grid-even section-gap"><section class="card"><div class="card-title"><h2>Usage</h2><span class="small muted">tokens per run, last 10 runs</span></div>' + sparkline() + "</section>";
+    h += '<section class="card"><div class="card-title"><h2>Milestone progress</h2><span class="spacer"></span><button class="btn btn--sm btn--ghost" data-act="go" data-arg="milestones">Open board</button></div>' + msStrip() + "</section></div>";
+    return h;
+  }
+  function liveCardBody() {
+    var a = activeRun();
+    if (!a) {
+      var last = S.runs[S.runs.length - 1];
+      return '<div class="empty"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 9l5 3-5 3z"/></svg><p><b style="color:var(--ink)">No run in progress</b></p><p class="small" style="margin:4px 0 12px">Last: ' + esc(last.promptId || "free-form") + " · " + esc(last.status) + " · " + esc(last.when) + '</p><button class="btn btn--primary" data-act="go" data-arg="launch">Launch a prompt</button></div>';
+    }
+    var lines = a.events.slice(-4).map(function (e) { return logLine(e, false); }).join("");
+    return '<div class="row" style="margin-bottom:8px">' + badge("running") + "<b>" + esc(a.promptId || "free-form") + "</b><span class=\"muted\">" + esc(a.title) + '</span><span class="spacer"></span><span class="mono-text">' + fmtClock(elapsed(a)) + "</span></div>" +
+      '<div class="log-stream" style="height:auto;max-height:140px">' + (lines || '<div class="log-empty">waiting for first event…</div>') + "</div>" +
+      '<div class="row" style="margin-top:10px"><span class="mono-text">' + fmtInt(a.tin) + " in · " + fmtInt(a.tout) + " out · " + fmtCost(runCost(a)) + '</span><span class="spacer"></span><button class="btn btn--sm" data-act="openrun" data-arg="' + a.id + '">Open run</button></div>';
+  }
+  function awaitingItems() {
+    var h = "";
+    S.inbox.forEach(function (q) { h += '<li><span class="status-badge status-badge--warn">question</span><span class="grow">' + esc(q.reg) + " · " + esc(q.prompt.slice(0, 72)) + '…</span><button class="btn btn--sm" data-act="go" data-arg="inbox">Rule</button></li>'; });
+    activeBlockers().forEach(function (x) { h += '<li><span class="status-badge status-badge--failed">blocker</span><span class="grow">' + esc(x.b.text) + ' <span class="muted small">· ' + esc(x.ms.id) + "</span></span><button class=\"btn btn--sm\" data-act=\"go\" data-arg=\"milestones\">View</button></li>"; });
+    var bm = ms("design-blueprint");
+    if (bm.status !== "completed") {
+      var miss = missingArtifacts(bm);
+      if (miss.length) h += '<li><span class="status-badge">artifact</span><span class="grow">design-blueprint: ' + miss.length + " required artifact missing</span><button class=\"btn btn--sm\" data-act=\"go\" data-arg=\"launch\">Launch</button></li>";
+      else h += '<li><span class="status-badge status-badge--completed">ready</span><span class="grow">design-blueprint can be marked complete</span><button class="btn btn--sm" data-act="go" data-arg="milestones">Review</button></li>';
+    }
+    if (!S.artifact) h += '<li><span class="status-badge">locked</span><span class="grow">design-002 unlocks after design-001</span></li>';
+    return h || '<li><span class="muted">Nothing awaiting action.</span></li>';
+  }
+  function sparkline() {
+    var data = S.runs.filter(function (r) { return r.status !== "running"; }).slice(-10);
+    var W = 320, H = 96, L = 34, R = 8, T = 10, B = 18;
+    var vals = data.map(function (r) { return r.tin + r.tout; });
+    var max = Math.max.apply(null, vals.concat([1]));
+    var top = Math.ceil(max / 20000) * 20000;
+    var n = vals.length, step = n > 1 ? (W - L - R) / (n - 1) : 0;
+    var pts = vals.map(function (v, i) { return [L + i * step, T + (H - T - B) * (1 - v / top)]; });
+    var path = pts.map(function (p, i) { return (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1); }).join(" ");
+    var area = path + " L" + pts[n - 1][0].toFixed(1) + " " + (H - B) + " L" + L + " " + (H - B) + " Z";
+    var last = vals[n - 1], total = vals.reduce(function (a, b) { return a + b; }, 0);
+    var label = "Tokens per run for the last " + n + " runs, from " + fmtInt(Math.min.apply(null, vals)) + " to " + fmtInt(max) + "; latest " + fmtInt(last) + ".";
+    var s = '<svg class="spark" viewBox="0 0 ' + W + " " + H + '" width="100%" style="max-width:440px;display:block" role="img" aria-label="' + esc(label) + '"><title>' + esc(label) + "</title>" +
+      '<line class="axis" x1="' + L + '" y1="' + (H - B) + '" x2="' + (W - R) + '" y2="' + (H - B) + '"/><line class="axis" x1="' + L + '" y1="' + T + '" x2="' + (W - R) + '" y2="' + T + '" stroke-dasharray="2 3"/>' +
+      '<text x="' + (L - 6) + '" y="' + (T + 3) + '" text-anchor="end">' + top / 1000 + 'k</text><text x="' + (L - 6) + '" y="' + (H - B + 3) + '" text-anchor="end">0</text>' +
+      '<path class="area" d="' + area + '"/><path class="line" d="' + path + '"/>';
+    pts.forEach(function (p, i) { s += '<circle class="pt' + (i === n - 1 ? " pt-last" : "") + '" cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3"><title>' + esc((data[i].promptId || "free-form") + ": " + fmtInt(vals[i]) + " tokens") + "</title></circle>"; });
+    s += '<text x="' + L + '" y="' + (H - 4) + '">' + esc(data[0].when) + '</text><text x="' + (W - R) + '" y="' + (H - 4) + '" text-anchor="end">' + esc(data[n - 1].when) + "</text></svg>";
+    s += '<div class="row small" style="margin-top:6px"><span class="muted">Latest</span><span class="mono-text">' + fmtInt(last) + '</span><span class="muted">· 10-run total</span><span class="mono-text">' + fmtInt(total) + "</span></div>";
+    return s;
+  }
+  function msStrip() {
+    var h = '<div style="display:grid;grid-template-columns:repeat(100,minmax(0,1fr));gap:2px;height:14px;margin-bottom:10px" role="img" aria-label="Milestone weights and status">';
+    S.ms.forEach(function (m) {
+      var c = m.status === "completed" ? "var(--good)" : m.status === "in_progress" ? "var(--teal)" : "var(--surface-3)";
+      h += '<span title="' + esc(m.name + " · weight " + m.weight + " · " + m.status) + '" style="grid-column:span ' + m.weight + ";background:" + c + ';border-radius:3px"></span>';
+    });
+    h += '</div><ul class="list">';
+    S.ms.forEach(function (m) { h += '<li style="padding:5px 0"><span class="grow small">' + esc(m.name) + '</span><span class="mono-text muted">w' + m.weight + "</span>" + badge(m.status) + "</li>"; });
+    return h + "</ul>";
+  }
+
+  function vProjects() {
+    var h = pageHeader("Projects", "Registry at <span class=\"code-chip\">~/.open-maestro/projects.yaml</span>. One project per console process.");
+    h += '<div class="table-wrap"><table class="data-table"><thead><tr><th>Project</th><th>Client</th><th>Current milestone</th><th class="num">Overall</th><th>Last run</th><th>Path</th><th></th></tr></thead><tbody>';
+    S.projects.forEach(function (p) {
+      if (p.uninit) {
+        h += '<tr><td class="muted">Not initialised</td><td class="muted">—</td><td class="muted">No <span class="code-chip">.open-maestro/</span></td><td class="num muted">—</td><td class="muted">—</td><td><span class="mono-text">' + esc(p.path) + '</span></td><td><button class="btn btn--sm" data-act="init" data-arg="' + p.id + '"' + (p.busy ? " disabled" : "") + ">" + (p.busy ? "Discovering milestones…" : "Initialize project") + "</button></td></tr>";
+        return;
+      }
+      var isAcme = p.id === "acme", pct = isAcme ? overall() : p.pct, m = isAcme ? current().name : p.ms;
+      h += '<tr class="' + (isAcme ? "is-current" : "") + '"><td><b>' + esc(p.name) + "</b>" + (isAcme ? ' <span class="tag-phase" style="background:var(--teal-soft);color:var(--teal-ink)">demo</span>' : "") + "</td><td>" + esc(p.client) + "</td><td>" + esc(m) +
+        '</td><td class="num">' + pct + '%</td><td class="tabular">' + esc(p.lastRun) + '</td><td><span class="mono-text">' + esc(p.path) + '</span></td><td><button class="btn btn--sm' + (isAcme ? " btn--primary" : "") + '" data-act="openproj" data-arg="' + p.id + '">Open</button></td></tr>';
+    });
+    h += "</tbody></table></div>";
+    if (S.projectNote) h += '<div class="notice section-gap">' + S.projectNote + "</div>";
+    h += '<p class="small muted section-gap">Initialize runs the same path as <span class="code-chip">maestro init --discover-milestones</span> and adds the directory to the registry.</p>';
+    return h;
+  }
+
+  function vMilestones() {
+    var cur = current();
+    var h = pageHeader("Milestones", "Epic <b>Claims intake modernisation</b> · " + S.ms.length + " lifecycle milestones · overall " + overall() + "%", '<span class="small muted">Source: <span class="code-chip">.open-maestro/milestones.yaml</span></span>');
+    h += '<div class="board" role="list">';
+    S.ms.forEach(function (m, i) {
+      var isCur = m === cur;
+      h += '<section class="milestone-column' + (isCur ? " is-current" : "") + (m.status === "completed" ? " is-done" : "") + '" role="listitem" aria-label="' + esc(m.name) + '">' +
+        '<div><div class="row"><span class="ms-order">' + pad(i + 1) + '</span><span class="spacer"></span>' + badge(m.status) + '</div><h3 style="margin-top:6px">' + esc(m.name) + '</h3><div class="row small muted" style="margin-top:2px"><span class="code-chip">' + m.id + '</span><span class="tabular">weight ' + m.weight + "</span></div>" +
+        (m.status === "in_progress" ? '<div class="bar"><span style="width:' + m.progress + '%"></span></div><div class="small muted tabular" style="margin-top:3px">' + m.progress + "% progress</div>" : "") + "</div>";
+      h += '<div><div class="ms-sec">Exit criteria</div><ul class="ms-list">';
+      m.exit.forEach(function (e) { var ok = e[1] || m.status === "completed"; h += '<li><span class="' + (ok ? "ok" : "no") + '" aria-hidden="true">' + (ok ? "✓" : "○") + '</span><span>' + esc(e[0]) + '<span class="visually-hidden">' + (ok ? " (met)" : " (not met)") + "</span></span></li>"; });
+      h += '</ul></div><div><div class="ms-sec">Artifacts</div><ul class="ms-list">';
+      m.artifacts.forEach(function (a) {
+        var det = !!a[2], cls = det ? "ok" : a[1] && (m.status !== "not_started") ? "miss" : "no";
+        h += '<li><span class="' + cls + '" aria-hidden="true">' + (det ? "✓" : cls === "miss" ? "✕" : "○") + '</span><span><span class="code-chip">' + esc(a[0]) + "</span>" + (a[1] ? ' <span class="small muted">required</span>' : "") + (det ? '<br><span class="small muted mono-text">' + esc(a[2]) + "</span>" : "") + "</span></li>";
+      });
+      h += "</ul></div>";
+      m.blockers.forEach(function (b) {
+        h += '<div class="blocker"' + (b.resolved ? ' style="opacity:.6"' : "") + "><b>" + (b.resolved ? "Resolved" : "Blocker") + " " + esc(b.id) + "</b><br>" + esc(b.text) + '<div class="row small muted" style="margin-top:4px">' + esc(b.owner) + " · raised " + esc(b.raised) + '<span class="spacer"></span>' + (b.resolved ? "" : '<button class="btn btn--sm" data-act="resolve" data-arg="' + m.id + '">Resolve</button>') + "</div></div>";
+      });
+      if (m.id === "design-blueprint" && m.status !== "completed") {
+        var miss = missingArtifacts(m);
+        h += '<div class="gate-box' + (miss.length ? "" : " is-ready") + '" style="margin-top:auto"><div class="ms-sec">Artifact check</div>' +
+          (miss.length ? '<p style="color:var(--crit);margin:4px 0 8px">' + miss.length + " required artifact missing: " + esc(m.artifacts[0][3]) + "</p>" : '<p style="color:var(--good);margin:4px 0 8px">All required artifacts detected.</p>') +
+          (S.critAck || !S.artifact ? "" : '<p class="small muted" style="margin-bottom:8px">Critic verdict WARN (advisory in v1).</p>') +
+          '<button class="btn btn--primary" id="mark-complete" data-act="complete"' + (miss.length ? ' disabled aria-describedby="gate-why"' : "") + ">Mark complete</button>" +
+          (miss.length ? '<p id="gate-why" class="small muted" style="margin-top:6px">Run design-001 to write it.</p>' : "") + "</div>";
+      }
+      h += "</section>";
+    });
+    return h + "</div>";
+  }
+
+  function vLaunch() {
+    var cur = current(), isDesign = cur.id === "design-blueprint";
+    var h = pageHeader("Launch", "Playbook prompts for the current milestone, <b>" + esc(cur.name) + "</b>, from <span class=\"code-chip\">playbooks/software-consulting.yaml</span>.");
+    if (!isDesign) return h + '<div class="planned"><h2>Build Planning prompts</h2><p class="ink-2" style="margin-top:6px">The demo script covers Design Blueprint. In the product this list shows build-001 to build-005 for the new current milestone.</p></div>';
+    h += '<div class="prompt-grid">';
+    PROMPTS.forEach(function (p) {
+      var locked = p.after && !S.artifact, sel = S.selected === p.id;
+      h += '<article class="prompt-card' + (sel ? " is-selected" : "") + (locked ? " is-locked" : "") + '"><div class="row"><span class="code-chip">' + p.id + '</span><span class="spacer"></span>' + (sel ? badge("in_progress", "selected") : "") + "</div><h3>" + esc(p.title) + "</h3>" +
+        '<div class="meta"><span>agent_hint <b>' + p.agent_hint + "</b></span><span>· read_only <b>" + (p.read_only ? "yes" : "no") + "</b></span>" + (p.after ? "<span>· after <b>" + p.after + "</b></span>" : "") + "</div>" +
+        '<div class="meta">' + p.tags.map(chip).join("") + '</div><div class="small muted">Writes <span class="mono-text">' + esc(p.target) + "</span></div>" +
+        '<div class="history">' + (S.history[p.id] ? "Last run " + esc(S.history[p.id]) : "Never run") + "</div>" +
+        '<button class="btn btn--sm' + (sel ? " btn--primary" : "") + '" data-act="select" data-arg="' + p.id + '"' + (locked ? " disabled" : "") + ">" + (locked ? "Requires " + p.after : sel ? "Selected" : "Select") + "</button></article>";
+    });
+    h += '</div><p class="small muted section-gap">design-006 (Assemble the client design approval) unlocks after design-005.</p>';
+    if (S.selected === "design-001") h += launchPanel();
+    else if (S.selected) h += '<div class="notice section-gap">The demo script replays design-001 only. Select it to see the inputs form and confirm sheet.</div>';
+    return h;
+  }
+  function launchPanel() {
+    var p = PROMPTS[0], m = MODELS[S.model];
+    p.inputs.forEach(function (i) { if (S.inputs[i.key] == null) S.inputs[i.key] = i.value; });
+    var estIn = 45000, estOut = 7000, est = costOf(S.model, estIn, estOut), a = activeRun();
+    var h = '<div class="launch-layout"><section class="card"><div class="card-title"><h2>Inputs</h2><span class="small muted">remembered in <span class="code-chip">.open-maestro/prompt_inputs.yaml</span></span></div>';
+    p.inputs.forEach(function (i) {
+      h += '<div class="field-row"><label class="field" for="in-' + i.key + '">' + esc(i.label) + " " + chip(i.key) + (i.remembered ? '<span class="remembered">remembered answer</span>' : "") + "</label>" +
+        '<input type="text" id="in-' + i.key + '" data-k="in-' + i.key + '" data-input="' + i.key + '" value="' + esc(S.inputs[i.key]) + '" placeholder="' + esc(i.placeholder || "") + '"></div>';
+    });
+    h += '<details class="section-gap"><summary class="small" style="cursor:pointer">Prompt text (rendered)</summary><pre class="mono-text" style="white-space:pre-wrap;background:var(--surface-2);padding:10px;border-radius:6px;margin-top:8px">' + esc(PROMPT_TEXT) + "\n…</pre></details></section>";
+    h += '<section class="launch-confirm" aria-labelledby="lc-title"><header><h2 id="lc-title" style="color:inherit">Confirm launch</h2><p>Your approval before any code is written.</p></header><div class="body"><dl class="kv">' +
+      "<dt>Prompt</dt><dd>" + chip("design-001") + " " + esc(p.title) + "</dd>" +
+      "<dt>Agent</dt><dd>research <span class=\"muted small\">from agent_hint</span></dd>" +
+      '<dt><label for="lc-model">Model</label></dt><dd><select id="lc-model" data-k="lc-model" data-model="1">' + Object.keys(MODELS).map(function (k) { return '<option value="' + k + '"' + (k === S.model ? " selected" : "") + ">" + k + "</option>"; }).join("") + "</select></dd>" +
+      "<dt>Runtime</dt><dd><span class=\"mono-text\">" + m.runtime + "</span></dd>" +
+      "<dt>Permission mode</dt><dd><span class=\"mono-text\">auto</span></dd>" +
+      "<dt>Read-only</dt><dd>no</dd>" +
+      "<dt>Cost tier</dt><dd>" + m.tier + " · cost_level " + m.cost_level + " · relative " + m.relative_cost + "</dd>" +
+      "<dt>Estimate</dt><dd class=\"tabular\">~" + fmtInt(estIn) + " in / ~" + fmtInt(estOut) + " out · " + (est == null ? "no list price in capabilities.yaml" : "≈ " + fmtCost(est)) + "</dd>" +
+      "<dt>Chain</dt><dd>on · artifact-critic advisory</dd></dl></div>" +
+      '<div class="foot"><button class="btn btn--accent" data-act="launch" data-k="launch-btn">Launch</button><button class="btn btn--ghost" data-act="select" data-arg="">Cancel</button>' +
+      (a ? '<span class="err-line">Lock held by ' + esc(shortId(a.id)) + "</span>" : "") + (S.launchErr ? '<span class="err-line">' + esc(S.launchErr) + "</span>" : "") + "</div></section></div>";
+    return h;
+  }
+  function launchSelected() {
+    var res = startRun({ promptId: "design-001", title: PROMPTS[0].title, agent: "research", model: S.model, script: designScript(S.model), kind: "design" });
+    if (res.error) { S.launchErr = res.error; return res; }
+    S.launchErr = null; return res;
+  }
+
+  function vAsk() {
+    var a = S.ask;
+    var h = pageHeader("Ask", "A free-form turn routed like the REPL. Toggles map to the same turn settings.");
+    h += '<section class="card"><label class="field" for="ask-text">Request</label><textarea id="ask-text" data-k="ask-text" data-ask="text" placeholder="e.g. Which acme-claims-api endpoints touch claim attachments?">' + esc(a.text) + "</textarea>" +
+      '<div class="row section-gap"><div style="min-width:160px"><label class="field" for="ask-agent">Agent</label><select id="ask-agent" data-k="ask-agent" data-ask="agent">' + ["auto", "research", "engineer", "documentation", "product-owner"].map(function (x) { return "<option" + (x === a.agent ? " selected" : "") + ">" + x + "</option>"; }).join("") + "</select></div>" +
+      '<div style="min-width:180px"><label class="field" for="ask-model">Model</label><select id="ask-model" data-k="ask-model" data-ask="model">' + Object.keys(MODELS).map(function (x) { return "<option" + (x === a.model ? " selected" : "") + ">" + x + "</option>"; }).join("") + "</select></div></div>" +
+      '<div class="row section-gap">' + ["chain", "swarm", "dry"].map(function (k) { return '<label class="check"><input type="checkbox" data-k="ask-' + k + '" data-ask="' + k + '"' + (a[k] ? " checked" : "") + "> " + (k === "dry" ? "dry-run" : k) + "</label>"; }).join("") +
+      '<span class="spacer"></span><button class="btn btn--primary" data-act="ask">' + (a.dry ? "Preview routing" : "Send") + "</button></div></section>";
+    if (a.result) h += '<div class="notice section-gap">' + a.result + "</div>";
+    return h;
+  }
+
+  function vRuns() {
+    var h = pageHeader("Runs", "Run records in <span class=\"code-chip\">.open-maestro/runs/</span>. REPL turns appear here too.");
+    h += '<div class="table-wrap"><table class="data-table"><thead><tr><th>Run</th><th>Status</th><th>Prompt</th><th>Agent</th><th>Model</th><th class="num">Tokens in</th><th class="num">Tokens out</th><th class="num">Cost</th><th class="num">Duration</th><th>Started</th></tr></thead><tbody>';
+    S.runs.slice().reverse().forEach(function (r) {
+      h += "<tr" + (r.status === "running" ? ' class="is-current"' : "") + '><td><button class="row-link mono-text" data-act="openrun" data-arg="' + r.id + '">' + esc(shortId(r.id)) + "</button>" + (r.followUp ? ' <span class="small muted">follow-up</span>' : "") + "</td><td>" + badge(r.status) + "</td><td>" + (r.promptId ? chip(r.promptId) : '<span class="muted">free-form</span>') +
+        "</td><td>" + esc(r.agent) + '</td><td class="mono-text">' + esc(r.model) + '</td><td class="num">' + fmtInt(r.tin) + '</td><td class="num">' + fmtInt(r.tout) + '</td><td class="num">' + fmtCost(runCost(r)) + '</td><td class="num">' + (r.status === "running" ? fmtClock(elapsed(r)) : fmtDur(elapsed(r))) + '</td><td class="tabular">' + esc(r.when) + "</td></tr>";
+    });
+    return h + "</tbody></table></div>";
+  }
+
+  function vRun() {
+    var r = runById(S.viewId) || S.runs[S.runs.length - 1];
+    S.viewId = r.id;
+    var running = r.status === "running";
+    var h = pageHeader("Run detail", '<span class="mono-text">' + esc(r.id) + "</span>", (running ? '<button class="btn btn--danger" data-act="cancel" data-arg="' + r.id + '" data-k="cancel">Cancel run</button>' : "") + '<button class="btn" data-act="go" data-arg="runs">All runs</button>');
+    h += '<div class="row" style="margin-bottom:12px">' + badge(r.status) + (r.promptId ? chip(r.promptId) : '<span class="code-chip">free-form</span>') + "<b>" + esc(r.title) + "</b>" + (r.followUp ? '<span class="small muted">follow-up in the same session</span>' : "") + "</div>";
+    h += '<div class="metric-strip"><div><div class="kpi-label">Tokens in</div><div class="v" id="m-tin">' + fmtInt(r.tin) + '</div></div><div><div class="kpi-label">Tokens out</div><div class="v" id="m-tout">' + fmtInt(r.tout) + '</div></div><div><div class="kpi-label">Cost</div><div class="v" id="m-cost">' + fmtCost(runCost(r)) + '</div></div><div><div class="kpi-label">' + (running ? "Elapsed" : "Duration") + '</div><div class="v" id="m-el">' + (r.past ? fmtDur(r.dur) : running ? fmtClock(elapsed(r)) : fmtDur(elapsed(r))) + "</div></div></div>";
+    h += '<section class="card"><div class="card-title"><h2>Live log</h2><span class="spacer"></span><span class="small muted">' + (r.past ? esc(r.id) + ".ndjson" : "SSE /api/runs/" + esc(shortId(r.id)) + "/events") + '</span></div><div class="log-stream" id="log" role="log" aria-live="polite" aria-label="Run event log" tabindex="0">';
+    if (r.events.length) r.events.forEach(function (e) { h += logLine(e, false); if (e.type === "chain.critic_gate" && r.findings) r.findings.forEach(function (f) { h += subLine(f); }); });
+    else h += '<div class="log-empty">' + (r.past ? "Event log archived for this fixture run. Open the latest run to watch a live stream." : "waiting for first event…") + "</div>";
+    h += "</div></section>";
+    h += '<div class="grid-2 section-gap"><section class="card"><div class="card-title"><h2>Run record</h2></div><dl class="kv"><dt>Agent</dt><dd>' + esc(r.agent) + '</dd><dt>Model</dt><dd class="mono-text">' + esc(r.model) + '</dd><dt>Runtime</dt><dd class="mono-text">' + esc(r.runtime) + "</dd><dt>Permission mode</dt><dd>auto</dd><dt>Session</dt><dd class=\"mono-text\">" + esc(r.session || "—") + "</dd><dt>Started</dt><dd>" + esc(r.when) + "</dd>" +
+      "<dt>Critic verdict</dt><dd>" + (r.verdict ? badge(r.verdict.toLowerCase(), r.verdict) : '<span class="muted">' + (running ? "pending" : "none") + "</span>") + "</dd><dt>Permission denials</dt><dd>none</dd>" +
+      (r.awaiting ? "<dt>Awaiting input</dt><dd>" + r.awaiting + ' questions · <button class="row-link" data-act="go" data-arg="inbox" style="color:var(--teal-ink)">Open Inbox</button></dd>' : "") + "</dl>";
+    h += '</section><section class="card"><div class="card-title"><h2>Result</h2></div>' + (r.result ? "<p>" + esc(r.result) + "</p>" : '<p class="muted">' + (running ? "Streaming… the result appears when runtime.completed arrives." : r.past ? "Result text is in " + esc(r.id) + ".md." : "No result.") + "</p>");
+    if (r.findings) h += '<div class="section-gap"><div class="ms-sec" style="margin-bottom:6px">Critic findings</div>' + r.findings.map(function (f) { return '<div class="finding"><span class="mono-text">' + esc(f.loc) + "</span><br>" + esc(f.text) + "</div>"; }).join("") + "</div>";
+    h += "</section></div>";
+    return h;
+  }
+
+  function vInbox() {
+    var h = pageHeader("Inbox", "Kickoff questions from <span class=\"code-chip\">.open-maestro/awaiting-input.yaml</span>. Rulings go back as the next turn in the same session.");
+    if (S.inboxSent && !S.inbox.length) {
+      h += '<div class="notice">Rulings sent as batch <span class="mono-text">' + esc(S.inboxSent.batch) + '</span>. Follow-up <button class="row-link mono-text" data-act="openrun" data-arg="' + S.inboxSent.run + '">' + esc(shortId(S.inboxSent.run)) + "</button> runs in session <span class=\"mono-text\">3b1c9e4a</span>.</div>";
+      h += '<details class="section-gap"><summary class="small" style="cursor:pointer">POST /api/awaiting-input payload</summary><pre class="mono-text" style="background:var(--surface-2);padding:10px;border-radius:6px;overflow-x:auto">' + esc(JSON.stringify(S.inboxSent.payload, null, 2)) + "</pre></details>";
+    }
+    if (!S.inbox.length) {
+      h += '<div class="card section-gap"><div class="empty"><p><b style="color:var(--ink)">Nothing awaiting action</b></p><p class="small">Questions appear here when a run writes awaiting-input.yaml.</p></div></div>';
+    } else {
+      S.inbox.forEach(function (q) {
+        var c = S.choices[q.id] || "";
+        h += '<article class="interaction-card" aria-labelledby="q' + q.id + '"><div class="row"><span class="code-chip">#' + q.id + "</span>" + chip(q.reg) + '<span class="small muted">from design-001 · research</span></div>' +
+          '<p class="q" id="q' + q.id + '">' + esc(q.prompt) + '</p><div class="reco"><b>Agent recommends:</b> ' + esc(q.reco) + '</div><p class="small ink-2" style="margin:8px 0 10px"><b>What it blocks:</b> ' + esc(q.blocks) + "</p>" +
+          '<div class="seg" role="group" aria-label="Decision for question ' + q.id + '"><button data-act="choose" data-arg="' + q.id + ':rule" aria-pressed="' + (c === "rule") + '" data-k="rule' + q.id + '">Rule</button><button data-act="choose" data-arg="' + q.id + ':defer" aria-pressed="' + (c === "defer") + '" data-k="defer' + q.id + '">Defer</button></div>' +
+          (c === "rule" ? '<div class="field-row" style="margin-top:10px"><label class="field" for="rt' + q.id + '">Your ruling</label><textarea id="rt' + q.id + '" data-k="rt' + q.id + '" data-rule="' + q.id + '">' + esc(S.ruleText[q.id] != null ? S.ruleText[q.id] : q.reco) + "</textarea></div>" : "") +
+          (c === "defer" ? '<p class="small muted" style="margin-top:8px">Sent as DEFER; the item stays open in the blueprint.</p>' : "") + "</article>";
+      });
+      var ready = S.inbox.every(function (q) { return S.choices[q.id]; });
+      h += '<div class="row section-gap"><span class="small muted">' + (ready ? "Ready to send." : "Choose Rule or Defer for each question.") + '</span><span class="spacer"></span><button class="btn btn--primary" id="send-rulings" data-act="send"' + (ready ? "" : " disabled") + ">Send as next turn</button></div>";
+    }
+    if (S.deferred.length) h += '<section class="card section-gap"><div class="card-title"><h2>Deferred</h2></div><ul class="list">' + S.deferred.map(function (q) { return "<li>" + chip(q.reg) + '<span class="grow">' + esc(q.prompt) + "</span></li>"; }).join("") + "</ul></section>";
+    return h;
+  }
+
+  function planned(phase, stories, what) {
+    return '<div class="planned"><div class="row"><span class="tag-phase">Phase ' + phase + '</span><h2>Planned in Phase ' + phase + "</h2></div><p class=\"ink-2\" style=\"margin-top:8px\">" + what + '</p><p class="small muted" style="margin-top:8px">Stories: ' + stories.map(chip).join(" ") + " in <span class=\"code-chip\">docs/maestro-user-stories.csv</span></p></div>";
+  }
+  function vGates() {
+    var d = S.runs.filter(function (r) { return r.kind === "design" && r.status === "completed"; })[0];
+    var h = pageHeader("Gates &amp; Review", "Preview of the Phase 2 screens. The data below comes from the scripted design-001 run.", '<span class="tag-phase">Phase 2 preview</span>');
+    h += planned(2, ["MAE-132", "MAE-133", "MAE-134"], "Critic verdict review with acknowledge/override and optional blocking, persona reviews with the GateLedger, and the view-only artifact diff.");
+    h += '<div class="tabs section-gap" role="tablist"><button role="tab" data-act="tab" data-arg="gates" aria-selected="' + (S.gatesTab === "gates") + '">Gates &amp; review</button><button role="tab" data-act="tab" data-arg="diff" aria-selected="' + (S.gatesTab === "diff") + '">Artifact diff</button></div>';
+    if (!d) return h + '<div class="card"><div class="empty"><p><b style="color:var(--ink)">No critic verdict yet</b></p><p class="small" style="margin:4px 0 12px">Launch design-001 to produce one.</p><button class="btn btn--primary" data-act="go" data-arg="launch">Go to Launch</button></div></div>';
+    if (S.gatesTab === "diff") return h + vDiff();
+    h += '<div class="grid-2"><section class="card" id="critic-panel"><div class="card-title"><h2>Critic verdict</h2>' + badge("warn", "WARN") + '<span class="spacer"></span><span class="small muted">chain.critic_gate · artifact-critic</span></div>' +
+      FINDINGS.map(function (f) { return '<div class="finding"><span class="mono-text">' + esc(f.loc) + "</span><br>" + esc(f.text) + "</div>"; }).join("") +
+      '<div class="row section-gap"><span class="small muted">Advisory in v1. Phase 2 adds optional blocking with <span class="code-chip">--critic-blocking</span>.</span><span class="spacer"></span>' +
+      (S.critAck ? badge("completed", "acknowledged") : '<button class="btn btn--sm" data-act="ack">Acknowledge</button>') + "</div></section>";
+    h += '<section class="card"><div class="card-title"><h2>Persona reviews</h2></div><ul class="list">' +
+      [["blind-reader", "Contract is readable without the PRD; every endpoint has a request and response shape."], ["fidelity", "Endpoints, DTO fields and events match the execution plan and the prototype."]].map(function (p) {
+        return "<li>" + badge("pass", "PASS") + '<span class="grow"><b>' + p[0] + '</b><br><span class="small ink-2">' + p[1] + '</span><br><span class="small muted mono-text">reviews/blueprint-claims-intake-a91f03d/' + p[0] + ".md</span></span></li>";
+      }).join("") + "</ul></section></div>";
+    h += '<section class="section-gap"><h2 style="margin-bottom:10px">GateLedger</h2><div class="table-wrap"><table class="data-table"><thead><tr><th>Gate</th><th>Target</th><th>Verdict</th><th>Mode</th><th>Recorded</th></tr></thead><tbody>' +
+      [["artifact-critic", "WARN", "advisory" + (S.critAck ? " · acknowledged" : "")], ["persona:blind-reader", "PASS", "review"], ["persona:fidelity", "PASS", "review"], ["deep-review", "PASS", "blocks /complete"]].map(function (g) {
+        return "<tr><td>" + chip(g[0]) + '</td><td class="mono-text">docs/blueprint-claims-intake.md</td><td>' + badge(g[1].toLowerCase(), g[1]) + "</td><td>" + g[2] + '</td><td class="tabular">Today ' + NOW_HHMM + "</td></tr>";
+      }).join("") + "</tbody></table></div></section>";
+    return h;
+  }
+  function vDiff() {
+    var h = '<div class="row" style="margin-bottom:10px"><span class="mono-text">git diff -- docs/blueprint-claims-intake.md</span><span class="spacer"></span><span class="small" style="color:var(--good)">+' + BLUEPRINT.length + '</span><span class="small muted">−0 · view only, no Submit PR in v1</span></div>';
+    h += '<div class="diff" role="region" aria-label="Unified diff of docs/blueprint-claims-intake.md" tabindex="0"><table><tbody>' +
+      '<tr class="meta-line"><td class="ln"></td><td>diff --git a/docs/blueprint-claims-intake.md b/docs/blueprint-claims-intake.md</td></tr>' +
+      '<tr class="meta-line"><td class="ln"></td><td>new file mode 100644</td></tr><tr class="meta-line"><td class="ln"></td><td>--- /dev/null</td></tr><tr class="meta-line"><td class="ln"></td><td>+++ b/docs/blueprint-claims-intake.md</td></tr>' +
+      '<tr class="hunk"><td class="ln"></td><td>@@ -0,0 +1,' + BLUEPRINT.length + " @@</td></tr>";
+    BLUEPRINT.forEach(function (l, i) { h += '<tr class="add"><td class="ln">' + (i + 1) + "</td><td>+" + esc(l) + "</td></tr>"; });
+    return h + "</tbody></table></div>";
+  }
+  function vTodos() { return pageHeader("Todos &amp; Notes", "") + planned(2, ["MAE-135"], "Blockers, todos from <span class=\"code-chip\">todos.json</span> and Basic Memory notes for the project, with todo CRUD and remember."); }
+  function vAdmin() { return pageHeader("Admin", "") + planned(3, ["MAE-136"], "Models and capabilities with pins, latency and quota, the agents browser, sources, skills, the MCP view and usage rollups."); }
+  function vSettings() {
+    return pageHeader("Settings", "Local console settings. Read-only in the demo.") +
+      '<div class="grid-even"><section class="card"><div class="card-title"><h2>Client dashboard publishing</h2></div><dl class="kv"><dt>Target</dt><dd>merven.ai</dd><dt>Publish token</dt><dd><span class="masked-credential" aria-label="Publish token, masked">mvn_pub_••••••••••••••••3f9a</span></dd></dl><p class="small muted section-gap">The server masks this token; the full value never reaches the browser, and <span class="code-chip">config.yaml</span> is never served.</p></section>' +
+      '<section class="card"><div class="card-title"><h2>Local access</h2></div><dl class="kv"><dt>Bind</dt><dd class="mono-text">127.0.0.1:7341</dd><dt>Auth</dt><dd>one-time token in the URL fragment, exchanged for an HttpOnly cookie</dd><dt>Run lock</dt><dd class="mono-text">.open-maestro/run.lock</dd><dt>Default runtime</dt><dd class="mono-text">claude-cli</dd><dt>Default model</dt><dd class="mono-text">claude-opus-5-5</dd></dl></section></div>';
+  }
+
+  var VIEWS = { dashboard: vDashboard, projects: vProjects, milestones: vMilestones, launch: vLaunch, ask: vAsk, runs: vRuns, run: vRun, inbox: vInbox, gates: vGates, todos: vTodos, admin: vAdmin, settings: vSettings };
+
+  function render() {
+    var view = document.getElementById("view");
+    var f = document.activeElement, key = f && view.contains(f) ? f.getAttribute("data-k") : null;
+    view.innerHTML = VIEWS[S.screen]();
+    if (key) { var el = view.querySelector('[data-k="' + key + '"]'); if (el) el.focus(); }
+    renderHeader(); renderNav(); renderGuide();
+    var log = document.getElementById("log"); if (log) log.scrollTop = log.scrollHeight;
+  }
+  function go(screen) {
+    var changed = S.screen !== screen; S.screen = screen; render();
+    if (changed) { var v = document.getElementById("view"); if (v && v.focus) v.focus({ preventScroll: true }); window.scrollTo(0, 0); }
+  }
+  var toastTimer;
+  function toast(msg) { var t = document.getElementById("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, 4200); }
+
+  /* ---------- Actions ---------- */
+  var ACT = {
+    go: function (a) { go(a); },
+    step: function (a) { runStep(+a); },
+    guide: function () { S.guideOpen = !S.guideOpen; renderGuide(); renderHeader(); },
+    theme: function () {
+      var root = document.documentElement, cur = root.getAttribute("data-theme");
+      var sysDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      var isDark = cur ? cur === "dark" : sysDark;
+      root.setAttribute("data-theme", isDark ? "light" : "dark");
+    },
+    openproj: function (a) {
+      if (a === "acme") { S.projectNote = null; if (S.step === 0) S.step = 1; go("dashboard"); return; }
+      var p = S.projects.filter(function (x) { return x.id === a; })[0];
+      S.projectNote = "<b>" + esc(p.name || p.path) + "</b> is listed from the registry only. In demo mode the console opens the Acme Claims Portal fixture; a real console process serves one project at a time.";
+      render();
+    },
+    init: function (a) {
+      var p = S.projects.filter(function (x) { return x.id === a; })[0]; p.busy = true; render();
+      setTimeout(function () { p.uninit = false; p.busy = false; p.name = "Acme Claims Mobile"; p.client = "Acme Insurance"; p.ms = "Intake & Discovery"; p.pct = 0; p.lastRun = "Never"; S.projectNote = "Initialized <span class=\"mono-text\">~/clients/acme-claims-mobile</span>: 8 lifecycle milestones discovered and the project was added to the registry."; render(); }, REDUCED ? 0 : 1400);
+    },
+    select: function (a) { S.selected = a || null; S.launchErr = null; render(); },
+    launch: function () { var res = launchSelected(); if (res.error) { render(); return; } if (S.step < 4) S.step = 4; go("run"); },
+    openrun: function (a) { S.viewId = a; go("run"); },
+    cancel: function (a) { var r = runById(a); if (r && r.status === "running") finishRun(r, "cancelled"); },
+    choose: function (a) { var p = a.split(":"); S.choices[p[0]] = p[1]; render(); },
+    send: function () {
+      var answers = {};
+      S.inbox.forEach(function (q) { answers[q.id] = S.choices[q.id] === "defer" ? "DEFER" : (S.ruleText[q.id] != null ? S.ruleText[q.id] : q.reco); });
+      var batch = S.inboxBatch || new Date().toISOString().slice(0, 19) + "Z";
+      S.inboxSent = { batch: batch, payload: { batch_id: batch, answers: answers } };
+      var res = startRun({ promptId: "design-001", title: "Follow-up: kickoff rulings", agent: "research", model: S.model, script: followScript(S.model), kind: "follow", followUp: true });
+      if (res.error) { S.inboxSent = null; toast(res.error); return; }
+      S.inboxSent.run = res.run.id;
+      S.deferred = S.inbox.filter(function (q) { return S.choices[q.id] === "defer"; });
+      S.inbox = []; S.choices = {};
+      if (S.step < 6) S.step = 6;
+      toast("Follow-up run started in session 3b1c9e4a");
+      render();
+    },
+    resolve: function (a) { var m = ms(a); m.blockers.forEach(function (b) { b.resolved = true; }); toast("Blocker resolved · written to milestones.yaml"); render(); },
+    complete: function () {
+      var bm = ms("design-blueprint"); if (missingArtifacts(bm).length) return;
+      bm.status = "completed"; bm.progress = 100; bm.exit.forEach(function (e) { e[1] = 1; });
+      var b = ms("build-planning"); b.status = "in_progress"; b.progress = 0;
+      S.designDone = true; S.bumped = true; S.step = 9;
+      toast("Design Blueprint marked complete · overall " + overall() + "%");
+      go("dashboard"); spot("#kpis");
+    },
+    ack: function () { S.critAck = true; render(); },
+    tab: function (a) { S.gatesTab = a; render(); },
+    ask: function () {
+      var a = S.ask, agent = a.agent === "auto" ? "research" : a.agent, m = MODELS[a.model];
+      if (a.dry) { a.result = "Dry run: routes to <b>" + esc(agent) + "</b>" + (a.agent === "auto" ? " (router choice)" : "") + " on <span class=\"mono-text\">" + esc(a.model) + "</span> via <span class=\"mono-text\">" + m.runtime + "</span>, chain " + (a.chain ? "on" : "off") + ", swarm " + (a.swarm ? "on" : "off") + ". Nothing was sent."; render(); return; }
+      var res = startRun({ promptId: null, title: a.text || "Free-form question", agent: agent, model: a.model, script: askScript(a.model, m.runtime, agent), kind: "ask" });
+      if (res.error) { a.result = esc(res.error); render(); return; }
+      a.result = null; go("run");
+    },
+    reset: function () { location.reload(); }
+  };
+
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest("[data-act]"); if (!t || t.disabled) return;
+    var fn = ACT[t.getAttribute("data-act")]; if (fn) fn(t.getAttribute("data-arg"));
+  });
+  document.addEventListener("input", function (e) {
+    var t = e.target;
+    if (t.hasAttribute("data-input")) S.inputs[t.getAttribute("data-input")] = t.value;
+    else if (t.hasAttribute("data-rule")) S.ruleText[t.getAttribute("data-rule")] = t.value;
+    else if (t.getAttribute("data-ask") === "text") S.ask.text = t.value;
+  });
+  document.addEventListener("change", function (e) {
+    var t = e.target;
+    if (t.hasAttribute("data-model")) { S.model = t.value; render(); }
+    else if (t.hasAttribute("data-ask")) { var k = t.getAttribute("data-ask"); if (k !== "text") { S.ask[k] = t.type === "checkbox" ? t.checked : t.value; render(); } }
+  });
+
+  if (window.matchMedia && window.matchMedia("(max-width: 960px)").matches) S.guideOpen = false;
+  render();
+})();
+</script>
+</body></html>
