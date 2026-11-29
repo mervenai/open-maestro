@@ -59,6 +59,7 @@ from open_maestro.turns.io import (
     OperatorIO,
     esc_as_none,
 )
+from open_maestro.turns.lock import RunLock, RunLockHeld
 from open_maestro.turns.models import (
     ConversationState,
     TurnOutcome,
@@ -182,14 +183,26 @@ class TurnService:
 
     async def run(self, req: TurnRequest, state: ConversationState) -> TurnOutcome:
         """Why: one entry point per turn, with a run id later stories can tag.
-        What: sets the ``run_id`` contextvar for the duration and runs the turn.
+        What: sets the ``run_id`` contextvar for the duration, takes the project
+        run lock (a held lock: warning notify + ``executed=False`` error outcome,
+        no run record) and runs the turn.
         Test: the fake runtime sees run_id.get() == outcome.run_id; None after.
         """
         rid = new_run_id()
         token = run_id_var.set(rid)
         try:
-            # MAE-113: runs/<id>.yaml (+ .ndjson event log, .md result).
-            with RunRecorder.for_turn(self.project_root, self.bus, rid, req, state) as record:
+            # MAE-116: one run per project across surfaces; refuse, never wait.
+            try:
+                lock = RunLock(self.project_root).acquire(req.surface, rid)
+            except RunLockHeld as held:
+                await self.io.notify("warning", held.message)
+                return TurnOutcome(run_id=rid, error=held.message)
+            # MAE-113: runs/<id>.yaml (+ .ndjson event log, .md result). The
+            # lock is released on any exit, CancelledError included.
+            with (
+                lock,
+                RunRecorder.for_turn(self.project_root, self.bus, rid, req, state) as record,
+            ):
                 record.outcome = await self._run(req, state, rid)
                 return record.outcome
         finally:

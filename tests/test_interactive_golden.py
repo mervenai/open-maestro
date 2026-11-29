@@ -334,6 +334,8 @@ async def test_repl_turn_golden(
     runs = [yaml.safe_load(p.read_text(encoding="utf-8")) for p in (om / "runs").glob("*.yaml")]
     assert len(runs) == 2, "expected one run record per scripted turn"
     assert {(r["status"], r["surface"]) for r in runs} == {("completed", "repl")}
+    # MAE-116: each turn releases the project run lock when it ends.
+    assert not (om / "run.lock").exists(), "run.lock left behind after the turns"
 
 
 @pytest.mark.parametrize(
