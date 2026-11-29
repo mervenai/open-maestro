@@ -57,10 +57,7 @@ def _format_event_text(event_type: str, payload: dict[str, Any]) -> str:
     if event_type == "agent.selected":
         return f"{payload.get('agent_id')} ({payload.get('role')})"
     if event_type == "runtime.started":
-        return (
-            f"runtime={payload.get('runtime')} "
-            f"model={payload.get('model')}"
-        )
+        return f"runtime={payload.get('runtime')} model={payload.get('model')}"
     if event_type == "runtime.completed":
         return (
             f"runtime={payload.get('runtime')} "
@@ -82,10 +79,7 @@ def _format_event_text(event_type: str, payload: dict[str, Any]) -> str:
     if event_type == "search.completed":
         return f"found {payload.get('count', 0)} results"
     if event_type == "context.threshold":
-        return (
-            f"{payload.get('threshold')} "
-            f"tokens={payload.get('tokens_used')}"
-        )
+        return f"{payload.get('threshold')} tokens={payload.get('tokens_used')}"
     if event_type == "session.saved":
         return f"session={payload.get('session_id')}"
     return json.dumps(payload, default=str)

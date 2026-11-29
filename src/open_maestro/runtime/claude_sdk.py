@@ -79,9 +79,7 @@ class ClaudeSDKRuntime(AgentRuntime):
         except RuntimeError:
             return False
 
-    def _resolve_model(
-        self, model: str | None, profile: TaskProfile | None = None
-    ) -> str | None:
+    def _resolve_model(self, model: str | None, profile: TaskProfile | None = None) -> str | None:
         return self._resolver.resolve(model, self.runtime_name, profile=profile)
 
     def _build_options(
@@ -101,9 +99,7 @@ class ClaudeSDKRuntime(AgentRuntime):
         model = self._model
         if config is not None and config.model is not None:
             model = config.model
-        resolved_model = self._resolve_model(
-            model, profile=config.task_profile if config else None
-        )
+        resolved_model = self._resolve_model(model, profile=config.task_profile if config else None)
 
         max_turns = self._max_turns
         if config is not None and config.max_turns is not None:
@@ -160,12 +156,8 @@ class ClaudeSDKRuntime(AgentRuntime):
 
     @staticmethod
     async def _emit_tool_event(event_bus: EventBus, event: Any) -> None:
-        tool_name = getattr(event, "tool_name", None) or getattr(
-            event, "name", None
-        )
-        tool_input = getattr(event, "tool_input", None) or getattr(
-            event, "input", None
-        )
+        tool_name = getattr(event, "tool_name", None) or getattr(event, "name", None)
+        tool_input = getattr(event, "tool_input", None) or getattr(event, "input", None)
         if tool_name:
             payload: dict[str, Any] = {"tool_name": str(tool_name)}
             if tool_input is not None:
@@ -173,12 +165,8 @@ class ClaudeSDKRuntime(AgentRuntime):
             await event_bus.emit("tool.call", payload)
             return
 
-        tool_result = getattr(event, "tool_result", None) or getattr(
-            event, "output", None
-        )
-        tool_error = getattr(event, "tool_error", None) or getattr(
-            event, "error", None
-        )
+        tool_result = getattr(event, "tool_result", None) or getattr(event, "output", None)
+        tool_error = getattr(event, "tool_error", None) or getattr(event, "error", None)
         if tool_result is not None or tool_error is not None:
             await event_bus.emit(
                 "tool.result",
@@ -195,8 +183,7 @@ class ClaudeSDKRuntime(AgentRuntime):
         *,
         resume_session: str | None = None,
         fork_session: str | None = None,
-        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]]
-        | None = None,
+        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]] | None = None,
     ) -> AgentResult:
         sdk = _import_sdk()
         options = self._build_options(
@@ -247,9 +234,7 @@ class ClaudeSDKRuntime(AgentRuntime):
             allowed = await tool_guard(tool_name, tool_input)
             if allowed:
                 return sdk.PermissionResultAllow()
-            return sdk.PermissionResultDeny(
-                reason="blocked by Open Maestro tool guard"
-            )
+            return sdk.PermissionResultDeny(reason="blocked by Open Maestro tool guard")
 
         # If the SDK options object is a frozen dataclass, replace it.
         kwargs = {k: getattr(options, k) for k in options.__dataclass_fields__}
@@ -266,8 +251,7 @@ class ClaudeSDKRuntime(AgentRuntime):
     async def run_with_hooks(
         self,
         prompt: str,
-        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]]
-        | None = None,
+        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]] | None = None,
         blocked_tools: set[str] | None = None,
         config: AgentConfig | None = None,
     ) -> AgentResult:
@@ -287,9 +271,7 @@ class ClaudeSDKRuntime(AgentRuntime):
         prompt: str,
         config: AgentConfig | None = None,
     ) -> AgentResult:
-        return await self._execute(
-            prompt, config, resume_session=session_id
-        )
+        return await self._execute(prompt, config, resume_session=session_id)
 
     async def fork(
         self,
@@ -297,6 +279,4 @@ class ClaudeSDKRuntime(AgentRuntime):
         prompt: str,
         config: AgentConfig | None = None,
     ) -> AgentResult:
-        return await self._execute(
-            prompt, config, fork_session=session_id
-        )
+        return await self._execute(prompt, config, fork_session=session_id)

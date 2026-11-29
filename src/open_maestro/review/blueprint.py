@@ -25,9 +25,10 @@ import logging
 import os
 import re
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from open_maestro.review.gate import GateLedger
 from open_maestro.review.personas import render
@@ -144,17 +145,13 @@ def blueprint_milestone_in_progress(project_path: str | Path) -> bool:
         for milestone in epic.milestones:
             if milestone.status != MilestoneStatus.IN_PROGRESS:
                 continue
-            if any(
-                _matches_blueprint_pattern(a.path) for a in milestone.artifacts
-            ):
+            if any(_matches_blueprint_pattern(a.path) for a in milestone.artifacts):
                 return True
     return False
 
 
 def _git(root: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", *args], cwd=root, capture_output=True, text=True, timeout=30
-    )
+    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=30)
 
 
 def _is_new_file(root: Path, rel: str) -> bool:
@@ -223,9 +220,7 @@ def _version_marker_changed(root: Path, rel: str, before_ref: str | None) -> boo
                 continue
             if line.startswith("+") or line.startswith("-"):
                 new_line += 1 if line.startswith("+") else 0
-                if new_line <= DEEP_REVIEW_HEADER_LINES and VERSION_MARKER_RE.search(
-                    line[1:]
-                ):
+                if new_line <= DEEP_REVIEW_HEADER_LINES and VERSION_MARKER_RE.search(line[1:]):
                     return True
             elif not line.startswith("\\"):
                 new_line += 1
@@ -303,9 +298,7 @@ def admission_summary(report_text: str) -> FindingSummary:
     for block in findings:
         summary.total += 1
         head = block[:600]
-        if FAILURE_SCENARIO_RE.search(head) or any(
-            m in head.lower() for m in SECURITY_MARKERS
-        ):
+        if FAILURE_SCENARIO_RE.search(head) or any(m in head.lower() for m in SECURITY_MARKERS):
             summary.admitted += 1
             first_line = block.strip().splitlines()[0]
             summary.admitted_evidence.append(first_line[:120])
@@ -433,9 +426,7 @@ def _seat_persona_runtime(
         used_models.add(model)
         logger.info("Seated review persona on %s via %s", model, runtime_type)
         return create_runtime(runtime_type), model
-    raise RuntimeError(
-        f"no configured model available for review personas: {last_exc}"
-    )
+    raise RuntimeError(f"no configured model available for review personas: {last_exc}")
 
 
 def _default_persona_kwargs(doc: Path, project_path: Path) -> dict[str, str]:
@@ -443,7 +434,9 @@ def _default_persona_kwargs(doc: Path, project_path: Path) -> dict[str, str]:
     docs_dir = project_path / "docs"
     blueprints = sorted(docs_dir.glob("blueprint*.md"))
     prds = sorted(
-        p for p in list(docs_dir.glob("*PRD*.md")) + list((project_path / "requirements").glob("*.md"))
+        p
+        for p in list(docs_dir.glob("*PRD*.md"))
+        + list((project_path / "requirements").glob("*.md"))
         if p.is_file()
     )
     questions = "\n".join(
@@ -534,9 +527,7 @@ async def deep_review(
                 if seat_models:
                     # Production path: seat on a configured model, not the
                     # runtime SDK default (gpt-4o) — see _seat_persona_runtime.
-                    runtime, seated_model = _seat_persona_runtime(
-                        used_models, model_exclude
-                    )
+                    runtime, seated_model = _seat_persona_runtime(used_models, model_exclude)
                     cfg = AgentConfig(model=seated_model, max_turns=PERSONA_MAX_TURNS)
                 else:
                     # Test/caller-supplied factory: honor it verbatim.
@@ -571,15 +562,12 @@ async def deep_review(
                         # recorded as errored and its report is lost.
                         budget_retries += 1
                         logger.warning(
-                            "persona %s hit the turn cap on %s; retrying with "
-                            "%d turns",
+                            "persona %s hit the turn cap on %s; retrying with %d turns",
                             persona_id,
                             doc,
                             PERSONA_MAX_TURNS * 2,
                         )
-                        cfg = AgentConfig(
-                            model=seated_model, max_turns=PERSONA_MAX_TURNS * 2
-                        )
+                        cfg = AgentConfig(model=seated_model, max_turns=PERSONA_MAX_TURNS * 2)
                         out = await runtime.run(prompt, config=cfg)
                     if out.is_error:
                         raise RuntimeError(out.text[:200])
@@ -594,18 +582,14 @@ async def deep_review(
         result.persona_reports[persona_id] = report
         result.admissions[persona_id] = admission_summary(report)
         try:
-            result.persona_verdicts[persona_id] = ledger.record(
-                doc, persona_id, report
-            )
+            result.persona_verdicts[persona_id] = ledger.record(doc, persona_id, report)
         except Exception as exc:
             result.errors[persona_id] = f"ledger: {exc}"
     _persist_persona_reports(result, project)
     return result
 
 
-def _persist_persona_reports(
-    result: DeepReviewResult, project: Path
-) -> None:
+def _persist_persona_reports(result: DeepReviewResult, project: Path) -> None:
     """Write each full persona report under
     ``.open-maestro/reviews/<doc-stem>-<sha>/<persona>.md``.
 
@@ -689,11 +673,7 @@ async def resolution_pack(
     a decision table (finding -> accept/reject + rationale -> exact patch
     text) the blueprint owner applies.  Returns the pack path.
     """
-    admitted = {
-        persona: adm
-        for persona, adm in review.admissions.items()
-        if adm.admitted
-    }
+    admitted = {persona: adm for persona, adm in review.admissions.items() if adm.admitted}
     if not admitted:
         return None
     if runtime_factory is None:

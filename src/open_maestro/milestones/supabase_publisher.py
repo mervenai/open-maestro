@@ -105,9 +105,7 @@ class SupabaseDashboardPublisher:
         self.url = (url or os.environ.get("MAESTRO_SUPABASE_URL") or "").rstrip("/")
         self.anon_key = anon_key or os.environ.get("MAESTRO_SUPABASE_ANON_KEY")
         self.public_base = (
-            public_base
-            or os.environ.get("MAESTRO_DASHBOARD_PUBLIC_BASE")
-            or DEFAULT_PUBLIC_BASE
+            public_base or os.environ.get("MAESTRO_DASHBOARD_PUBLIC_BASE") or DEFAULT_PUBLIC_BASE
         ).rstrip("/")
 
     def _require_credentials(self) -> None:
@@ -169,14 +167,11 @@ class SupabaseDashboardPublisher:
 
         endpoint = f"{self.url}/rest/v1/{TABLE}?on_conflict=project_token"
         try:
-            response = httpx.post(
-                endpoint, json=row, headers=self._headers(), timeout=timeout
-            )
+            response = httpx.post(endpoint, json=row, headers=self._headers(), timeout=timeout)
             response.raise_for_status()
         except httpx.HTTPStatusError as exc:
             raise PublishError(
-                f"Supabase publish failed ({exc.response.status_code}): "
-                f"{exc.response.text}"
+                f"Supabase publish failed ({exc.response.status_code}): {exc.response.text}"
             ) from exc
         except httpx.RequestError as exc:
             raise PublishError(f"Supabase publish request failed: {exc}") from exc

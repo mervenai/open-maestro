@@ -58,7 +58,9 @@ def _format_event(event: dict[str, Any]) -> Text:
     elif event_type == "chain.step_started":
         message = f"step {payload.get('step')}/{payload.get('total')} {payload.get('agent_id')}"
     elif event_type == "chain.step_completed":
-        message = f"step {payload.get('step')}/{payload.get('total')} error={payload.get('is_error')}"
+        message = (
+            f"step {payload.get('step')}/{payload.get('total')} error={payload.get('is_error')}"
+        )
     elif event_type == "runtime.working":
         duration_ms = payload.get("duration_ms", 0)
         message = f"working for {duration_ms / 1000:.1f}s"
@@ -103,8 +105,7 @@ def render(state: MonitorState) -> Panel:
     status_table.add_row("Model", state.model or "—")
     status_table.add_row(
         "Agent",
-        f"{state.agent_id or '—'}"
-        + (f" ({state.agent_role})" if state.agent_role else ""),
+        f"{state.agent_id or '—'}" + (f" ({state.agent_role})" if state.agent_role else ""),
     )
     status_table.add_row("Turn", str(state.turn))
     if state.chain_total is not None:

@@ -21,22 +21,35 @@ import logging
 import os
 import re
 import subprocess
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
 CODE_EXTENSIONS = {
-    ".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs", ".java",
-    ".rb", ".sh", ".php", ".cs", ".cpp", ".c", ".h",
+    ".py",
+    ".ts",
+    ".tsx",
+    ".js",
+    ".jsx",
+    ".go",
+    ".rs",
+    ".java",
+    ".rb",
+    ".sh",
+    ".php",
+    ".cs",
+    ".cpp",
+    ".c",
+    ".h",
 }
 
-MIN_CODE_LINES = 50          # >50 changed code lines triggers a review
-MIN_CODE_FILES = 2           # ... or changes across >1 code file
-MAX_TRIVIAL_LINES = 5        # single-file fixes of <=5 lines never trigger
+MIN_CODE_LINES = 50  # >50 changed code lines triggers a review
+MIN_CODE_FILES = 2  # ... or changes across >1 code file
+MAX_TRIVIAL_LINES = 5  # single-file fixes of <=5 lines never trigger
 
-ARTIFACT_EXTENSIONS = {".md"}   # design docs (data/API contracts) are markdown
-ARTIFACT_MIN_LINES = 50         # an artifact must exceed this to be reviewed
+ARTIFACT_EXTENSIONS = {".md"}  # design docs (data/API contracts) are markdown
+ARTIFACT_MIN_LINES = 50  # an artifact must exceed this to be reviewed
 
 # --- Non-git change detection (MSTRO-127) -----------------------------------
 # Outside a git repo there is no HEAD to diff against. The pm snapshots the
@@ -46,8 +59,16 @@ ARTIFACT_MIN_LINES = 50         # an artifact must exceed this to be reviewed
 # plus maestro's own ``.open-maestro`` state, whose ledger writes must never
 # count as project changes — is excluded from the scan.
 _SCAN_EXCLUDES = {
-    ".git", "node_modules", ".venv", "venv", "__pycache__",
-    ".open-maestro", "dist", "build", ".next", ".idea",
+    ".git",
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".open-maestro",
+    "dist",
+    "build",
+    ".next",
+    ".idea",
 }
 _SNAPSHOT_SUFFIXES = CODE_EXTENSIONS | ARTIFACT_EXTENSIONS
 _MAX_SNAPSHOT_BYTES = 2 * 1024 * 1024
@@ -96,7 +117,10 @@ def snapshot_head(project_path: Path) -> str | None:
     try:
         out = subprocess.run(
             ["git", "rev-parse", "HEAD"],
-            cwd=project_path, capture_output=True, text=True, timeout=10,
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            timeout=10,
         )
         return out.stdout.strip() if out.returncode == 0 else None
     except Exception as exc:
@@ -114,7 +138,10 @@ def in_git_repo(project_path: Path) -> bool:
     try:
         out = subprocess.run(
             ["git", "rev-parse", "--is-inside-work-tree"],
-            cwd=project_path, capture_output=True, text=True, timeout=10,
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            timeout=10,
         )
         return out.returncode == 0 and out.stdout.strip() == "true"
     except Exception as exc:
@@ -192,9 +219,7 @@ def reset_mtimes_snapshot(project_path: Path) -> None:
 def _count_added_lines(old: str, new: str) -> int:
     """Added-line count between two texts (the non-git ``--stat`` proxy)."""
     diff = difflib.unified_diff(old.splitlines(), new.splitlines(), lineterm="")
-    return sum(
-        1 for line in diff if line.startswith("+") and not line.startswith("+++")
-    )
+    return sum(1 for line in diff if line.startswith("+") and not line.startswith("+++"))
 
 
 def _detect_changes_nogit(project_path: Path) -> list[tuple[str, int]]:
@@ -232,9 +257,7 @@ def _detect_changes_nogit(project_path: Path) -> list[tuple[str, int]]:
     return sorted(changes.items())
 
 
-def _detect_changes(
-    project_path: Path, before_ref: str | None
-) -> list[tuple[str, int]]:
+def _detect_changes(project_path: Path, before_ref: str | None) -> list[tuple[str, int]]:
     """Return [(path, changed-lines)] for ALL files changed this turn.
 
     Shared plumbing behind ``detect_source_changes`` and
@@ -257,7 +280,11 @@ def _detect_changes(
     try:
         for command in commands:
             out = subprocess.run(
-                command, cwd=project_path, capture_output=True, text=True, timeout=30,
+                command,
+                cwd=project_path,
+                capture_output=True,
+                text=True,
+                timeout=30,
             )
             if out.returncode != 0:
                 continue
@@ -270,9 +297,7 @@ def _detect_changes(
     return list(changes.items())
 
 
-def detect_source_changes(
-    project_path: Path, before_ref: str | None
-) -> list[tuple[str, int]]:
+def detect_source_changes(project_path: Path, before_ref: str | None) -> list[tuple[str, int]]:
     """Return [(path, changed-lines)] for code files changed this turn.
 
     ``before_ref`` is the HEAD captured before the turn; committed changes are
@@ -282,7 +307,8 @@ def detect_source_changes(
     detection fails — the gate must never crash a turn.
     """
     return [
-        (p, n) for p, n in _detect_changes(project_path, before_ref)
+        (p, n)
+        for p, n in _detect_changes(project_path, before_ref)
         if Path(p).suffix.lower() in CODE_EXTENSIONS
     ]
 
@@ -331,9 +357,7 @@ def filter_artifact_changes(changes: list[tuple[str, int]]) -> list[str]:
     return artifacts
 
 
-def detect_artifact_changes(
-    project_path: Path, before_ref: str | None
-) -> list[str]:
+def detect_artifact_changes(project_path: Path, before_ref: str | None) -> list[str]:
     """Return design-artifact files (docs/*.md) changed this turn.
 
     Runs the same change detection as ``detect_source_changes`` (unfiltered)
@@ -357,7 +381,7 @@ def extract_findings(text: str, max_lines: int = 6) -> list[str]:
     for idx, line in enumerate(lines):
         if line.strip().startswith("## Findings"):
             findings: list[str] = []
-            for row in lines[idx + 1:]:
+            for row in lines[idx + 1 :]:
                 stripped = row.strip()
                 if not stripped:
                     if findings:
@@ -395,7 +419,7 @@ def write_artifact_review(
     Returns the written path, or None when the write fails — the gate must
     never crash a turn over its own audit trail.
     """
-    stamp = (now or datetime.now(timezone.utc)).strftime("%Y%m%d-%H%M%S")
+    stamp = (now or datetime.now(UTC)).strftime("%Y%m%d-%H%M%S")
     header = "\n".join(
         [
             f"# Artifact critic review — {stamp}",

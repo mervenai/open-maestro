@@ -20,7 +20,7 @@ from typing import Any
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
-class MilestoneStatus(str, Enum):
+class MilestoneStatus(str, Enum):  # noqa: UP042 - StrEnum changes str()/format() output
     """Allowed milestone/epic statuses."""
 
     NOT_STARTED = "not_started"
@@ -177,16 +177,12 @@ class MilestonePlan(BaseModel):
                 all_milestones.append((epic.id, milestone))
 
         active = [
-            (epic_id, m)
-            for epic_id, m in all_milestones
-            if m.status != MilestoneStatus.SKIPPED
+            (epic_id, m) for epic_id, m in all_milestones if m.status != MilestoneStatus.SKIPPED
         ]
         overall = weighted_completion([m for _, m in active])
 
         current = [
-            f"{epic_id}/{m.id}"
-            for epic_id, m in active
-            if m.status == MilestoneStatus.IN_PROGRESS
+            f"{epic_id}/{m.id}" for epic_id, m in active if m.status == MilestoneStatus.IN_PROGRESS
         ]
 
         ordered = sorted(

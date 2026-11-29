@@ -114,8 +114,7 @@ def _build_router_prompt(
         # Retry pass: the first response named an id outside the candidate
         # list, so restate the valid ids as a closed choice.
         lines.append(
-            "Respond with EXACTLY one of these ids and nothing else: "
-            + ", ".join(constrain_ids)
+            "Respond with EXACTLY one of these ids and nothing else: " + ", ".join(constrain_ids)
         )
     return "\n".join(lines)
 
@@ -238,9 +237,7 @@ class LLMTaskRouter:
         if self.fallback_to_keyword:
             keyword_results = self._select_by_keyword(task, agents, profile)
             if keyword_results:
-                logger.info(
-                    "LLM routing failed or returned unknown id; using keyword fallback"
-                )
+                logger.info("LLM routing failed or returned unknown id; using keyword fallback")
                 return keyword_results[0]
 
         if decision is not None:
@@ -287,9 +284,7 @@ class LLMTaskRouter:
         logger.warning("Router retry did not return a valid agent_id")
         return retry_decision or decision
 
-    async def _run_router(
-        self, prompt: str, config: AgentConfig
-    ) -> AgentResult | None:
+    async def _run_router(self, prompt: str, config: AgentConfig) -> AgentResult | None:
         """Run one routing call, returning None on runtime/error failure."""
         try:
             result = await self.runtime.run(prompt, config=config)

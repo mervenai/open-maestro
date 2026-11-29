@@ -31,8 +31,7 @@ class Persona:
 
 
 _COMMON_RESULT_RULE = (
-    "End with one line exactly in the given RESULT form. "
-    "Report only; do not edit any file."
+    "End with one line exactly in the given RESULT form. Report only; do not edit any file."
 )
 
 PERSONAS: dict[str, Persona] = {}

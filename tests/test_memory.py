@@ -43,9 +43,7 @@ class TestKuzuMemoryClient:
 
         assert memory_client.is_initialized() is True
 
-    def test_is_initialized_false_when_missing(
-        self, memory_client: KuzuMemoryClient
-    ):
+    def test_is_initialized_false_when_missing(self, memory_client: KuzuMemoryClient):
         assert memory_client.is_initialized() is False
 
     async def test_ensure_initialized_runs_init_when_missing(
@@ -64,9 +62,7 @@ class TestKuzuMemoryClient:
             db_path.write_text("fake db")
             return _FakeProcess(stdout="initialized")
 
-        monkeypatch.setattr(
-            asyncio, "create_subprocess_exec", fake_exec
-        )
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
 
         result = await memory_client.ensure_initialized()
         assert result is True
@@ -90,9 +86,7 @@ class TestKuzuMemoryClient:
         async def fake_exec(*args: str, **kwargs: Any):
             pytest.fail("Should not call kuzu-memory when already initialized")
 
-        monkeypatch.setattr(
-            asyncio, "create_subprocess_exec", fake_exec
-        )
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
 
         result = await memory_client.ensure_initialized()
         assert result is True
@@ -109,9 +103,7 @@ class TestKuzuMemoryClient:
             captured_args.append(list(args))
             return _FakeProcess(stdout="stored")
 
-        monkeypatch.setattr(
-            asyncio, "create_subprocess_exec", fake_exec
-        )
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
 
         await memory_client.store("test content", memory_type="note")
         assert captured_args
@@ -135,9 +127,7 @@ class TestKuzuMemoryClient:
             captured_args.append(list(args))
             return _FakeProcess(stdout="No memories found for: 'query'")
 
-        monkeypatch.setattr(
-            asyncio, "create_subprocess_exec", fake_exec
-        )
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
 
         result = await memory_client.recall("query")
         assert result == []
@@ -149,9 +139,7 @@ class TestKuzuMemoryClient:
         assert "memory" in captured_args[0]
         assert "recall" in captured_args[0]
 
-    def test_no_project_root_treats_memory_as_initialized(
-        self, monkeypatch: Any
-    ):
+    def test_no_project_root_treats_memory_as_initialized(self, monkeypatch: Any):
         monkeypatch.setattr(shutil, "which", lambda _bin: "/fake/bin/kuzu-memory")
         client = KuzuMemoryClient(project_root=None)
         assert client.is_initialized() is True

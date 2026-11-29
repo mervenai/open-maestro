@@ -59,7 +59,7 @@ class _FakeStream:
     def __init__(self, chunks: list[Any]):
         self._chunks = chunks
 
-    def __aiter__(self) -> "_FakeStream":
+    def __aiter__(self) -> _FakeStream:
         self._it = iter(self._chunks)
         return self
 
@@ -87,9 +87,7 @@ def _response_to_chunks(response: FakeResponse) -> list[Any]:
                 usage=None,
                 choices=[
                     types.SimpleNamespace(
-                        delta=types.SimpleNamespace(
-                            content=message.content, tool_calls=None
-                        ),
+                        delta=types.SimpleNamespace(content=message.content, tool_calls=None),
                         finish_reason=None,
                     )
                 ],
@@ -113,9 +111,7 @@ def _response_to_chunks(response: FakeResponse) -> list[Any]:
                 usage=None,
                 choices=[
                     types.SimpleNamespace(
-                        delta=types.SimpleNamespace(
-                            content=None, tool_calls=tool_call_deltas
-                        ),
+                        delta=types.SimpleNamespace(content=None, tool_calls=tool_call_deltas),
                         finish_reason=None,
                     )
                 ],
@@ -173,9 +169,7 @@ def echo_tool() -> Tool:
 
 class TestOpenAISDKToolLoop:
     async def test_run_without_tool_calls_returns_text(self):
-        client = _make_client(
-            [FakeResponse([FakeChoice(FakeMessage("assistant", "hello"))])]
-        )
+        client = _make_client([FakeResponse([FakeChoice(FakeMessage("assistant", "hello"))])])
         runtime = OpenAISDKRuntime(model="gpt-4o-mini", tool_registry=ToolRegistry({}))
         runtime._client = client
 
@@ -197,9 +191,7 @@ class TestOpenAISDKToolLoop:
                                     FakeToolCall(
                                         "tc_1",
                                         "function",
-                                        FakeToolCallFunction(
-                                            "Echo", '{"message": "hi"}'
-                                        ),
+                                        FakeToolCallFunction("Echo", '{"message": "hi"}'),
                                     )
                                 ],
                             ),
@@ -233,9 +225,7 @@ class TestOpenAISDKToolLoop:
                                     FakeToolCall(
                                         "tc_1",
                                         "function",
-                                        FakeToolCallFunction(
-                                            "Echo", '{"message": "hi"}'
-                                        ),
+                                        FakeToolCallFunction("Echo", '{"message": "hi"}'),
                                     )
                                 ],
                             ),
@@ -275,9 +265,7 @@ class TestOpenAISDKToolLoop:
                                     FakeToolCall(
                                         "tc_1",
                                         "function",
-                                        FakeToolCallFunction(
-                                            "Echo", '{"message": "hi"}'
-                                        ),
+                                        FakeToolCallFunction("Echo", '{"message": "hi"}'),
                                     )
                                 ],
                             ),
@@ -294,9 +282,7 @@ class TestOpenAISDKToolLoop:
         runtime._client = client
 
         config = AgentConfig(blocked_tools={"Echo"})
-        result = await runtime.run_with_hooks(
-            "call echo", blocked_tools={"Echo"}, config=config
-        )
+        result = await runtime.run_with_hooks("call echo", blocked_tools={"Echo"}, config=config)
         assert result.text == "done"
         # The blocked tool should not have been in the schema, but if the model
         # hallucinated it anyway the guard denies it.
@@ -316,9 +302,7 @@ class TestOpenAISDKToolLoop:
                                     FakeToolCall(
                                         "tc_1",
                                         "function",
-                                        FakeToolCallFunction(
-                                            "Echo", '{"message": "x"}'
-                                        ),
+                                        FakeToolCallFunction("Echo", '{"message": "x"}'),
                                     )
                                 ],
                             ),
@@ -348,9 +332,7 @@ class TestOpenAISDKToolLoop:
         async def create(*, model, messages, **kwargs):
             called_with.append(model)
             return _FakeStream(
-                _response_to_chunks(
-                    FakeResponse([FakeChoice(FakeMessage("assistant", "ok"))])
-                )
+                _response_to_chunks(FakeResponse([FakeChoice(FakeMessage("assistant", "ok"))]))
             )
 
         completions = MagicMock()

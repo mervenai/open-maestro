@@ -44,9 +44,7 @@ class InteractiveProgressHandler:
             else:
                 print(message, file=self.file, flush=True)
 
-    def _message_for(
-        self, event_type: str, payload: dict[str, Any]
-    ) -> str | None:
+    def _message_for(self, event_type: str, payload: dict[str, Any]) -> str | None:
         if event_type == "runtime.working":
             # Update the spinner message to show elapsed time instead of
             # printing a new line every heartbeat interval. If the runtime
@@ -86,10 +84,7 @@ class InteractiveProgressHandler:
                     f"⚠ '{model}' quota exhausted ({reason}) — "
                     f"falling back to '{fallback}' via {runtime}"
                 )
-            return (
-                f"⚠ '{model}' quota exhausted ({reason}) — "
-                "no alternative model available"
-            )
+            return f"⚠ '{model}' quota exhausted ({reason}) — no alternative model available"
 
         if event_type == "search.completed":
             count = payload.get("count", 0)
@@ -230,9 +225,7 @@ class ProgressIndicator:
                 self._render(self._FRAMES[idx])
             idx = (idx + 1) % len(self._FRAMES)
             try:
-                await asyncio.wait_for(
-                    self._stop_event.wait(), timeout=self._interval
-                )
+                await asyncio.wait_for(self._stop_event.wait(), timeout=self._interval)
             except TimeoutError:
                 pass
 

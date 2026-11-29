@@ -147,12 +147,7 @@ class TestAgentSkillResolution:
         agents_dir.mkdir()
 
         (agents_dir / "researcher.md").write_text(
-            "---\n"
-            "id: researcher\n"
-            "name: Researcher\n"
-            "role: research\n"
-            "---\n\n"
-            "Research only.\n"
+            "---\nid: researcher\nname: Researcher\nrole: research\n---\n\nResearch only.\n"
         )
 
         registry = AgentLoader.load_tiered_dirs(agents_dir, None, agents_dir)

@@ -114,9 +114,7 @@ class PermissionPolicy:
         blocked = self.blocked_tools | (extra_blocked or set())
         if self.allowed_tools is not None:
             parts.append(
-                "You may only use these tools: "
-                + ", ".join(sorted(self.allowed_tools))
-                + "."
+                "You may only use these tools: " + ", ".join(sorted(self.allowed_tools)) + "."
             )
         if blocked:
             parts.append(
@@ -201,6 +199,4 @@ def _extract_command_text(tool_input: dict[str, Any]) -> str:
         if isinstance(value, str):
             return value
     # Fallback: concatenate any string values.
-    return " ".join(
-        str(v) for v in tool_input.values() if isinstance(v, (str, int, float))
-    )
+    return " ".join(str(v) for v in tool_input.values() if isinstance(v, (str, int, float)))

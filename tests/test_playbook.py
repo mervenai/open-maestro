@@ -45,10 +45,7 @@ def test_load_playbook_parses_inputs(tmp_project: Path) -> None:
     """PromptTemplate.inputs round-trips from the bundled playbook."""
     playbook = load_playbook(tmp_project)
     template = next(
-        t
-        for deck in playbook.decks.values()
-        for t in deck.prompts
-        if t.id == "build-004"
+        t for deck in playbook.decks.values() for t in deck.prompts if t.id == "build-004"
     )
     assert [i["name"] for i in template.inputs] == ["dev_env"]
     assert "question" in template.inputs[0]
@@ -60,15 +57,10 @@ def test_apply_input_answers_substitutes(tmp_project: Path) -> None:
 
     playbook = load_playbook(tmp_project)
     template = next(
-        t
-        for deck in playbook.decks.values()
-        for t in deck.prompts
-        if t.id == "build-004"
+        t for deck in playbook.decks.values() for t in deck.prompts if t.id == "build-004"
     )
     text = template.render({"date": "2026-10-23", "epic_name": "Default Track"})
-    out = apply_input_answers(
-        text, template.inputs, {"dev_env": "https://preview.example.com"}
-    )
+    out = apply_input_answers(text, template.inputs, {"dev_env": "https://preview.example.com"})
     assert "{dev_env}" not in out
     assert "https://preview.example.com" in out
     assert "{epic_name}" not in out  # rendered before substitution
@@ -80,14 +72,9 @@ def test_apply_input_answers_blank_answer_falls_back(tmp_project: Path) -> None:
 
     playbook = load_playbook(tmp_project)
     template = next(
-        t
-        for deck in playbook.decks.values()
-        for t in deck.prompts
-        if t.id == "build-004"
+        t for deck in playbook.decks.values() for t in deck.prompts if t.id == "build-004"
     )
-    out = apply_input_answers(
-        template.prompt, template.inputs, {"dev_env": ""}
-    )
+    out = apply_input_answers(template.prompt, template.inputs, {"dev_env": ""})
     assert "{dev_env}" not in out
     assert "discover it from the repo" in out
 
@@ -105,9 +92,7 @@ async def test_ask_playbook_inputs_prompts_and_substitutes(
         return next(answers)
 
     monkeypatch.setattr("open_maestro.interactive._read_line", fake_read_line)
-    out = await _ask_playbook_inputs(
-        "build-004", "Smoke-test the environment at {dev_env}."
-    )
+    out = await _ask_playbook_inputs("build-004", "Smoke-test the environment at {dev_env}.")
     assert "https://preview.example.com" in out
     assert "{dev_env}" not in out
 
@@ -161,13 +146,17 @@ def test_playbook_prompts_for_milestone_sorted() -> None:
         version="1.0.0",
         source_project="",
         decks={
-            "m1": type("Deck", (), {
-                "milestone_id": "m1",
-                "prompts": [
-                    PromptTemplate(id="p2", title="Second", order=2, prompt="b"),
-                    PromptTemplate(id="p1", title="First", order=1, prompt="a"),
-                ],
-            })()
+            "m1": type(
+                "Deck",
+                (),
+                {
+                    "milestone_id": "m1",
+                    "prompts": [
+                        PromptTemplate(id="p2", title="Second", order=2, prompt="b"),
+                        PromptTemplate(id="p1", title="First", order=1, prompt="a"),
+                    ],
+                },
+            )()
         },
         placeholders={},
     )
@@ -184,11 +173,13 @@ def test_prompt_template_renders_placeholders() -> None:
         prompt="Write {artifact_target} for {epic_name} on {date}.",
         artifact_target="docs/out-{date}.md",
     )
-    rendered = template.render({
-        "epic_name": "Import Flow",
-        "date": "2026-08-22",
-        "artifact_target": "docs/out-2026-08-22.md",
-    })
+    rendered = template.render(
+        {
+            "epic_name": "Import Flow",
+            "date": "2026-08-22",
+            "artifact_target": "docs/out-2026-08-22.md",
+        }
+    )
     assert "Import Flow" in rendered
     assert "2026-08-22" in rendered
 
@@ -225,9 +216,7 @@ def test_default_track_only_prompts_hidden_for_work_epics(tmp_project: Path) -> 
 
 def test_default_track_only_prompts_kept_for_default_track(tmp_project: Path) -> None:
     """The default track still sees every prompt, including flagged ones."""
-    pairs = get_prompts_for_milestone(
-        tmp_project, "design-blueprint", plan=None, epic_id="default"
-    )
+    pairs = get_prompts_for_milestone(tmp_project, "design-blueprint", plan=None, epic_id="default")
     ids = [template.id for template, _ in pairs]
     assert ids == [
         "design-001",
@@ -249,7 +238,10 @@ def test_default_track_only_prompts_kept_without_epic(tmp_project: Path) -> None
 def test_format_prompt_list_caps_and_shows_preview() -> None:
     """format_prompt_list respects max_prompts and includes a preview."""
     pairs = [
-        (PromptTemplate(id=f"p{i}", title=f"T{i}", order=i, prompt=f"Do thing {i}."), f"Do thing {i}.")
+        (
+            PromptTemplate(id=f"p{i}", title=f"T{i}", order=i, prompt=f"Do thing {i}."),
+            f"Do thing {i}.",
+        )
         for i in range(1, 5)
     ]
     output = format_prompt_list(pairs, max_prompts=2)
@@ -395,9 +387,7 @@ def test_load_playbook_populates_after_list(tmp_path: Path) -> None:
 
 def test_after_list_hidden_until_any_prerequisite_runs(gated_list_project: Path) -> None:
     """ANY-list gate: no listed prerequisite has run -> stays hidden."""
-    prompts, _epic_id, _milestone_id = get_current_or_next_milestone_prompts(
-        gated_list_project
-    )
+    prompts, _epic_id, _milestone_id = get_current_or_next_milestone_prompts(gated_list_project)
     assert [template.id for template, _ in prompts] == ["design-001", "design-002"]
 
 
@@ -439,9 +429,7 @@ def test_load_playbook_populates_read_only_field(tmp_project: Path) -> None:
     """The optional ``read_only`` field loads; default is False (MSTRO-109)."""
     config_dir = tmp_project / ".open-maestro"
     config_dir.mkdir()
-    (config_dir / "playbook.yaml").write_text(
-        PLAYBOOK_WITH_READ_ONLY, encoding="utf-8"
-    )
+    (config_dir / "playbook.yaml").write_text(PLAYBOOK_WITH_READ_ONLY, encoding="utf-8")
     playbook = load_playbook(tmp_project)
     design = {p.id: p for p in playbook.prompts_for("design-blueprint")}
     impl = {p.id: p for p in playbook.prompts_for("implementation")}
@@ -452,11 +440,7 @@ def test_load_playbook_populates_read_only_field(tmp_project: Path) -> None:
 def test_default_playbook_tags_analysis_prompts_read_only(tmp_project: Path) -> None:
     """The bundled playbook marks analysis/pre-dev prompts as read-only."""
     playbook = load_playbook(tmp_project)
-    by_id = {
-        p.id: p
-        for deck in playbook.decks.values()
-        for p in deck.prompts
-    }
+    by_id = {p.id: p for deck in playbook.decks.values() for p in deck.prompts}
     assert by_id["intake-001"].read_only is True  # PRD synthesis
     assert by_id["intake-002"].read_only is True  # reuse assessment
     assert by_id["intake-003"].read_only is True  # risk register

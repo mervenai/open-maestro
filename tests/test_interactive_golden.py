@@ -18,7 +18,8 @@ the real CLI parser. Only these edges are replaced:
 Memory is off (``MAESTRO_MEMORY_BACKEND=none`` plus ``--no-memory``), LLM routing
 is off (``--no-llm-route``), sources are not synced (``--skip-sync``), and chain
 mode is off (``--no-chain``). The test pins the REPL turn; PM chain/swarm
-planning has its own tests. Regenerate goldens with ``GOLDEN_UPDATE=1``.
+planning has its own tests. Regenerate goldens with ``GOLDEN_UPDATE=1`` (refused
+when ``CI`` is set, MAE-145).
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
 
 GOLDEN_DIR = Path(__file__).parent / "golden" / "interactive"
 UPDATE_ENV = "GOLDEN_UPDATE"
+_FALSY = {"", "0", "false", "no", "off"}
 
 PLAYBOOK_YAML = """\
 playbook_id: golden-fixture
@@ -166,11 +168,29 @@ def _dump(data: Any) -> str:
     return yaml.safe_dump(data, sort_keys=True, allow_unicode=True)
 
 
+def _env_truthy(name: str) -> bool:
+    """Why: CI runners set ``CI`` to "true"/"1"; "0"/"false" must not count.
+    What: True when the variable is set to anything but an empty/falsy word.
+    Test: see test_golden_update_refused_under_ci (CI=0 is not truthy).
+    """
+    return os.environ.get(name, "").strip().lower() not in _FALSY
+
+
+def _refuse_update_under_ci() -> None:
+    """Why: goldens must never be silently regenerated in CI (MAE-145).
+    What: fails the test when both GOLDEN_UPDATE and CI are truthy.
+    Test: CI=1 GOLDEN_UPDATE=1 -> pytest.fail; either alone -> no-op.
+    """
+    if _env_truthy(UPDATE_ENV) and _env_truthy("CI"):
+        pytest.fail(f"{UPDATE_ENV} is not allowed under CI")
+
+
 def _assert_golden(name: str, actual: str) -> None:
     """Why: one place for compare-or-regenerate so every snapshot behaves the same.
     What: writes ``actual`` when GOLDEN_UPDATE=1, else asserts it equals the file.
     Test: change a golden by one byte -> this fails with a diff naming the file.
     """
+    _refuse_update_under_ci()
     path = GOLDEN_DIR / name
     if os.environ.get(UPDATE_ENV) == "1":
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -232,6 +252,7 @@ async def test_repl_turn_golden(
     statuses, session records and runtime calls.
     Test: run twice -> identical goldens; GOLDEN_UPDATE=1 regenerates them.
     """
+    _refuse_update_under_ci()  # before the REPL runs or any golden is written
     inputs = list(SCRIPTED_INPUT)
     calls: list[dict[str, Any]] = []
 
@@ -307,3 +328,32 @@ async def test_repl_turn_golden(
     _assert_golden("sessions.yaml", _normalize(_dump(sessions), root))
 
     _assert_golden("runtime_calls.yaml", _normalize(_dump(calls), root))
+
+
+@pytest.mark.parametrize(
+    ("env", "refused"),
+    [
+        ({"CI": "1", UPDATE_ENV: "1"}, True),
+        ({"CI": "true", UPDATE_ENV: "1"}, True),
+        ({UPDATE_ENV: "1"}, False),
+        ({"CI": "1"}, False),
+        ({"CI": "0", UPDATE_ENV: "1"}, False),
+        ({}, False),
+    ],
+)
+def test_golden_update_refused_under_ci(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], refused: bool
+) -> None:
+    """Why: goldens must never be silently regenerated in CI (MAE-145).
+    What: the guard fails only when both GOLDEN_UPDATE and CI are truthy.
+    Test: this parametrized table; no golden file is touched.
+    """
+    for key in ("CI", UPDATE_ENV):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    if refused:
+        with pytest.raises(pytest.fail.Exception, match="GOLDEN_UPDATE is not allowed under CI"):
+            _refuse_update_under_ci()
+    else:
+        _refuse_update_under_ci()

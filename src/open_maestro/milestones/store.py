@@ -117,7 +117,9 @@ class MilestoneStore:
         try:
             raw = yaml.safe_load(self.file_path.read_text(encoding="utf-8")) or {}
         except Exception as exc:
-            raise RuntimeError(f"Failed to load milestone plan from {self.file_path}: {exc}") from exc
+            raise RuntimeError(
+                f"Failed to load milestone plan from {self.file_path}: {exc}"
+            ) from exc
 
         schema_version = str(raw.get("schema_version", "1.0"))
         if schema_version != "2.0" or "milestones" in raw:

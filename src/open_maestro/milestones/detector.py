@@ -225,7 +225,10 @@ class MilestoneDetector:
                     old_status = milestone.status
                     milestone.status = suggestion.suggested_status
                     if old_status != suggestion.suggested_status:
-                        if milestone.started_at is None and suggestion.suggested_status != MilestoneStatus.NOT_STARTED:
+                        if (
+                            milestone.started_at is None
+                            and suggestion.suggested_status != MilestoneStatus.NOT_STARTED
+                        ):
                             milestone.started_at = today
                         if suggestion.suggested_status == MilestoneStatus.COMPLETED:
                             milestone.completed_at = today

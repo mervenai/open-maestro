@@ -218,14 +218,12 @@ def convert_agent(source_path: Path) -> tuple[str, dict[str, Any], str]:
     # short description field; keep the first sentence or line.
     if isinstance(description, str):
         short_description = description.split("\n")[0].strip()
-        short_description = (
-            re.sub(r"<example>.*?</example>", "", short_description, flags=re.S)
-            .strip()
-        )
-        short_description = (
-            re.sub(r"<commentary>.*?</commentary>", "", short_description, flags=re.S)
-            .strip()
-        )
+        short_description = re.sub(
+            r"<example>.*?</example>", "", short_description, flags=re.S
+        ).strip()
+        short_description = re.sub(
+            r"<commentary>.*?</commentary>", "", short_description, flags=re.S
+        ).strip()
         short_description = short_description.strip('"').strip()
     else:
         short_description = config.get("name", agent_id)

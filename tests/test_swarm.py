@@ -3,27 +3,25 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-
-from pathlib import Path
+from test_chain import EchoRuntime, FakeRuntime
 
 from open_maestro.agents.definition import AgentDefinition
 from open_maestro.agents.registry import AgentRegistry
 from open_maestro.orchestrator.swarm import (
     MAX_SWARM_WORKERS,
     SwarmExecutor,
-    SwarmPlanner,
     SwarmPlan,
+    SwarmPlanner,
     SwarmWorker,
     _artifact_exists,
     _current_task_text,
     _write_blocked,
 )
 from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
-
-from test_chain import EchoRuntime, FakeRuntime
 
 
 @pytest.fixture
@@ -70,8 +68,16 @@ class TestSwarmPlannerLLM:
             _llm_payload(
                 [
                     {"agent_id": "researcher", "purpose": "analyze repos"},
-                    {"agent_id": "engineer", "purpose": "assess impact", "target_file": "docs/a.md"},
-                    {"agent_id": "documentation", "purpose": "update synthesis", "target_file": "docs/b.md"},
+                    {
+                        "agent_id": "engineer",
+                        "purpose": "assess impact",
+                        "target_file": "docs/a.md",
+                    },
+                    {
+                        "agent_id": "documentation",
+                        "purpose": "update synthesis",
+                        "target_file": "docs/b.md",
+                    },
                 ],
                 leader=True,
                 consistency=True,
@@ -112,8 +118,7 @@ class TestSwarmPlannerLLM:
 
     async def test_workers_capped_at_max(self, swarm_registry):
         workers = [
-            {"agent_id": "researcher", "purpose": f"w{i}"}
-            for i in range(MAX_SWARM_WORKERS + 3)
+            {"agent_id": "researcher", "purpose": f"w{i}"} for i in range(MAX_SWARM_WORKERS + 3)
         ]
         runtime = FakeRuntime(_llm_payload(workers))
         planner = SwarmPlanner(runtime=runtime, registry=swarm_registry)
@@ -130,9 +135,7 @@ class TestSwarmPlannerLLM:
 
 class TestSwarmPlannerHeuristic:
     async def test_three_distinct_files_becomes_swarm(self, swarm_registry):
-        planner = SwarmPlanner(
-            runtime=FakeRuntime("not json"), registry=swarm_registry
-        )
+        planner = SwarmPlanner(runtime=FakeRuntime("not json"), registry=swarm_registry)
         plan = await planner.plan(
             "Propagate the prototype findings into docs/design-decisions.md, "
             "docs/repo-impact-map.md, and docs/synthesis.md"
@@ -146,30 +149,22 @@ class TestSwarmPlannerHeuristic:
         # Non-existent targets go to the first mutating agent (engineer).
         assert all(w.agent_id == "engineer" for w in plan.workers)
 
-    async def test_existing_files_go_to_documentation(
-        self, swarm_registry, tmp_path, monkeypatch
-    ):
+    async def test_existing_files_go_to_documentation(self, swarm_registry, tmp_path, monkeypatch):
         for name in ("a.md", "b.md", "c.md"):
             (tmp_path / name).write_text("# doc\n")
         monkeypatch.chdir(tmp_path)
-        planner = SwarmPlanner(
-            runtime=FakeRuntime("not json"), registry=swarm_registry
-        )
+        planner = SwarmPlanner(runtime=FakeRuntime("not json"), registry=swarm_registry)
         plan = await planner.plan("Update a.md, b.md, and c.md with findings")
         assert plan is not None
         assert all(w.agent_id == "documentation" for w in plan.workers)
 
     async def test_two_files_not_a_swarm(self, swarm_registry):
-        planner = SwarmPlanner(
-            runtime=FakeRuntime("not json"), registry=swarm_registry
-        )
+        planner = SwarmPlanner(runtime=FakeRuntime("not json"), registry=swarm_registry)
         plan = await planner.plan("update docs/a.md and docs/b.md")
         assert plan is None
 
     async def test_no_files_not_a_swarm(self, swarm_registry):
-        planner = SwarmPlanner(
-            runtime=FakeRuntime("not json"), registry=swarm_registry
-        )
+        planner = SwarmPlanner(runtime=FakeRuntime("not json"), registry=swarm_registry)
         assert await planner.plan("summarize the milestone status") is None
 
     async def test_folder_expansion_fans_out_over_markdown(
@@ -185,12 +180,8 @@ class TestSwarmPlannerHeuristic:
         (docs / "intake" / "reuse.md").write_text("# reuse\n")
         monkeypatch.chdir(tmp_path)
 
-        planner = SwarmPlanner(
-            runtime=FakeRuntime("not json"), registry=swarm_registry
-        )
-        plan = await planner.plan(
-            f"inspect the files in {docs} and update whatever needs updating"
-        )
+        planner = SwarmPlanner(runtime=FakeRuntime("not json"), registry=swarm_registry)
+        plan = await planner.plan(f"inspect the files in {docs} and update whatever needs updating")
         assert plan is not None
         assert sorted(w.target_file for w in plan.workers) == [
             f"{docs}/design-decisions.md",
@@ -198,9 +189,7 @@ class TestSwarmPlannerHeuristic:
             f"{docs}/synthesis.md",
         ]
 
-    async def test_folder_and_subfolder_dedup(
-        self, swarm_registry, tmp_path, monkeypatch
-    ):
+    async def test_folder_and_subfolder_dedup(self, swarm_registry, tmp_path, monkeypatch):
         """Naming both a folder and its subfolder must not duplicate workers."""
         docs = tmp_path / "docs"
         (docs / "intake").mkdir(parents=True)
@@ -209,25 +198,17 @@ class TestSwarmPlannerHeuristic:
         (docs / "intake" / "c.md").write_text("# c\n")
         monkeypatch.chdir(tmp_path)
 
-        planner = SwarmPlanner(
-            runtime=FakeRuntime("not json"), registry=swarm_registry
-        )
-        plan = await planner.plan(
-            f"update the files in {docs} and {docs}/intake with the latest"
-        )
+        planner = SwarmPlanner(runtime=FakeRuntime("not json"), registry=swarm_registry)
+        plan = await planner.plan(f"update the files in {docs} and {docs}/intake with the latest")
         assert plan is not None
         assert len(plan.workers) == 3
         assert len({w.target_file for w in plan.workers}) == 3
 
     async def test_nonexistent_folder_is_not_a_swarm(self, swarm_registry):
-        planner = SwarmPlanner(
-            runtime=FakeRuntime("not json"), registry=swarm_registry
-        )
+        planner = SwarmPlanner(runtime=FakeRuntime("not json"), registry=swarm_registry)
         assert await planner.plan("update the files in docs/missing-folder") is None
 
-    async def test_leading_slash_means_relative_folder(
-        self, swarm_registry, tmp_path, monkeypatch
-    ):
+    async def test_leading_slash_means_relative_folder(self, swarm_registry, tmp_path, monkeypatch):
         """Users write '/docs' to mean the docs folder in the project, not the
         filesystem root — the token must resolve relative to cwd."""
         docs = tmp_path / "docs"
@@ -236,9 +217,7 @@ class TestSwarmPlannerHeuristic:
             (docs / name).write_text("# doc\n")
         monkeypatch.chdir(tmp_path)
 
-        planner = SwarmPlanner(
-            runtime=FakeRuntime("not json"), registry=swarm_registry
-        )
+        planner = SwarmPlanner(runtime=FakeRuntime("not json"), registry=swarm_registry)
         plan = await planner.plan(
             "inspect if any of the files in the /docs folder need to be "
             "updated after the latest analysis, and update them"
@@ -311,9 +290,7 @@ class TestHeuristicCurrentTaskOnly:
             "Assistant: I updated DefaultRole_SystemAdministrator.js\n\n"
             "Current task: give me a quick summary of where we are"
         )
-        planner = SwarmPlanner(
-            runtime=FakeRuntime("not json"), registry=swarm_registry
-        )
+        planner = SwarmPlanner(runtime=FakeRuntime("not json"), registry=swarm_registry)
         assert await planner.plan(prompt) is None
 
     async def test_doc_only_current_task_swarms_without_history_target(
@@ -330,9 +307,7 @@ class TestHeuristicCurrentTaskOnly:
             "Assistant: done\n\n"
             "Current task: update docs/a.md, docs/b.md, and docs/c.md"
         )
-        planner = SwarmPlanner(
-            runtime=FakeRuntime("not json"), registry=swarm_registry
-        )
+        planner = SwarmPlanner(runtime=FakeRuntime("not json"), registry=swarm_registry)
         plan = await planner.plan(prompt)
         assert plan is not None
         targets = [w.target_file for w in plan.workers]
@@ -343,21 +318,15 @@ class TestHeuristicCurrentTaskOnly:
 class TestWriteTargetValidation:
     """MSTRO-109 fix 2: _is_allowed_write_target gates heuristic targets."""
 
-    def test_existing_file_inside_nested_git_repo_rejected(
-        self, tmp_path, monkeypatch
-    ):
+    def test_existing_file_inside_nested_git_repo_rejected(self, tmp_path, monkeypatch):
         clone = tmp_path / "clone"
         (clone / ".git").mkdir(parents=True)
         (clone / "src").mkdir()
         (clone / "src" / "app.js").write_text("// x\n")
         monkeypatch.chdir(tmp_path)
-        assert (
-            SwarmPlanner._is_allowed_write_target("clone/src/app.js") is False
-        )
+        assert SwarmPlanner._is_allowed_write_target("clone/src/app.js") is False
 
-    def test_nonexistent_path_inside_nested_git_repo_rejected(
-        self, tmp_path, monkeypatch
-    ):
+    def test_nonexistent_path_inside_nested_git_repo_rejected(self, tmp_path, monkeypatch):
         clone = tmp_path / "clone"
         (clone / ".git").mkdir(parents=True)
         monkeypatch.chdir(tmp_path)
@@ -391,9 +360,7 @@ class TestHeuristicWriteTargetValidation:
         for name in ("a.md", "b.md", "c.md"):
             (docs / name).write_text("# doc\n")
         monkeypatch.chdir(tmp_path)
-        planner = SwarmPlanner(
-            runtime=FakeRuntime("not json"), registry=swarm_registry
-        )
+        planner = SwarmPlanner(runtime=FakeRuntime("not json"), registry=swarm_registry)
         plan = await planner.plan("update docs/a.md, docs/b.md, and docs/c.md")
         assert plan is not None
         assert len(plan.workers) == 3
@@ -411,9 +378,7 @@ class TestHeuristicWriteTargetValidation:
         (clone / ".git").mkdir(parents=True)
         (clone / "app.js").write_text("// x\n")
         monkeypatch.chdir(tmp_path)
-        planner = SwarmPlanner(
-            runtime=FakeRuntime("not json"), registry=swarm_registry
-        )
+        planner = SwarmPlanner(runtime=FakeRuntime("not json"), registry=swarm_registry)
         plan = await planner.plan("update docs/a.md, docs/b.md, and clone/app.js")
         assert plan is None
 
@@ -427,9 +392,7 @@ class TestHeuristicWriteTargetValidation:
         for name in ("a.md", "b.md", "c.md"):
             (clone / name).write_text("# doc\n")
         monkeypatch.chdir(tmp_path)
-        planner = SwarmPlanner(
-            runtime=FakeRuntime("not json"), registry=swarm_registry
-        )
+        planner = SwarmPlanner(runtime=FakeRuntime("not json"), registry=swarm_registry)
         assert await planner.plan(f"update the markdown in {clone}") is None
 
 
@@ -451,12 +414,15 @@ class TestSwarmExecutor:
         )
         executor = SwarmExecutor(registry=swarm_registry, critic_gate=False)
 
-        with patch(
-            "open_maestro.runtime.factory.select_runtime_for_task",
-            return_value=("echo", "model-x"),
-        ), patch(
-            "open_maestro.runtime.factory.create_runtime",
-            return_value=EchoRuntime(marker="swarm"),
+        with (
+            patch(
+                "open_maestro.runtime.factory.select_runtime_for_task",
+                return_value=("echo", "model-x"),
+            ),
+            patch(
+                "open_maestro.runtime.factory.create_runtime",
+                return_value=EchoRuntime(marker="swarm"),
+            ),
         ):
             result = await executor.execute(
                 plan, original_prompt="propagate findings into analysis docs"
@@ -498,13 +464,17 @@ class TestSwarmExecutor:
                 return AgentResult(text="boom", is_error=True)
             return await real_run(self, prompt, config)
 
-        with patch(
-            "open_maestro.runtime.factory.select_runtime_for_task",
-            return_value=("echo", "model-x"),
-        ), patch(
-            "open_maestro.runtime.factory.create_runtime",
-            side_effect=_create_runtime,
-        ), patch.object(EchoRuntime, "run", _maybe_fail):
+        with (
+            patch(
+                "open_maestro.runtime.factory.select_runtime_for_task",
+                return_value=("echo", "model-x"),
+            ),
+            patch(
+                "open_maestro.runtime.factory.create_runtime",
+                side_effect=_create_runtime,
+            ),
+            patch.object(EchoRuntime, "run", _maybe_fail),
+        ):
             result = await executor.execute(
                 plan, original_prompt="propagate findings into analysis docs"
             )
@@ -535,13 +505,17 @@ class TestSwarmExecutor:
                 return AgentResult(text="leader boom", is_error=True)
             return AgentResult(text="worker ok")
 
-        with patch(
-            "open_maestro.runtime.factory.select_runtime_for_task",
-            return_value=("echo", "model-x"),
-        ), patch(
-            "open_maestro.runtime.factory.create_runtime",
-            return_value=EchoRuntime(marker="swarm"),
-        ), patch.object(EchoRuntime, "run", _leader_fails):
+        with (
+            patch(
+                "open_maestro.runtime.factory.select_runtime_for_task",
+                return_value=("echo", "model-x"),
+            ),
+            patch(
+                "open_maestro.runtime.factory.create_runtime",
+                return_value=EchoRuntime(marker="swarm"),
+            ),
+            patch.object(EchoRuntime, "run", _leader_fails),
+        ):
             result = await executor.execute(
                 plan, original_prompt="propagate findings into analysis docs"
             )
@@ -612,12 +586,21 @@ class TestProjectManagerSwarmIntegration:
         payload = json.dumps(
             {
                 "workers": [
-                    {"agent_id": "researcher", "purpose": "from docs",
-                     "target_file": "docs/_frag/a.md"},
-                    {"agent_id": "engineer", "purpose": "from code",
-                     "target_file": "docs/_frag/b.md"},
-                    {"agent_id": "documentation", "purpose": "from proto",
-                     "target_file": "docs/_frag/c.md"},
+                    {
+                        "agent_id": "researcher",
+                        "purpose": "from docs",
+                        "target_file": "docs/_frag/a.md",
+                    },
+                    {
+                        "agent_id": "engineer",
+                        "purpose": "from code",
+                        "target_file": "docs/_frag/b.md",
+                    },
+                    {
+                        "agent_id": "documentation",
+                        "purpose": "from proto",
+                        "target_file": "docs/_frag/c.md",
+                    },
                 ],
             }
         )
@@ -634,6 +617,7 @@ class TestProjectManagerSwarmIntegration:
         # Declined as a swarm → chain path owns the dry-run plan.
         assert result.metadata.get("swarm") is not True
         assert result.metadata.get("chain") is True
+
 
 def _resilience_plan(workers, **kwargs):
     return SwarmPlan(
@@ -671,13 +655,17 @@ class TestSwarmResilience:
                 return AgentResult(text="boom", is_error=True)
             return await real_run(self, prompt, config)
 
-        with patch(
-            "open_maestro.runtime.factory.select_runtime_for_task",
-            return_value=("echo", "model-x"),
-        ), patch(
-            "open_maestro.runtime.factory.create_runtime",
-            side_effect=_create_runtime,
-        ), patch.object(EchoRuntime, "run", _fail_once):
+        with (
+            patch(
+                "open_maestro.runtime.factory.select_runtime_for_task",
+                return_value=("echo", "model-x"),
+            ),
+            patch(
+                "open_maestro.runtime.factory.create_runtime",
+                side_effect=_create_runtime,
+            ),
+            patch.object(EchoRuntime, "run", _fail_once),
+        ):
             result = await executor.execute(
                 plan, original_prompt="propagate findings into analysis docs"
             )
@@ -717,13 +705,17 @@ class TestSwarmResilience:
                 )
             return AgentResult(text="worker ok")
 
-        with patch(
-            "open_maestro.runtime.factory.select_runtime_for_task",
-            return_value=("echo", "model-x"),
-        ), patch(
-            "open_maestro.runtime.factory.create_runtime",
-            side_effect=_create_runtime,
-        ), patch.object(EchoRuntime, "run", _always_fail):
+        with (
+            patch(
+                "open_maestro.runtime.factory.select_runtime_for_task",
+                return_value=("echo", "model-x"),
+            ),
+            patch(
+                "open_maestro.runtime.factory.create_runtime",
+                side_effect=_create_runtime,
+            ),
+            patch.object(EchoRuntime, "run", _always_fail),
+        ):
             result = await executor.execute(
                 plan, original_prompt="propagate findings into analysis docs"
             )
@@ -772,23 +764,22 @@ class TestExplicitOutputRespect:
     def test_detect_explicit_output_variants(self):
         from open_maestro.orchestrator.swarm import detect_explicit_output
 
-        assert detect_explicit_output(
-            "Draft the contract. Write the output to "
-            "docs/blueprint-design-and-data-contract.md."
-        ) == "docs/blueprint-design-and-data-contract.md"
-        assert detect_explicit_output(
-            "Save the summary as docs/intake/synthesis.md"
-        ) == "docs/intake/synthesis.md"
-        assert detect_explicit_output("Output file: reports/out.csv") == (
-            "reports/out.csv"
+        assert (
+            detect_explicit_output(
+                "Draft the contract. Write the output to "
+                "docs/blueprint-design-and-data-contract.md."
+            )
+            == "docs/blueprint-design-and-data-contract.md"
         )
+        assert (
+            detect_explicit_output("Save the summary as docs/intake/synthesis.md")
+            == "docs/intake/synthesis.md"
+        )
+        assert detect_explicit_output("Output file: reports/out.csv") == ("reports/out.csv")
         # Not output designations:
         assert detect_explicit_output("update docs/a.md and docs/b.md") is None
         assert detect_explicit_output("cite docs/a.md for evidence") is None
-        assert (
-            detect_explicit_output("Write the output to https://example.com/x.md")
-            is None
-        )
+        assert detect_explicit_output("Write the output to https://example.com/x.md") is None
 
     async def test_single_explicit_output_declines_swarm(
         self, swarm_registry, tmp_path, monkeypatch
@@ -804,12 +795,21 @@ class TestExplicitOutputRespect:
                 "leader": False,
                 "consistency": True,
                 "workers": [
-                    {"agent_id": "researcher", "purpose": "draft dtos",
-                     "target_file": "docs/_contract/dtos.md"},
-                    {"agent_id": "engineer", "purpose": "draft endpoints",
-                     "target_file": "docs/_contract/endpoints.md"},
-                    {"agent_id": "documentation", "purpose": "draft events",
-                     "target_file": "docs/_contract/events.md"},
+                    {
+                        "agent_id": "researcher",
+                        "purpose": "draft dtos",
+                        "target_file": "docs/_contract/dtos.md",
+                    },
+                    {
+                        "agent_id": "engineer",
+                        "purpose": "draft endpoints",
+                        "target_file": "docs/_contract/endpoints.md",
+                    },
+                    {
+                        "agent_id": "documentation",
+                        "purpose": "draft events",
+                        "target_file": "docs/_contract/events.md",
+                    },
                 ],
             }
         )
@@ -831,15 +831,17 @@ class TestExplicitOutputRespect:
                 "workers": [
                     {"agent_id": "researcher", "purpose": "a"},
                     {"agent_id": "engineer", "purpose": "b"},
-                    {"agent_id": "documentation", "purpose": "write final",
-                     "target_file": "docs/blueprint-design-and-data-contract.md"},
+                    {
+                        "agent_id": "documentation",
+                        "purpose": "write final",
+                        "target_file": "docs/blueprint-design-and-data-contract.md",
+                    },
                 ],
             }
         )
         planner = SwarmPlanner(runtime=FakeRuntime(payload), registry=swarm_registry)
         plan = await planner.plan(
-            "Draft the contract. Write the output to "
-            "docs/blueprint-design-and-data-contract.md."
+            "Draft the contract. Write the output to docs/blueprint-design-and-data-contract.md."
         )
         assert plan is None
 
@@ -849,12 +851,9 @@ class TestExplicitOutputRespect:
         docs.mkdir()
         for name in ("a.md", "b.md", "c.md"):
             (docs / name).write_text("# doc\n")
-        planner = SwarmPlanner(
-            runtime=FakeRuntime("not json"), registry=swarm_registry
-        )
+        planner = SwarmPlanner(runtime=FakeRuntime("not json"), registry=swarm_registry)
         plan = await planner.plan(
-            "Update docs/a.md, docs/b.md, and docs/c.md. "
-            "Write the output to build/combined.md"
+            "Update docs/a.md, docs/b.md, and docs/c.md. Write the output to build/combined.md"
         )
         assert plan is not None
         targets = [w.target_file for w in plan.workers]
@@ -878,8 +877,11 @@ class TestSingleDeliverableCollapse:
                 "workers": [
                     {"agent_id": "researcher", "purpose": "gather from docs"},
                     {"agent_id": "engineer", "purpose": "gather from code"},
-                    {"agent_id": "documentation", "purpose": "write register",
-                     "target_file": "docs/register.csv"},
+                    {
+                        "agent_id": "documentation",
+                        "purpose": "write register",
+                        "target_file": "docs/register.csv",
+                    },
                 ],
             }
         )
@@ -887,18 +889,14 @@ class TestSingleDeliverableCollapse:
         plan = await planner.plan("Build a single register.csv from all sources")
         assert plan is None
 
-    async def test_genuine_multi_target_still_swarms(
-        self, swarm_registry, tmp_path, monkeypatch
-    ):
+    async def test_genuine_multi_target_still_swarms(self, swarm_registry, tmp_path, monkeypatch):
         """Distinct, independently-named outputs remain a swarm (no regression)."""
         monkeypatch.chdir(tmp_path)
         docs = tmp_path / "docs"
         docs.mkdir()
         for name in ("a.md", "b.md", "c.md"):
             (docs / name).write_text("# doc\n")
-        planner = SwarmPlanner(
-            runtime=FakeRuntime("not json"), registry=swarm_registry
-        )
+        planner = SwarmPlanner(runtime=FakeRuntime("not json"), registry=swarm_registry)
         plan = await planner.plan("Update docs/a.md, docs/b.md, and docs/c.md")
         assert plan is not None
         assert len(plan.workers) == 3
@@ -1006,7 +1004,8 @@ class TestArtifactWritability:
                 SwarmWorker("researcher", "analyze only"),
                 SwarmWorker("engineer", "analyze only"),
                 SwarmWorker(
-                    "documentation", "write register",
+                    "documentation",
+                    "write register",
                     target_file="docs/register.csv",
                 ),
             ]
@@ -1014,12 +1013,15 @@ class TestArtifactWritability:
         executor = SwarmExecutor(registry=swarm_registry, critic_gate=False)
         runtime = _WriteRuntime(write_targets={"docs/register.csv"})
 
-        with patch(
-            "open_maestro.runtime.factory.select_runtime_for_task",
-            return_value=("writer", "model-x"),
-        ), patch(
-            "open_maestro.runtime.factory.create_runtime",
-            return_value=runtime,
+        with (
+            patch(
+                "open_maestro.runtime.factory.select_runtime_for_task",
+                return_value=("writer", "model-x"),
+            ),
+            patch(
+                "open_maestro.runtime.factory.create_runtime",
+                return_value=runtime,
+            ),
         ):
             result = await executor.execute(
                 plan,
@@ -1028,9 +1030,7 @@ class TestArtifactWritability:
             )
 
         # The artifact owner's blocked set must NOT contain Write/Edit.
-        owner_blocked = [
-            b for b in runtime.blocked_seen if "Bash" in b and "Grep" in b
-        ]
+        owner_blocked = [b for b in runtime.blocked_seen if "Bash" in b and "Grep" in b]
         assert owner_blocked, "expected the worker to receive a blocked set"
         # At least one worker (the owner) got write tools back.
         assert any(not (b & {"Write", "Edit"}) for b in runtime.blocked_seen)
@@ -1038,9 +1038,7 @@ class TestArtifactWritability:
         assert (tmp_path / "docs" / "register.csv").is_file()
         assert "swarm_artifacts_missing" not in result.metadata
 
-    async def test_missing_artifact_fails_loud(
-        self, swarm_registry, tmp_path, monkeypatch
-    ):
+    async def test_missing_artifact_fails_loud(self, swarm_registry, tmp_path, monkeypatch):
         """A worker that declares an output but writes no file is marked FAILED
         rather than reported as success (issue #2 fix 1)."""
         monkeypatch.chdir(tmp_path)
@@ -1050,7 +1048,8 @@ class TestArtifactWritability:
                 SwarmWorker("researcher", "analyze"),
                 SwarmWorker("engineer", "analyze"),
                 SwarmWorker(
-                    "documentation", "write register",
+                    "documentation",
+                    "write register",
                     target_file="docs/register.csv",
                 ),
             ]
@@ -1059,16 +1058,17 @@ class TestArtifactWritability:
         # Runtime writes nothing, ever.
         runtime = _WriteRuntime(write_targets=set())
 
-        with patch(
-            "open_maestro.runtime.factory.select_runtime_for_task",
-            return_value=("writer", "model-x"),
-        ), patch(
-            "open_maestro.runtime.factory.create_runtime",
-            return_value=runtime,
+        with (
+            patch(
+                "open_maestro.runtime.factory.select_runtime_for_task",
+                return_value=("writer", "model-x"),
+            ),
+            patch(
+                "open_maestro.runtime.factory.create_runtime",
+                return_value=runtime,
+            ),
         ):
-            result = await executor.execute(
-                plan, original_prompt="produce the register"
-            )
+            result = await executor.execute(plan, original_prompt="produce the register")
 
         by_agent = {w["agent_id"]: w for w in result.metadata["workers"]}
         assert by_agent["documentation"]["is_error"] is True
@@ -1094,16 +1094,17 @@ class TestArtifactWritability:
         # Only a.md and c.md get produced; b.md is lost.
         runtime = _WriteRuntime(write_targets={"docs/a.md", "docs/c.md"})
 
-        with patch(
-            "open_maestro.runtime.factory.select_runtime_for_task",
-            return_value=("writer", "model-x"),
-        ), patch(
-            "open_maestro.runtime.factory.create_runtime",
-            return_value=runtime,
+        with (
+            patch(
+                "open_maestro.runtime.factory.select_runtime_for_task",
+                return_value=("writer", "model-x"),
+            ),
+            patch(
+                "open_maestro.runtime.factory.create_runtime",
+                return_value=runtime,
+            ),
         ):
-            result = await executor.execute(
-                plan, original_prompt="produce the three docs"
-            )
+            result = await executor.execute(plan, original_prompt="produce the three docs")
 
         assert sorted(result.metadata["swarm_artifacts_planned"]) == [
             "docs/a.md",

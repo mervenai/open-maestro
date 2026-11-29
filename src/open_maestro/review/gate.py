@@ -93,9 +93,7 @@ def parse_result(text: str) -> dict[str, int] | None:
     return out
 
 
-def verdict(
-    gate: str, counts: dict[str, int]
-) -> tuple[str, list[str]]:
+def verdict(gate: str, counts: dict[str, int]) -> tuple[str, list[str]]:
     """Return (pass|fail, list of failed threshold descriptions)."""
     fails = [
         f"{k}={counts.get(k)} (needs {op} {v})"
@@ -115,7 +113,7 @@ class GateLedger:
     def __init__(self, store_dir: str | Path | None = None):
         self.store = Path(store_dir) if store_dir else None
 
-    def for_project(self, project_path: str | Path) -> "GateLedger":
+    def for_project(self, project_path: str | Path) -> GateLedger:
         return GateLedger(default_store(project_path))
 
     def _records(self, h: str) -> list[dict]:
@@ -132,20 +130,15 @@ class GateLedger:
         records = self._records(h) + [rec]
         (self.store / f"{h}.json").write_text(json.dumps(records, indent=1))
 
-    def record(
-        self, doc: str | Path, gate: str, report_text: str
-    ) -> tuple[str, list[str]]:
+    def record(self, doc: str | Path, gate: str, report_text: str) -> tuple[str, list[str]]:
         """Record an audit from its RESULT line. Returns (verdict, fails)."""
         if gate not in THRESHOLDS:
             raise GateError(
-                f"unknown gate {gate!r}; agent/panel gates: "
-                + " ".join(sorted(THRESHOLDS))
+                f"unknown gate {gate!r}; agent/panel gates: " + " ".join(sorted(THRESHOLDS))
             )
         counts = parse_result(report_text)
         if counts is None:
-            raise GateError(
-                f"report has no 'RESULT k=v ...' line (see persona {gate!r})"
-            )
+            raise GateError(f"report has no 'RESULT k=v ...' line (see persona {gate!r})")
         v, fails = verdict(gate, counts)
         self._append(
             sha(doc),
@@ -207,23 +200,14 @@ class GateLedger:
     ) -> list[str]:
         """Move full-round records to the fixed successor after a clean delta."""
         d = delta_counts
-        if (
-            not d.get("changed")
-            or d.get("blockers") != 0
-            or d.get("should_fix") != 0
-        ):
-            raise GateError(
-                "delta needs changed=<n> with should_fix=0 blockers=0, "
-                f"got {d}"
-            )
+        if not d.get("changed") or d.get("blockers") != 0 or d.get("should_fix") != 0:
+            raise GateError(f"delta needs changed=<n> with should_fix=0 blockers=0, got {d}")
         old_sha = sha(old)
         latest = {r["gate"]: r for r in self._records(old_sha)}
         for gate, key in CARRY.items():
             rec = latest.get(gate)
             if rec is None or rec["counts"].get(key) != 0:
-                raise GateError(
-                    f"{gate} on {old_sha} is missing or has {key} != 0"
-                )
+                raise GateError(f"{gate} on {old_sha} is missing or has {key} != 0")
             if gate == "blind-reader" and rec["result"] != "pass":
                 raise GateError("blind-reader did not pass on the old version")
         moved = []

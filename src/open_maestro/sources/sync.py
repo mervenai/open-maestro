@@ -38,12 +38,7 @@ class GitSource:
     @property
     def checkout_path(self) -> Path:
         """Return the local cache path for this source."""
-        return (
-            Path.home()
-            / ".open-maestro"
-            / "sources"
-            / f"{self.kind}-{self.name}"
-        ).expanduser()
+        return (Path.home() / ".open-maestro" / "sources" / f"{self.kind}-{self.name}").expanduser()
 
     @property
     def content_path(self) -> Path:
@@ -84,9 +79,7 @@ def _run_git(
     return result
 
 
-def _get_remote_head(
-    url: str, ref: str = "HEAD", local_path: Path | None = None
-) -> str | None:
+def _get_remote_head(url: str, ref: str = "HEAD", local_path: Path | None = None) -> str | None:
     """Return the remote commit hash for *ref* via ``git ls-remote``."""
     try:
         result = _run_git("ls-remote", url, ref)
@@ -111,9 +104,7 @@ def _get_remote_head(
             if appears_offline:
                 logger.info("Remote unreachable for %s; using local clone", url)
             else:
-                logger.info(
-                    "Could not check remote HEAD for %s; leaving local clone", url
-                )
+                logger.info("Could not check remote HEAD for %s; leaving local clone", url)
         else:
             logger.warning("Failed to get remote HEAD for %s: %s", url, exc)
         return None

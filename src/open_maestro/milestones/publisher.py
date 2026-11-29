@@ -33,9 +33,7 @@ class DashboardPublisher:
     ):
         self.url = url or os.environ.get("MAESTRO_DASHBOARD_URL")
         self.api_key = api_key or os.environ.get("MAESTRO_DASHBOARD_API_KEY")
-        self.project_token = project_token or os.environ.get(
-            "MAESTRO_DASHBOARD_PROJECT_TOKEN"
-        )
+        self.project_token = project_token or os.environ.get("MAESTRO_DASHBOARD_PROJECT_TOKEN")
 
     def resolve_url(self, explicit_url: str | None = None) -> str:
         """Return the publish URL, raising if none is configured."""

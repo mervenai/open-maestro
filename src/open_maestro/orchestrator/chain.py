@@ -11,15 +11,13 @@ from __future__ import annotations
 import json
 import logging
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from open_maestro.agents.registry import _agent_can_mutate, _task_requires_writing
+from open_maestro.agents.registry import _agent_can_mutate
 from open_maestro.config.capabilities import (
     CostLevel,
-    ReasoningLevel,
-    RequiredCapabilities,
     TaskProfile,
     TaskProfiler,
 )
@@ -73,10 +71,8 @@ def is_direct_action(prompt: str) -> bool:
     """
     if _DIRECT_ACTION_TOOL_RE.search(prompt):
         return True
-    return bool(
-        _DIRECT_ACTION_VERB_RE.search(prompt)
-        and _DIRECT_ACTION_SYSTEM_RE.search(prompt)
-    )
+    return bool(_DIRECT_ACTION_VERB_RE.search(prompt) and _DIRECT_ACTION_SYSTEM_RE.search(prompt))
+
 
 _PLANNER_SYSTEM_PROMPT = """You are a multi-agent workflow planner.
 
@@ -297,9 +293,7 @@ class ChainPlanner:
         return agents[0]
 
     def _agent_by_role(self, role: str) -> AgentDefinition | None:
-        candidates = [
-            a for a in self.registry.list() if a.role.lower() == role.lower()
-        ]
+        candidates = [a for a in self.registry.list() if a.role.lower() == role.lower()]
         return candidates[0] if candidates else None
 
     @staticmethod
@@ -380,12 +374,15 @@ class ChainExecutor:
         prior_outputs: list[str] = []
 
         for idx, step in enumerate(plan.steps, start=1):
-            await self._emit("chain.step_started", {
-                "step": idx,
-                "total": len(plan.steps),
-                "agent_id": step.agent_id,
-                "purpose": step.purpose,
-            })
+            await self._emit(
+                "chain.step_started",
+                {
+                    "step": idx,
+                    "total": len(plan.steps),
+                    "agent_id": step.agent_id,
+                    "purpose": step.purpose,
+                },
+            )
 
             agent = self.registry.get(step.agent_id)
 
@@ -394,15 +391,9 @@ class ChainExecutor:
             # Read-only agents skip both the snapshot and the review.
             baseline: dict[str, int] | None = None
             before_ref: str | None = None
-            if (
-                self.critic_gate
-                and _agent_can_mutate(agent)
-                and agent.id != "code-critic"
-            ):
+            if self.critic_gate and _agent_can_mutate(agent) and agent.id != "code-critic":
                 before_ref = critic_mod.snapshot_head(Path.cwd())
-                baseline = dict(
-                    critic_mod.detect_source_changes(Path.cwd(), None)
-                )
+                baseline = dict(critic_mod.detect_source_changes(Path.cwd(), None))
 
             profile = self._step_profile(step, agent, base_profile)
 
@@ -437,14 +428,8 @@ class ChainExecutor:
                 runtime_name, config = "unknown", AgentConfig()
 
             # Per-step critic gate: review only the delta this step produced.
-            if (
-                self.critic_gate
-                and baseline is not None
-                and not result.is_error
-            ):
-                current = dict(
-                    critic_mod.detect_source_changes(Path.cwd(), before_ref)
-                )
+            if self.critic_gate and baseline is not None and not result.is_error:
+                current = dict(critic_mod.detect_source_changes(Path.cwd(), before_ref))
                 step_changes = [
                     (path, lines - baseline.get(path, 0))
                     for path, lines in current.items()
@@ -466,12 +451,15 @@ class ChainExecutor:
                         mcp_servers=mcp_servers,
                     )
 
-            await self._emit("chain.step_completed", {
-                "step": idx,
-                "total": len(plan.steps),
-                "agent_id": step.agent_id,
-                "is_error": result.is_error,
-            })
+            await self._emit(
+                "chain.step_completed",
+                {
+                    "step": idx,
+                    "total": len(plan.steps),
+                    "agent_id": step.agent_id,
+                    "is_error": result.is_error,
+                },
+            )
 
             step_results.append(
                 StepResult(
@@ -482,9 +470,7 @@ class ChainExecutor:
                     result=result,
                 )
             )
-            prior_outputs.append(
-                f"## {agent.name} ({agent.role})\n\n{result.text}"
-            )
+            prior_outputs.append(f"## {agent.name} ({agent.role})\n\n{result.text}")
 
             if result.is_error:
                 break
@@ -586,25 +572,29 @@ class ChainExecutor:
             allowed_tools=allowed if allowed else None,
         )
 
-        await self._emit("agent.selected", {
-            "agent_id": agent.id,
-            "role": agent.role,
-            "model": config.model,
-        })
-        await self._emit("runtime.started", {
-            "runtime": runtime_name,
-            "agent_id": agent.id,
-            "model": config.model,
-        })
+        await self._emit(
+            "agent.selected",
+            {
+                "agent_id": agent.id,
+                "role": agent.role,
+                "model": config.model,
+            },
+        )
+        await self._emit(
+            "runtime.started",
+            {
+                "runtime": runtime_name,
+                "agent_id": agent.id,
+                "model": config.model,
+            },
+        )
 
         if blocked or policy.is_active():
             guard_text = policy.guard_text(blocked)
             if guard_text:
                 config = self._with_guard_text(config, guard_text)
 
-            async def tool_guard(
-                tool_name: str, tool_input: dict[str, Any]
-            ) -> bool:
+            async def tool_guard(tool_name: str, tool_input: dict[str, Any]) -> bool:
                 return await evaluate(tool_name, tool_input, agent, policy)
 
             result = await runtime.run_with_hooks(
@@ -621,14 +611,15 @@ class ChainExecutor:
         # session: parallel workers that have not selected a model yet (and
         # the pm-level fallback loop) read this circuit.
         if result.metadata.get("quota_exhausted"):
-            quota_mod.mark_exhausted(
-                result.metadata.get("quota_exhausted_model")
-            )
-        await self._emit("runtime.completed", {
-            "runtime": runtime_name,
-            "agent_id": agent.id,
-            "is_error": result.is_error,
-        })
+            quota_mod.mark_exhausted(result.metadata.get("quota_exhausted_model"))
+        await self._emit(
+            "runtime.completed",
+            {
+                "runtime": runtime_name,
+                "agent_id": agent.id,
+                "is_error": result.is_error,
+            },
+        )
         return runtime_name, config, result
 
     async def _run_critic_pass(
@@ -656,14 +647,10 @@ class ChainExecutor:
         try:
             critic = self.registry.get("code-critic")
         except KeyError:
-            logger.warning(
-                "Chain critic gate: 'code-critic' agent not in registry; skipping"
-            )
+            logger.warning("Chain critic gate: 'code-critic' agent not in registry; skipping")
             return result
 
-        change_lines = "\n".join(
-            f"- {path} ({lines} lines)" for path, lines in changes
-        )
+        change_lines = "\n".join(f"- {path} ({lines} lines)" for path, lines in changes)
         critic_prompt = (
             "Review the implementation that was just completed. Judge the code "
             "in the repository against the step's purpose only — do not look "
@@ -692,9 +679,7 @@ class ChainExecutor:
             mcp_servers=mcp_servers,
         )
         if critic_result.is_error:
-            logger.warning(
-                "Chain critic gate: critic pass failed: %s", critic_result.text
-            )
+            logger.warning("Chain critic gate: critic pass failed: %s", critic_result.text)
             return result
 
         verdict = critic_mod.parse_verdict(critic_result.text) or "WARN"
@@ -708,11 +693,14 @@ class ChainExecutor:
         result.text += summary
         result.metadata["critic_verdict"] = verdict
         result.metadata["critic_agent"] = critic.id
-        await self._emit("chain.critic_gate", {
-            "verdict": verdict,
-            "step_agent": agent.id,
-            "files": [path for path, _ in changes],
-        })
+        await self._emit(
+            "chain.critic_gate",
+            {
+                "verdict": verdict,
+                "step_agent": agent.id,
+                "files": [path for path, _ in changes],
+            },
+        )
         logger.info(
             "Chain critic gate: verdict=%s (%d finding lines)",
             verdict,
@@ -778,9 +766,7 @@ class ChainExecutor:
     def _with_guard_text(config: AgentConfig, guard_text: str) -> AgentConfig:
         from dataclasses import replace
 
-        new_system_prompt = (
-            f"{config.system_prompt or ''}\n\n{guard_text}"
-        ).strip()
+        new_system_prompt = (f"{config.system_prompt or ''}\n\n{guard_text}").strip()
         return replace(config, system_prompt=new_system_prompt)
 
     async def _emit(self, event_type: str, payload: dict[str, Any]) -> None:
@@ -859,9 +845,7 @@ class ChainExecutor:
         if is_error:
             for sr in step_results:
                 if sr.result.metadata.get("quota_exhausted"):
-                    metadata["quota_exhausted"] = sr.result.metadata[
-                        "quota_exhausted"
-                    ]
+                    metadata["quota_exhausted"] = sr.result.metadata["quota_exhausted"]
                     metadata["quota_exhausted_model"] = sr.result.metadata.get(
                         "quota_exhausted_model"
                     )

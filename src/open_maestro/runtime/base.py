@@ -79,8 +79,7 @@ class AgentRuntime(ABC):
     async def run_with_hooks(
         self,
         prompt: str,
-        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]]
-        | None = None,
+        tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]] | None = None,
         blocked_tools: set[str] | None = None,
         config: AgentConfig | None = None,
     ) -> AgentResult:

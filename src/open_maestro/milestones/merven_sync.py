@@ -57,7 +57,9 @@ def _merge_status(local: MilestoneStatus, merven: MilestoneStatus) -> MilestoneS
     track day-to-day progress. Without merging, every ``maestro --sync-milestones``
     resets locally-recorded progress back to whatever Merven last knew.
     """
-    return merven if _STATUS_ADVANCEMENT.get(merven, 0) > _STATUS_ADVANCEMENT.get(local, 0) else local
+    return (
+        merven if _STATUS_ADVANCEMENT.get(merven, 0) > _STATUS_ADVANCEMENT.get(local, 0) else local
+    )
 
 
 def _milestone_template(
@@ -131,11 +133,7 @@ def _status_for_milestone(
             return status
         if kind_norm == normalized:
             return status
-        if (
-            kind.startswith(lowered)
-            and len(kind) > len(lowered)
-            and kind[len(lowered)] in "-_|:"
-        ):
+        if kind.startswith(lowered) and len(kind) > len(lowered) and kind[len(lowered)] in "-_|:":
             return status
     return None
 
@@ -203,15 +201,14 @@ def _plan_from_merven_payload(
     epics: list[Epic] = []
     for order, epic_view in enumerate(payload.get("epics", []), start=1):
         epics.append(
-            _epic_from_merven(
-                epic_view, order=order, milestone_template=milestone_template
-            )
+            _epic_from_merven(epic_view, order=order, milestone_template=milestone_template)
         )
 
     # If Merven returns no epics, fall back to a single default epic so the plan
     # is still usable.
     if not epics:
         from open_maestro.milestones.templates import default_software_template
+
         return default_software_template(
             project_id=_slugify(str(payload.get("project_id", project_token))),
             project_path="",
@@ -235,9 +232,7 @@ def _normalize_api_url(url: str) -> str:
     """
     url = url.rstrip("/")
     if url.endswith("/maestro"):
-        logger.warning(
-            "MERVEN_API_URL ends with /maestro; using the core API root instead."
-        )
+        logger.warning("MERVEN_API_URL ends with /maestro; using the core API root instead.")
         url = url[: -len("/maestro")]
     return url
 
@@ -308,9 +303,7 @@ def sync_from_merven(
             "No project ID or token. Set MAESTRO_PROJECT_ID or MAESTRO_DASHBOARD_PROJECT_TOKEN."
         )
 
-    url = _normalize_api_url(
-        api_url or os.environ.get("MERVEN_API_URL", "")
-    )
+    url = _normalize_api_url(api_url or os.environ.get("MERVEN_API_URL", ""))
     if not url:
         raise MervenSyncError("No Merven API URL. Set MERVEN_API_URL.")
 
@@ -325,22 +318,14 @@ def sync_from_merven(
 
     resolved_id: str | None = None
     try:
-        response = httpx.get(
-            f"{url}/projects/{token_or_id}", headers=headers, timeout=30.0
-        )
+        response = httpx.get(f"{url}/projects/{token_or_id}", headers=headers, timeout=30.0)
         if response.status_code == 404:
             # The supplied value may be a dashboard project token. Try to
             # resolve it to a project ID via the dashboard snapshot.
-            resolved_id = _resolve_project_id_from_dashboard(
-                url, token_or_id, headers
-            )
+            resolved_id = _resolve_project_id_from_dashboard(url, token_or_id, headers)
             if resolved_id and resolved_id != token_or_id:
-                logger.info(
-                    "Resolved project token %s to project ID %s", token_or_id, resolved_id
-                )
-                response = httpx.get(
-                    f"{url}/projects/{resolved_id}", headers=headers, timeout=30.0
-                )
+                logger.info("Resolved project token %s to project ID %s", token_or_id, resolved_id)
+                response = httpx.get(f"{url}/projects/{resolved_id}", headers=headers, timeout=30.0)
         response.raise_for_status()
     except httpx.HTTPStatusError as exc:
         raise MervenSyncError(
@@ -376,9 +361,7 @@ def sync_from_merven(
             epic = existing_epic.model_copy(deep=True)
             merven_epic = merven_by_id.get(epic.id)
             if merven_epic is not None:
-                merven_status_by_kind = {
-                    ms.id: ms.status for ms in merven_epic.milestones
-                }
+                merven_status_by_kind = {ms.id: ms.status for ms in merven_epic.milestones}
                 for milestone in epic.milestones:
                     mapped = _status_for_milestone(milestone.id, merven_status_by_kind)
                     if mapped is not None:

@@ -327,13 +327,9 @@ class TestProjectManagerGuardrails:
         assert "mcp__mcp-vector-search__save_report" not in allowed
         # Interception admits vetted tools, rejects the rest.
         assert runtime.last_tool_guard is not None
-        ok = await runtime.last_tool_guard(
-            "mcp__mcp-vector-search__search_code", {"query": "x"}
-        )
+        ok = await runtime.last_tool_guard("mcp__mcp-vector-search__search_code", {"query": "x"})
         assert ok is True
-        ok = await runtime.last_tool_guard(
-            "mcp__mcp-vector-search__save_report", {"content": "x"}
-        )
+        ok = await runtime.last_tool_guard("mcp__mcp-vector-search__save_report", {"content": "x"})
         assert ok is False
 
     async def test_no_mcp_config_leaves_allowlist_unchanged(self):
@@ -591,8 +587,7 @@ class TestProjectManagerHandoff:
         pm = ProjectManager(runtime=runtime, registry=registry)
 
         result = await pm.handle(
-            "verify the react component architecture and write the "
-            "execution plan to docs/plan.md",
+            "verify the react component architecture and write the execution plan to docs/plan.md",
             agent_id="researcher",
         )
 
@@ -710,9 +705,7 @@ class TestCriticGate:
         runtime = CriticFakeRuntime()
         pm = ProjectManager(runtime=runtime, registry=_critic_registry())
 
-        result = await pm.handle(
-            "implement the budget import endpoint", agent_id="engineer"
-        )
+        result = await pm.handle("implement the budget import endpoint", agent_id="engineer")
 
         assert result.is_error is False
         assert result.metadata.get("critic_verdict") == "BLOCK"
@@ -740,9 +733,7 @@ class TestCriticGate:
         assert "bad citation" in content  # full critic output preserved
         assert path.name == "artifact-critic-20261015-120000.md"
 
-    async def test_artifact_gate_writes_review_file(
-        self, monkeypatch, tmp_path: Path
-    ):
+    async def test_artifact_gate_writes_review_file(self, monkeypatch, tmp_path: Path):
         """An artifact-critic pass writes docs/reviews/ and points to it in the result."""
         monkeypatch.setenv("MAESTRO_CRITIC_GATE", "on")
         monkeypatch.chdir(tmp_path)
@@ -766,9 +757,7 @@ class TestCriticGate:
         assert result.is_error is False
         review_path = result.metadata.get("artifact_critic_review_path")
         assert review_path and Path(review_path).exists()
-        assert Path(review_path).read_text(encoding="utf-8").startswith(
-            "# Artifact critic review"
-        )
+        assert Path(review_path).read_text(encoding="utf-8").startswith("# Artifact critic review")
         assert "Full review written to" in result.text
         assert len(runtime.calls) == 2  # engineer + artifact critic
 
@@ -816,9 +805,7 @@ class TestCriticGate:
         runtime = CriticFakeRuntime()
         pm = ProjectManager(runtime=runtime, registry=_critic_registry())
 
-        result = await pm.handle(
-            "implement the budget import endpoint", agent_id="engineer"
-        )
+        result = await pm.handle("implement the budget import endpoint", agent_id="engineer")
 
         assert "critic_verdict" not in result.metadata
         assert len(runtime.calls) == 1
@@ -832,9 +819,7 @@ class TestCriticGate:
         runtime = CriticFakeRuntime()
         pm = ProjectManager(runtime=runtime, registry=_critic_registry(with_critic=False))
 
-        result = await pm.handle(
-            "implement the budget import endpoint", agent_id="engineer"
-        )
+        result = await pm.handle("implement the budget import endpoint", agent_id="engineer")
 
         assert result.is_error is False
         assert "critic_verdict" not in result.metadata
@@ -850,9 +835,7 @@ class TestCriticGate:
         runtime = CriticFakeRuntime()
         pm = ProjectManager(runtime=runtime, registry=_critic_registry())
 
-        result = await pm.handle(
-            "implement the budget import endpoint", agent_id="engineer"
-        )
+        result = await pm.handle("implement the budget import endpoint", agent_id="engineer")
 
         assert "critic_verdict" not in result.metadata
         assert len(runtime.calls) == 1
@@ -872,7 +855,8 @@ class ArtifactCriticFakeRuntime(FakeRuntime):
                     "## Verdict: WARN\n\n## Findings\n\n"
                     "| Severity | File | Line | Issue | Fix |\n"
                     "|----------|------|------|-------|-----|\n"
-                    "| P1 | docs/api/contract.md | 12 | citation does not prove claim | re-verify |\n"
+                    "| P1 | docs/api/contract.md | 12 "
+                    "| citation does not prove claim | re-verify |\n"
                 ),
                 session_id="critic_session",
                 metadata={},
@@ -895,9 +879,7 @@ class TestArtifactCriticGate:
         monkeypatch.setattr(critic_mod, "snapshot_head", lambda p: "abc123")
         # No code changes: isolate the artifact gate from the code gate.
         monkeypatch.setattr(critic_mod, "detect_source_changes", lambda p, ref: [])
-        monkeypatch.setattr(
-            critic_mod, "detect_artifact_changes", lambda p, ref: list(artifacts)
-        )
+        monkeypatch.setattr(critic_mod, "detect_artifact_changes", lambda p, ref: list(artifacts))
 
     async def test_artifact_gate_dispatches_critic(self, monkeypatch):
         self._patch_detection(monkeypatch, ["docs/api/contract.md"])
@@ -951,9 +933,7 @@ class TestArtifactCriticGate:
     async def test_artifact_gate_tolerates_missing_critic_agent(self, monkeypatch):
         self._patch_detection(monkeypatch, ["docs/api/contract.md"])
         runtime = ArtifactCriticFakeRuntime()
-        pm = ProjectManager(
-            runtime=runtime, registry=_critic_registry(with_critic=False)
-        )
+        pm = ProjectManager(runtime=runtime, registry=_critic_registry(with_critic=False))
 
         result = await pm.handle("draft the data contract", agent_id="engineer")
 
@@ -966,26 +946,29 @@ class TestArtifactChangeFilter:
     """Unit tests for the pure artifact filter in critic.py."""
 
     def test_filter_keeps_large_docs_markdown(self):
-        assert critic_mod.filter_artifact_changes(
-            [("docs/api/contract.md", 60)]
-        ) == ["docs/api/contract.md"]
+        assert critic_mod.filter_artifact_changes([("docs/api/contract.md", 60)]) == [
+            "docs/api/contract.md"
+        ]
         assert critic_mod.filter_artifact_changes(
             [("docs/deep/nested/spec.md", 200), ("src/app.py", 80)]
         ) == ["docs/deep/nested/spec.md"]
 
     def test_filter_excludes_small_docs_and_non_docs_markdown(self):
-        assert critic_mod.filter_artifact_changes(
-            [("docs/api/contract.md", 50)]  # boundary: must EXCEED 50
-        ) == []
-        assert critic_mod.filter_artifact_changes(
-            [("README.md", 400), ("notes/todo.md", 100)]
-        ) == []
+        assert (
+            critic_mod.filter_artifact_changes(
+                [("docs/api/contract.md", 50)]  # boundary: must EXCEED 50
+            )
+            == []
+        )
+        assert (
+            critic_mod.filter_artifact_changes([("README.md", 400), ("notes/todo.md", 100)]) == []
+        )
 
     def test_filter_honors_min_lines_env(self, monkeypatch):
         monkeypatch.setenv("MAESTRO_ARTIFACT_MIN_LINES", "10")
-        assert critic_mod.filter_artifact_changes(
-            [("docs/api/contract.md", 12)]
-        ) == ["docs/api/contract.md"]
+        assert critic_mod.filter_artifact_changes([("docs/api/contract.md", 12)]) == [
+            "docs/api/contract.md"
+        ]
         assert critic_mod.filter_artifact_changes([("docs/x.md", 5)]) == []
 
     def test_artifact_gate_enabled_env(self, monkeypatch):
@@ -1122,9 +1105,7 @@ class TestReadOnlyPrompts:
 class TestCloneGuard:
     """MSTRO-109: pre-implementation turns revert clone mutations."""
 
-    async def test_pre_impl_milestone_restores_clone_modifications(
-        self, tmp_path, monkeypatch
-    ):
+    async def test_pre_impl_milestone_restores_clone_modifications(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         clone = _make_clone(tmp_path)
         tracked = clone / "appsettings.json"
@@ -1134,9 +1115,7 @@ class TestCloneGuard:
             lambda p: ["design-blueprint"],
         )
         runtime = MutatingRuntime(tracked)
-        pm = ProjectManager(
-            runtime=runtime, registry=_critic_registry(), critic_gate=False
-        )
+        pm = ProjectManager(runtime=runtime, registry=_critic_registry(), critic_gate=False)
 
         result = await pm.handle(
             "adversarially verify the drafted contract against the clone",
@@ -1149,9 +1128,7 @@ class TestCloneGuard:
         assert "M3Repo" in result.text
         assert "reverted 1 file(s)" in result.text
 
-    async def test_impl_milestone_leaves_clone_modifications(
-        self, tmp_path, monkeypatch
-    ):
+    async def test_impl_milestone_leaves_clone_modifications(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         clone = _make_clone(tmp_path)
         tracked = clone / "appsettings.json"
@@ -1161,9 +1138,7 @@ class TestCloneGuard:
             lambda p: ["implementation"],
         )
         runtime = MutatingRuntime(tracked)
-        pm = ProjectManager(
-            runtime=runtime, registry=_critic_registry(), critic_gate=False
-        )
+        pm = ProjectManager(runtime=runtime, registry=_critic_registry(), critic_gate=False)
 
         result = await pm.handle(
             "adversarially verify the drafted contract against the clone",
@@ -1183,9 +1158,7 @@ class TestCloneGuard:
             lambda p: [],
         )
         runtime = MutatingRuntime(tracked)
-        pm = ProjectManager(
-            runtime=runtime, registry=_critic_registry(), critic_gate=False
-        )
+        pm = ProjectManager(runtime=runtime, registry=_critic_registry(), critic_gate=False)
 
         result = await pm.handle(
             "adversarially verify the drafted contract against the clone",

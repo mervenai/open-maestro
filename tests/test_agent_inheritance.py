@@ -42,9 +42,7 @@ class TestAgentDefinitionMerge:
         assert "Child instructions" in merged.instructions
 
     def test_inherits_base_model_when_child_default(self):
-        base = AgentDefinition(
-            id="base", name="Base", role="r", model="smart"
-        )
+        base = AgentDefinition(id="base", name="Base", role="r", model="smart")
         child = AgentDefinition(id="c", name="C", role="r")
         merged = AgentDefinition.merge(base, child)
         assert merged.model == "smart"
@@ -54,17 +52,13 @@ class TestAgentDefinitionMerge:
             id="base",
             name="Base",
             role="r",
-            required_capabilities=RequiredCapabilities(
-                reasoning=ReasoningLevel.DEEP
-            ),
+            required_capabilities=RequiredCapabilities(reasoning=ReasoningLevel.DEEP),
         )
         child = AgentDefinition(
             id="c",
             name="C",
             role="r",
-            required_capabilities=RequiredCapabilities(
-                coding_strength=CodingStrength.HIGH
-            ),
+            required_capabilities=RequiredCapabilities(coding_strength=CodingStrength.HIGH),
         )
         merged = AgentDefinition.merge(base, child)
         assert merged.required_capabilities.reasoning == ReasoningLevel.DEEP
@@ -104,9 +98,7 @@ class TestAgentLoaderInheritance:
         assert "base-engineer" not in {a.id for a in registry.list()}
 
     def test_deep_inheritance_chain(self, tmp_path: Path):
-        (tmp_path / "base.md").write_text(
-            "---\nid: base\nname: Base\nrole: r\nmodel: fast\n---\n"
-        )
+        (tmp_path / "base.md").write_text("---\nid: base\nname: Base\nrole: r\nmodel: fast\n---\n")
         (tmp_path / "middle.md").write_text(
             "---\nid: middle\nname: Middle\nrole: r\nextends: base\nmodel: smart\n---\n"
         )
@@ -118,12 +110,8 @@ class TestAgentLoaderInheritance:
         assert registry.get("child").model == "smart"
 
     def test_cyclic_inheritance_raises(self, tmp_path: Path):
-        (tmp_path / "a.md").write_text(
-            "---\nid: a\nname: A\nrole: r\nextends: b\n---\n"
-        )
-        (tmp_path / "b.md").write_text(
-            "---\nid: b\nname: B\nrole: r\nextends: a\n---\n"
-        )
+        (tmp_path / "a.md").write_text("---\nid: a\nname: A\nrole: r\nextends: b\n---\n")
+        (tmp_path / "b.md").write_text("---\nid: b\nname: B\nrole: r\nextends: a\n---\n")
 
         with pytest.raises(ValueError, match="Cyclic agent inheritance"):
             AgentLoader.load_tiered_dirs(tmp_path, None, tmp_path)

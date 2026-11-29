@@ -94,24 +94,15 @@ class TestExtractOpenItems:
         path = tmp_project / "docs" / "decision-log.md"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
-            "## Pending decision: canonical export format\n"
-            "Some prose under the heading.\n"
+            "## Pending decision: canonical export format\nSome prose under the heading.\n"
         )
 
-        assert extract_open_items(path) == [
-            "Pending decision: canonical export format"
-        ]
+        assert extract_open_items(path) == ["Pending decision: canonical export format"]
 
-    def test_bullets_under_open_questions_heading_match_any_text(
-        self, tmp_project: Path
-    ) -> None:
+    def test_bullets_under_open_questions_heading_match_any_text(self, tmp_project: Path) -> None:
         path = tmp_project / "docs" / "decision-log.md"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            "## Open questions\n"
-            "- Gateway naming\n"
-            "- 2026-09-26 review scheduled\n"
-        )
+        path.write_text("## Open questions\n- Gateway naming\n- 2026-09-26 review scheduled\n")
 
         items = extract_open_items(path)
         assert "Gateway naming" in items
@@ -153,9 +144,7 @@ class TestFormatDossierContext:
         assert "- B3: contract schema TBD, changes frozen structure" in block
         assert "(docs/intake/dossier.md)" in block
 
-    def test_respects_max_chars_by_dropping_whole_lines(
-        self, tmp_project: Path
-    ) -> None:
+    def test_respects_max_chars_by_dropping_whole_lines(self, tmp_project: Path) -> None:
         _write_dossier(tmp_project)
 
         # Header is 26 chars; the first item line is 77. A 104-char budget
@@ -172,9 +161,7 @@ class TestFormatDossierContext:
 class TestBuildPromptInjection:
     def _build(self) -> str:
         ctx = OrchestrationContext(original_prompt="draft data contract")
-        ctx.selected_agent = AgentDefinition(
-            id="engineer", name="Engineer", role="engineer"
-        )
+        ctx.selected_agent = AgentDefinition(id="engineer", name="Engineer", role="engineer")
         return ProjectManager._build_prompt(ctx)
 
     def test_prompt_includes_dossier_block(

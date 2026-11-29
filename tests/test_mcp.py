@@ -98,9 +98,7 @@ class TestReadOnlyMCPPolicy:
             readonly_mcp_tool_names,
         )
 
-        names = readonly_mcp_tool_names(
-            {"mcpServers": {"mcp-vector-search": {"command": "mvs"}}}
-        )
+        names = readonly_mcp_tool_names({"mcpServers": {"mcp-vector-search": {"command": "mvs"}}})
         assert len(names) == len(READONLY_MCP_TOOL_SUFFIXES)
         assert "mcp__mcp-vector-search__search_code" in names
         assert "mcp__mcp-vector-search__kg_query" in names
@@ -108,9 +106,7 @@ class TestReadOnlyMCPPolicy:
     def test_mutating_tools_are_not_vetted(self):
         from open_maestro.mcp.policy import readonly_mcp_tool_names
 
-        names = readonly_mcp_tool_names(
-            {"mcpServers": {"mcp-vector-search": {"command": "mvs"}}}
-        )
+        names = readonly_mcp_tool_names({"mcpServers": {"mcp-vector-search": {"command": "mvs"}}})
         for mutating in (
             "index_project",
             "embed_chunks",
@@ -127,9 +123,7 @@ class TestReadOnlyMCPPolicy:
     def test_flat_mapping_and_absent_config(self):
         from open_maestro.mcp.policy import readonly_mcp_tool_names
 
-        flat = readonly_mcp_tool_names(
-            {"srv-a": {"command": "x"}, "srv-b": {"command": "y"}}
-        )
+        flat = readonly_mcp_tool_names({"srv-a": {"command": "x"}, "srv-b": {"command": "y"}})
         assert any(n.startswith("mcp__srv-a__") for n in flat)
         assert any(n.startswith("mcp__srv-b__") for n in flat)
         assert readonly_mcp_tool_names(None) == []

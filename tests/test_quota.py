@@ -10,8 +10,8 @@ import pytest
 from open_maestro.agents.definition import AgentDefinition
 from open_maestro.agents.registry import AgentRegistry
 from open_maestro.config.capabilities import (
-    CapabilityRegistry,
     Capabilities,
+    CapabilityRegistry,
     CodingStrength,
     CostLevel,
     LatencyHint,
@@ -147,9 +147,7 @@ class TestRegistryExclusion:
                 # id vs runtime identifier differ (as with glm-5-3-flash /
                 # glm-5.3-flash before retirement) so identifier-based
                 # exclusion stays covered.
-                "openai-gpt4o-mini": _make_model(
-                    "openai-gpt4o-mini", "gpt-4o-mini"
-                ),
+                "openai-gpt4o-mini": _make_model("openai-gpt4o-mini", "gpt-4o-mini"),
                 "kimi-k3": _make_model(
                     "kimi-k3",
                     "kimi-k3",
@@ -169,9 +167,7 @@ class TestRegistryExclusion:
 
     def test_exclude_by_model_id(self):
         registry = self._registry()
-        best = registry.match(
-            "openai-sdk", _light_profile(), exclude={"openai-gpt4o-mini"}
-        )
+        best = registry.match("openai-sdk", _light_profile(), exclude={"openai-gpt4o-mini"})
         assert best is not None
         assert best.id == "kimi-k3"
 
@@ -179,9 +175,7 @@ class TestRegistryExclusion:
         # The circuit may hold the runtime identifier ("gpt-4o-mini")
         # rather than the canonical id; both spellings must exclude.
         registry = self._registry()
-        best = registry.match(
-            "openai-sdk", _light_profile(), exclude={"gpt-4o-mini"}
-        )
+        best = registry.match("openai-sdk", _light_profile(), exclude={"gpt-4o-mini"})
         assert best is not None
         assert best.id == "kimi-k3"
 
@@ -198,9 +192,7 @@ class _ScriptedRuntime(AgentRuntime):
     def runtime_name(self) -> str:
         return "openai-sdk"
 
-    async def run(
-        self, prompt: str, config: AgentConfig | None = None
-    ) -> AgentResult:
+    async def run(self, prompt: str, config: AgentConfig | None = None) -> AgentResult:
         self.calls += 1
         self.last_config = config
         return self._responses.pop(0)
@@ -243,9 +235,7 @@ def _pm_with_runtime(runtime: AgentRuntime) -> ProjectManager:
 
 
 class TestPMQuotaFallback:
-    async def test_quota_error_triggers_fallback_and_retry(
-        self, monkeypatch: pytest.MonkeyPatch
-    ):
+    async def test_quota_error_triggers_fallback_and_retry(self, monkeypatch: pytest.MonkeyPatch):
         runtime = _ScriptedRuntime([_quota_error_result(), AgentResult(text="done")])
         pm = _pm_with_runtime(runtime)
 
@@ -292,9 +282,7 @@ class TestPMQuotaFallback:
         assert runtime.calls == 1
         assert quota_mod.exhausted() == set()
 
-    async def test_gives_up_after_max_fallbacks(
-        self, monkeypatch: pytest.MonkeyPatch
-    ):
+    async def test_gives_up_after_max_fallbacks(self, monkeypatch: pytest.MonkeyPatch):
         responses = [_quota_error_result(f"dead-{i}") for i in range(5)]
         responses.append(AgentResult(text="ok"))
         runtime = _ScriptedRuntime(responses)
@@ -313,9 +301,7 @@ class TestPMQuotaFallback:
         assert result.is_error is True
         assert "quota exhausted" in result.text
 
-    async def test_no_alternative_model_warns_and_stops(
-        self, monkeypatch: pytest.MonkeyPatch
-    ):
+    async def test_no_alternative_model_warns_and_stops(self, monkeypatch: pytest.MonkeyPatch):
         runtime = _ScriptedRuntime([_quota_error_result()])
         pm = _pm_with_runtime(runtime)
 
@@ -332,18 +318,12 @@ class TestPMQuotaFallback:
 
 
 class TestFallbackOrderConfig:
-    def test_configured_chain_is_respected(
-        self, monkeypatch: pytest.MonkeyPatch
-    ):
+    def test_configured_chain_is_respected(self, monkeypatch: pytest.MonkeyPatch):
         pm = _pm_with_runtime(_ScriptedRuntime([]))
-        monkeypatch.setattr(
-            quota_mod, "load_fallback_order", lambda: ["deepseek-flash", "kimi-k3"]
-        )
+        monkeypatch.setattr(quota_mod, "load_fallback_order", lambda: ["deepseek-flash", "kimi-k3"])
         monkeypatch.setattr(pm_mod, "is_model_available", lambda runtime, model: True)
 
-        picked = pm._select_fallback(
-            TaskProfile(), {"deepseek-flash"}, False, "deepseek-flash"
-        )
+        picked = pm._select_fallback(TaskProfile(), {"deepseek-flash"}, False, "deepseek-flash")
 
         assert picked is not None
         runtime_name, model_id = picked
@@ -352,13 +332,9 @@ class TestFallbackOrderConfig:
         assert model_id == "kimi-code/k3"
         assert runtime_name == "kimi-cli"
 
-    def test_unknown_failed_model_falls_back_to_automatic(
-        self, monkeypatch: pytest.MonkeyPatch
-    ):
+    def test_unknown_failed_model_falls_back_to_automatic(self, monkeypatch: pytest.MonkeyPatch):
         pm = _pm_with_runtime(_ScriptedRuntime([]))
-        monkeypatch.setattr(
-            quota_mod, "load_fallback_order", lambda: ["some-other-model"]
-        )
+        monkeypatch.setattr(quota_mod, "load_fallback_order", lambda: ["some-other-model"])
         seen: dict[str, Any] = {}
 
         def _auto(profile, **kwargs):
@@ -367,9 +343,7 @@ class TestFallbackOrderConfig:
 
         monkeypatch.setattr(pm_mod, "select_runtime_for_task", _auto)
 
-        picked = pm._select_fallback(
-            TaskProfile(), {"deepseek-flash"}, False, "deepseek-flash"
-        )
+        picked = pm._select_fallback(TaskProfile(), {"deepseek-flash"}, False, "deepseek-flash")
 
         assert picked == ("openai-sdk", "auto-model")
         assert seen.get("exclude") == {"deepseek-flash"}
@@ -455,21 +429,13 @@ class TestChainSwarmQuotaPropagation:
             return ("openai-sdk", "kimi-k3")
 
         monkeypatch.setattr(factory_mod, "select_runtime_for_task", _select)
-        runtime = _ScriptedRuntime(
-            [_quota_error_result(), AgentResult(text="ok")]
-        )
-        monkeypatch.setattr(
-            factory_mod, "create_runtime", lambda name, config=None: runtime
-        )
+        runtime = _ScriptedRuntime([_quota_error_result(), AgentResult(text="ok")])
+        monkeypatch.setattr(factory_mod, "create_runtime", lambda name, config=None: runtime)
 
-        await executor._run_agent(
-            self._agent(), "prompt", idx=1, profile=TaskProfile()
-        )
+        await executor._run_agent(self._agent(), "prompt", idx=1, profile=TaskProfile())
         assert quota_mod.is_exhausted("deepseek-flash")
 
-        await executor._run_agent(
-            self._agent(), "prompt", idx=2, profile=TaskProfile()
-        )
+        await executor._run_agent(self._agent(), "prompt", idx=2, profile=TaskProfile())
         # The second selection excluded the model that just died.
         assert seen_excludes[1] == {"deepseek-flash"}
         assert runtime.calls == 2

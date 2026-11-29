@@ -9,7 +9,6 @@ setup, leaving the terminal in cooked mode so the `> ` prompt never painted.
 import os
 import pty
 import sys
-import termios
 
 import pytest
 
@@ -38,7 +37,6 @@ async def test_run_with_interrupt_joins_listener_and_restores_termios(monkeypatc
         pytest.skip("pty-based test is Unix-only")
 
     master, slave = pty.openpty()
-    old_attrs = termios.tcgetattr(master)
     monkeypatch.setattr(sys, "stdin", _FakeStdin(master))
     try:
         result = await _run_with_interrupt(_trivial_coro())
@@ -52,9 +50,7 @@ async def test_run_with_interrupt_joins_listener_and_restores_termios(monkeypatc
         # finished restoring the terminal) before the prompt loop resumes.
         import threading
 
-        alive = [
-            t for t in threading.enumerate() if t.name == "maestro-esc-listener"
-        ]
+        alive = [t for t in threading.enumerate() if t.name == "maestro-esc-listener"]
         assert not alive, f"Esc-listener thread leaked: {alive}"
 
         # NOTE: byte-identical termios restoration is not asserted here.

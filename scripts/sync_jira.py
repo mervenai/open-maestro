@@ -19,7 +19,6 @@ from __future__ import annotations
 import argparse
 import base64
 import csv
-import json
 import os
 import sys
 from pathlib import Path
@@ -32,7 +31,9 @@ def _auth_header(email: str, token: str) -> str:
     return "Basic " + base64.b64encode(f"{email}:{token}".encode()).decode()
 
 
-def _jira_get(client: httpx.Client, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+def _jira_get(
+    client: httpx.Client, path: str, params: dict[str, Any] | None = None
+) -> dict[str, Any]:
     url = f"{client.base_url}{path}"
     r = client.get(url, params=params, timeout=60)
     r.raise_for_status()

@@ -10,7 +10,6 @@ from open_maestro.milestones.models import (
     MilestoneStatus,
 )
 
-
 # The 8 standard software-consulting lifecycle milestones derived from the
 # M3BudgetUpload project lifecycle. They live inside every epic/workstream.
 _STANDARD_MILESTONES = [

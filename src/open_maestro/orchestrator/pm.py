@@ -52,7 +52,7 @@ from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
 from open_maestro.runtime.factory import create_runtime, select_runtime_for_task
 from open_maestro.runtime.latency import record_result
 from open_maestro.security import clones as clone_guard_mod
-from open_maestro.security.policy import PermissionPolicy, _MUTATING_TOOLS, evaluate
+from open_maestro.security.policy import _MUTATING_TOOLS, PermissionPolicy, evaluate
 from open_maestro.session.store import SessionRecord, SessionStore
 from open_maestro.todos.store import TodoStore
 
@@ -216,9 +216,7 @@ class ProjectManager:
         #     raise the profile requirements accordingly. apply_source_load
         #     is idempotent (it only ever raises), so this is safe when the
         #     interactive layer already applied an artifact/repo estimate.
-        load = estimate_source_load(
-            prompt, Path.cwd(), memories=len(ctx.memories)
-        )
+        load = estimate_source_load(prompt, Path.cwd(), memories=len(ctx.memories))
         profile = apply_source_load(profile, load)
         ctx.source_load = load
         if load.level != LoadLevel.LOW:
@@ -309,7 +307,11 @@ class ProjectManager:
             prefer_local=prefer_local,
         )
         result, config, resolved_model = await self._execute_once(
-            ctx, profile, prompt=prompt, model=model, resolved_model=None,
+            ctx,
+            profile,
+            prompt=prompt,
+            model=model,
+            resolved_model=None,
             **exec_kwargs,
         )
 
@@ -320,9 +322,7 @@ class ProjectManager:
             and attempts < _MAX_QUOTA_FALLBACKS
         ):
             reason = str(result.metadata["quota_exhausted"])
-            failed_model = (
-                result.metadata.get("quota_exhausted_model") or resolved_model
-            )
+            failed_model = result.metadata.get("quota_exhausted_model") or resolved_model
             quota_mod.mark_exhausted(failed_model)
             exclude = quota_mod.exhausted()
             new_runtime, new_model = self._select_fallback(
@@ -365,9 +365,7 @@ class ProjectManager:
         if result.is_error and result.metadata.get("quota_exhausted"):
             # The loop exited with the task still failing on quota: either no
             # alternative model could take it or the fallback budget ran out.
-            failed_model = (
-                result.metadata.get("quota_exhausted_model") or resolved_model
-            )
+            failed_model = result.metadata.get("quota_exhausted_model") or resolved_model
             result.text = (
                 f"⚠ Model '{failed_model}' quota exhausted "
                 f"({result.metadata['quota_exhausted']}); "
@@ -382,9 +380,7 @@ class ProjectManager:
             for clone, files in clone_guard_mod.restore_modified_clones(
                 clone_repos, clone_snapshots
             ):
-                shown = ", ".join(files[:10]) + (
-                    " ..." if len(files) > 10 else ""
-                )
+                shown = ", ".join(files[:10]) + (" ..." if len(files) > 10 else "")
                 warning = (
                     f"Clone guard: '{clone.name}' was modified during this "
                     f"analysis turn; reverted {len(files)} file(s): {shown}"
@@ -469,9 +465,7 @@ class ProjectManager:
                 if log_path is not None:
                     result.text += f" Resume log written to {log_path}."
                 result.metadata["context_threshold"] = "critical"
-                result.metadata["context_snapshot"] = vars(
-                    self.context_monitor.snapshot
-                )
+                result.metadata["context_snapshot"] = vars(self.context_monitor.snapshot)
                 return result
 
         return result
@@ -541,9 +535,7 @@ class ProjectManager:
             # Direct-action tasks (post to Linear, file a Jira ticket) are
             # handled by the router-selected agent alone; decomposition only
             # scatters them into verification steps that never act.
-            logger.info(
-                "Direct-action prompt detected; bypassing chain/swarm planning"
-            )
+            logger.info("Direct-action prompt detected; bypassing chain/swarm planning")
             chain = False
         if chain and not resume and not fork:
             ctx.executed_as_chain = True
@@ -643,9 +635,7 @@ class ProjectManager:
 
         # 8. Dry run: return the plan without invoking the runtime.
         if dry_run and not ctx.executed_as_chain:
-            plan = self._format_plan(
-                ctx, profile, resolved_model, self.runtime.runtime_name
-            )
+            plan = self._format_plan(ctx, profile, resolved_model, self.runtime.runtime_name)
             return (
                 AgentResult(
                     text=plan,
@@ -663,9 +653,7 @@ class ProjectManager:
         # 8.5 Snapshot git HEAD so the critic gate can attribute source changes
         #     to this turn. None outside a git repo — the gate then only sees
         #     uncommitted changes, if any.
-        before_ref = (
-            critic_mod.snapshot_head(Path.cwd()) if self.critic_gate else None
-        )
+        before_ref = critic_mod.snapshot_head(Path.cwd()) if self.critic_gate else None
         # MSTRO-127: outside a git repo, the mtime snapshot becomes the
         # "before" anchor for the critic and deep-review gates (cheap no-op
         # inside a git repo, where git diff remains the source of truth).
@@ -743,9 +731,7 @@ class ProjectManager:
             # 9.6 Artifact-critic gate: turns that produced a substantial design
             #     artifact (docs/*.md) get an adversarial citation-checking pass.
             if critic_mod.artifact_gate_enabled():
-                artifacts = critic_mod.detect_artifact_changes(
-                    Path.cwd(), before_ref
-                )
+                artifacts = critic_mod.detect_artifact_changes(Path.cwd(), before_ref)
                 if artifacts:
                     result = await self._run_artifact_critic_pass(
                         ctx,
@@ -772,9 +758,7 @@ class ProjectManager:
                     before_ref=before_ref,
                 )
                 if deep_targets:
-                    result = await self._run_deep_review_pass(
-                        ctx, result, deep_targets
-                    )
+                    result = await self._run_deep_review_pass(ctx, result, deep_targets)
 
         return result, config, resolved_model
 
@@ -794,9 +778,7 @@ class ProjectManager:
         """
         order = quota_mod.load_fallback_order()
         if order and failed_model:
-            picked = self._pick_from_fallback_order(
-                order, profile, exclude, failed_model
-            )
+            picked = self._pick_from_fallback_order(order, profile, exclude, failed_model)
             if picked is not None:
                 return picked
         try:
@@ -807,9 +789,7 @@ class ProjectManager:
                 prefer_local=prefer_local,
             )
         except RuntimeError:
-            logger.warning(
-                "No fallback model available for profile %s", profile
-            )
+            logger.warning("No fallback model available for profile %s", profile)
             return None, None
 
     def _pick_from_fallback_order(
@@ -1124,9 +1104,7 @@ class ProjectManager:
         except Exception:
             todo_text = ""
         if todo_text:
-            new_system_prompt = (
-                f"{config.system_prompt or ''}\n\n{todo_text}".strip()
-            )
+            new_system_prompt = f"{config.system_prompt or ''}\n\n{todo_text}".strip()
             config = replace(config, system_prompt=new_system_prompt)
 
         policy = PermissionPolicy(
@@ -1136,10 +1114,7 @@ class ProjectManager:
             allowed_tools=allowed if allowed else None,
         )
 
-        agent_read_only = (
-            agent.role.lower()
-            in {r.lower() for r in policy.read_only_roles}
-        )
+        agent_read_only = agent.role.lower() in {r.lower() for r in policy.read_only_roles}
         needs_guard = bool(blocked) or policy.is_active() or agent_read_only
 
         await self.event_bus.emit(
@@ -1162,32 +1137,22 @@ class ProjectManager:
                 session_id,
                 self.runtime.runtime_name,
             )
-            result = await self.runtime.resume(
-                session_id, prompt, config=config
-            )
+            result = await self.runtime.resume(session_id, prompt, config=config)
         elif fork and session_id:
             logger.info(
                 "Forking session '%s' via runtime '%s'",
                 session_id,
                 self.runtime.runtime_name,
             )
-            result = await self.runtime.fork(
-                session_id, prompt, config=config
-            )
+            result = await self.runtime.fork(session_id, prompt, config=config)
         elif needs_guard:
             guard_text = policy.guard_text(blocked)
             if guard_text:
-                new_system_prompt = (
-                    f"{config.system_prompt or ''}\n\n{guard_text}"
-                ).strip()
+                new_system_prompt = (f"{config.system_prompt or ''}\n\n{guard_text}").strip()
                 config = replace(config, system_prompt=new_system_prompt)
 
-            async def tool_guard(
-                tool_name: str, tool_input: dict[str, Any]
-            ) -> bool:
-                return await evaluate(
-                    tool_name, tool_input, agent, policy
-                )
+            async def tool_guard(tool_name: str, tool_input: dict[str, Any]) -> bool:
+                return await evaluate(tool_name, tool_input, agent, policy)
 
             logger.info(
                 "Delegating to agent '%s' via runtime '%s' with guardrails",
@@ -1277,9 +1242,7 @@ class ProjectManager:
 
         writer = self._select_writer_agent(ctx.original_prompt)
         if writer is None:
-            logger.warning(
-                "No mutating agent available for handoff; returning analysis only"
-            )
+            logger.warning("No mutating agent available for handoff; returning analysis only")
             return first_result, first_config
 
         logger.info(
@@ -1346,14 +1309,10 @@ class ProjectManager:
         try:
             critic = self.registry.get("code-critic")
         except KeyError:
-            logger.warning(
-                "Critic gate: 'code-critic' agent not in registry; skipping review pass"
-            )
+            logger.warning("Critic gate: 'code-critic' agent not in registry; skipping review pass")
             return result
 
-        change_lines = "\n".join(
-            f"- {path} ({lines} lines)" for path, lines in changes
-        )
+        change_lines = "\n".join(f"- {path} ({lines} lines)" for path, lines in changes)
         critic_prompt = (
             "Review the implementation that was just completed. Judge the code in "
             "the repository against the original request only — do not look for "
@@ -1390,9 +1349,7 @@ class ProjectManager:
         result.text += summary
         result.metadata["critic_verdict"] = verdict
         result.metadata["critic_agent"] = critic.id
-        logger.info(
-            "Critic gate: verdict=%s (%d finding lines)", verdict, len(findings)
-        )
+        logger.info("Critic gate: verdict=%s (%d finding lines)", verdict, len(findings))
         return result
 
     async def _run_artifact_critic_pass(
@@ -1515,14 +1472,11 @@ class ProjectManager:
                 review = await deep_review(doc, project_path=Path.cwd())
             except Exception as exc:  # noqa: BLE001 — review must not crash the turn
                 logger.warning("Deep review failed on %s: %s", doc, exc)
-                result.text += (
-                    f"\n\n---\nDeep review ({doc.name}): failed to run: {exc}"
-                )
+                result.text += f"\n\n---\nDeep review ({doc.name}): failed to run: {exc}"
                 continue
             status = "PASS" if review.passed else "FAIL"
             result.text += (
-                f"\n\n---\nDeep review ({doc.name}): {status} — {reason}\n"
-                f"{review.register_text()}"
+                f"\n\n---\nDeep review ({doc.name}): {status} — {reason}\n{review.register_text()}"
             )
             result.metadata.setdefault("deep_reviews", []).append(
                 {
@@ -1556,15 +1510,12 @@ class ProjectManager:
         first engineer, then any mutating agent.
         """
         candidates = [
-            a for a in self.registry.list()
-            if _agent_can_mutate(a) and not _agent_is_read_only(a)
+            a for a in self.registry.list() if _agent_can_mutate(a) and not _agent_is_read_only(a)
         ]
         if not candidates:
             return None
         if task_description:
-            ranked = [
-                a for a in self.registry.select(task_description) if a in candidates
-            ]
+            ranked = [a for a in self.registry.select(task_description) if a in candidates]
             if ranked:
                 return ranked[0]
         # Prefer engineer, then any mutating agent.

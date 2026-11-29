@@ -9,7 +9,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 
-class TodoStatus(str, Enum):
+class TodoStatus(str, Enum):  # noqa: UP042 - StrEnum changes str()/format() output
     """Allowed todo statuses."""
 
     PENDING = "pending"
@@ -36,7 +36,7 @@ class TodoItem(BaseModel):
         return self.model_dump()
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "TodoItem":
+    def from_dict(cls, data: dict[str, Any]) -> TodoItem:
         return cls(**data)
 
 

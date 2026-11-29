@@ -95,9 +95,7 @@ def _parse_day(when: str | date | None) -> datetime:
     return datetime.combine(date.fromisoformat(when), datetime.min.time())
 
 
-def _find_blocker(
-    plan: MilestonePlan, blocker_id: str
-) -> tuple[str, Any, Blocker] | None:
+def _find_blocker(plan: MilestonePlan, blocker_id: str) -> tuple[str, Any, Blocker] | None:
     for epic in plan.epics:
         for milestone in epic.milestones:
             for blocker in milestone.blockers:
@@ -167,12 +165,8 @@ def add_blocker(
         raise UnknownRefError(f"Unknown epic '{epic_id}'.")
     milestone = session.plan.get_milestone(epic_id, milestone_id)
     if milestone is None:
-        raise UnknownRefError(
-            f"Unknown milestone '{milestone_id}' in epic '{epic_id}'."
-        )
-    blocker = Blocker(
-        description=description.strip(), epic_id=epic_id, milestone_id=milestone_id
-    )
+        raise UnknownRefError(f"Unknown milestone '{milestone_id}' in epic '{epic_id}'.")
+    blocker = Blocker(description=description.strip(), epic_id=epic_id, milestone_id=milestone_id)
     milestone.blockers.append(blocker)
     if milestone.status == MilestoneStatus.NOT_STARTED:
         milestone.status = MilestoneStatus.BLOCKED
@@ -196,12 +190,8 @@ def resolve_blocker(
     """Mark a blocker resolved, appending the dated resolution to its description."""
     found = _find_blocker(session.plan, blocker_id)
     if found is None:
-        known = sorted(
-            b["id"] for b in active_blockers(session)
-        )
-        raise UnknownRefError(
-            f"No blocker with id '{blocker_id}'. Active blocker ids: {known}"
-        )
+        known = sorted(b["id"] for b in active_blockers(session))
+        raise UnknownRefError(f"No blocker with id '{blocker_id}'. Active blocker ids: {known}")
     epic_id, _milestone, blocker = found
     if blocker.resolved_at is not None:
         raise UnknownRefError(
@@ -237,14 +227,10 @@ def set_milestone_status(
         new_status = MilestoneStatus(status)
     except ValueError as exc:
         allowed = ", ".join(s.value for s in MilestoneStatus)
-        raise UnknownRefError(
-            f"Invalid status '{status}'. Use one of: {allowed}"
-        ) from exc
+        raise UnknownRefError(f"Invalid status '{status}'. Use one of: {allowed}") from exc
     milestone = session.plan.get_milestone(epic_id, milestone_id)
     if milestone is None:
-        raise UnknownRefError(
-            f"Unknown milestone '{milestone_id}' in epic '{epic_id}'."
-        )
+        raise UnknownRefError(f"Unknown milestone '{milestone_id}' in epic '{epic_id}'.")
     day_dt = _parse_day(when)
     day = day_dt.date().isoformat()
     old_status = milestone.status

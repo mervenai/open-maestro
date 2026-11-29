@@ -19,12 +19,12 @@ from open_maestro.config.capabilities import (
     TaskProfiler,
 )
 from open_maestro.context.budget import ContextBudget
+from open_maestro.dashboard_server import serve_remote_dashboard
 from open_maestro.events.bus import EventBus
 from open_maestro.events.stream import StreamingHandler
 from open_maestro.interactive import run_interactive
 from open_maestro.mcp.config import load_mcp_config
-from open_maestro.memory import MemoryClient, create_memory_client
-from open_maestro.dashboard_server import serve_remote_dashboard
+from open_maestro.memory import create_memory_client
 from open_maestro.milestones import (
     DashboardPublisher,
     MervenSyncError,
@@ -64,9 +64,7 @@ def _resolve_agent_tiers(explicit: Path | None) -> tuple[Path | None, Path | Non
     bundled_dir = (Path(__file__).resolve().parent / "_bundled_agents").resolve()
     if not bundled_dir.exists():
         # Development layout: project-root/agents/
-        bundled_dir = (
-            Path(__file__).resolve().parent.parent.parent / "agents"
-        ).resolve()
+        bundled_dir = (Path(__file__).resolve().parent.parent.parent / "agents").resolve()
 
     if explicit is None and not project_dir.exists():
         project_dir = None
@@ -209,7 +207,10 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--ask-escalate",
         action="store_true",
-        help="In interactive mode, ask for permission before falling back to a frontier (cloud) model when no capable local model is available",
+        help=(
+            "In interactive mode, ask for permission before falling back to a frontier "
+            "(cloud) model when no capable local model is available"
+        ),
     )
     parser.add_argument(
         "--latency-tolerance",
@@ -262,7 +263,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--dashboard-data-dir",
         default=None,
-        help="Directory for --serve-remote-dashboard snapshots (default: ./.open-maestro/dashboards)",
+        help=(
+            "Directory for --serve-remote-dashboard snapshots (default: ./.open-maestro/dashboards)"
+        ),
     )
     parser.add_argument(
         "--publish-dashboard",
@@ -376,7 +379,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "--swarm",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="Allow parallel swarm fan-out inside chain mode when the task has 3+ independent targets (default: on; --no-swarm disables)",
+        help=(
+            "Allow parallel swarm fan-out inside chain mode when the task has 3+ "
+            "independent targets (default: on; --no-swarm disables)"
+        ),
     )
     parser.add_argument(
         "--stream",
@@ -801,12 +807,12 @@ async def main_async() -> int:
         reasoning_depth=ReasoningLevel.DEEP if args.reasoning else None,
         coding_strength=CodingStrength(args.coding_strength) if args.coding_strength else None,
         context_tokens_estimate=args.context_tokens,
-        latency_preference=LatencyHint.LOW if args.fast else (
-            LatencyHint(args.latency_preference) if args.latency_preference else None
-        ),
-        cost_preference=CostLevel.LOW if args.fast else (
-            CostLevel(args.cost_preference) if args.cost_preference else None
-        ),
+        latency_preference=LatencyHint.LOW
+        if args.fast
+        else (LatencyHint(args.latency_preference) if args.latency_preference else None),
+        cost_preference=CostLevel.LOW
+        if args.fast
+        else (CostLevel(args.cost_preference) if args.cost_preference else None),
         needs_vision=args.vision or None,
     )
 
@@ -871,9 +877,7 @@ async def main_async() -> int:
         if memory is not None:
             try:
                 if not await memory.ensure_initialized():
-                    logger.warning(
-                        "Project memory could not be initialized for %s", Path.cwd()
-                    )
+                    logger.warning("Project memory could not be initialized for %s", Path.cwd())
             except Exception as exc:
                 logger.warning("memory backend unavailable: %s", exc)
                 memory = None

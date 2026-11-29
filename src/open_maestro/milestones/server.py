@@ -56,7 +56,7 @@ class _DashboardHandler(BaseHTTPRequestHandler):
             self._respond(
                 500,
                 "text/plain; charset=utf-8",
-                f"Server error: {exc}".encode("utf-8"),
+                f"Server error: {exc}".encode(),
             )
 
     def log_message(self, format: str, *args: Any) -> None:

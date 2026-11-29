@@ -104,29 +104,15 @@ class Capabilities:
             tool_use=bool(data.get("tool_use", True)),
             vision=bool(data.get("vision", False)),
             computer_use=bool(data.get("computer_use", False)),
-            reasoning=_parse_enum(
-                data.get("reasoning", "light"), ReasoningLevel
-            ),
-            coding_strength=_parse_enum(
-                data.get("coding_strength", "medium"), CodingStrength
-            ),
-            max_context_tokens=int(
-                data.get("max_context_tokens", 128000)
-            ),
+            reasoning=_parse_enum(data.get("reasoning", "light"), ReasoningLevel),
+            coding_strength=_parse_enum(data.get("coding_strength", "medium"), CodingStrength),
+            max_context_tokens=int(data.get("max_context_tokens", 128000)),
             max_output_tokens=int(data.get("max_output_tokens", 8192)),
-            latency_hint=_parse_enum(
-                data.get("latency_hint", "medium"), LatencyHint
-            ),
-            cost_level=_parse_enum(
-                data.get("cost_level", "medium"), CostLevel
-            ),
+            latency_hint=_parse_enum(data.get("latency_hint", "medium"), LatencyHint),
+            cost_level=_parse_enum(data.get("cost_level", "medium"), CostLevel),
             relative_cost=float(data.get("relative_cost", 0.0)),
-            price_input_per_million=_optional_float(
-                data.get("price_input_per_million")
-            ),
-            price_output_per_million=_optional_float(
-                data.get("price_output_per_million")
-            ),
+            price_input_per_million=_optional_float(data.get("price_input_per_million")),
+            price_output_per_million=_optional_float(data.get("price_output_per_million")),
         )
 
 
@@ -154,15 +140,9 @@ class RequiredCapabilities:
             tool_use=_optional_bool(data.get("tool_use")),
             vision=_optional_bool(data.get("vision")),
             computer_use=_optional_bool(data.get("computer_use")),
-            reasoning=_optional_enum(
-                data.get("reasoning"), ReasoningLevel
-            ),
-            coding_strength=_optional_enum(
-                data.get("coding_strength"), CodingStrength
-            ),
-            max_context_tokens=_optional_int(
-                data.get("max_context_tokens")
-            ),
+            reasoning=_optional_enum(data.get("reasoning"), ReasoningLevel),
+            coding_strength=_optional_enum(data.get("coding_strength"), CodingStrength),
+            max_context_tokens=_optional_int(data.get("max_context_tokens")),
         )
 
     def merge(self, other: RequiredCapabilities) -> RequiredCapabilities:
@@ -185,20 +165,10 @@ class RequiredCapabilities:
     def merge_into_profile(self, profile: TaskProfile) -> TaskProfile:
         """Return a new profile with agent requirements applied."""
         return TaskProfile(
-            needs_tools=(
-                self.tool_use
-                if self.tool_use is not None
-                else profile.needs_tools
-            ),
-            needs_vision=(
-                self.vision
-                if self.vision is not None
-                else profile.needs_vision
-            ),
+            needs_tools=(self.tool_use if self.tool_use is not None else profile.needs_tools),
+            needs_vision=(self.vision if self.vision is not None else profile.needs_vision),
             reasoning_depth=(
-                self.reasoning
-                if self.reasoning is not None
-                else profile.reasoning_depth
+                self.reasoning if self.reasoning is not None else profile.reasoning_depth
             ),
             coding_strength=(
                 self.coding_strength
@@ -560,23 +530,18 @@ class CapabilityRegistry:
                 merged = _deep_merge_models(merged, user_data.get("models", {}))
 
         models = {
-            model_id: ModelCapability.from_dict(model_id, data)
-            for model_id, data in merged.items()
+            model_id: ModelCapability.from_dict(model_id, data) for model_id, data in merged.items()
         }
         return cls(models)
 
-    def list_models(
-        self, runtime: str | None = None
-    ) -> list[ModelCapability]:
+    def list_models(self, runtime: str | None = None) -> list[ModelCapability]:
         """Return all models, optionally filtered to those supporting *runtime*."""
         models = list(self.models.values())
         if runtime:
             models = [m for m in models if m.supports_runtime(runtime)]
         return models
 
-    def models_for_alias(
-        self, alias: str, runtime: str | None = None
-    ) -> list[ModelCapability]:
+    def models_for_alias(self, alias: str, runtime: str | None = None) -> list[ModelCapability]:
         """Return models matching *alias*, optionally filtered by runtime."""
         ids = self._alias_to_ids.get(alias, [])
         models = [self.models[mid] for mid in ids if mid in self.models]
@@ -584,9 +549,7 @@ class CapabilityRegistry:
             models = [m for m in models if m.supports_runtime(runtime)]
         return models
 
-    def model_for_identifier(
-        self, runtime: str, identifier: str
-    ) -> ModelCapability | None:
+    def model_for_identifier(self, runtime: str, identifier: str) -> ModelCapability | None:
         """Return the model entry for a concrete *runtime* identifier, if known."""
         model_id = self._identifier_to_id.get((runtime, identifier))
         if model_id is None:
@@ -647,9 +610,7 @@ class CapabilityRegistry:
         """
         candidates = self.list_models(runtime=runtime)
         if required_alias:
-            candidates = [
-                m for m in candidates if required_alias.lower() in m.aliases
-            ]
+            candidates = [m for m in candidates if required_alias.lower() in m.aliases]
         if exclude:
             candidates = [
                 m
@@ -680,9 +641,7 @@ class CapabilityRegistry:
         return scored[0][1]
 
 
-def _score_model(
-    model: ModelCapability, profile: TaskProfile
-) -> int | None:
+def _score_model(model: ModelCapability, profile: TaskProfile) -> int | None:
     """Score a model against a profile.  Returns None if it cannot satisfy hard requirements.
 
     The scorer treats reasoning and coding as minimum capabilities: a model that
@@ -715,15 +674,10 @@ def _score_model(
         score += 5
 
     # Latency preference (strong weight).
-    score += (
-        _LATENCY_RANK[profile.latency_preference]
-        - _LATENCY_RANK[cap.latency_hint]
-    ) * 25
+    score += (_LATENCY_RANK[profile.latency_preference] - _LATENCY_RANK[cap.latency_hint]) * 25
 
     # Cost preference.
-    score += (
-        _COST_RANK[profile.cost_preference] - _COST_RANK[cap.cost_level]
-    ) * 20
+    score += (_COST_RANK[profile.cost_preference] - _COST_RANK[cap.cost_level]) * 20
 
     # Tier preference reinforces latency/cost/reasoning signals.
     tier_rank = {Tier.FAST: 0, Tier.STANDARD: 1, Tier.PREMIUM: 2, Tier.REASONING: 3}
@@ -749,9 +703,7 @@ def _parse_enum(value: Any, enum_cls: type[StrEnum]) -> Any:
     try:
         return enum_cls(str(value).lower())
     except ValueError as exc:
-        raise ValueError(
-            f"Invalid {enum_cls.__name__} value: {value!r}"
-        ) from exc
+        raise ValueError(f"Invalid {enum_cls.__name__} value: {value!r}") from exc
 
 
 def _optional_bool(value: Any) -> bool | None:
@@ -797,9 +749,7 @@ def _load_yaml(path: str | Path) -> dict[str, Any]:
         raise RuntimeError(f"Failed to load YAML from {path}: {exc}") from exc
 
 
-def _deep_merge_models(
-    base: dict[str, Any], override: dict[str, Any]
-) -> dict[str, Any]:
+def _deep_merge_models(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     """Merge user model definitions over defaults.
 
     Aliases and identifiers are replaced outright; capabilities are merged

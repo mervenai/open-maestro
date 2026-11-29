@@ -144,9 +144,14 @@ class BasicMemoryClient:
             return []
         stdout = await self._run(
             [
-                "bm", "tool", "search", prompt,
-                "--project", name,
-                "--page-size", str(limit),
+                "bm",
+                "tool",
+                "search",
+                prompt,
+                "--project",
+                name,
+                "--page-size",
+                str(limit),
                 "--json",
             ],
             timeout=_SEARCH_TIMEOUT,
@@ -194,8 +199,13 @@ class BasicMemoryClient:
         # Same title, different content (or a repeat store): dedupe on hash.
         existing = await self._run(
             [
-                "bm", "find", "--meta", f"memory_hash={content_hash}",
-                "--project", name, "--json",
+                "bm",
+                "find",
+                "--meta",
+                f"memory_hash={content_hash}",
+                "--project",
+                name,
+                "--json",
             ],
             timeout=_SEARCH_TIMEOUT,
         )
@@ -206,9 +216,7 @@ class BasicMemoryClient:
         if hits:
             return None  # identical memory already stored
         suffix = hashlib.sha1(content.encode()).hexdigest()[:8]
-        return await self._write(
-            name, f"{title[:40]}-{suffix}", content, memory_type, meta
-        )
+        return await self._write(name, f"{title[:40]}-{suffix}", content, memory_type, meta)
 
     def _title_for(self, content: str) -> str:
         first_line = next(
@@ -227,13 +235,21 @@ class BasicMemoryClient:
         meta: dict[str, Any],
     ) -> str:
         args = [
-            "bm", "tool", "write",
-            "--title", title,
-            "--directory", NOTES_FOLDER,
-            "--note-type", _slug(memory_type, max_len=20) or "note",
-            "--metadata", json.dumps(meta),
-            "--content", content,
-            "--project", project,
+            "bm",
+            "tool",
+            "write",
+            "--title",
+            title,
+            "--directory",
+            NOTES_FOLDER,
+            "--note-type",
+            _slug(memory_type, max_len=20) or "note",
+            "--metadata",
+            json.dumps(meta),
+            "--content",
+            content,
+            "--project",
+            project,
             "--json",
         ]
         return (await self._run(args, timeout=_WRITE_TIMEOUT)).strip() or None
@@ -253,7 +269,7 @@ class BasicMemoryClient:
             stdout_bytes, stderr_bytes = await asyncio.wait_for(
                 process.communicate(), timeout=timeout
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             process.kill()
             await process.wait()
             raise RuntimeError(f"bm timed out after {timeout:.0f}s: {' '.join(args[:4])}")

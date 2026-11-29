@@ -2,21 +2,19 @@
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, patch
-
 import json
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from open_maestro.agents.definition import AgentDefinition
 from open_maestro.agents.registry import AgentRegistry
-from open_maestro.config.capabilities import ReasoningLevel, TaskProfile
 from open_maestro.orchestrator.chain import (
+    MAX_CHAIN_STEPS,
     ChainExecutor,
     ChainPlanner,
     HandoffPlan,
     HandoffStep,
-    MAX_CHAIN_STEPS,
     is_direct_action,
 )
 from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
@@ -129,9 +127,7 @@ class TestChainPlanner:
     async def test_predefined_chain_for_implement(self, sample_registry):
         runtime = FakeRuntime()
         planner = ChainPlanner(runtime=runtime, registry=sample_registry)
-        plan = planner._predefined_chain(
-            "implement the budget import feature", first_agent=None
-        )
+        plan = planner._predefined_chain("implement the budget import feature", first_agent=None)
         assert [s.agent_id for s in plan.steps] == ["researcher", "engineer", "qa"]
 
     async def test_predefined_chain_for_fix(self, sample_registry):
@@ -143,15 +139,11 @@ class TestChainPlanner:
     async def test_predefined_chain_for_analyze(self, sample_registry):
         runtime = FakeRuntime()
         planner = ChainPlanner(runtime=runtime, registry=sample_registry)
-        plan = planner._predefined_chain(
-            "analyze the project architecture", first_agent=None
-        )
+        plan = planner._predefined_chain("analyze the project architecture", first_agent=None)
         assert [s.agent_id for s in plan.steps] == ["researcher", "documentation"]
 
     async def test_llm_plan_parses_json(self, sample_registry):
-        runtime = FakeRuntime(
-            '{"steps": [{"agent_id": "engineer", "purpose": "write code"}]}'
-        )
+        runtime = FakeRuntime('{"steps": [{"agent_id": "engineer", "purpose": "write code"}]}')
         planner = ChainPlanner(runtime=runtime, registry=sample_registry)
         plan = await planner.plan("build a parser")
         assert len(plan.steps) == 1
@@ -173,8 +165,7 @@ class TestChainPlanner:
 
     async def test_plan_caps_at_max_steps(self, sample_registry):
         steps = [
-            {"agent_id": "researcher", "purpose": f"step {i}"}
-            for i in range(MAX_CHAIN_STEPS + 3)
+            {"agent_id": "researcher", "purpose": f"step {i}"} for i in range(MAX_CHAIN_STEPS + 3)
         ]
         runtime = FakeRuntime(json.dumps({"steps": steps}))
         planner = ChainPlanner(runtime=runtime, registry=sample_registry)
@@ -189,8 +180,7 @@ class TestChainPlanner:
         planner = ChainPlanner(runtime=runtime, registry=sample_registry)
         first = sample_registry.get("researcher")
         plan = await planner.plan(
-            "Post the 10 comments to Linear document abc via "
-            "mcp__linear__save_comment",
+            "Post the 10 comments to Linear document abc via mcp__linear__save_comment",
             first_agent=first,
         )
         assert [s.agent_id for s in plan.steps] == ["researcher"]
@@ -201,15 +191,11 @@ class TestChainPlanner:
 
 class TestIsDirectAction:
     def test_explicit_mcp_tool_names(self):
-        assert is_direct_action(
-            "post each comment via mcp__linear__save_comment with documentId"
-        )
+        assert is_direct_action("post each comment via mcp__linear__save_comment with documentId")
         assert is_direct_action("Call mcp__jira__createIssue now")
 
     def test_mutation_verb_plus_system(self):
-        assert is_direct_action(
-            "Post comments 1-10 to Linear document 81e8fdac"
-        )
+        assert is_direct_action("Post comments 1-10 to Linear document 81e8fdac")
         assert is_direct_action("File a Jira ticket for this bug")
         assert is_direct_action("Update the Confluence page with results")
         assert is_direct_action("Close the Jira story and transition it to Done")
@@ -219,9 +205,7 @@ class TestIsDirectAction:
         assert not is_direct_action("analyze the project architecture")
         assert not is_direct_action("compare the two synthesis documents")
         assert not is_direct_action("evaluate whether the epics need updating")
-        assert not is_direct_action(
-            "summarize the current milestone status for the team"
-        )
+        assert not is_direct_action("summarize the current milestone status for the team")
 
     def test_implementation_tasks_are_not_direct_actions(self):
         assert not is_direct_action("implement the budget import feature")
@@ -230,9 +214,7 @@ class TestIsDirectAction:
 
     def test_system_mention_alone_is_not_direct_action(self):
         # Naming a system without a mutation verb must not bypass chaining.
-        assert not is_direct_action(
-            "review the Linear document and summarize its open threads"
-        )
+        assert not is_direct_action("review the Linear document and summarize its open threads")
         assert not is_direct_action("how do I connect Jira to maestro")
 
 
@@ -247,12 +229,15 @@ class TestChainExecutor:
         )
         executor = ChainExecutor(registry=sample_registry)
 
-        with patch(
-            "open_maestro.runtime.factory.select_runtime_for_task",
-            return_value=("echo", "model-x"),
-        ), patch(
-            "open_maestro.runtime.factory.create_runtime",
-            return_value=EchoRuntime(marker="echo"),
+        with (
+            patch(
+                "open_maestro.runtime.factory.select_runtime_for_task",
+                return_value=("echo", "model-x"),
+            ),
+            patch(
+                "open_maestro.runtime.factory.create_runtime",
+                return_value=EchoRuntime(marker="echo"),
+            ),
         ):
             result = await executor.execute(plan, original_prompt="build a parser")
 
@@ -274,16 +259,17 @@ class TestChainExecutor:
         executor = ChainExecutor(registry=sample_registry)
 
         failing_runtime = EchoRuntime(marker="fail")
-        failing_runtime.run = AsyncMock(
-            return_value=AgentResult(text="bad", is_error=True)
-        )
+        failing_runtime.run = AsyncMock(return_value=AgentResult(text="bad", is_error=True))
 
-        with patch(
-            "open_maestro.runtime.factory.select_runtime_for_task",
-            return_value=("echo", "model-x"),
-        ), patch(
-            "open_maestro.runtime.factory.create_runtime",
-            return_value=failing_runtime,
+        with (
+            patch(
+                "open_maestro.runtime.factory.select_runtime_for_task",
+                return_value=("echo", "model-x"),
+            ),
+            patch(
+                "open_maestro.runtime.factory.create_runtime",
+                return_value=failing_runtime,
+            ),
         ):
             result = await executor.execute(plan, original_prompt="build a parser")
 
@@ -333,12 +319,15 @@ class TestProjectManagerChainIntegration:
         runtime = FakeRuntime()
         pm = ProjectManager(runtime=runtime, registry=sample_registry)
 
-        with patch(
-            "open_maestro.runtime.factory.select_runtime_for_task",
-            return_value=("echo", "model-x"),
-        ), patch(
-            "open_maestro.runtime.factory.create_runtime",
-            return_value=EchoRuntime(marker="chain"),
+        with (
+            patch(
+                "open_maestro.runtime.factory.select_runtime_for_task",
+                return_value=("echo", "model-x"),
+            ),
+            patch(
+                "open_maestro.runtime.factory.create_runtime",
+                return_value=EchoRuntime(marker="chain"),
+            ),
         ):
             result = await pm.handle(
                 "implement a parser",
@@ -497,11 +486,12 @@ class TestChainCriticGate:
 
     async def test_read_only_step_skips_baseline_and_critic(self, gate_registry):
         runtime = GateRuntime()
-        with patch(
-            "open_maestro.orchestrator.chain.critic_mod.snapshot_head"
-        ) as snapshot, patch(
-            "open_maestro.orchestrator.chain.critic_mod.detect_source_changes",
-            side_effect=[[], [("src/app.py", 80)]],
+        with (
+            patch("open_maestro.orchestrator.chain.critic_mod.snapshot_head") as snapshot,
+            patch(
+                "open_maestro.orchestrator.chain.critic_mod.detect_source_changes",
+                side_effect=[[], [("src/app.py", 80)]],
+            ),
         ):
             await _run_chain(
                 gate_registry,
@@ -513,11 +503,12 @@ class TestChainCriticGate:
 
     async def test_gate_disabled_skips_everything(self, gate_registry):
         runtime = GateRuntime()
-        with patch(
-            "open_maestro.orchestrator.chain.critic_mod.snapshot_head"
-        ) as snapshot, patch(
-            "open_maestro.orchestrator.chain.critic_mod.detect_source_changes",
-            side_effect=[[], [("src/app.py", 80)]],
+        with (
+            patch("open_maestro.orchestrator.chain.critic_mod.snapshot_head") as snapshot,
+            patch(
+                "open_maestro.orchestrator.chain.critic_mod.detect_source_changes",
+                side_effect=[[], [("src/app.py", 80)]],
+            ),
         ):
             await _run_chain(
                 gate_registry,

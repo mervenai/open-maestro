@@ -82,9 +82,7 @@ def test_handle_command_unknown_agent() -> None:
 def test_handle_command_model() -> None:
     state = InteractiveState()
     registry = _make_registry()
-    assert _cmd("/model k3", state, registry) == (
-        "Model override set to 'k3' for this session."
-    )
+    assert _cmd("/model k3", state, registry) == ("Model override set to 'k3' for this session.")
     assert state.model == "k3"
 
 
@@ -107,9 +105,7 @@ def test_handle_command_toggles() -> None:
 def test_handle_command_plan_and_dry() -> None:
     state = InteractiveState()
     registry = _make_registry()
-    assert _cmd("/plan", state, registry) == (
-        "Next response will show the execution plan."
-    )
+    assert _cmd("/plan", state, registry) == ("Next response will show the execution plan.")
     assert state.show_plan_next is True
 
     assert _cmd("/dry", state, registry) == "Next response will be a dry run."
@@ -151,9 +147,7 @@ def test_handle_command_reset() -> None:
     state.history.append({"role": "user", "content": "hello"})
     state.session_id = "abc123"
     registry = _make_registry()
-    assert _cmd("/reset", state, registry) == (
-        "Conversation history and session cleared."
-    )
+    assert _cmd("/reset", state, registry) == ("Conversation history and session cleared.")
     assert state.history == []
     assert state.session_id is None
 
@@ -237,9 +231,7 @@ def test_resolve_suggested_prompt_non_number() -> None:
 def _session_store_for(tmp_path, monkeypatch) -> SessionStore:
     """Isolate SessionStore from the real home-dir sessions."""
     store = SessionStore(base_dirs=[tmp_path / ".open-maestro" / "sessions"])
-    monkeypatch.setattr(
-        "open_maestro.interactive.SessionStore", lambda *a, **k: store
-    )
+    monkeypatch.setattr("open_maestro.interactive.SessionStore", lambda *a, **k: store)
     return store
 
 
@@ -395,9 +387,7 @@ class TestEchoUserPrompt:
         def fake_print_formatted_text(formatted_text, **_kwargs):
             calls.append(formatted_text)
 
-        fake_pt = types.SimpleNamespace(
-            HTML=HTML, print_formatted_text=fake_print_formatted_text
-        )
+        fake_pt = types.SimpleNamespace(HTML=HTML, print_formatted_text=fake_print_formatted_text)
         monkeypatch.setitem(sys.modules, "prompt_toolkit", fake_pt)
         monkeypatch.setattr(sys.stdout, "isatty", lambda: True, raising=False)
         monkeypatch.delenv("NO_COLOR", raising=False)
@@ -420,9 +410,7 @@ class TestEchoUserPrompt:
         def fake_print_formatted_text(formatted_text, **_kwargs):
             calls.append(formatted_text)
 
-        fake_pt = types.SimpleNamespace(
-            HTML=HTML, print_formatted_text=fake_print_formatted_text
-        )
+        fake_pt = types.SimpleNamespace(HTML=HTML, print_formatted_text=fake_print_formatted_text)
         monkeypatch.setitem(sys.modules, "prompt_toolkit", fake_pt)
         monkeypatch.setattr(sys.stdout, "isatty", lambda: True, raising=False)
         monkeypatch.setenv("MAESTRO_PROMPT_COLOR", "ansigreen")
@@ -438,8 +426,7 @@ class TestExtractRemoteUrls:
     def test_linear_document_url_is_ignored(self):
         assert (
             _extract_remote_urls(
-                "comments go to "
-                "https://linear.app/merven-ai/document/AM-123-blueprint-notes"
+                "comments go to https://linear.app/merven-ai/document/AM-123-blueprint-notes"
             )
             == []
         )
@@ -458,16 +445,14 @@ class TestExtractRemoteUrls:
         ]
 
     def test_github_url_with_git_suffix_is_kept(self):
-        assert (
-            _extract_remote_urls("clone https://github.com/org/repo.git now")
-            == ["https://github.com/org/repo.git"]
-        )
+        assert _extract_remote_urls("clone https://github.com/org/repo.git now") == [
+            "https://github.com/org/repo.git"
+        ]
 
     def test_scp_style_git_url_is_kept(self):
-        assert (
-            _extract_remote_urls("use git@github.com:org/repo.git here")
-            == ["git@github.com:org/repo.git"]
-        )
+        assert _extract_remote_urls("use git@github.com:org/repo.git here") == [
+            "git@github.com:org/repo.git"
+        ]
 
     def test_mixed_prompt_keeps_only_git_remote(self):
         prompt = (
@@ -510,14 +495,12 @@ def test_clarify_repo_path_ignores_adversarial_review_noun():
 def test_clarify_repo_path_proceeds_for_git_remote(monkeypatch):
     # A real git remote URL in the prompt must still lead to clarification
     # (i.e. the questionary prompt), not an immediate (prompt, None) return.
-    class _ClarificationReached(Exception):
+    class _ClarificationReached(Exception):  # noqa: N818 - control-flow sentinel, not error
         pass
 
     fake_questionary = types.ModuleType("questionary")
     fake_questionary.Choice = lambda **kwargs: kwargs
-    fake_questionary.select = lambda *args, **kwargs: (_ for _ in ()).throw(
-        _ClarificationReached()
-    )
+    fake_questionary.select = lambda *args, **kwargs: (_ for _ in ()).throw(_ClarificationReached())
     monkeypatch.setitem(sys.modules, "questionary", fake_questionary)
 
     prompt = "Please analyze https://github.com/org/repo and summarize it"
@@ -581,9 +564,7 @@ def test_execution_follow_up_matcher() -> None:
     assert _is_execution_follow_up("continue with the remaining numbers")
     assert _is_execution_follow_up("execute the 6 rebasing tasks")
     # Long prompts carry their own context.
-    assert not _is_execution_follow_up(
-        "proceed with the next steps " + "and also analyze " * 100
-    )
+    assert not _is_execution_follow_up("proceed with the next steps " + "and also analyze " * 100)
     # Questions about prior work are not execution requests.
     assert not _is_execution_follow_up("where did the document editing leave off?")
 
@@ -634,9 +615,7 @@ class TestAskPlaybookInputs:
     and are offered as bracketed defaults on later runs.
     """
 
-    def _patch(
-        self, tmp_path, monkeypatch, answers: list[str], inputs=None
-    ) -> list[str]:
+    def _patch(self, tmp_path, monkeypatch, answers: list[str], inputs=None) -> list[str]:
         import asyncio
         from types import SimpleNamespace
 
@@ -644,9 +623,7 @@ class TestAskPlaybookInputs:
 
         monkeypatch.chdir(tmp_path)
         template = SimpleNamespace(
-            inputs=inputs
-            if inputs is not None
-            else [{"name": "dev_env", "question": "Which env?"}]
+            inputs=inputs if inputs is not None else [{"name": "dev_env", "question": "Which env?"}]
         )
         monkeypatch.setattr(interactive, "_playbook_template", lambda pid: template)
         shown: list[str] = []
@@ -657,9 +634,7 @@ class TestAskPlaybookInputs:
             return next(iterator, "")
 
         monkeypatch.setattr(interactive, "_read_line", fake_read_line)
-        return asyncio.run(
-            interactive._ask_playbook_inputs("build-004", "Env: {dev_env}")
-        ), shown
+        return asyncio.run(interactive._ask_playbook_inputs("build-004", "Env: {dev_env}")), shown
 
     def test_first_run_asks_and_persists(self, tmp_path, monkeypatch):
         out, shown = self._patch(tmp_path, monkeypatch, ["https://env.example"])
@@ -692,9 +667,7 @@ class TestAskPlaybookInputs:
         assert out == "Env: https://new.example"
         assert "https://new.example" in (store_dir / "prompt_inputs.yaml").read_text()
 
-    def test_blank_first_run_discovers_and_stores_nothing(
-        self, tmp_path, monkeypatch
-    ):
+    def test_blank_first_run_discovers_and_stores_nothing(self, tmp_path, monkeypatch):
         out, _ = self._patch(tmp_path, monkeypatch, [""])
         assert "discover it from the repo" in out
         assert not (tmp_path / ".open-maestro" / "prompt_inputs.yaml").exists()
@@ -706,9 +679,7 @@ class TestAskPlaybookInputs:
         from open_maestro import interactive
 
         monkeypatch.chdir(tmp_path)
-        template = type(
-            "T", (), {"inputs": [{"name": "dev_env", "question": "Which env?"}]}
-        )()
+        template = type("T", (), {"inputs": [{"name": "dev_env", "question": "Which env?"}]})()
         monkeypatch.setattr(interactive, "_playbook_template", lambda pid: template)
         monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
         shown: list[str] = []
@@ -718,14 +689,12 @@ class TestAskPlaybookInputs:
             return "https://tty.example"
 
         monkeypatch.setattr(interactive, "_read_input_simple", fake_simple)
-        out = asyncio.run(
-            interactive._ask_playbook_inputs("build-004", "Env: {dev_env}")
-        )
+        out = asyncio.run(interactive._ask_playbook_inputs("build-004", "Env: {dev_env}"))
         assert out == "Env: https://tty.example"
         assert shown == ["? Which env?: "]
-        assert "https://tty.example" in (
-            tmp_path / ".open-maestro" / "prompt_inputs.yaml"
-        ).read_text()
+        assert (
+            "https://tty.example" in (tmp_path / ".open-maestro" / "prompt_inputs.yaml").read_text()
+        )
 
     def test_no_inputs_passthrough(self, tmp_path, monkeypatch):
         out, shown = self._patch(tmp_path, monkeypatch, [], inputs=[])

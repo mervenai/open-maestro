@@ -91,9 +91,7 @@ class PromptRunHistory:
         self.runs[key] = record
         return record
 
-    def get(
-        self, epic_id: str, milestone_id: str, prompt_id: str
-    ) -> PromptRunRecord | None:
+    def get(self, epic_id: str, milestone_id: str, prompt_id: str) -> PromptRunRecord | None:
         return self.runs.get(self._key(epic_id, milestone_id, prompt_id))
 
     def to_dict(self) -> dict[str, Any]:
@@ -105,13 +103,8 @@ class PromptRunHistory:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> PromptRunHistory:
         runs = {
-            cls._key(
-                r.epic_id, r.milestone_id, r.prompt_id
-            ): r
-            for r in (
-                PromptRunRecord.from_dict(item)
-                for item in data.get("runs", [])
-            )
+            cls._key(r.epic_id, r.milestone_id, r.prompt_id): r
+            for r in (PromptRunRecord.from_dict(item) for item in data.get("runs", []))
         }
         return cls(runs=runs)
 
@@ -147,9 +140,7 @@ class PromptHistoryStore:
                 encoding="utf-8",
             )
         except Exception as exc:
-            raise RuntimeError(
-                f"Failed to save prompt history to {self.file_path}: {exc}"
-            ) from exc
+            raise RuntimeError(f"Failed to save prompt history to {self.file_path}: {exc}") from exc
 
     def record(
         self,

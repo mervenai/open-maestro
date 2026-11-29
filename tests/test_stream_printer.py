@@ -111,7 +111,8 @@ def test_stream_printer_surfaces_claude_tool_error(capsys) -> None:
     printer = StreamPrinter("claude", color="magenta")
     printer.write(
         '{"type":"user","message":{"content":[{"type":"tool_result","is_error":true,'
-        '"content":"Claude requested permissions to write to x, but you haven\'t granted it yet."}]}}\n'
+        '"content":"Claude requested permissions to write to x, '
+        "but you haven't granted it yet.\"}]}}\n"
     )
     captured = capsys.readouterr()
     assert "ERROR" in captured.out

@@ -55,9 +55,7 @@ def write_mcp_config(project_path: str | Path) -> dict[str, Any]:
         "args": ["--mcp-serve"],
     }
 
-    config_path.write_text(
-        json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
+    config_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return {
         "path": str(config_path),
         "created": created,

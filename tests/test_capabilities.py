@@ -73,20 +73,12 @@ def sample_registry() -> CapabilityRegistry:
 
 class TestCapabilityRegistry:
     def test_resolve_concrete_identifier(self, sample_registry: CapabilityRegistry):
-        assert (
-            sample_registry.resolve("kimi-code/k3", "kimi-cli")
-            == "kimi-code/k3"
-        )
+        assert sample_registry.resolve("kimi-code/k3", "kimi-cli") == "kimi-code/k3"
 
     def test_resolve_canonical_id(self, sample_registry: CapabilityRegistry):
-        assert (
-            sample_registry.resolve("kimi-k3", "kimi-cli")
-            == "kimi-code/k3"
-        )
+        assert sample_registry.resolve("kimi-k3", "kimi-cli") == "kimi-code/k3"
 
-    def test_resolve_alias_without_profile(
-        self, sample_registry: CapabilityRegistry
-    ):
+    def test_resolve_alias_without_profile(self, sample_registry: CapabilityRegistry):
         resolved = sample_registry.resolve("smart", "kimi-cli")
         assert resolved in {"kimi-code/k3", "claude-sonnet-4-6"}
 
@@ -97,9 +89,7 @@ class TestCapabilityRegistry:
         resolved = sample_registry.resolve("smart", "kimi-cli", profile=profile)
         assert resolved == "kimi-code/k3"
 
-    def test_resolve_alias_with_profile_prefers_fast(
-        self, sample_registry: CapabilityRegistry
-    ):
+    def test_resolve_alias_with_profile_prefers_fast(self, sample_registry: CapabilityRegistry):
         profile = TaskProfile(
             latency_preference=LatencyHint.LOW,
             cost_preference=CostLevel.LOW,
@@ -227,10 +217,7 @@ class TestCapabilityRegistryMerge:
         )
         user_file = tmp_path / "user.yaml"
         user_file.write_text(
-            "models:\n"
-            "  my-model:\n"
-            "    identifiers:\n"
-            "      kimi-cli: overridden-id\n"
+            "models:\n  my-model:\n    identifiers:\n      kimi-cli: overridden-id\n"
         )
         registry = CapabilityRegistry.load(
             default_path=default_file,
@@ -253,12 +240,7 @@ class TestCapabilityRegistryMerge:
             "      vision: false\n"
         )
         user_file = tmp_path / "user.yaml"
-        user_file.write_text(
-            "models:\n"
-            "  my-model:\n"
-            "    capabilities:\n"
-            "      vision: true\n"
-        )
+        user_file.write_text("models:\n  my-model:\n    capabilities:\n      vision: true\n")
         registry = CapabilityRegistry.load(
             default_path=default_file,
             user_paths=[user_file],

@@ -63,9 +63,7 @@ def test_is_model_available_ollama_model_pulled(registry: CapabilityRegistry) ->
             {"OPENAI_BASE_URL": "http://localhost:11434/v1"},
             clear=True,
         ):
-            with mock.patch.object(
-                availability, "_ollama_models", return_value={"llama3.3"}
-            ):
+            with mock.patch.object(availability, "_ollama_models", return_value={"llama3.3"}):
                 assert availability.is_model_available("openai-sdk", model) is True
 
 
@@ -99,14 +97,10 @@ def test_deepseek_model_available_only_with_deepseek_key(registry: CapabilityReg
 
 def test_openai_sdk_runtime_available_with_only_deepseek_key(registry: CapabilityRegistry) -> None:
     with mock.patch.object(availability, "_sdk_package_available", return_value=True):
-        with mock.patch.dict(
-            "os.environ", {"DEEPSEEK_API_KEY": "ds-test"}, clear=True
-        ):
+        with mock.patch.dict("os.environ", {"DEEPSEEK_API_KEY": "ds-test"}, clear=True):
             assert availability.is_runtime_available("openai-sdk") is True
         with mock.patch.dict("os.environ", {}, clear=True):
-            with mock.patch.object(
-                availability, "_openai_sdk_local_available", return_value=False
-            ):
+            with mock.patch.object(availability, "_openai_sdk_local_available", return_value=False):
                 assert availability.is_runtime_available("openai-sdk") is False
 
 
@@ -114,9 +108,7 @@ def test_alibaba_model_available_only_with_dashscope_key(registry) -> None:
     model = registry.models["qwen-max"]
     assert model.endpoint is not None
     with mock.patch.object(availability, "_sdk_package_available", return_value=True):
-        with mock.patch.dict(
-            "os.environ", {"DASHSCOPE_API_KEY": "ds-test"}, clear=True
-        ):
+        with mock.patch.dict("os.environ", {"DASHSCOPE_API_KEY": "ds-test"}, clear=True):
             assert availability.is_model_available("openai-sdk", model) is True
         with mock.patch.dict("os.environ", {}, clear=True):
             assert availability.is_model_available("openai-sdk", model) is False
@@ -132,12 +124,6 @@ def test_endpointless_cloud_model_not_available_with_other_provider_key(
     for model_id in ("openai-gpt4o-mini", "openai-gpt4o"):
         model = registry.models[model_id]
         assert model.endpoint is None
-        with mock.patch.object(
-            availability, "_sdk_package_available", return_value=True
-        ):
-            with mock.patch.dict(
-                "os.environ", {"DEEPSEEK_API_KEY": "ds-test"}, clear=True
-            ):
-                assert (
-                    availability.is_model_available("openai-sdk", model) is False
-                )
+        with mock.patch.object(availability, "_sdk_package_available", return_value=True):
+            with mock.patch.dict("os.environ", {"DEEPSEEK_API_KEY": "ds-test"}, clear=True):
+                assert availability.is_model_available("openai-sdk", model) is False
