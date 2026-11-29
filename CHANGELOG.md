@@ -5,6 +5,11 @@ All notable changes to Open Maestro are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- (MAE-141) map Maestro permission modes to Claude CLI values; non-`auto` modes previously passed through unchanged. `claude` rejected `allow`, `yolo` and `read-only` outright. The claude-cli and claude-sdk runtimes now send `allow`→`acceptEdits`, `auto`→`auto`, `yolo`→`bypassPermissions`, `read-only`→`plan` via `runtime/permissions.py:to_claude_cli_mode`, and an unknown mode raises `ValueError` naming the valid set. Maestro's public vocabulary and the in-process `PermissionPolicy` are unchanged.
+
 ## [3.8.0] - 2026-11-16
 
 ### Changed
