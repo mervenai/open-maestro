@@ -25,7 +25,7 @@ DEFAULT_PUBLISH_PATH = "/maestro/dashboard"
 class _RemoteDashboardHandler(BaseHTTPRequestHandler):
     """HTTP handler for the standalone dashboard receiver."""
 
-    store: DashboardStore = DashboardStore()
+    store: DashboardStore  # set by serve_remote_dashboard(); no import-time mkdir
     api_key: str | None = None
     publish_path: str = DEFAULT_PUBLISH_PATH
 
