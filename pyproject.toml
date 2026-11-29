@@ -37,8 +37,8 @@ openai = ["openai>=1.0"]
 anthropic = ["anthropic>=0.30"]
 claude-sdk = ["claude-agent-sdk>=0.2"]
 kimi-acp = ["agent-client-protocol>=0.8,<0.11.0"]  # 0.11.0 removed session/set_model
-mcp = ["mcp>=1.2"]  # mcp.server.fastmcp needs >=1.2; locked 1.29.0
-dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "ruff>=0.5", "mcp>=1.2"]
+mcp = ["mcp>=1.2,<2"]  # mcp.server.fastmcp needs >=1.2; mcp 2.x removed it (renamed MCPServer)
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "ruff>=0.5", "mcp>=1.2,<2"]
 
 [project.scripts]
 maestro = "open_maestro.cli:main"

@@ -18,12 +18,28 @@ import logging
 import os
 from pathlib import Path
 
-from open_maestro.mcp import MCP_INSTALL_HINT, MCPNotInstalledError
+from open_maestro.mcp import MCP_INSTALL_HINT, MCPNotInstalledError, MCPVersionError
 
 try:
     from mcp.server.fastmcp import FastMCP
-except ImportError as exc:  # the optional [mcp] extra is not installed
-    raise MCPNotInstalledError(MCP_INSTALL_HINT) from exc
+except ImportError as exc:
+    try:
+        import mcp as _mcp_pkg
+    except ImportError:  # the optional [mcp] extra is not installed
+        raise MCPNotInstalledError(MCP_INSTALL_HINT) from exc
+    # mcp is present but lacks fastmcp: an unsupported major (2.x renamed it).
+    _found = getattr(_mcp_pkg, "__version__", None)
+    if _found is None:
+        from importlib.metadata import PackageNotFoundError, version
+
+        try:
+            _found = version("mcp")
+        except PackageNotFoundError:
+            _found = "unknown"
+    raise MCPVersionError(
+        f"open-maestro requires mcp 1.x (found {_found}); "
+        "install with: pip install 'open-maestro[mcp]'"
+    ) from exc
 
 from open_maestro.memory import create_memory_client
 from open_maestro.milestones import mutations
