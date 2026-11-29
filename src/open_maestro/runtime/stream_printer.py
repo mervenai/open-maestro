@@ -6,81 +6,75 @@ turns it into styled terminal output with colored prefixes, lightweight
 parsing of known formats (Kimi stream-json), and Markdown/code rendering where
 appropriate.
 What: ``StreamPrinter`` reads lines from a subprocess stream and prints them
-via Rich with consistent formatting.
-Test: ``StreamPrinter`` can be exercised by feeding it sample lines.
+via Rich with consistent formatting. Line *parsing* lives in ``stream_parse``;
+the printer renders the resulting ``ParsedEvent``s and returns them, so
+``pump_stream(..., on_event=...)`` can forward them to the EventBus.
+``quiet=True`` keeps parsing and buffering but renders nothing.
+Test: ``StreamPrinter`` can be exercised by feeding it sample lines;
+``tests/test_stream_printer.py`` snapshots fixture output byte-for-byte.
 """
 
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from rich.console import Console
 from rich.markdown import Markdown
 from rich.text import Text
 
-logger = logging.getLogger(__name__)
-
-# Claude stream-json event types that are internal noise and swallowed.
-_CLAUDE_SILENT_EVENTS = {
-    "rate_limit_event",
-    "file_history_snapshot",
-    "attachment",
-    "queue_operation",
-}
-
-# Tool-input keys worth showing, most specific first.
-_TOOL_INPUT_KEYS = (
-    "file_path",
-    "path",
-    "file",
-    "command",
-    "pattern",
-    "glob",
-    "query",
-    "prompt",
-    "url",
+from open_maestro.events.bus import EventBus
+from open_maestro.runtime.stream_parse import (
+    META,
+    RAW,
+    RESULT,
+    RUNTIME_TEXT,
+    SYSTEM_INIT,
+    TOOL_CALL,
+    TOOL_RESULT,
+    UNKNOWN,
+    ParsedEvent,
+    parse_claude_stream_line,
+    parse_kimi_stream_line,
 )
 
+logger = logging.getLogger(__name__)
 
-def _content_blocks(content: Any) -> list[dict[str, Any]]:
-    """Normalize a message content field to a list of content blocks."""
-    if isinstance(content, str):
-        return [{"type": "text", "text": content}] if content else []
-    if isinstance(content, list):
-        return [b for b in content if isinstance(b, dict)]
-    return []
-
-
-def _summarize_tool_input(tool_input: Any, limit: int = 100) -> str:
-    """One-line summary of a tool_use input (file path, command, ...)."""
-    if not isinstance(tool_input, dict):
-        return str(tool_input)[:limit]
-    for key in _TOOL_INPUT_KEYS:
-        value = tool_input.get(key)
-        if value:
-            return f"{key}={str(value).splitlines()[0][:limit]}"
-    return json.dumps(tool_input, ensure_ascii=False)[:limit]
+EventCallback = Callable[[ParsedEvent], Awaitable[None] | None]
 
 
 class StreamPrinter:
     """Print subprocess output lines in a presentable way."""
 
-    def __init__(self, label: str, color: str = "cyan", *, use_stderr: bool = False) -> None:
+    def __init__(
+        self,
+        label: str,
+        color: str = "cyan",
+        *,
+        use_stderr: bool = False,
+        quiet: bool = False,
+    ) -> None:
         self.label = label
         self.color = color
         self.use_stderr = use_stderr
+        self.quiet = quiet
         self._console = Console(
             stderr=use_stderr,
             soft_wrap=True,
             force_terminal=True,
         )
         self._buffer: list[str] = []
+        # tool_use_id -> tool name, so claude tool.result events name their tool.
+        self._tool_names: dict[str, str] = {}
 
     def _emit(self, line: str, *, style: str | None = None) -> None:
         """Print a single line with a colored label prefix."""
+        if self.quiet:
+            return
         prefix = Text(f"[{self.label}] ", style=f"bold {self.color}")
         if style:
             prefix.append(line.rstrip("\n"), style=style)
@@ -88,119 +82,46 @@ class StreamPrinter:
             prefix.append(line.rstrip("\n"))
         self._console.print(prefix)
 
-    def _try_kimi_stream_json(self, line: str) -> bool:
-        """Parse Kimi stream-json and print it nicely.
+    def _parse(self, line: str) -> list[ParsedEvent] | None:
+        """Parse *line* for stream-json labels; ``None`` for other labels."""
+        label = self.label.lower()
+        if label == "kimi":
+            return parse_kimi_stream_line(line)
+        if label == "claude":
+            return parse_claude_stream_line(line, self._tool_names)
+        return None
 
-        Returns True if the line was handled, False if it should be printed raw.
-        """
-        stripped = line.strip()
-        if not stripped:
-            return True  # consume empty lines silently
-        try:
-            msg: dict[str, Any] = json.loads(stripped)
-        except json.JSONDecodeError:
-            return False
-        if not isinstance(msg, dict):
-            # Valid JSON but not an object (bare number, array, string):
-            # kimi-cli occasionally emits these; fall through to raw
-            # printing instead of crashing on msg.get().
-            return False
-
-        role = msg.get("role")
-        if role == "assistant":
-            content = msg.get("content")
-            if content:
-                self._emit(str(content), style="default")
-            return True
-
-        if role == "tool":
-            name = msg.get("name") or msg.get("tool_name") or "tool"
-            input_data = msg.get("input") or msg.get("tool_input") or {}
-            self._emit(f"→ {name}: {input_data}", style="dim")
-            return True
-
-        if role == "meta":
-            msg_type = msg.get("type")
-            if msg_type == "session.resume_hint":
-                self._emit(f"session hint: {msg.get('command')}", style="dim")
-            else:
-                self._emit(f"meta: {msg_type}", style="dim")
-            return True
-
-        # Unknown JSON shape: print compactly rather than as a blob.
-        self._emit(json.dumps(msg, ensure_ascii=False), style="dim")
-        return True
-
-    def _try_claude_stream_json(self, line: str) -> bool:
-        """Parse Claude stream-json (NDJSON) events and print concise progress.
-
-        Claude's plain ``json`` output format stays silent until the run ends
-        and then dumps one blob; ``stream-json`` emits these events as they
-        happen, which is what makes file edits and tool calls visible live.
-
-        Returns True if the line was handled, False if it should be printed raw.
-        The raw line is still buffered by ``write`` regardless, so the final
-        ``{"type": "result"}`` event remains available for result parsing.
-        """
-        stripped = line.strip()
-        if not stripped:
-            return True  # consume empty lines silently
-        try:
-            event: dict[str, Any] = json.loads(stripped)
-        except json.JSONDecodeError:
-            return False
-        if not isinstance(event, dict):
-            return False
-
-        etype = event.get("type")
-        if etype == "assistant":
-            for block in _content_blocks((event.get("message") or {}).get("content")):
-                btype = block.get("type")
-                if btype == "text":
-                    if str(block.get("text", "")).strip():
-                        self._emit(str(block.get("text", "")), style="default")
-                elif btype == "tool_use":
-                    name = block.get("name") or "tool"
-                    self._emit(
-                        f"→ {name}: {_summarize_tool_input(block.get('input'))}",
-                        style="dim",
-                    )
-            return True
-
-        if etype == "user":
-            for block in _content_blocks((event.get("message") or {}).get("content")):
-                if block.get("type") != "tool_result" or not block.get("is_error"):
-                    continue
-                # Permission denials and failed tools surface here; they are
-                # the difference between "still working" and "blocked".
-                detail = block.get("content")
-                if isinstance(detail, list):
-                    detail = " ".join(str(b.get("text", "")) for b in detail if isinstance(b, dict))
-                self._emit(f"← tool_result ERROR: {str(detail)[:160]}", style="bold red")
-            return True
-
-        if etype == "system":
-            if event.get("subtype") == "init":
-                self._emit(
-                    f"session {event.get('session_id')} model {event.get('model')}",
-                    style="dim",
-                )
-            # Other system subtypes (thinking_tokens, hook responses, ...)
-            # are internal noise.
-            return True
-
-        if etype == "result":
-            cost = event.get("total_cost_usd")
+    def _render_event(self, event: ParsedEvent, line: str) -> None:
+        """Render one parsed stream-json event (claude and kimi shapes)."""
+        payload = event.payload
+        if event.type == RUNTIME_TEXT:
+            self._emit(event.display or payload["delta"], style="default")
+        elif event.type == TOOL_CALL:
+            detail = payload["input_summary"] if event.display is None else event.display
+            self._emit(f"→ {payload['tool_name']}: {detail}", style="dim")
+        elif event.type == TOOL_RESULT:
+            # Permission denials and failed tools surface here; they are
+            # the difference between "still working" and "blocked".
+            if payload["is_error"]:
+                self._emit(f"← tool_result ERROR: {payload['summary']}", style="bold red")
+        elif event.type == SYSTEM_INIT:
+            self._emit(f"session {payload['session_id']} model {payload['model']}", style="dim")
+        elif event.type == RESULT:
+            cost = payload["total_cost_usd"]
             cost_s = f"${cost:.2f}" if isinstance(cost, (int, float)) else "?"
-            self._emit(f"done: {event.get('num_turns')} turn(s), {cost_s}", style="dim")
-            return True
-
-        if etype in _CLAUDE_SILENT_EVENTS:
-            return True
-
-        # Unknown event type: print compactly rather than as a blob.
-        self._emit(json.dumps(event, ensure_ascii=False), style="dim")
-        return True
+            self._emit(f"done: {payload['num_turns']} turn(s), {cost_s}", style="dim")
+        elif event.type == META:
+            if payload["type"] == "session.resume_hint":
+                self._emit(f"session hint: {payload['command']}", style="dim")
+            else:
+                self._emit(f"meta: {payload['type']}", style="dim")
+        elif event.type == UNKNOWN:
+            # Unknown JSON shape: print compactly rather than as a blob.
+            self._emit(json.dumps(payload["event"], ensure_ascii=False), style="dim")
+        elif event.type == RAW:
+            self._render_plain(line)
+        # runtime.permission_denied is not rendered: the denied call was
+        # already shown as a "tool_result ERROR" line.
 
     def _try_render_markdown(self, line: str) -> bool:
         """If a line looks like Markdown, render it."""
@@ -208,6 +129,8 @@ class StreamPrinter:
         markdown_indicators = ("# ", "## ", "- ", "* ", "```", "| ", "**", "`")
         if not any(stripped.startswith(ind) for ind in markdown_indicators):
             return False
+        if self.quiet:
+            return True
         try:
             md = Markdown(stripped)
             prefix = Text(f"[{self.label}] ", style=f"bold {self.color}")
@@ -216,24 +139,31 @@ class StreamPrinter:
         except Exception:
             return False
 
-    def write(self, line: str) -> None:
-        """Process and print one line of subprocess output."""
+    def _render_plain(self, line: str) -> None:
+        """Render a non-stream-json line: Markdown if it looks like it, else plain."""
+        if self._try_render_markdown(line):
+            return
+        self._emit(line.rstrip("\n"), style="default")
+
+    def write(self, line: str) -> list[ParsedEvent]:
+        """Process and print one line of subprocess output.
+
+        Why: one call per line both renders the line and reports what it meant.
+        What: buffers the raw line, renders it, and returns the parsed events
+        (``[]`` for labels without a stream-json parser).
+        Test: ``create_printer("claude", quiet=True).write(tool_use_line)``
+        returns one ``tool.call`` event and prints nothing.
+        """
         self._buffer.append(line)
 
         # Kimi and Claude use stream-json; decode it for readability.
-        if self.label.lower() == "kimi":
-            if self._try_kimi_stream_json(line):
-                return
-        if self.label.lower() == "claude":
-            if self._try_claude_stream_json(line):
-                return
-
-        # Try to render obvious Markdown.
-        if self._try_render_markdown(line):
-            return
-
-        # Default: plain line with label prefix.
-        self._emit(line.rstrip("\n"), style="default")
+        events = self._parse(line)
+        if events is None:
+            self._render_plain(line)
+            return []
+        for event in events:
+            self._render_event(event, line)
+        return events
 
     def get_buffer(self) -> str:
         """Return everything that has been written."""
@@ -243,17 +173,44 @@ class StreamPrinter:
         """No-op for compatibility with file-like objects."""
 
 
-def create_printer(label: str, *, use_stderr: bool = False) -> StreamPrinter:
-    """Return a configured StreamPrinter for a runtime label."""
+def create_printer(label: str, *, use_stderr: bool = False, quiet: bool = False) -> StreamPrinter:
+    """Return a configured StreamPrinter for a runtime label.
+
+    ``quiet=True`` disables terminal rendering while still parsing, buffering
+    and returning events: the hook for a UI surface. Not wired to a CLI flag.
+    """
     color = "cyan"
     if label.lower() == "claude":
         color = "magenta"
     elif label.lower() == "kimi":
         color = "green"
-    return StreamPrinter(label=label, color=color, use_stderr=use_stderr)
+    return StreamPrinter(label=label, color=color, use_stderr=use_stderr, quiet=quiet)
 
 
-async def pump_stream(stream: asyncio.StreamReader | None, printer: Any) -> None:
+def bus_event_forwarder(bus: EventBus | None = None) -> EventCallback:
+    """Build an ``on_event`` callback that publishes stream events on the bus.
+
+    Why: claude-cli and kimi-cli tool activity must reach the EventBus the same
+    way the SDK runtimes publish theirs (``await bus.emit(name, payload)``).
+    What: returns an async callback emitting ``event.type``/``event.payload``
+    for ``ParsedEvent.is_bus_event`` events; printer-only events are dropped.
+    Test: subscribe ``bus.on("*", h)``, await the callback with a ``tool.call``
+    and a ``raw`` event, and assert ``h`` saw only ``tool.call``.
+    """
+    target = bus or EventBus()
+
+    async def forward(event: ParsedEvent) -> None:
+        if event.is_bus_event:
+            await target.emit(event.type, dict(event.payload))
+
+    return forward
+
+
+async def pump_stream(
+    stream: asyncio.StreamReader | None,
+    printer: Any,
+    on_event: EventCallback | None = None,
+) -> None:
     """Relay a subprocess stream to a printer, line by line.
 
     Reads fixed-size chunks and splits on newlines ourselves instead of using
@@ -262,17 +219,31 @@ async def pump_stream(stream: asyncio.StreamReader | None, printer: Any) -> None
     longer than limit") when the subprocess emits a longer single line. The
     CLI runtimes do exactly that: stream-json tool calls can carry a whole
     file's content as one line.
+
+    ``on_event`` (sync or async) receives each ``ParsedEvent`` returned by
+    ``printer.write``, in stream order; it is awaited before the next line is
+    processed, so bus subscribers observe events in order.
     """
     if stream is None:
         return
 
-    def _safe_write(text: str) -> None:
+    async def _safe_write(text: str) -> None:
         # Presentation must never kill a turn: a printer bug on one weird
         # line should be logged, not propagated into the turn's task tree.
         try:
-            printer.write(text)
+            events = printer.write(text)
         except Exception:
             logger.exception("stream printer failed on a line; continuing")
+            return
+        if on_event is None or not events:
+            return
+        for event in events:
+            try:
+                result = on_event(event)
+                if inspect.isawaitable(result):
+                    await result
+            except Exception:
+                logger.exception("stream on_event callback failed; continuing")
 
     pending = b""
     while True:
@@ -282,6 +253,6 @@ async def pump_stream(stream: asyncio.StreamReader | None, printer: Any) -> None
         pending += chunk
         *lines, pending = pending.split(b"\n")
         for line in lines:
-            _safe_write(line.decode(errors="replace") + "\n")
+            await _safe_write(line.decode(errors="replace") + "\n")
     if pending:
-        _safe_write(pending.decode(errors="replace"))
+        await _safe_write(pending.decode(errors="replace"))

@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - (MAE-139) `mutations.add_epic` and MCP `add_epic` tool create work epics with the 8 lifecycle milestones. Ids must match `^[a-z0-9_-]+$` and be unique, `order` defaults to max+1 and must not collide, `intake-discovery`/`execution-planning` start `skipped` unless `skip_intake=False`, and writes are drift-guarded. The epic is scaffolded by `auto_populate.build_work_epic`, now shared with intake auto-population. The REPL accepts `/add-epic <id> <name> [--order N]` (not yet listed in `/help`; that changes the golden transcript).
+- (MAE-112) claude-cli and kimi-cli stream-json tool activity is now published on the EventBus (`tool.call`, `tool.result`, new `runtime.text`, `runtime.permission_denied`); visible via `--stream --stream-format json`.
 - (MAE-145) `tests/test_interactive_golden.py` refuses `GOLDEN_UPDATE` when `CI` is set: the test fails with `GOLDEN_UPDATE is not allowed under CI` before anything is written. `GOLDEN_UPDATE=1` alone still regenerates.
 - `.github/workflows/ci.yml`: on push to `main` and on pull requests, Python 3.11 and 3.12 on ubuntu-latest run `uv sync --all-extras`, `ruff check .`, `ruff format --check .` and `pytest -q` with `CI=1`. No secrets, no model calls.
 

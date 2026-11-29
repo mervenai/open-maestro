@@ -1,0 +1,10 @@
+[1;32m[kimi] [0m[1;39mLet me look at the README.[0m
+[1;32m[kimi] [0m[1;2;32m→ ReadFile: {'path': 'README.md'}[0m
+[1;32m[kimi] [0m[1;2;32m→ Shell: {'command': 'ls -la'}[0m
+[1;32m[kimi] [0m[1;2;32m→ tool: {}[0m
+[1;32m[kimi] [0m[1;39m# Open Maestro[0m
+[1;32m[kimi] [0m[1;2;32msession hint: kimi --session kimi-sess-1[0m
+[1;32m[kimi] [0m[1;2;32mmeta: usage[0m
+[1;32m[kimi] [0m[1;2;32m{"role": "unknown", "foo": "bar"}[0m
+[1;32m[kimi] [0m[1;39m[1, 2, 3][0m
+[1;32m[kimi] [0m[1;39mnot json at all[0m
