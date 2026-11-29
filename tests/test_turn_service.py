@@ -1,7 +1,7 @@
 """Headless TurnService tests (MAE-110).
 
 Runs playbook and free-form turns through ``TurnService.run()`` with a fake
-runtime and a stub prompts object, with no terminal involved. Fixture layout
+runtime, a stub ``OperatorIO`` and a stub renderer, with no terminal involved. Fixture layout
 follows ``tests/test_interactive_golden.py`` (same playbook and agents).
 """
 
@@ -20,7 +20,7 @@ import yaml
 from test_interactive_golden import AGENTS, PLAYBOOK_YAML
 
 from open_maestro.agents.loader import AgentLoader
-from open_maestro.awaiting_input import marker_path
+from open_maestro.awaiting_input import AwaitingInputBatch, marker_path
 from open_maestro.cli import _build_parser
 from open_maestro.context.budget import ContextBudget
 from open_maestro.events.bus import EventBus
@@ -35,7 +35,15 @@ from open_maestro.turns import (
 )
 from open_maestro.turns import service as service_mod
 from open_maestro.turns.context import new_run_id
-from open_maestro.turns.service import HeadlessPrompts, TurnService, _normalize_session_id
+from open_maestro.turns.io import (
+    AWAITING_RULINGS,
+    ESCALATION_CONFIRM,
+    Choice,
+    NotifyLevel,
+    OperatorIO,
+    playbook_input_key,
+)
+from open_maestro.turns.service import HeadlessRenderer, TurnService, _normalize_session_id
 
 MARKER_YAML = """\
 source: analyst
@@ -97,40 +105,76 @@ class RecordingRuntime(AgentRuntime):
         return await self._result("fork", prompt, session_id, config)
 
 
-class StubPrompts(HeadlessPrompts):
-    """Why: prove every operator touch-point goes through ``io``.
-    What: records each call; escalation answers ``approve``.
-    Test: an escalation turn appends ("confirm_escalation", runtime, model).
+CLIENT_KEY = playbook_input_key("golden-001", "client")
+
+
+class StubIO:
+    """Why: prove every operator interaction goes through the OperatorIO primitives.
+    What: records (method, key, message) per call and each notice; answers from
+    ``answers`` by key (an exception class there is raised). Defaults: the
+    golden client input -> "Stub Co", escalation -> ``approve``, rest -> None.
+    Test: an escalation turn records ("confirm", "escalation.confirm", ...).
     """
 
-    def __init__(self, approve: bool = True) -> None:
-        self.approve = approve
-        self.calls: list[tuple[Any, ...]] = []
-        self.notices: list[tuple[str, bool]] = []
+    def __init__(self, answers: dict[str, Any] | None = None, approve: bool = True) -> None:
+        self.answers: dict[str, Any] = {CLIENT_KEY: "Stub Co", ESCALATION_CONFIRM: approve}
+        self.answers.update(answers or {})
+        self.calls: list[tuple[str, str, str]] = []
+        self.details: list[dict[str, Any]] = []  # default/choices per call, same order
+        self.notices: list[tuple[NotifyLevel, str]] = []
+
+    def _ask(self, method: str, key: str, message: str, **detail: Any) -> Any:
+        self.calls.append((method, key, message))
+        self.details.append(detail)
+        value = self.answers.get(key)
+        if isinstance(value, type) and issubclass(value, BaseException):
+            raise value
+        return value
+
+    @property
+    def keys(self) -> list[str]:
+        return [key for _method, key, _message in self.calls]
+
+    async def confirm(self, key: str, message: str, default: bool = False) -> bool | None:
+        return self._ask("confirm", key, message, default=default)
+
+    async def select(self, key: str, message: str, choices: list[Choice]) -> str | None:
+        return self._ask("select", key, message, choices=choices)
+
+    async def checkbox(self, key: str, message: str, choices: list[Choice]) -> list[str] | None:
+        return self._ask("checkbox", key, message, choices=choices)
+
+    async def text(
+        self, key: str, message: str, default: str = "", multiline: bool = False
+    ) -> str | None:
+        return self._ask("text", key, message, default=default)
+
+    async def rulings(self, batch: AwaitingInputBatch) -> dict[str, str] | None:
+        return self._ask("rulings", AWAITING_RULINGS, f"{len(batch.questions)} question(s)")
+
+    async def notify(self, level: NotifyLevel, message: str) -> None:
+        self.notices.append((level, message))
+
+
+class StubRenderer(HeadlessRenderer):
+    """Why/What: records (result text, history length) at ``present`` time, to
+    prove the result is shown before the history append and memory write.
+    Test: a completed turn records one entry with history length 0."""
+
+    def __init__(self) -> None:
         self.presented: list[tuple[str, int]] = []
 
-    async def ask_playbook_inputs(self, prompt_id: str, prompt_text: str) -> str:
-        self.calls.append(("ask_playbook_inputs", prompt_id))
-        return prompt_text.replace("{client}", "Stub Co")
-
-    async def maybe_clarify_repo_path(self, prompt, history, memory, from_playbook=False):
-        self.calls.append(("maybe_clarify_repo_path", from_playbook))
-        return prompt, None
-
-    async def confirm_escalation(self, runtime: str, model: str) -> bool:
-        self.calls.append(("confirm_escalation", runtime, model))
-        return self.approve
-
-    def notify(self, message: str, *, error: bool = False) -> None:
-        self.notices.append((message, error))
-
     async def present(self, outcome, state) -> None:
-        # Records the result text and how much history existed at that point.
         self.presented.append((outcome.result.text, len(state.history)))
 
 
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Why/What: the isolated golden-style project (see ``make_project``)."""
+    return make_project(tmp_path, monkeypatch)
+
+
+def make_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Why: same isolated project as the golden test (playbook, agents, plan).
     What: tmp project with the fixture playbook and default milestones; cwd set.
     Test: MilestoneStore(project).load() has default/intake-discovery not_started.
@@ -153,8 +197,9 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def _service(
     root: Path,
     calls: list[dict[str, Any]],
-    io: HeadlessPrompts | None = None,
+    io: OperatorIO | None = None,
     on_call: OnCall | None = None,
+    renderer: HeadlessRenderer | None = None,
     available: bool = True,
     **settings: Any,
 ) -> TurnService:
@@ -178,6 +223,7 @@ def _service(
         ContextBudget(),
         EventBus(),
         io=io,
+        renderer=renderer,
         runtime_factory=factory,
     )
 
@@ -212,26 +258,25 @@ async def test_playbook_turn_routes_hint_records_history_and_advances(project: P
     Test: this test.
     """
     calls: list[dict[str, Any]] = []
-    io = StubPrompts()
+    io, renderer = StubIO(), StubRenderer()
     state = _playbook_state()
     req = _playbook_request(input_answers={"client": "Acme Corp"})
 
-    outcome = await _service(project, calls, io=io).run(req, state)
+    outcome = await _service(project, calls, io=io, renderer=renderer).run(req, state)
 
     assert outcome.error is None and not outcome.cancelled and outcome.executed
     assert outcome.result is not None
     # agent_hint routing: the first (read-only handoff) call runs the analyst.
     assert "You analyze project briefs." in (calls[0]["config"].system_prompt or "")
     assert "Acme Corp" in calls[0]["prompt"]
-    assert ("ask_playbook_inputs", "golden-001") not in io.calls  # pre-supplied
-    assert ("maybe_clarify_repo_path", True) in io.calls
+    assert io.calls == []  # inputs pre-supplied; a non-code playbook prompt needs no repo
     # Session id normalisation (session_<uuid> -> <uuid>) and state updates.
     assert outcome.session_id == "123e4567-e89b-12d3-a456-426614174000"
     assert state.session_id == outcome.session_id and state.session_runtime == "fake"
     assert state.turn == 1 and [h["role"] for h in state.history] == ["user", "assistant"]
     assert state.prior_turn_output == outcome.result.text
-    # io.present ran once, before the history append (and the memory write).
-    assert io.presented == [(outcome.result.text, 0)]
+    # renderer.present ran once, before the history append (and the memory write).
+    assert renderer.presented == [(outcome.result.text, 0)]
     # Prompt history recorded with the request's title.
     history = yaml.safe_load(
         (project / ".open-maestro" / "prompt_history.yaml").read_text(encoding="utf-8")
@@ -254,9 +299,9 @@ async def test_playbook_inputs_asked_through_io_when_not_supplied(project: Path)
     Test: this test.
     """
     calls: list[dict[str, Any]] = []
-    io = StubPrompts()
+    io = StubIO()
     await _service(project, calls, io=io).run(_playbook_request(), _playbook_state())
-    assert io.calls[0] == ("ask_playbook_inputs", "golden-001")
+    assert io.calls == [("text", CLIENT_KEY, "Which client is this for?")]
     assert "Stub Co" in calls[0]["prompt"]
 
 
@@ -265,13 +310,13 @@ async def test_unknown_agent_hint_notifies_and_routes_normally(
 ) -> None:
     """Why/What: a hint naming a missing agent is announced, not fatal.
     Test: the stub receives the "not in registry" notice and the turn completes."""
-    monkeypatch.setattr(service_mod, "_playbook_agent_hint", lambda _pid: "ghost")
-    io = StubPrompts()
+    monkeypatch.setattr(service_mod, "_playbook_agent_hint", lambda _pid, _root: "ghost")
+    io = StubIO()
     outcome = await _service(project, [], io=io).run(
         _playbook_request(input_answers={"client": "x"}), _playbook_state()
     )
     assert outcome.result is not None
-    assert ("→ Playbook agent hint 'ghost' not in registry; routing normally", False) in io.notices
+    assert ("info", "→ Playbook agent hint 'ghost' not in registry; routing normally") in io.notices
 
 
 def _no_local_selector(seen: list[bool]) -> Callable[..., tuple[str, str]]:
@@ -292,14 +337,14 @@ async def test_free_form_turn_escalates_through_io_and_applies_permission_mode(
 ) -> None:
     """Why: the escalation confirm is an operator interaction inside the turn,
     and TurnRequest.permission_mode is the per-turn override (design §4).
-    What: prefer-local miss -> io.confirm_escalation -> frontier runtime/model;
+    What: prefer-local miss -> io.confirm("escalation.confirm") -> frontier runtime/model;
     the request's permission mode reaches AgentConfig.permission_mode.
     Test: this test.
     """
     seen: list[bool] = []
     monkeypatch.setattr(service_mod, "select_runtime_for_task", _no_local_selector(seen))
     calls: list[dict[str, Any]] = []
-    io = StubPrompts(approve=True)
+    io = StubIO(approve=True)
     state = ConversationState()
     req = TurnRequest(
         text="List three next steps.", prefer_local=True, chain=False, permission_mode="auto"
@@ -308,8 +353,15 @@ async def test_free_form_turn_escalates_through_io_and_applies_permission_mode(
     outcome = await _service(project, calls, io=io, permission_mode="allow").run(req, state)
 
     assert seen == [True, False]
-    assert ("confirm_escalation", "fake", "frontier-model") in io.calls
-    assert ("Escalating to fake/frontier-model.", False) in io.notices
+    assert io.calls == [
+        (
+            "confirm",
+            ESCALATION_CONFIRM,
+            "No capable local model found. Escalate to fake/frontier-model?",
+        )
+    ]
+    assert io.details == [{"default": True}]  # Enter escalates, as in the REPL
+    assert ("info", "Escalating to fake/frontier-model.") in io.notices
     assert (outcome.runtime, outcome.model) == ("fake", "frontier-model")
     assert outcome.result is not None
     assert calls[0]["config"].permission_mode == "auto"
@@ -326,13 +378,13 @@ async def test_settings_permission_mode_applies_without_request_override(project
     assert calls[0]["config"].permission_mode == "read-only"
 
 
-@pytest.mark.parametrize("io", [StubPrompts(approve=False), None])
+@pytest.mark.parametrize("io", [StubIO(approve=False), None])
 async def test_declined_escalation_aborts_before_runtime(
-    project: Path, monkeypatch: pytest.MonkeyPatch, io: HeadlessPrompts | None
+    project: Path, monkeypatch: pytest.MonkeyPatch, io: OperatorIO | None
 ) -> None:
     """Why: declining (or headless, which never escalates) must not run anything.
     What: error outcome, executed False, no runtime call, turn counter bumped.
-    Test: this test, with the stub and with the default HeadlessPrompts.
+    Test: this test, with the stub and with the default HeadlessIO.
     """
     monkeypatch.setattr(service_mod, "select_runtime_for_task", _no_local_selector([]))
     calls: list[dict[str, Any]] = []
@@ -345,21 +397,22 @@ async def test_declined_escalation_aborts_before_runtime(
     assert state.turn == 1 and state.history == []
 
 
-async def test_awaiting_batch_returned_not_asked(project: Path) -> None:
-    """Why: the service must return the awaiting-input batch, never ask it.
-    What: a marker written during the turn -> outcome.awaiting; marker kept.
-    Test: this test (StubPrompts has no awaiting hook; nothing is cleared).
+async def test_awaiting_batch_returned_and_postponed_keeps_marker(project: Path) -> None:
+    """Why: the batch is always returned; an operator who postpones (Esc)
+    must find the marker still there.
+    What: a marker written during the turn -> outcome.awaiting; rulings asked
+    once, answered None; marker kept, nothing queued.
+    Test: this test.
     """
     marker = marker_path(project)
+    io, state = StubIO(), ConversationState()
     outcome = await _service(
-        project,
-        [],
-        io=StubPrompts(),
-        on_call=lambda: marker.write_text(MARKER_YAML, encoding="utf-8"),
-    ).run(TurnRequest(text="hello", runtime="fake", chain=False), ConversationState())
+        project, [], io=io, on_call=lambda: marker.write_text(MARKER_YAML, encoding="utf-8")
+    ).run(TurnRequest(text="hello", runtime="fake", chain=False), state)
     assert outcome.awaiting is not None
     assert [q.id for q in outcome.awaiting.questions] == ["Q1"]
-    assert marker.exists()
+    assert io.keys == [AWAITING_RULINGS]
+    assert marker.exists() and state.pending_user_message is None
 
 
 async def test_stale_awaiting_marker_ignored(project: Path) -> None:
@@ -439,12 +492,12 @@ async def test_runtime_error_yields_error_outcome(project: Path) -> None:
 async def test_unavailable_runtime_aborts_unless_dry_run(project: Path) -> None:
     """Why/What: an unavailable backend stops the turn before pm.handle, except
     for a dry run, which only plans. Test: this test."""
-    io = StubPrompts()
+    io = StubIO()
     outcome = await _service(project, [], io=io, available=False).run(
         TurnRequest(text="hello", runtime="fake", chain=False), ConversationState()
     )
     assert outcome.error == "Runtime 'fake' is not available" and not outcome.executed
-    assert io.notices == [("Runtime 'fake' is not available", True)]
+    assert io.notices == [("error", "Runtime 'fake' is not available")]
 
     dry = await _service(project, [], available=False).run(
         TurnRequest(text="hello", runtime="fake", chain=False, dry_run=True),

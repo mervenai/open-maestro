@@ -6,14 +6,33 @@ import sys
 import types
 from unittest.mock import AsyncMock
 
-from open_maestro.interactive import (
+from open_maestro.turns.repo_clarify import (
     _cwd_has_source_files,
     _is_org_level_url,
     _list_org_repos,
-    _maybe_clarify_repo_path,
     _normalize_org,
     _prompt_needs_code,
+    clarify_repo_path,
 )
+from open_maestro.turns.terminal_io import TerminalIO
+
+
+def _terminal_io(read_line=None, read_simple=None) -> TerminalIO:
+    """Why/What: the REPL's TerminalIO with injectable line readers (tests patch
+    questionary via sys.modules). Test: used by the clarification tests below."""
+
+    async def _no_line(prompt: str = "> ") -> str:
+        raise AssertionError("unexpected line read")
+
+    async def _no_rulings(batch):
+        raise AssertionError("unexpected rulings")
+
+    return TerminalIO(
+        read_line=read_line or _no_line,
+        read_simple=read_simple or (lambda prompt: ""),
+        ask_rulings=_no_rulings,
+    )
+
 
 CODE_NEEDING_PROMPT = (
     "Read the PRD/RFP in the requirements/ folder and any linked documents. "
@@ -111,8 +130,8 @@ class TestPlaybookGate:
         other.mkdir()
         monkeypatch.chdir(tmp_path)
         monkeypatch.setitem(sys.modules, "questionary", _fake_questionary(str(other)))
-        updated, path = await _maybe_clarify_repo_path(
-            CODE_NEEDING_PROMPT, history=[], memory=None, from_playbook=True
+        updated, path = await clarify_repo_path(
+            _terminal_io(), CODE_NEEDING_PROMPT, [], None, tmp_path, from_playbook=True
         )
         assert path == other
         assert "[Clarified repo location:" in updated
@@ -121,8 +140,8 @@ class TestPlaybookGate:
         (tmp_path / "app.py").write_text("print('hi')")
         monkeypatch.chdir(tmp_path)
         monkeypatch.setitem(sys.modules, "questionary", _fake_questionary("/tmp/x"))
-        updated, path = await _maybe_clarify_repo_path(
-            CODE_NEEDING_PROMPT, history=[], memory=None, from_playbook=True
+        updated, path = await clarify_repo_path(
+            _terminal_io(), CODE_NEEDING_PROMPT, [], None, tmp_path, from_playbook=True
         )
         assert path is None
         assert updated == CODE_NEEDING_PROMPT
@@ -130,8 +149,8 @@ class TestPlaybookGate:
     async def test_playbook_plain_prompt_in_docs_only_dir_does_not_ask(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         monkeypatch.setitem(sys.modules, "questionary", _fake_questionary("/tmp/x"))
-        updated, path = await _maybe_clarify_repo_path(
-            PLAIN_PROMPT, history=[], memory=None, from_playbook=True
+        updated, path = await clarify_repo_path(
+            _terminal_io(), PLAIN_PROMPT, [], None, tmp_path, from_playbook=True
         )
         assert path is None
         assert updated == PLAIN_PROMPT
@@ -141,18 +160,20 @@ class TestPlaybookGate:
         other.mkdir()
         monkeypatch.chdir(tmp_path)
         monkeypatch.setitem(sys.modules, "questionary", _fake_questionary(str(other)))
-        updated, path = await _maybe_clarify_repo_path(
-            "analyze the codebase", history=[], memory=None, from_playbook=False
+        updated, path = await clarify_repo_path(
+            _terminal_io(), "analyze the codebase", [], None, tmp_path, from_playbook=False
         )
         assert path == other
 
     async def test_follow_up_still_skips_even_in_docs_only_dir(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         monkeypatch.setitem(sys.modules, "questionary", _fake_questionary("/tmp/x"))
-        updated, path = await _maybe_clarify_repo_path(
+        updated, path = await clarify_repo_path(
+            _terminal_io(),
             "why did you only clone the Core repo?",
-            history=[{"role": "user", "content": "analyze the codebase"}],
-            memory=None,
+            [{"role": "user", "content": "analyze the codebase"}],
+            None,
+            tmp_path,
             from_playbook=False,
         )
         assert path is None
