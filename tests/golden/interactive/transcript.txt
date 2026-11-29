@@ -1,0 +1,94 @@
+=== stdout ===
+Open Maestro interactive mode
+Type a task and press Enter (Ctrl+J or Option+Enter for a new line, Ctrl+C to cancel).
+Arrows move within a multi-line draft and recall history at its edges. Commands:
+  /agent <id>       pin an agent for the next turn(s)
+  /model <model>    override the model for the next turn(s)
+  /plan             show the execution plan for the next prompt only
+  /dry              dry-run the next prompt only
+  /milestones       show project milestone progress
+  /status, /where   where you left off: milestones, recent activity, handoff
+  /next             suggest the next milestone action
+  /previous         revisit a completed or in-progress milestone
+  /select           open a TUI to select and edit suggested prompts
+  /prompts <milestone> [epic]  list playbook prompts for a milestone
+  /complete <id>    mark a milestone complete (add --force to override)
+  /blocker <id> <reason>  record a milestone blocker
+  /track <id> <status>    update a milestone status inside an epic
+  /remember <text>  store a key decision or finding to project memory
+  /memory <query>   recall relevant memories from project memory
+  /todo ...         manage project todos (add/list/done/block/delete/clear)
+  /reasoning        toggle reasoning preference
+  /fast             toggle fast/cheap preference
+  /local            prefer local models; ask before escalating to frontier
+  /chain            toggle multi-agent chain mode (default: on)
+  /swarm            toggle parallel swarm mode inside chain mode (default: on)
+  /reset            clear conversation history
+  /help             show this message
+  /exit, /quit      leave interactive mode
+
+Project memory is enabled by default in interactive mode.
+
+Project: project
+Overall: 0% complete
+Next: default/intake-discovery
+
+Epic: Default Track (0%)
+  ○ Intake & Discovery: not_started (0%)
+  ○ Execution Planning: not_started (0%)
+  ○ Design Blueprint: not_started (0%)
+  ○ Build Planning: not_started (0%)
+  ○ Implementation: not_started (0%)
+  ○ QA & Integration: not_started (0%)
+  ○ Demo & Delivery: not_started (0%)
+  ○ Retrospective & Findings: not_started (0%)
+
+> /next
+Next milestone: Intake & Discovery (default)
+
+Exit criteria:
+  - PRD/RFP read and summarized
+  - Scope IN/OUT documented
+  - Risk register created
+  - Sprint-blocking open questions identified
+Selected prompt: Summarize the brief
+> Summarize the client brief for {client} in five bullet points.
+Write the output to docs/intake/golden-summary.md.
+
+[maestro] INPUT NEEDED: 1 question(s) for 'golden-001'. This session is waiting for your answer.
+? Which client is this for?: Acme Corp
+[Inputs captured] client=Acme Corp
+
+─── Turn 1 ───
+
+Fake response #2: done.
+
+---
+Vendor: fake
+Model: fake-model
+Runtime: fake
+
+[session: golden-session-1]
+Updated milestone 'Intake & Discovery' in default to in_progress.
+> List three next steps for the status update.
+
+─── Turn 2 ───
+
+Fake response #3: done.
+
+---
+Vendor: fake
+Model: fake-model
+Runtime: fake
+
+[session: golden-session-1]
+> 
+Exiting.
+
+=== stderr ===
+→ Source load: high (28 artifacts, 0 repos, 0 memories)
+→ Selected 'analyst' agent
+→ Delegating to 'analyst' via fake
+→ Delegating to 'engineer' via fake
+→ Source load: medium (3 artifacts, 0 repos, 0 memories)
+→ Selected 'engineer' agent
