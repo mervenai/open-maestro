@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -38,15 +38,18 @@ class TestSessionStore:
         assert tmp_store.get("does-not-exist") is None
 
     def test_list_recent_orders_by_updated_at(self, tmp_store: SessionStore):
-        now = datetime.now(UTC)
+        # Distinct, fixed timestamps: with equal updated_at the order of ties
+        # falls back to directory-listing order, which differs by filesystem.
+        t_old = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+        t_new = t_old + timedelta(minutes=5)
         older = SessionRecord(
             session_id="old",
             runtime_name="fake",
             agent_id="engineer",
             model="fast",
             prompt_summary="older",
-            created_at=now,
-            updated_at=now,
+            created_at=t_old,
+            updated_at=t_old,
         )
         newer = SessionRecord(
             session_id="new",
@@ -54,11 +57,12 @@ class TestSessionStore:
             agent_id="engineer",
             model="fast",
             prompt_summary="newer",
-            created_at=now,
-            updated_at=now,
+            created_at=t_new,
+            updated_at=t_new,
         )
-        tmp_store.save(older)
+        # Save the newer one first so insertion/mtime order cannot pass by accident.
         tmp_store.save(newer)
+        tmp_store.save(older)
 
         recent = tmp_store.list_recent(limit=10)
         assert [r.session_id for r in recent] == ["new", "old"]
