@@ -79,20 +79,33 @@ def test_apply_input_answers_blank_answer_falls_back(tmp_project: Path) -> None:
     assert "discover it from the repo" in out
 
 
+async def _ask_inputs(root: Path, read_line, prompt_id: str, text: str) -> str:
+    """Why/What: the REPL's playbook-input flow for *prompt_id* under *root*,
+    reading answers from *read_line* (non-TTY path). Test: the two tests below."""
+    from open_maestro.turns.flows import ask_playbook_inputs
+    from open_maestro.turns.prompting import _playbook_template
+    from open_maestro.turns.terminal_io import TerminalIO
+
+    async def no_rulings(batch):
+        raise AssertionError("unexpected rulings")
+
+    io = TerminalIO(read_line=read_line, read_simple=input, ask_rulings=no_rulings)
+    template = _playbook_template(prompt_id, root)
+    return await ask_playbook_inputs(io, root, prompt_id, template, text)
+
+
 async def test_ask_playbook_inputs_prompts_and_substitutes(
     tmp_project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """_ask_playbook_inputs asks declared questions and substitutes answers."""
-    from open_maestro.interactive import _ask_playbook_inputs
-
-    monkeypatch.chdir(tmp_project)
+    """ask_playbook_inputs asks declared questions and substitutes answers."""
     answers = iter(["https://preview.example.com"])
 
     async def fake_read_line(prompt: str = "> ") -> str:
         return next(answers)
 
-    monkeypatch.setattr("open_maestro.interactive._read_line", fake_read_line)
-    out = await _ask_playbook_inputs("build-004", "Smoke-test the environment at {dev_env}.")
+    out = await _ask_inputs(
+        tmp_project, fake_read_line, "build-004", "Smoke-test the environment at {dev_env}."
+    )
     assert "https://preview.example.com" in out
     assert "{dev_env}" not in out
 
@@ -101,9 +114,6 @@ async def test_ask_playbook_inputs_no_inputs_passthrough(
     tmp_project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Prompts without declared inputs pass through unchanged."""
-    from open_maestro.interactive import _ask_playbook_inputs
-
-    monkeypatch.chdir(tmp_project)
     called = False
 
     async def fake_read_line(prompt: str = "> ") -> str:
@@ -111,8 +121,7 @@ async def test_ask_playbook_inputs_no_inputs_passthrough(
         called = True
         return "oops"
 
-    monkeypatch.setattr("open_maestro.interactive._read_line", fake_read_line)
-    out = await _ask_playbook_inputs("intake-001", "Read the PRD.")
+    out = await _ask_inputs(tmp_project, fake_read_line, "intake-001", "Read the PRD.")
     assert out == "Read the PRD."
     assert not called
 

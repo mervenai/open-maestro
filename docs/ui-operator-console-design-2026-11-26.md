@@ -158,9 +158,25 @@ The 80 `Path.cwd()` call sites and the singleton bus mean each process serves on
 
 ### 7.5 OperatorIO
 
-The `OperatorIO` protocol (`turns/io.py`) has `confirm`, `select`, `checkbox`, `text`, `rulings` and `notify`. Each interaction has a stable `key` (`escalation.confirm`, `repo.clarify`, `playbook.input:<prompt>:<qid>`). Returning `None` or raising `OperatorCancelled` means Esc.
+**Implemented (MAE-111).** The `OperatorIO` protocol (`turns/io.py`) has `confirm`, `select`, `checkbox`, `text`, `rulings` and `notify`. Each interaction has a stable `key`. Returning `None` or raising `OperatorCancelled` means Esc. Esc cancels the turn (`TurnOutcome.cancelled`, nothing saved), except at `repo.clarify*`, where it skips the clarification as the REPL always did, and at `awaiting.rulings`, where it postpones (the marker stays). The playbook-input loop (`turns/flows.py`), the repo-clarification dialogue (`turns/repo_clarify.py`) and the rulings handshake are written against the primitives, so `WebIO` implements only the six methods. `pm.handle` under a progress UI and result display are not interactions: they go through a separate `TurnRenderer` (`interactive.TerminalRenderer` in the REPL, `HeadlessRenderer` by default). `TurnService` offers the awaiting-input batch once through `io.rulings` after the result is shown (§7.4's "does not ask" holds for headless callers: `HeadlessIO` returns `None` and the batch comes back on `TurnOutcome.awaiting`).
 
-- **`TerminalIO`** wraps the existing questionary functions unchanged.
+| Key | Primitive | Asked when |
+|---|---|---|
+| `playbook.input:<prompt_id>:<name>` | `text` | a playbook prompt declares `inputs` and the request has no `input_answers` |
+| `repo.clarify` | `select` | an analysis task's target repo is ambiguous |
+| `repo.clarify.path` | `text` | "Other local path..." |
+| `repo.clarify.url` | `text` | "Clone remote repo..." |
+| `repo.clarify.clone_path` | `text` | clone destination |
+| `repo.clarify.org` | `text` | "Select repos from a GitHub org..." without an org in the URL |
+| `repo.clarify.org_repos` | `checkbox` | which org repos to clone |
+| `repo.clarify.org_dir` | `text` | folder for the org clones |
+| `escalation.confirm` | `confirm` | prefer-local found no local model (Enter = escalate) |
+| `awaiting.rulings` | `rulings` | the agent ended the turn with an awaiting-input marker |
+| `prompts.select`, `prompt.action`, `prompt.edit`, `milestone.revisit` | reserved | REPL pre-turn pickers; the web Launch screen collects these itself |
+
+- **`HeadlessIO(answers={key: value})`** answers seeded keys; unseeded, `confirm` is `False` (never escalate unattended) and the rest are `None`.
+
+- **`TerminalIO`** (`turns/terminal_io.py`) wraps the existing questionary prompts unchanged; playbook answers stay cooked-mode line reads.
 - **`WebIO`** creates a `PendingInteraction`, emits `interaction.requested` and awaits a Future, which `POST /api/interactions/{id}` resolves. After 30 minutes it times out and cancels.
 
 The web Launch screen collects playbook inputs before the run starts, so `WebIO` only handles mid-turn surprises. `gh` repo cloning is disabled in the web flow for v1.

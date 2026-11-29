@@ -6,6 +6,7 @@ import asyncio
 import sys
 import types
 from datetime import UTC
+from pathlib import Path
 
 import pytest
 from prompt_toolkit import HTML
@@ -17,12 +18,10 @@ from open_maestro.interactive import (
     InteractiveState,
     _assemble_prompt,
     _echo_user_prompt,
-    _extract_remote_urls,
     _handle_command,
     _handoff_excerpt,
     _is_execution_follow_up,
     _looks_like_decision,
-    _maybe_clarify_repo_path,
     _resolve_suggested_prompt,
     _restore_latest_session,
     _strip_plan_prefix,
@@ -30,6 +29,32 @@ from open_maestro.interactive import (
     _warn_if_artifact_missing,
 )
 from open_maestro.session.store import SessionRecord, SessionStore
+from open_maestro.turns.flows import ask_playbook_inputs
+from open_maestro.turns.repo_clarify import _extract_remote_urls, clarify_repo_path
+from open_maestro.turns.terminal_io import TerminalIO
+
+
+def _terminal_io(read_line=None, read_simple=None) -> TerminalIO:
+    """Why/What: the REPL's TerminalIO with injectable line readers.
+    Test: used by the clarification and playbook-input tests below."""
+
+    async def _no_line(prompt: str = "> ") -> str:
+        raise AssertionError("unexpected line read")
+
+    async def _no_rulings(batch):
+        raise AssertionError("unexpected rulings")
+
+    return TerminalIO(
+        read_line=read_line or _no_line,
+        read_simple=read_simple or (lambda prompt: ""),
+        ask_rulings=_no_rulings,
+    )
+
+
+def _clarify(prompt: str):
+    """Why/What: clarification of *prompt* against the process cwd, as the REPL runs it.
+    Test: a non-repo prompt returns (prompt, None)."""
+    return asyncio.run(clarify_repo_path(_terminal_io(), prompt, [], None, Path.cwd()))
 
 
 def _make_registry() -> AgentRegistry:
@@ -472,8 +497,7 @@ def test_clarify_repo_path_ignores_document_url():
         "the summary as a comment on "
         "https://linear.app/merven-ai/document/AM-123-blueprint-notes"
     )
-    result = asyncio.run(_maybe_clarify_repo_path(prompt, [], None))
-    assert result == (prompt, None)
+    assert _clarify(prompt) == (prompt, None)
 
 
 def test_clarify_repo_path_ignores_adversarial_review_noun():
@@ -488,8 +512,7 @@ def test_clarify_repo_path_ignores_adversarial_review_noun():
         "provide in-line comments on the file: "
         "https://linear.app/merven-ai/document/am-resolution-pack-for-blueprint-v3-mer-11-63b550481705"
     )
-    result = asyncio.run(_maybe_clarify_repo_path(prompt, [], None))
-    assert result == (prompt, None)
+    assert _clarify(prompt) == (prompt, None)
 
 
 def test_clarify_repo_path_proceeds_for_git_remote(monkeypatch):
@@ -505,7 +528,7 @@ def test_clarify_repo_path_proceeds_for_git_remote(monkeypatch):
 
     prompt = "Please analyze https://github.com/org/repo and summarize it"
     with pytest.raises(_ClarificationReached):
-        asyncio.run(_maybe_clarify_repo_path(prompt, [], None))
+        _clarify(prompt)
 
 
 def _make_record(session_id: str, runtime: str, **kwargs) -> SessionRecord:
@@ -616,16 +639,11 @@ class TestAskPlaybookInputs:
     """
 
     def _patch(self, tmp_path, monkeypatch, answers: list[str], inputs=None) -> list[str]:
-        import asyncio
         from types import SimpleNamespace
 
-        from open_maestro import interactive
-
-        monkeypatch.chdir(tmp_path)
         template = SimpleNamespace(
             inputs=inputs if inputs is not None else [{"name": "dev_env", "question": "Which env?"}]
         )
-        monkeypatch.setattr(interactive, "_playbook_template", lambda pid: template)
         shown: list[str] = []
         iterator = iter(answers)
 
@@ -633,8 +651,11 @@ class TestAskPlaybookInputs:
             shown.append(prompt)
             return next(iterator, "")
 
-        monkeypatch.setattr(interactive, "_read_line", fake_read_line)
-        return asyncio.run(interactive._ask_playbook_inputs("build-004", "Env: {dev_env}")), shown
+        io = _terminal_io(read_line=fake_read_line)
+        out = asyncio.run(
+            ask_playbook_inputs(io, tmp_path, "build-004", template, "Env: {dev_env}")
+        )
+        return out, shown
 
     def test_first_run_asks_and_persists(self, tmp_path, monkeypatch):
         out, shown = self._patch(tmp_path, monkeypatch, ["https://env.example"])
@@ -673,14 +694,9 @@ class TestAskPlaybookInputs:
         assert not (tmp_path / ".open-maestro" / "prompt_inputs.yaml").exists()
 
     def test_tty_path_uses_simple_input(self, tmp_path, monkeypatch):
-        import asyncio
         import sys
 
-        from open_maestro import interactive
-
-        monkeypatch.chdir(tmp_path)
         template = type("T", (), {"inputs": [{"name": "dev_env", "question": "Which env?"}]})()
-        monkeypatch.setattr(interactive, "_playbook_template", lambda pid: template)
         monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
         shown: list[str] = []
 
@@ -688,8 +704,10 @@ class TestAskPlaybookInputs:
             shown.append(prompt)
             return "https://tty.example"
 
-        monkeypatch.setattr(interactive, "_read_input_simple", fake_simple)
-        out = asyncio.run(interactive._ask_playbook_inputs("build-004", "Env: {dev_env}"))
+        io = _terminal_io(read_simple=fake_simple)
+        out = asyncio.run(
+            ask_playbook_inputs(io, tmp_path, "build-004", template, "Env: {dev_env}")
+        )
         assert out == "Env: https://tty.example"
         assert shown == ["? Which env?: "]
         assert (

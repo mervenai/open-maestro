@@ -7,13 +7,9 @@ conversation history and a single session across turns.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
-import re
 import shlex
-import shutil
-import subprocess
 import sys
 import threading
 import time
@@ -22,19 +18,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from open_maestro.agents.loader import AgentLoader
 from open_maestro.agents.registry import AgentRegistry
 from open_maestro.awaiting_input import (
     DEFER,
     AwaitingInputBatch,
-    format_answers_message,
     normalize_answer,
     parse_bulk_answers,
-)
-from open_maestro.awaiting_input import (
-    clear as clear_awaiting_input,
 )
 from open_maestro.context.budget import ContextBudget
 from open_maestro.events.bus import EventBus
@@ -48,7 +38,6 @@ from open_maestro.milestones import (
     MilestoneStatus,
     MilestoneStore,
     PromptHistoryStore,
-    apply_input_answers,
     format_run_indicator,
     get_current_or_next_milestone_prompts,
     get_prompts_for_milestone,
@@ -60,7 +49,6 @@ from open_maestro.milestones import (
     handle_track_command,
 )
 from open_maestro.monitor.live import Monitor
-from open_maestro.orchestrator.critic import CODE_EXTENSIONS
 from open_maestro.runtime.base import AgentResult
 from open_maestro.runtime.factory import (
     create_runtime,
@@ -83,11 +71,11 @@ from open_maestro.turns.prompting import (  # noqa: F401 - re-exported for calle
     _handoff_excerpt,
     _is_execution_follow_up,
     _looks_like_decision,
-    _playbook_template,
     _turn_includes_history,
     _warn_if_artifact_missing,
 )
-from open_maestro.turns.service import HeadlessPrompts, TurnCall, TurnService
+from open_maestro.turns.service import TurnCall, TurnService
+from open_maestro.turns.terminal_io import TerminalIO, _add_escape_binding
 
 logger = logging.getLogger(__name__)
 
@@ -615,851 +603,6 @@ async def _handle_command(
     return f"Unknown command '/{cmd}'. Type /help for available commands."
 
 
-# Strong action verbs that signal a request to perform repo analysis.
-_REPO_ANALYSIS_ACTIONS = {
-    "analyze",
-    "analyse",
-    "review",
-    "examine",
-    "inspect",
-    "audit",
-    "explore",
-    "study",
-    "look at",
-    "check out",
-}
-
-# Word-boundary matchers for the action verbs, so noun usages ("adversarial
-# review") and derived words ("reviewer") don't trip the verb match.
-_REPO_ANALYSIS_ACTION_RES = tuple(
-    re.compile(r"\b" + re.escape(kw) + r"\b") for kw in _REPO_ANALYSIS_ACTIONS
-)
-
-# Weak context keywords: mentioning these alone is not enough to trigger repo
-# clarification; they need to appear with an action verb or explicit path/URL.
-_REPO_ANALYSIS_CONTEXT = {
-    "codebase",
-    "code base",
-    "repo",
-    "repository",
-    "project",
-    "folder",
-    "directory",
-}
-
-# Phrases that indicate project-management follow-ups rather than repo analysis.
-_PROJECT_MANAGEMENT_PHRASES = {
-    "milestone",
-    "milestones",
-    "epic",
-    "epics",
-    "backlog",
-    "sprint",
-    "sprints",
-}
-
-_PATH_RE = re.compile(r"(?:\s|^)((?:~|\.\.?)?/[a-zA-Z0-9_./-]+)(?:\s|$)")
-
-# Remote repository URLs (http, https, git, ssh).
-_URL_RE = re.compile(
-    r"(?:\s|^)(?:https?://|git@|git://)[^\s]+(?:\.git)?(?:\s|$)",
-    re.IGNORECASE,
-)
-
-
-# Host substrings identifying well-known git forges.
-_GIT_FORGE_HOST_PARTS = (
-    "github",
-    "gitlab",
-    "bitbucket",
-    "codeberg",
-    "gitea",
-    "dev.azure.com",
-    "visualstudio.com",
-)
-
-
-def _looks_like_git_remote(url: str) -> bool:
-    """Return True when *url* looks like a remote git repository.
-
-    A URL qualifies when it (a) ends with ".git" (case-insensitive), (b) its
-    host matches a known git forge (GitHub, GitLab, Bitbucket, Codeberg,
-    Gitea, Azure DevOps, Visual Studio), or (c) it is an scp-style
-    "git@host:path" URL.  Plain document/issue links (e.g. Linear, Google
-    Docs) are not git remotes and never qualify.  Never raises.
-    """
-    try:
-        raw = url.strip()
-        if not raw:
-            return False
-        lowered = raw.lower()
-        # scp-style git@host:path
-        if raw.startswith("git@"):
-            return True
-        # .git suffix
-        if lowered.endswith(".git"):
-            return True
-        from urllib.parse import urlparse
-
-        host = (urlparse(raw).netloc or "").lower()
-        if not host and "://" not in raw:
-            return False
-        return any(part in host for part in _GIT_FORGE_HOST_PARTS)
-    except Exception:
-        return False
-
-
-def _extract_remote_urls(prompt: str) -> list[str]:
-    """Return remote git repository URLs mentioned in *prompt*."""
-    urls: list[str] = []
-    seen: set[str] = set()
-    for match in _URL_RE.finditer(prompt):
-        raw = match.group(0).strip()
-        if raw and raw not in seen and _looks_like_git_remote(raw):
-            urls.append(raw)
-            seen.add(raw)
-    return urls
-
-
-def _extract_candidate_paths(prompt: str) -> list[Path]:
-    """Return existing filesystem paths mentioned in *prompt*."""
-    candidates: list[Path] = []
-    seen: set[Path] = set()
-    for match in _PATH_RE.finditer(prompt):
-        raw = match.group(0).strip()
-        if not raw:
-            continue
-        try:
-            expanded = Path(raw).expanduser()
-        except Exception:
-            continue
-        try:
-            resolved = expanded.resolve()
-        except Exception:
-            resolved = expanded
-        if resolved.exists() and resolved not in seen:
-            candidates.append(resolved)
-            seen.add(resolved)
-    return candidates
-
-
-def _looks_like_repo_analysis(prompt: str) -> bool:
-    """Return True only when the user explicitly asks for new repo work.
-
-    A request needs a strong action verb ("analyze the codebase") together
-    with code context or an explicit filesystem path / remote URL, or code
-    context together with an explicit path/URL.  Merely mentioning "analysis",
-    "repo", "project", a filename, or a document URL is not enough — and a
-    bare action verb is not enough either ("compare to the adversarial
-    review" is a document task, not repo work).
-    """
-    lowered = prompt.lower()
-    has_action = any(rx.search(lowered) for rx in _REPO_ANALYSIS_ACTION_RES)
-    has_context = any(kw in lowered for kw in _REPO_ANALYSIS_CONTEXT)
-    has_explicit_path = bool(_extract_remote_urls(prompt) or _extract_candidate_paths(prompt))
-    # MSTRO-110: a bare action verb is not enough — "compare to the adversarial
-    # review" is a document task, not repo work. Require code context or an
-    # explicit path/URL alongside the verb (or context plus path) before
-    # asking which repository to analyze.
-    return (has_action and (has_context or has_explicit_path)) or (
-        has_context and has_explicit_path
-    )
-
-
-# Keywords indicating a prompt's *deliverable* depends on source code being
-# present (reuse assessments, codebase verification). Unlike
-# _REPO_ANALYSIS_ACTIONS these never trigger on follow-ups; they only matter
-# for the playbook gate in _maybe_clarify_repo_path, and only fire when the
-# current directory has no source files at all.
-_CODE_DEPENDENT_KEYWORDS = {
-    "codebase",
-    "code base",
-    "source code",
-    "reuse",
-    "reused",
-    "repo",
-    "repository",
-    "existing code",
-    "existing services",
-}
-
-_SOURCE_PROBE_SKIP_DIRS = {
-    ".git",
-    ".hg",
-    ".svn",
-    "node_modules",
-    ".venv",
-    "venv",
-    "env",
-    "__pycache__",
-    ".idea",
-    ".vscode",
-    "dist",
-    "build",
-    ".next",
-    "target",
-    "bin",
-    "obj",
-    ".cache",
-    "vendor",
-}
-
-
-def _prompt_needs_code(prompt: str) -> bool:
-    """Return True when the prompt's required output depends on source code."""
-    lowered = prompt.lower()
-    return any(keyword in lowered for keyword in _CODE_DEPENDENT_KEYWORDS)
-
-
-def _cwd_has_source_files(root: Path, max_depth: int = 4) -> bool:
-    """Cheap probe: does *root* contain any source-code files?
-
-    Skips dependency/build directories and gives up after *max_depth* levels.
-    """
-    try:
-        root = root.resolve()
-    except OSError:
-        return True  # don't block clarification on resolution failures
-    stack: list[tuple[Path, int]] = [(root, 0)]
-    while stack:
-        current, depth = stack.pop()
-        if depth > max_depth:
-            continue
-        try:
-            entries = list(current.iterdir())
-        except OSError:
-            continue
-        for entry in entries:
-            if entry.is_dir():
-                if entry.name not in _SOURCE_PROBE_SKIP_DIRS:
-                    stack.append((entry, depth + 1))
-            elif entry.suffix.lower() in CODE_EXTENSIONS:
-                return True
-    return False
-
-
-def _is_url(text: str) -> bool:
-    """Return True if *text* looks like a remote URL rather than a local path."""
-    lowered = text.lower()
-    return lowered.startswith(("http://", "https://", "git@", "git://"))
-
-
-_FOLLOW_UP_PHRASES = {
-    "did you",
-    "have you",
-    "was it",
-    "the findings",
-    "your analysis",
-    "that repo",
-    "the result",
-    "what you said",
-    "what we",
-    "you found",
-    "summarize",
-    "explain",
-    "clarify",
-    "recap",
-    "tell me about",
-    "update the dashboard",
-    "sync the dashboard",
-    "publish the dashboard",
-    "this is confusing",
-    "this doesn't make sense",
-    "this does not make sense",
-    "the file",
-    "in the file",
-    ".md file",
-    "referenced",
-    "references",
-    "mentions",
-}
-
-_QUESTION_PREFIXES = {
-    "did you",
-    "have you",
-    "has it",
-    "which",
-    "what did",
-    "what do",
-    "what was",
-    "what is",
-    "when did",
-    "where did",
-    "was it",
-    "were they",
-    "is it",
-    "are they",
-    "how did",
-    "how do",
-    "how was",
-    "how is",
-    "why did",
-    "why do",
-    "why was",
-    "why is",
-    "why are",
-    "why were",
-    "can you tell me",
-    "could you tell me",
-    "why does",
-}
-
-
-def _looks_like_follow_up(
-    prompt: str,
-    history: list[dict[str, str]],
-    memories: list[str],
-) -> bool:
-    """Return True if the prompt refers to previous work rather than new repo work."""
-    lowered = prompt.lower()
-
-    # Direct question about a past action. Allow the question prefix to appear
-    # anywhere (e.g. after a leading statement like "this is confusing.").
-    if any(prefix in lowered for prefix in _QUESTION_PREFIXES):
-        # If the question is explicitly asking to start new repo work, do not
-        # treat it as a follow-up.
-        if not any(action in lowered for action in _REPO_ANALYSIS_ACTIONS):
-            return True
-
-    # Contains follow-up phrasing and does NOT also request new repo exploration.
-    has_follow_up_phrase = any(phrase in lowered for phrase in _FOLLOW_UP_PHRASES)
-    requests_new_repo_work = any(action in lowered for action in _REPO_ANALYSIS_ACTIONS)
-    if has_follow_up_phrase and not requests_new_repo_work:
-        return True
-
-    # Question-like prompt ending in ? with memory/history context and no
-    # explicit action verb is a follow-up about prior work.
-    if (
-        prompt.strip().endswith("?")
-        and (len(history) > 2 or memories)
-        and not requests_new_repo_work
-        and not _extract_remote_urls(prompt)
-        and not _extract_candidate_paths(prompt)
-    ):
-        return True
-
-    # Short, vague prompt with conversation/memory context and no explicit path.
-    if (
-        (len(history) > 2 or memories)
-        and len(prompt.split()) <= 6
-        and not _extract_remote_urls(prompt)
-        and not _extract_candidate_paths(prompt)
-    ):
-        return True
-
-    return False
-
-
-async def _maybe_clarify_repo_path(
-    prompt: str,
-    history: list[dict[str, str]],
-    memory: MemoryClient | None,
-    from_playbook: bool = False,
-) -> tuple[str, Path | None]:
-    """Ask the user which repo to analyze when the target is ambiguous.
-
-    Returns (updated_prompt, resolved_path). If no clarification is needed,
-    returns the original prompt and None.
-    """
-    remote_urls = _extract_remote_urls(prompt)
-
-    memories: list[str] = []
-    if memory is not None:
-        try:
-            memories = await memory.recall(prompt)
-        except Exception:
-            pass
-
-    if remote_urls:
-        pass  # proceed to clarification
-    elif from_playbook and not remote_urls:
-        # Playbook prompts are scoped to the current project — except when
-        # the prompt's deliverable depends on source code (reuse assessment,
-        # codebase verification) and the current directory has none to
-        # analyze (docs-only project folders). In that case fall through to
-        # clarification so the user can point at the real codebase.
-        # No follow-up check here: a prompt queued from the playbook is a
-        # fresh canned task by construction, and long canned prompts contain
-        # parenthetical phrases ("what is included") that trip the follow-up
-        # question-prefix matcher.
-        if not _prompt_needs_code(prompt) or _cwd_has_source_files(Path.cwd()):
-            return prompt, None
-    elif _looks_like_follow_up(prompt, history, memories):
-        return prompt, None
-    elif not _looks_like_repo_analysis(prompt):
-        return prompt, None
-
-    candidates = _extract_candidate_paths(prompt)
-
-    # Project-management prompts (milestones, epics, backlogs) refer to the
-    # current project context, not a codebase to analyze, unless they include
-    # an explicit path or URL.
-    if (
-        not remote_urls
-        and not candidates
-        and any(p in prompt.lower() for p in _PROJECT_MANAGEMENT_PHRASES)
-    ):
-        return prompt, None
-
-    cwd = Path.cwd().resolve()
-
-    # One clear, existing local path that differs from cwd -> use it without asking.
-    if len(candidates) == 1 and candidates[0] != cwd and not remote_urls:
-        path = candidates[0]
-        return (
-            f"{prompt}\n\n[Clarified repo location: analyze the codebase at {path}]",
-            path,
-        )
-
-    import questionary
-
-    default = str(cwd)
-    choices: list[Any] = [
-        questionary.Choice(title=f"Current directory: {default}", value=default),
-    ]
-    for candidate in candidates:
-        if candidate != cwd:
-            choices.append(questionary.Choice(title=str(candidate), value=str(candidate)))
-    if remote_urls:
-        choices.append(
-            questionary.Choice(
-                title=f"Clone remote repo: {remote_urls[0]}",
-                value=f"__clone__:{remote_urls[0]}",
-            )
-        )
-    choices.append(questionary.Choice(title="Clone remote repo...", value="__clone_prompt__"))
-    choices.append(questionary.Choice(title="Select repos from a GitHub org...", value="__org__"))
-    choices.append(questionary.Choice(title="Other local path...", value="__other__"))
-
-    question = questionary.select(
-        "Which repository should I analyze?",
-        choices=choices,
-    )
-    _add_escape_binding(question)
-    try:
-        selected = await question.application.run_async()
-    except TUICancelled:
-        return prompt, None
-
-    if selected == "__other__":
-        question = questionary.text(
-            "Enter the local repository path:",
-            default=default,
-        )
-        _add_escape_binding(question)
-        try:
-            typed = await question.application.run_async()
-        except TUICancelled:
-            return prompt, None
-        selected = typed.strip() if typed else default
-    elif selected == "__clone_prompt__":
-        question = questionary.text(
-            "Enter the remote repository URL (e.g. https://github.com/user/repo):",
-        )
-        _add_escape_binding(question)
-        try:
-            url = await question.application.run_async()
-        except TUICancelled:
-            return prompt, None
-        url = url.strip() if url else ""
-        if not url:
-            return prompt, None
-        if _is_org_level_url(url):
-            print(
-                "That URL is a GitHub organization, not a repository — "
-                "switching to org repo selection."
-            )
-            return await _clone_org_repos(cwd, prompt, org=_normalize_org(url))
-        question = questionary.text(
-            f"Local path to clone {url} into:",
-            default=str(cwd / _default_clone_dir(url)),
-        )
-        _add_escape_binding(question)
-        try:
-            typed = await question.application.run_async()
-        except TUICancelled:
-            return prompt, None
-        clone_path = typed.strip() if typed else str(cwd / _default_clone_dir(url))
-        path = Path(clone_path).expanduser().resolve()
-        if not path.exists():
-            print(f"Cloning {url} into {path}...")
-            try:
-                _clone_repo(url, path)
-            except subprocess.CalledProcessError as exc:
-                detail = (exc.stderr or exc.stdout or "").strip()
-                print(f"Failed to clone {url}: {detail or exc}")
-                if "not found" in detail.lower():
-                    print(
-                        "Hint: the URL may be an organization page or a "
-                        "private repo without access — use a full repo URL."
-                    )
-                return prompt, None
-            except Exception as exc:
-                print(f"Failed to clone {url}: {exc}")
-                return prompt, None
-        return (
-            f"{prompt}\n\n[Clarified repo location: analyze the codebase at {path}]",
-            path,
-        )
-    elif selected == "__org__":
-        return await _clone_org_repos(cwd, prompt)
-    elif selected.startswith("__clone__:"):
-        url = selected.split(":", 2)[1]
-        if _is_org_level_url(url):
-            print(
-                "That URL is a GitHub organization, not a repository — "
-                "switching to org repo selection."
-            )
-            return await _clone_org_repos(cwd, prompt, org=_normalize_org(url))
-        question = questionary.text(
-            f"Local path to clone {url} into:",
-            default=str(cwd / _default_clone_dir(url)),
-        )
-        _add_escape_binding(question)
-        try:
-            typed = await question.application.run_async()
-        except TUICancelled:
-            return prompt, None
-        clone_path = typed.strip() if typed else str(cwd / _default_clone_dir(url))
-        path = Path(clone_path).expanduser().resolve()
-        if not path.exists():
-            print(f"Cloning {url} into {path}...")
-            try:
-                _clone_repo(url, path)
-            except subprocess.CalledProcessError as exc:
-                detail = (exc.stderr or exc.stdout or "").strip()
-                print(f"Failed to clone {url}: {detail or exc}")
-                if "not found" in detail.lower():
-                    print(
-                        "Hint: the URL may be an organization page or a "
-                        "private repo without access — use a full repo URL."
-                    )
-                return prompt, None
-            except Exception as exc:
-                print(f"Failed to clone {url}: {exc}")
-                return prompt, None
-        return (
-            f"{prompt}\n\n[Clarified repo location: analyze the codebase at {path}]",
-            path,
-        )
-
-    if _is_url(selected):
-        print(
-            "Remote URLs cannot be analyzed directly. "
-            "Choose 'Clone remote repo' or provide a local clone path."
-        )
-        return prompt, None
-
-    path = Path(selected).expanduser().resolve()
-    if not path.exists():
-        print(f"Warning: {path} does not exist. Using current directory.")
-        path = cwd
-
-    if path == cwd:
-        return prompt, None
-
-    return (
-        f"{prompt}\n\n[Clarified repo location: analyze the codebase at {path}]",
-        path,
-    )
-
-
-def _default_clone_dir(url: str) -> str:
-    """Return a default local directory name for cloning *url*."""
-    lowered = url.lower().rstrip("/")
-    if lowered.endswith(".git"):
-        lowered = lowered[:-4]
-    for prefix in ("https://", "http://", "git://"):
-        if lowered.startswith(prefix):
-            lowered = lowered[len(prefix) :]
-    if "@" in lowered:
-        lowered = lowered.split("@", 1)[1]
-    parts = lowered.split("/")
-    name = parts[-1] if parts else "repo"
-    return re.sub(r"[^a-z0-9_-]+", "-", name).strip("-") or "repo"
-
-
-def _normalize_org(text: str) -> str:
-    """Normalize user input (org URL, SSH form, or bare name) to an org slug."""
-    org = text.strip().rstrip("/")
-    lowered = org.lower()
-    for prefix in ("https://", "http://", "git://", "ssh://git@", "git@github.com:"):
-        if lowered.startswith(prefix):
-            org = org[len(prefix) :]
-            break
-    parts = [p for p in org.split("/") if p]
-    # A URL still has its host as the first segment (github.com) — skip it.
-    if parts and "." in parts[0]:
-        parts = parts[1:]
-    org = parts[0] if parts else ""
-    return re.sub(r"[^A-Za-z0-9_.-]+", "", org)
-
-
-def _clone_repo(url: str, path: Path) -> None:
-    """Clone *url* into *path*.
-
-    Uses ``gh repo clone`` for github.com URLs when the gh CLI is available —
-    it supplies authentication for private repos, which plain ``git clone``
-    cannot do non-interactively. Falls back to ``git clone`` otherwise.
-    """
-    lowered = url.lower().rstrip("/")
-    if "github.com/" in lowered and shutil.which("gh"):
-        repo = lowered.split("github.com/", 1)[1]
-        if repo.endswith(".git"):
-            repo = repo[:-4]
-        subprocess.run(
-            ["gh", "repo", "clone", repo, str(path)],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-    else:
-        subprocess.run(
-            ["git", "clone", url, str(path)],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-
-
-def _list_org_repos(org: str, limit: int = 200) -> list[dict] | None:
-    """List a GitHub org's repos via gh.
-
-    Returns a list of ``{"name", "description", "url"}`` dicts sorted by name,
-    or ``None`` if gh is unavailable, unauthenticated, or the org is
-    inaccessible.
-    """
-    try:
-        proc = subprocess.run(
-            [
-                "gh",
-                "repo",
-                "list",
-                org,
-                "--limit",
-                str(limit),
-                "--json",
-                "name,description,url",
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        repos = json.loads(proc.stdout)
-    except Exception:
-        return None
-    if not isinstance(repos, list):
-        return None
-    return sorted(repos, key=lambda r: str(r.get("name", "")).lower())
-
-
-def _is_org_level_url(url: str) -> bool:
-    """True for github.com URLs with a single path segment — an org or user
-    profile page, which is not cloneable and should route to the org flow."""
-    lowered = url.strip().lower().rstrip("/")
-    for prefix in ("https://", "http://"):
-        if lowered.startswith(prefix):
-            lowered = lowered[len(prefix) :]
-            break
-    if not lowered.startswith("github.com/"):
-        return False
-    rest = lowered[len("github.com/") :]
-    return bool(rest) and "/" not in rest
-
-
-async def _clone_org_repos(
-    cwd: Path, prompt: str, org: str | None = None
-) -> tuple[str, Path | None]:
-    """Org-based multi-repo flow: list an org's repos via gh, let the user
-    pick the candidates, clone them into a folder, and clarify the prompt to
-    point at that folder. Returns (clarified_prompt, folder) — on any
-    cancellation or failure returns (prompt, None). *org* prefills the
-    organization and skips the org question.
-    """
-    import questionary
-
-    if not shutil.which("gh"):
-        print(
-            "This option requires the GitHub CLI (gh): "
-            "https://cli.github.com — install it and run `gh auth login`."
-        )
-        return prompt, None
-
-    if not org:
-        question = questionary.text("GitHub organization (name or URL):")
-        _add_escape_binding(question)
-        try:
-            typed = await question.application.run_async()
-        except TUICancelled:
-            return prompt, None
-        org = _normalize_org(typed or "")
-    if not org:
-        return prompt, None
-
-    print(f"Listing repositories for {org}...")
-    repos = await asyncio.to_thread(_list_org_repos, org)
-    if not repos:
-        print(
-            f"No repositories found for '{org}' — the org may not exist or "
-            "gh is not authenticated for it."
-        )
-        return prompt, None
-
-    choices = [
-        questionary.Choice(
-            title=f"{r.get('name', '?')} — {(r.get('description') or '')[:70]}",
-            value=r,
-        )
-        for r in repos
-    ]
-    question = questionary.checkbox(
-        "Select repos to clone (Space to check, <a> for all, Enter to confirm, Esc to cancel):",
-        choices=choices,
-    )
-    _add_escape_binding(question)
-    try:
-        selected = await question.application.run_async()
-    except TUICancelled:
-        return prompt, None
-    if not selected:
-        return prompt, None
-
-    default_dir = cwd / org.lower()
-    question = questionary.text(
-        f"Local folder to clone {len(selected)} repo(s) into:",
-        default=str(default_dir),
-    )
-    _add_escape_binding(question)
-    try:
-        typed = await question.application.run_async()
-    except TUICancelled:
-        return prompt, None
-    target = Path(typed.strip() if typed else str(default_dir)).expanduser().resolve()
-    target.mkdir(parents=True, exist_ok=True)
-
-    cloned: list[str] = []
-    failed: list[str] = []
-    for repo in selected:
-        name = str(repo.get("name") or "repo")
-        dest = target / name
-        if dest.exists():
-            print(f"  exists: {name}")
-            cloned.append(name)
-            continue
-        print(f"  cloning {name}...")
-        try:
-            await asyncio.to_thread(_clone_repo, str(repo.get("url") or ""), dest)
-            cloned.append(name)
-        except Exception as exc:
-            detail = ""
-            if isinstance(exc, subprocess.CalledProcessError):
-                detail = (exc.stderr or exc.stdout or "").strip()
-            print(f"  FAILED {name}: {detail or exc}")
-            failed.append(name)
-
-    if not cloned:
-        print("No repositories were cloned.")
-        return prompt, None
-    if failed:
-        print(f"Cloned {len(cloned)}/{len(selected)} repos; failed: {', '.join(failed)}")
-
-    names = ", ".join(sorted(cloned))
-    return (
-        f"{prompt}\n\n[Clarified repo location: the folder {target} contains "
-        f"these cloned repositories: {names}. Each subfolder is a separate "
-        "repository — review them and identify which are actually relevant "
-        "to the task.]",
-        target,
-    )
-
-
-def _prompt_inputs_file() -> Path:
-    """Per-project store for playbook input answers (defaults on later runs)."""
-    return Path.cwd() / ".open-maestro" / "prompt_inputs.yaml"
-
-
-def _load_prompt_inputs() -> dict[str, dict[str, str]]:
-    store_path = _prompt_inputs_file()
-    if not store_path.exists():
-        return {}
-    try:
-        data = yaml.safe_load(store_path.read_text(encoding="utf-8")) or {}
-    except Exception:
-        return {}
-    return {
-        str(prompt_id): {str(name): str(val) for name, val in answers.items()}
-        for prompt_id, answers in data.items()
-        if isinstance(answers, dict)
-    }
-
-
-def _save_prompt_inputs(store: dict[str, dict[str, str]]) -> None:
-    store_path = _prompt_inputs_file()
-    store_path.parent.mkdir(parents=True, exist_ok=True)
-    store_path.write_text(yaml.safe_dump(store, sort_keys=True), encoding="utf-8")
-
-
-async def _ask_playbook_inputs(prompt_id: str, prompt_text: str) -> str:
-    """Ask the prompt's declared follow-up questions and substitute answers.
-
-    Templates may declare ``inputs`` (name + question). The REPL asks each
-    question before delegation and the answers replace the matching
-    ``{name}`` tokens in the prompt text. Non-blank answers are remembered
-    per project (``.open-maestro/prompt_inputs.yaml``) and offered as
-    bracketed defaults on later runs — a repeated prompt must not park
-    silently on a question whose answer is already known. A stored default
-    can be replaced by typing a new value; clearing it means editing the
-    yaml. Prompts without inputs pass through unchanged.
-    """
-    template = _playbook_template(prompt_id)
-    if template is None or not template.inputs:
-        return prompt_text
-    store = _load_prompt_inputs()
-    stored = store.get(prompt_id, {})
-    if stored:
-        print(
-            f"\n[maestro] INPUT NEEDED: {len(template.inputs)} question(s) for "
-            f"'{prompt_id}' — stored defaults in [brackets]; Enter keeps them."
-        )
-    else:
-        print(
-            f"\n[maestro] INPUT NEEDED: {len(template.inputs)} question(s) for "
-            f"'{prompt_id}'. This session is waiting for your answer."
-        )
-    answers: dict[str, str] = {}
-    for item in template.inputs:
-        name = item.get("name", "")
-        if not name:
-            continue
-        default = stored.get(name, "")
-        shown = f" [{default}]" if default else ""
-        question = f"? {item.get('question', name)}{shown}: "
-        try:
-            if sys.stdin.isatty():
-                loop = asyncio.get_event_loop()
-                answer = await loop.run_in_executor(None, _read_input_simple, question)
-            else:
-                answer = await _read_line(question)
-        except (EOFError, KeyboardInterrupt):
-            answer = ""
-        answer = answer.strip()
-        if not answer and default:
-            answer = default
-        answers[name] = answer
-    new_stored = {
-        name: answers[name]
-        for item in template.inputs
-        if (name := item.get("name", "")) and answers.get(name)
-    }
-    if new_stored != stored or (new_stored and prompt_id not in store):
-        store[prompt_id] = new_stored
-        _save_prompt_inputs(store)
-    captured = ", ".join(f"{k}={v}" if v else f"{k}=(blank)" for k, v in answers.items())
-    print(f"[Inputs captured] {captured}")
-    return apply_input_answers(prompt_text, template.inputs, answers)
-
-
 async def _ask_awaiting_questions(
     batch: AwaitingInputBatch,
     read_line: Any = None,
@@ -1706,28 +849,6 @@ async def _run_with_interrupt(coro: Any, indicator: ProgressIndicator | None = N
         await asyncio.to_thread(listener_thread.join, 5.0)
 
 
-def _add_escape_binding(question: Any) -> None:
-    """Add an Escape key binding that cancels a questionary prompt."""
-    from prompt_toolkit.key_binding import KeyBindings, merge_key_bindings
-    from prompt_toolkit.keys import Keys
-
-    existing = question.application.key_bindings
-
-    new_kb = KeyBindings()
-
-    @new_kb.add(Keys.Escape, eager=True)
-    def _cancel(event: Any) -> None:
-        event.app.exit(exception=TUICancelled, style="class:aborting")
-
-    if existing is None:
-        question.application.key_bindings = new_kb
-    elif hasattr(existing, "add"):
-        existing.add(Keys.Escape, eager=True)(_cancel)
-    else:
-        # prompt_toolkit may return a merged key bindings object; wrap it.
-        question.application.key_bindings = merge_key_bindings([existing, new_kb])
-
-
 async def _select_prompts_tui(
     suggested_prompts: list[tuple[str, str, str]],
     *,
@@ -1830,54 +951,21 @@ async def _select_previous_milestone_tui(
     return result
 
 
-async def _confirm_escalation(runtime: str, model: str) -> bool:
-    """Ask the user for permission to escalate from a local to a frontier model."""
-    import questionary
-
-    question = questionary.confirm(f"No capable local model found. Escalate to {runtime}/{model}?")
-    _add_escape_binding(question)
-    result = await question.application.run_async()
-    return bool(result)
-
-
-class TerminalPrompts(HeadlessPrompts):
-    """Why: TurnService is headless; the REPL keeps its questionary prompts,
-    progress spinner/monitor and Esc-Esc cancel without the service knowing.
-    What: delegates each interaction to the existing module helpers (looked up
-    at call time, so tests can patch them) and runs ``pm.handle`` under the
-    spinner (or ``--monitor``) inside ``_run_with_interrupt``. MAE-111 turns
-    this into ``TerminalIO`` behind the ``OperatorIO`` protocol.
+class TerminalRenderer:
+    """Why: TurnService is headless; the REPL keeps its progress spinner,
+    ``--monitor`` view, Esc-Esc cancel and result printing without the service
+    knowing. Operator questions go through ``TerminalIO`` instead (MAE-111).
+    What: runs ``pm.handle`` under the spinner (or ``--monitor``) inside
+    ``_run_with_interrupt``; prints the finished turn.
     Test: tests/test_interactive_golden.py drives a full REPL turn through it.
     """
 
     def __init__(self, indicator: ProgressIndicator, event_bus: EventBus, monitor: bool = False):
         """Why/What: holds the REPL's spinner, bus (for --monitor) and monitor flag.
-        Test: TerminalPrompts(ProgressIndicator(), EventBus()).monitor is False."""
+        Test: TerminalRenderer(ProgressIndicator(), EventBus()).monitor is False."""
         self.indicator = indicator
         self.event_bus = event_bus
         self.monitor = monitor
-
-    async def ask_playbook_inputs(self, prompt_id: str, prompt_text: str) -> str:
-        """Why/What: asks via ``_ask_playbook_inputs``. Test: golden "INPUT NEEDED" lines."""
-        return await _ask_playbook_inputs(prompt_id, prompt_text)
-
-    async def maybe_clarify_repo_path(
-        self,
-        prompt: str,
-        history: list[dict[str, str]],
-        memory: MemoryClient | None,
-        from_playbook: bool = False,
-    ) -> tuple[str, Path | None]:
-        """Why/What: delegates to ``_maybe_clarify_repo_path``. Test: test_repo_clarify.py."""
-        return await _maybe_clarify_repo_path(prompt, history, memory, from_playbook=from_playbook)
-
-    async def confirm_escalation(self, runtime: str, model: str) -> bool:
-        """Why/What: delegates to ``_confirm_escalation``. Test: Esc raises TUICancelled."""
-        return await _confirm_escalation(runtime, model)
-
-    def notify(self, message: str, *, error: bool = False) -> None:
-        """Why/What: prints a mid-turn notice (stderr when error). Test: capsys."""
-        print(message, file=sys.stderr if error else sys.stdout)
 
     async def execute(self, turn: TurnCall, *, turn_number: int) -> AgentResult:
         """Why: the spinner, --monitor view and Esc-Esc cancel wrap only the
@@ -1911,11 +999,10 @@ class TerminalPrompts(HeadlessPrompts):
                 await self.indicator.stop()
 
     async def present(self, outcome: TurnOutcome, state: ConversationState) -> None:
-        """Why: the REPL prints the turn and collects awaiting-input rulings
-        before the turn's memory write (which can take seconds).
+        """Why: the REPL prints the turn before the awaiting-input rulings and
+        the turn's memory write (which can take seconds).
         What: separator, result text, artifact warning, session line, milestone
-        message; then asks the awaiting questions and queues the rulings as the
-        next turn's input (same backend session).
+        message. (The service then asks the rulings through ``TerminalIO``.)
         Test: tests/test_interactive_golden.py transcript (turn blocks).
         """
         assert outcome.result is not None
@@ -1927,14 +1014,6 @@ class TerminalPrompts(HeadlessPrompts):
             print(f"[session: {outcome.session_id}]")
         if outcome.milestone_update:
             print(outcome.milestone_update)
-        # Awaiting-input handshake: surface the agent's questions compactly
-        # (banner + one-by-one/bulk rulings) instead of leaving them buried in
-        # the turn output.
-        if outcome.awaiting is not None:
-            answers = await _ask_awaiting_questions(outcome.awaiting)
-            if answers is not None:
-                clear_awaiting_input(Path.cwd())
-                state.pending_user_message = format_answers_message(outcome.awaiting, answers)
 
 
 def _read_input_with_paste(prompt: str = "> ") -> str:
@@ -2316,7 +1395,14 @@ async def run_interactive(args: Any) -> int:
         search,
         context_budget,
         event_bus,
-        io=TerminalPrompts(indicator, event_bus, monitor=args.monitor),
+        # Late-binding wrappers: the helpers are looked up at call time, as
+        # before MAE-111, so tests can patch them on this module.
+        io=TerminalIO(
+            read_line=lambda prompt: _read_line(prompt),
+            read_simple=lambda prompt: _read_input_simple(prompt),
+            ask_rulings=lambda batch: _ask_awaiting_questions(batch),
+        ),
+        renderer=TerminalRenderer(indicator, event_bus, monitor=args.monitor),
         runtime_factory=create_runtime,
     )
 

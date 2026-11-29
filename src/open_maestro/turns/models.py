@@ -10,10 +10,12 @@ from typing import Any, Literal
 
 from open_maestro.awaiting_input import AwaitingInputBatch
 from open_maestro.runtime.base import AgentResult
+from open_maestro.turns.io import OperatorCancelled
 
 
-class TUICancelled(Exception):  # noqa: N818 - public name, referenced widely
-    """Raised when the user cancels a questionary TUI with Escape."""
+class TUICancelled(OperatorCancelled):
+    """Raised when the user cancels a questionary TUI with Escape (or Esc Esc
+    during the agent run); an ``OperatorCancelled``, so the turn treats it as Esc."""
 
 
 @dataclass

@@ -22,6 +22,7 @@ from open_maestro.config.capabilities import (
 )
 from open_maestro.memory import MemoryClient
 from open_maestro.milestones import load_playbook
+from open_maestro.milestones.playbook import PromptTemplate
 from open_maestro.turns.models import ConversationState, TurnRequest, TurnSettings
 
 logger = logging.getLogger(__name__)
@@ -215,10 +216,10 @@ def _warn_if_artifact_missing(prompt: str, result_text: str, cwd: Path) -> str |
     )
 
 
-def _playbook_template(prompt_id: str):
+def _playbook_template(prompt_id: str, project_root: Path) -> PromptTemplate | None:
     """Return the playbook's PromptTemplate for *prompt_id* (None if unknown)."""
     try:
-        playbook = load_playbook(Path.cwd())
+        playbook = load_playbook(project_root)
     except Exception:
         return None
     for deck in playbook.decks.values():
@@ -228,12 +229,12 @@ def _playbook_template(prompt_id: str):
     return None
 
 
-def _playbook_agent_hint(prompt_id: str) -> str:
+def _playbook_agent_hint(prompt_id: str, project_root: Path) -> str:
     """Return the playbook's agent_hint for *prompt_id* ('' if none/unknown).
 
     Playbook authors name the right agent for each prompt; honoring the hint
     avoids an LLM routing call that can drift to a plausible-sounding but
     nonexistent agent.
     """
-    template = _playbook_template(prompt_id)
+    template = _playbook_template(prompt_id, project_root)
     return template.agent_hint if template is not None else ""
