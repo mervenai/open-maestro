@@ -867,6 +867,37 @@ class TestSelectDeepReviewTargets:
         )
         assert select_deep_review_targets(tmp_path, []) == []
 
+    async def test_no_plan_is_not_created(self, tmp_path):
+        # MAE-148: an uninitialised project still gets reviewed, but the
+        # review path must not write a default milestone plan.
+        from open_maestro.milestones.store import MilestoneStore
+
+        doc = _make_git_project(tmp_path)
+        plan_file = MilestoneStore(tmp_path).file_path
+        (tmp_path / "docs" / "blueprint-new.md").write_text("# New contract\n")
+        assert review_blueprint.blueprint_milestone_in_progress(tmp_path) is True
+        assert [t[0].name for t in select_deep_review_targets(tmp_path, [])] == ["blueprint-new.md"]
+        await deep_review(
+            doc,
+            project_path=tmp_path,
+            personas=("fidelity",),
+            runtime_factory=lambda t: FakeRuntime(
+                "RESULT blockers=0 should_fix=0 contradictions=0 weakened=0"
+            ),
+        )
+        assert not plan_file.exists()
+
+    def test_existing_plan_is_left_unchanged(self, tmp_path):
+        from open_maestro.milestones.store import MilestoneStore
+
+        _make_git_project(tmp_path)
+        store = MilestoneStore(tmp_path)
+        store.load()  # initialise a plan the normal way
+        before = store.file_path.read_bytes()
+        review_blueprint.blueprint_milestone_in_progress(tmp_path)
+        select_deep_review_targets(tmp_path, [("docs/blueprint-x.md", 1)])
+        assert store.file_path.read_bytes() == before
+
 
 # ---------------------------------------------------------------------------
 # Non-git change detection (MSTRO-127)

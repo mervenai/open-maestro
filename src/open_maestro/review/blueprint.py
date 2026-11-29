@@ -140,13 +140,17 @@ def blueprint_milestone_in_progress(project_path: str | Path) -> bool:
     the first blueprint is drafted).
     """
     from open_maestro.milestones.models import MilestoneStatus
-    from open_maestro.milestones.store import MilestoneStore
+    from open_maestro.milestones.store import MilestoneNotInitialized, MilestoneStore
 
     root = Path(project_path)
     try:
-        plan = MilestoneStore(root).load()
-    except Exception as exc:  # no plan yet, or unreadable — do not suppress
-        logger.debug("deep review: no milestone plan (%s); reviewing anyway", exc)
+        # Read only: a review must not write a default plan (MAE-148).
+        plan = MilestoneStore(root).load(create_if_missing=False)
+    except MilestoneNotInitialized:
+        logger.debug("deep review: no milestone plan in %s; reviewing anyway", root)
+        return True
+    except Exception as exc:  # unreadable plan — do not suppress
+        logger.debug("deep review: unreadable milestone plan (%s); reviewing anyway", exc)
         return True
     for epic in plan.epics:
         for milestone in epic.milestones:
