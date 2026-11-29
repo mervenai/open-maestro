@@ -31,6 +31,7 @@ git diff tests/golden/interactive/   # review every changed line
 ```
 
 Regenerate only for an intended behaviour change, and say why in the PR.
+The test refuses `GOLDEN_UPDATE` when `CI` is set (MAE-145), so CI never rewrites goldens.
 
 ## Behaviour pinned as-is (not endorsed)
 
