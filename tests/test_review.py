@@ -174,6 +174,42 @@ class TestGateLedger:
         problems = ledger.check(new, profile="review")
         assert not any("blind-reader" in p or "fidelity" in p for p in problems)
 
+    def test_deep_review_profile_is_the_gating_personas(self):
+        assert gate.PROFILES["deep-review"] == list(review_blueprint.GATING_PERSONAS)
+        assert review_blueprint.GATE_PROFILE == "deep-review"
+
+    def test_skip_satisfies_check_and_is_recorded(self, tmp_path):
+        doc = tmp_path / "design.md"
+        doc.write_text("design")
+        ledger = gate.GateLedger(tmp_path / "gates")
+        ledger.record(doc, "blind-reader", GOOD_BLIND)
+        ledger.record(doc, "fidelity", "RESULT blockers=0 should_fix=0 contradictions=0 weakened=0")
+        assert ledger.check(doc, profile="deep-review") == [
+            f"quote-context: not run on this version ({gate.sha(doc)})"
+        ]
+        ledger.record_skip(doc, "quote-context", "no companion document")
+        assert ledger.check(doc, profile="deep-review") == []
+        assert "skipped" in ledger.status(doc)
+
+    def test_skip_refused_for_non_skippable_gate(self, tmp_path):
+        doc = tmp_path / "design.md"
+        doc.write_text("design")
+        ledger = gate.GateLedger(tmp_path / "gates")
+        with pytest.raises(gate.GateError):
+            ledger.record_skip(doc, "fidelity", "no reason")
+
+    def test_carry_keeps_skip(self, tmp_path):
+        old = tmp_path / "old.md"
+        old.write_text("old version")
+        ledger = gate.GateLedger(tmp_path / "gates")
+        ledger.record(old, "blind-reader", GOOD_BLIND)
+        ledger.record(old, "fidelity", "RESULT blockers=0 should_fix=0 contradictions=0 weakened=0")
+        ledger.record_skip(old, "quote-context", "no companion document")
+        new = tmp_path / "new.md"
+        new.write_text("fixed version")
+        ledger.carry(old, new, {"changed": 2, "ok": 2, "should_fix": 0, "blockers": 0})
+        assert ledger.check(new, profile="deep-review") == []
+
     def test_carry_refused_on_blockers(self, tmp_path):
         old = tmp_path / "old.md"
         old.write_text("old")
@@ -480,6 +516,7 @@ class TestBlueprint:
         (tmp_path / "docs").mkdir()
         doc = tmp_path / "docs" / "blueprint-x.md"
         doc.write_text(BLUEPRINT_DOC)
+        _add_companion_blueprint(tmp_path)  # quote-context applies (MAE-140)
         reports = {
             "blind-reader": "answers\nRESULT correct=10/10 reconciles=0 confusions=0 blocking=0",
             "fidelity": "RESULT blockers=0 should_fix=0 contradictions=0 weakened=0",
@@ -498,6 +535,125 @@ class TestBlueprint:
         assert set(review.persona_reports) == set(reports)
         problems = gate.GateLedger().for_project(tmp_path).check(doc)
         assert not any("blind-reader" in p for p in problems)
+
+    @staticmethod
+    def _scripted_factory(reports: dict[str, str], seen: list[str]):
+        """Stub persona runner: answer each prompt by persona, in call order."""
+        order = iter(reports.values())
+
+        def factory(rt_type):
+            seen.append(rt_type)
+            return FakeRuntime(next(order))
+
+        return factory
+
+    async def test_cli_gate_passes_when_run_personas_pass(self, tmp_path, sample_milestone):
+        # MAE-140: no companion blueprint -> quote-context is skipped, the two
+        # personas that run pass, and the gate (CLI and /complete) is clear.
+        (tmp_path / "docs").mkdir()
+        doc = tmp_path / "docs" / "blueprint-x.md"
+        doc.write_text(BLUEPRINT_DOC)
+        seen: list[str] = []
+        factory = self._scripted_factory(
+            {
+                "blind-reader": "RESULT correct=10/10 reconciles=0 confusions=0 blocking=0",
+                "fidelity": "RESULT blockers=0 should_fix=0 contradictions=0 weakened=0",
+            },
+            seen,
+        )
+        review = await deep_review(doc, project_path=tmp_path, runtime_factory=factory)
+        assert len(seen) == 2  # quote-context never seated
+        assert review.passed
+        assert review.skipped == {"quote-context": "no companion document"}
+        assert "quote-context: SKIPPED (no companion document)" in review.register_text()
+        ledger = gate.GateLedger().for_project(tmp_path)
+        assert ledger.check(doc, profile=review_blueprint.GATE_PROFILE) == []
+        assert milestone_review_problems(tmp_path, sample_milestone) == []
+        assert "quote-context  skipped no companion document" in ledger.status(doc)
+
+    async def test_quote_context_runs_against_companion(self, tmp_path):
+        (tmp_path / "docs").mkdir()
+        doc = tmp_path / "docs" / "design-x.md"
+        doc.write_text(BLUEPRINT_DOC)
+        base = tmp_path / "docs" / "blueprint-base.md"
+        base.write_text("# Base blueprint\n")
+        rt = FakeRuntime("RESULT blockers=0 should_fix=0 framing=0")
+        review = await deep_review(
+            doc, project_path=tmp_path, personas=("quote-context",), runtime_factory=lambda t: rt
+        )
+        assert review.skipped == {}
+        assert review.persona_verdicts["quote-context"][0] == "pass"
+        assert str(base) in rt.prompts[0]
+
+    async def test_quote_context_skipped_when_only_blueprint_is_the_doc(self, tmp_path):
+        # The doc under review is itself the only docs/blueprint*.md: the
+        # blueprint input would point at the doc -> skip, never INPUT-1.
+        (tmp_path / "docs").mkdir()
+        doc = tmp_path / "docs" / "blueprint-only.md"
+        doc.write_text(BLUEPRINT_DOC)
+        called: list[str] = []
+        review = await deep_review(
+            doc,
+            project_path=tmp_path,
+            personas=("quote-context",),
+            runtime_factory=lambda t: called.append(t) or FakeRuntime("x"),
+        )
+        assert called == []
+        assert "quote-context" in review.skipped
+        assert "quote-context" not in review.errors
+
+    async def test_cli_gate_fail_still_blocks(self, tmp_path, sample_milestone):
+        (tmp_path / "docs").mkdir()
+        doc = tmp_path / "docs" / "blueprint-x.md"
+        doc.write_text(BLUEPRINT_DOC)
+        factory = self._scripted_factory(
+            {
+                "blind-reader": "RESULT correct=10/10 reconciles=0 confusions=0 blocking=0",
+                "fidelity": "RESULT blockers=1 should_fix=0 contradictions=0 weakened=0",
+            },
+            [],
+        )
+        review = await deep_review(doc, project_path=tmp_path, runtime_factory=factory)
+        assert not review.passed
+        problems = (
+            gate.GateLedger()
+            .for_project(tmp_path)
+            .check(doc, profile=review_blueprint.GATE_PROFILE)
+        )
+        assert len(problems) == 1 and problems[0].startswith("fidelity: failed")
+        blocked = milestone_review_problems(tmp_path, sample_milestone)
+        assert len(blocked) == 1 and "fidelity: failed" in blocked[0]
+
+    async def test_review_command_reports_gate_pass(self, tmp_path, monkeypatch, capsys):
+        # End to end through `maestro --review`: the CLI evaluates the profile
+        # deep_review runs, so noise/panel are never "not run" blockers.
+        import argparse
+
+        from open_maestro import cli
+
+        (tmp_path / "docs").mkdir()
+        doc = tmp_path / "docs" / "blueprint-x.md"
+        doc.write_text(BLUEPRINT_DOC)
+        factory = self._scripted_factory(
+            {
+                "blind-reader": "RESULT correct=10/10 reconciles=0 confusions=0 blocking=0",
+                "fidelity": "RESULT blockers=0 should_fix=0 contradictions=0 weakened=0",
+            },
+            [],
+        )
+        real = review_blueprint.deep_review
+
+        async def stubbed(d, **kw):
+            return await real(d, runtime_factory=factory, **kw)
+
+        monkeypatch.setattr(review_blueprint, "deep_review", stubbed)
+        monkeypatch.chdir(tmp_path)
+        rc = await cli._run_review_command(argparse.Namespace(review=str(doc)))
+        out = capsys.readouterr().out
+        assert rc == 0, out
+        assert "Gate: PASS" in out
+        assert "noise" not in out.split("Gate:")[-1]
+        assert "quote-context: skipped (no companion document)" in out
 
     async def test_deep_review_persona_error_does_not_abort(self, tmp_path):
         doc = tmp_path / "blueprint-y.md"
@@ -560,6 +716,12 @@ class TestBlueprint:
             artifacts = [type("A", (), {"path": "docs/build-plan*.md"})()]
 
         assert milestone_review_problems(tmp_path, M()) == []
+
+
+def _add_companion_blueprint(project):
+    """Give quote-context a companion so it runs instead of being skipped."""
+    (project / "docs").mkdir(exist_ok=True)
+    (project / "docs" / "blueprint-base.md").write_text("# Base blueprint\n")
 
 
 @pytest.fixture
@@ -869,6 +1031,7 @@ class TestPersonaSeating:
     async def test_seats_on_configured_model(self, tmp_path, monkeypatch):
         doc = tmp_path / "blueprint.md"
         doc.write_text("# doc\n")
+        _add_companion_blueprint(tmp_path)  # all three personas run (MAE-140)
         runtimes = [FakeRuntime(t) for t in self.REPORTS]
         self._patch_router(monkeypatch, [("kimi-cli", "kimi-code/k3")] * 3)
         self._patch_create(monkeypatch, runtimes)
@@ -960,6 +1123,7 @@ class TestPersonaSeating:
     async def test_personas_rotate_across_models(self, tmp_path, monkeypatch):
         doc = tmp_path / "blueprint.md"
         doc.write_text("# doc\n")
+        _add_companion_blueprint(tmp_path)  # all three personas run (MAE-140)
         runtimes = [FakeRuntime(t) for t in self.REPORTS]
         calls = self._patch_router(
             monkeypatch,
