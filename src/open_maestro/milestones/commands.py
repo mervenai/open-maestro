@@ -474,3 +474,38 @@ def format_prompt_context(project_path: Path) -> str:
         "in the standard project subfolders."
     )
     return "\n".join(lines)
+
+
+def handle_add_epic_command(project_path: Path, args: list[str]) -> str:
+    """Add a work epic from the REPL: ``/add-epic <epic-id> <name> [--order N]``.
+
+    Why: REPL parity with the MCP ``add_epic`` tool, so operators need not
+    hand-edit ``milestones.yaml`` to add phase epics.
+    What: parses args and calls the drift-guarded ``mutations.add_epic``;
+    returns a one-line result or the validation error message.
+    Test: ``/add-epic e1-x Console MVP`` on a default plan adds ``e1-x`` at
+    order 2; repeating it returns "already exists".
+    """
+    from open_maestro.milestones import mutations
+
+    usage = "Usage: /add-epic <epic-id> <name> [--order N]"
+    order: int | None = None
+    if "--order" in args:
+        idx = args.index("--order")
+        try:
+            order = int(args[idx + 1])
+        except (IndexError, ValueError):
+            return usage
+        args = args[:idx] + args[idx + 2 :]
+    if len(args) < 2:
+        return usage
+    try:
+        session = mutations.open_session(project_path)
+        result = mutations.add_epic(session, args[0], " ".join(args[1:]), order=order)
+        mutations.commit(session)
+    except (mutations.NoPlanError, mutations.DriftError, mutations.InvalidEpicError) as exc:
+        return str(exc)
+    return (
+        f"Added epic '{result['name']}' ({result['epic']}) at order {result['order']} "
+        f"with {len(result['milestones'])} milestones."
+    )

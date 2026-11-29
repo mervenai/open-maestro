@@ -215,6 +215,8 @@ Each epic closes demo-delivery with `release-001` and then `story-sync-001`. The
 
 **Install the playbook.** Run `cp docs/playbooks/internal-engineering.yaml .open-maestro/playbook.yaml`. An override replaces the bundled playbook entirely (`load_playbook()`), which is why the fork is a complete file. The fork removes design-004, design-006 and demo-003, rewords the client/M3 wording, and adds release-001 and story-sync-001. In impl-000, a `[maintainers]` audience does not get the hard-coded M3 marker (`awaiting_input.py:163`).
 
+**Create the phase epics.** Don't hand-edit `milestones.yaml`. Call the maestro MCP tool `add_epic(epic_id, name)` once each for `e0-backend-seams`, `e1-console-mvp`, `e2-gates-review` and `e3-admin`. In the REPL, use `/add-epic <id> <name>`; in code, use `mutations.add_epic(session, ...)` and then `commit`. Each epic gets the 8 lifecycle milestones and the next free `order`, with `intake-discovery` and `execution-planning` `skipped`. The write is drift-guarded. Apply the Appendix's per-milestone artifacts, exit criteria and statuses with `/track` and `set_milestone_status`, or edit them in.
+
 **Per-milestone loop.**
 
 | Command | Use |
@@ -253,7 +255,7 @@ Each epic closes demo-delivery with `release-001` and then `story-sync-001`. The
 
 ## Appendix. Opt-in local `milestones.yaml`
 
-`.open-maestro/` is gitignored, so this file is never committed. Paste it into `.open-maestro/milestones.yaml` to let Maestro track the plan locally; MAE-139's `add_epic` replaces this hand edit later. The plan is valid per `models.py`: `schema_version: '2.0'`, unique orders and ids matching `^[a-z0-9_-]+$`. Artifacts default to `required: true`; milestone status defaults to `not_started`.
+`.open-maestro/` is gitignored, so this file is never committed. It is the target state for Maestro's local tracking. Create the four work epics with `add_epic` (§10), not by pasting this file. The artifacts and exit criteria below are the per-epic detail to layer on top. The plan is valid per `models.py`: `schema_version: '2.0'`, unique orders and ids matching `^[a-z0-9_-]+$`. Artifacts default to `required: true`; milestone status defaults to `not_started`.
 
 ```yaml
 project_id: open-maestro

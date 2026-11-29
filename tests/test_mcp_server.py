@@ -7,10 +7,12 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 
 from open_maestro.mcp import server as mcp_server
 from open_maestro.mcp.init_config import write_mcp_config
 from open_maestro.milestones import mutations
+from open_maestro.milestones.commands import handle_add_epic_command
 from open_maestro.milestones.models import (
     Blocker,
     Epic,
@@ -19,6 +21,7 @@ from open_maestro.milestones.models import (
     MilestoneStatus,
 )
 from open_maestro.milestones.store import MilestoneStore
+from open_maestro.milestones.templates import default_software_template
 
 
 def _sample_plan(project_path: Path) -> MilestonePlan:
@@ -323,3 +326,187 @@ def test_write_mcp_config_rejects_broken_json(tmp_path: Path):
     (tmp_path / ".mcp.json").write_text("{not json")
     with pytest.raises(ValueError):
         write_mcp_config(tmp_path)
+
+
+# --- add_epic (MAE-139) -----------------------------------------------------
+
+_TEMPLATE_IDS = [
+    "intake-discovery",
+    "execution-planning",
+    "design-blueprint",
+    "build-planning",
+    "implementation",
+    "qa-integration",
+    "demo-delivery",
+    "retrospective-findings",
+]
+
+
+def test_add_epic_appends_epic_with_template_milestones(project: Path):
+    before = len(MilestoneStore(project).load().epics)
+    session = mutations.open_session(project)
+    result = mutations.add_epic(session, "e1-console-mvp", "Console MVP")
+    mutations.commit(session)
+
+    fresh = MilestoneStore(project).load()
+    assert len(fresh.epics) == before + 1
+    epic = fresh.get_epic("e1-console-mvp")
+    assert epic is not None and epic.name == "Console MVP"
+    assert epic.order == 2 == result["order"]
+    assert [m.id for m in epic.milestones] == _TEMPLATE_IDS
+    assert sorted(m.order for m in epic.milestones) == list(range(1, 9))
+    assert [m["id"] for m in result["milestones"]] == _TEMPLATE_IDS
+    assert "e1-console-mvp" in result["memory"]
+
+
+def test_add_epic_skips_project_wide_phases_by_default(project: Path):
+    session = mutations.open_session(project)
+    mutations.add_epic(session, "e1", "One")
+    mutations.add_epic(session, "e2", "Two", skip_intake=False)
+    mutations.commit(session)
+
+    fresh = MilestoneStore(project).load()
+    one = {m.id: m.status for m in fresh.get_epic("e1").milestones}
+    assert one["intake-discovery"] == MilestoneStatus.SKIPPED
+    assert one["execution-planning"] == MilestoneStatus.SKIPPED
+    assert all(
+        s == MilestoneStatus.NOT_STARTED
+        for mid, s in one.items()
+        if mid not in ("intake-discovery", "execution-planning")
+    )
+    two = fresh.get_epic("e2").milestones
+    assert all(m.status == MilestoneStatus.NOT_STARTED for m in two)
+
+
+def test_add_epic_orders_are_unique_and_auto_assigned(project: Path):
+    session = mutations.open_session(project)
+    mutations.add_epic(session, "late", "Late", order=10)
+    auto = mutations.add_epic(session, "next", "Next")
+    mutations.commit(session)
+    assert auto["order"] == 11
+    orders = [e.order for e in MilestoneStore(project).load().epics]
+    assert len(orders) == len(set(orders))
+
+
+def test_add_epic_description_becomes_notes(project: Path):
+    session = mutations.open_session(project)
+    mutations.add_epic(session, "e1", "One", description="  Phase 1 epic ")
+    mutations.commit(session)
+    assert MilestoneStore(project).load().get_epic("e1").notes == "Phase 1 epic"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"epic_id": "default", "name": "Dup"}, "already exists"),
+        ({"epic_id": "Bad Id", "name": "Bad"}, "Invalid epic id"),
+        ({"epic_id": "e1/x", "name": "Bad"}, "Invalid epic id"),
+        ({"epic_id": "e1", "name": "   "}, "name must not be empty"),
+        ({"epic_id": "e1", "name": "Dup order", "order": 1}, "already used by 'default'"),
+        ({"epic_id": "e1", "name": "Zero", "order": 0}, "must be >= 1"),
+    ],
+)
+def test_add_epic_rejects_invalid_input(project: Path, kwargs: dict, message: str):
+    session = mutations.open_session(project)
+    with pytest.raises(mutations.InvalidEpicError, match=message):
+        mutations.add_epic(session, **kwargs)
+    assert len(session.plan.epics) == 1  # nothing appended
+
+
+def test_add_epic_drift_guard(project: Path):
+    session = mutations.open_session(project)
+    mutations.add_epic(session, "e1", "One")
+
+    other = mutations.open_session(project)
+    mutations.add_epic(other, "e2", "Two")
+    mutations.commit(other)
+
+    with pytest.raises(mutations.DriftError):
+        mutations.commit(session)
+    assert MilestoneStore(project).load().get_epic("e1") is None
+
+
+def test_add_epic_builds_build_plan_appendix_epics(tmp_path: Path):
+    """The operator-console build plan's four phase epics are producible."""
+    MilestoneStore(tmp_path).save(default_software_template("open-maestro", str(tmp_path)))
+    session = mutations.open_session(tmp_path)
+    for epic_id, name in [
+        ("e0-backend-seams", "Backend seams"),
+        ("e1-console-mvp", "Console MVP"),
+        ("e2-gates-review", "Gates and review"),
+        ("e3-admin", "Admin"),
+    ]:
+        mutations.add_epic(session, epic_id, name)
+    mutations.commit(session)
+
+    store = MilestoneStore(tmp_path)
+    plan = MilestonePlan.model_validate(yaml.safe_load(store.file_path.read_text("utf-8")))
+    assert [(e.id, e.order) for e in plan.epics] == [
+        ("default", 1),
+        ("e0-backend-seams", 2),
+        ("e1-console-mvp", 3),
+        ("e2-gates-review", 4),
+        ("e3-admin", 5),
+    ]
+    for epic in plan.epics:
+        assert [m.id for m in epic.milestones] == _TEMPLATE_IDS
+    assert store.load().summary.next_milestone_ids == ["default/intake-discovery"]
+
+
+def test_add_epic_repl_command(project: Path):
+    out = handle_add_epic_command(project, ["e1-x", "Console", "MVP", "--order", "5"])
+    assert out == "Added epic 'Console MVP' (e1-x) at order 5 with 8 milestones."
+    assert "already exists" in handle_add_epic_command(project, ["e1-x", "Again"])
+    assert handle_add_epic_command(project, ["e1-y"]).startswith("Usage:")
+    assert handle_add_epic_command(project, ["e1-y", "Y", "--order", "x"]).startswith("Usage:")
+    assert MilestoneStore(project).load().get_epic("e1-x").order == 5
+
+
+def test_mcp_add_epic_listed(make_client):
+    async def _run():
+        async with make_client() as session:
+            return [t.name for t in (await session.list_tools()).tools]
+
+    assert "add_epic" in asyncio.run(_run())
+
+
+def test_mcp_add_epic_roundtrip(make_client, project: Path):
+    text = _call(make_client(), "add_epic", {"epic_id": "e1-console-mvp", "name": "Console MVP"})
+    assert "Epic e1-console-mvp ('Console MVP') added at order 2" in text
+    assert "intake-discovery(skipped)" in text
+    assert "implementation(not_started)" in text
+
+    state = _call(make_client(), "get_state", {})
+    assert "2 epic(s)" in state
+    assert "- e1-console-mvp: intake-discovery(skipped)" in state
+    assert MilestoneStore(project).load().get_epic("e1-console-mvp") is not None
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        ({"epic_id": "default", "name": "Dup"}, "already exists"),
+        ({"epic_id": "Not Valid", "name": "X"}, "Invalid epic id"),
+        ({"epic_id": "e9", "name": "X", "order": 1}, "already used"),
+    ],
+)
+def test_mcp_add_epic_errors(make_client, arguments: dict, message: str):
+    with pytest.raises(Exception) as exc:
+        _call(make_client(), "add_epic", arguments)
+    assert message in repr(exc.value)
+
+
+def test_mcp_add_epic_drift_returns_error(make_client, monkeypatch):
+    real_open = mutations.open_session
+
+    def _open_then_concurrent_write(root):
+        session = real_open(root)
+        other = real_open(root)
+        mutations.add_epic(other, "concurrent", "Concurrent")
+        mutations.commit(other)
+        return session
+
+    monkeypatch.setattr(mutations, "open_session", _open_then_concurrent_write)
+    with pytest.raises(Exception) as exc:
+        _call(make_client(), "add_epic", {"epic_id": "e1", "name": "One"})
+    assert "changed on disk" in repr(exc.value)

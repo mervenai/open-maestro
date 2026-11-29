@@ -64,6 +64,7 @@ from open_maestro.milestones import (
     format_run_indicator,
     get_current_or_next_milestone_prompts,
     get_prompts_for_milestone,
+    handle_add_epic_command,
     handle_blocker_command,
     handle_complete_command,
     handle_next_command,
@@ -806,6 +807,9 @@ async def _handle_command(
 
     if cmd == "track":
         return handle_track_command(Path.cwd(), args)
+
+    if cmd == "add-epic":
+        return handle_add_epic_command(Path.cwd(), args)
 
     if cmd == "todo":
         return handle_todo_command(Path.cwd(), args)
