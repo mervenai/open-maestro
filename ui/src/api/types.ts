@@ -61,9 +61,9 @@ export interface Blocker {
   id: string;
   description: string;
   epic_id: string;
-  milestone_id?: string;
+  milestone_id?: string | null;
   created_at: string;
-  resolved_at?: string;
+  resolved_at?: string | null;
 }
 
 export interface Milestone {
@@ -73,9 +73,10 @@ export interface Milestone {
   weight: number;
   client_visible?: boolean;
   status: MilestoneStatus;
-  progress?: number;
-  started_at?: string;
-  completed_at?: string;
+  /** The server sends null when unset (pydantic `int | None`); never treat it as 0. */
+  progress?: number | null;
+  started_at?: string | null;
+  completed_at?: string | null;
   artifacts: Artifact[];
   exit_criteria: string[];
   blockers: Blocker[];

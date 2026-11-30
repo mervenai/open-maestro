@@ -30,7 +30,7 @@ function Kpis({ plan }: { plan: MilestonePlan }) {
   const blockers = summary.activeBlockers;
   const firstBlocker = blockers[0];
   const curNote =
-    cur?.milestone.status === "in_progress" && cur.milestone.progress !== undefined
+    cur?.milestone.status === "in_progress" && cur.milestone.progress != null
       ? ` · ${cur.milestone.name} at ${cur.milestone.progress}%`
       : "";
 

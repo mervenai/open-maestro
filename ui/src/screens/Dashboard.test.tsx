@@ -22,6 +22,19 @@ describe("Dashboard", () => {
     expect(text).toContain("Client ready");
   });
 
+  it("omits the progress note when the server sends progress: null for the current milestone", async () => {
+    // The real server serialises an unset Milestone.progress as null, not as a missing key.
+    const plan = structuredClone(fixtureMilestones);
+    for (const epic of plan.epics) for (const m of epic.milestones) if (m.status === "in_progress") m.progress = null;
+    mockFetch({ ...ok, "GET /api/milestones": { status: 200, body: plan } });
+    renderApp("/");
+
+    const kpis = await screen.findByRole("group", { name: "Key figures" });
+    expect(kpis.textContent).toContain("20 of 100 weight done");
+    expect(kpis.textContent).not.toContain("null");
+    expect(kpis.textContent).not.toContain("Design Blueprint at");
+  });
+
   it("lists active blockers and missing required artifacts under Awaiting action", async () => {
     mockFetch(ok);
     renderApp("/");

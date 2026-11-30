@@ -27,4 +27,19 @@ describe("Milestones board", () => {
     expect(screen.getByRole("link", { name: "Milestones" })).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("button", { name: /mark complete|resolve/i })).not.toBeInTheDocument();
   });
+
+  it("shows no progress bar or 'null%' when the server sends progress: null", async () => {
+    const plan = structuredClone(fixtureMilestones);
+    for (const epic of plan.epics) for (const m of epic.milestones) if (m.status === "in_progress") m.progress = null;
+    mockFetch({
+      "GET /api/project": { status: 200, body: fixtureProject },
+      "GET /api/milestones": { status: 200, body: plan },
+    });
+    renderApp("/milestones");
+
+    const board = await screen.findByRole("list", { name: "Claims intake modernisation milestones" });
+    const current = within(board).getByRole("listitem", { name: "Design Blueprint" });
+    expect(within(current).queryByRole("meter")).not.toBeInTheDocument();
+    expect(current.textContent).not.toContain("null");
+  });
 });

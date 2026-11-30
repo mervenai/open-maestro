@@ -47,7 +47,7 @@ function MilestoneColumn({ m, isCurrent }: { m: Milestone; isCurrent: boolean })
           <CodeChip>{m.id}</CodeChip>
           <span className="tabular">weight {m.weight}</span>
         </div>
-        {m.status === "in_progress" && m.progress !== undefined && (
+        {m.status === "in_progress" && m.progress != null && (
           <>
             <div className="bar" role="meter" aria-label={`${m.name} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={m.progress}>
               <span style={{ width: `${m.progress}%` }} />
