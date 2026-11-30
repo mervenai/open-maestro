@@ -127,6 +127,30 @@ async def test_run_sidecar_has_lifecycle_events_and_is_redacted(
         assert SECRET not in path.read_text(encoding="utf-8"), path.name
 
 
+@pytest.mark.parametrize("extra", [{}, {"chain": True, "swarm": True}])
+async def test_scripted_console_never_plans_a_chain(
+    project: Path, fast_script: Path, extra: dict[str, Any]
+) -> None:
+    """Why: the SPA's Launch body omits ``chain`` (the API default is True) and
+    Ask sends ``chain: true``. On a ``--runtime scripted`` console the chain
+    planner then consumed the scripted turn and ran each chain step on a
+    cost-selected real runtime (claude-cli), escaping the pin: real tokens on a
+    demo console, and a failed run instead of the scripted outcome.
+    What: a launch exactly as the SPA sends it runs the scripted turn itself:
+    no ``chain.*``/``swarm.*`` events, and the turn's tool calls are recorded.
+    Test: this test (both the omitted and the explicit ``chain: true`` body)."""
+    async with console_client(project) as (client, app):
+        body = {"prompt_id": "design-001", "input_answers": {"focus": "claims"}, **extra}
+        run_id = (await client.post("/api/runs", json=body)).json()["run_id"]
+        await wait_run_done(client, app, run_id)
+        events = (await client.get(f"/api/runs/{run_id}/events")).json()["events"]
+        record = (await client.get(f"/api/runs/{run_id}")).json()
+    names = [e["event"] for e in events]
+    assert not [n for n in names if n.startswith(("chain.step", "swarm."))], names
+    assert "tool.call" in names
+    assert record["runtime"] == "scripted"
+
+
 async def test_second_launch_while_running_is_409_with_holder(
     project: Path, slow_script: Path
 ) -> None:

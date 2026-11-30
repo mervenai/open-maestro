@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 
 from open_maestro.milestones.playbook import apply_input_answers
 from open_maestro.milestones.store import MilestoneStore
+from open_maestro.runtime.scripted import RUNTIME_NAME as SCRIPTED_RUNTIME
 from open_maestro.turns.flows import remember_prompt_inputs
 from open_maestro.turns.models import TurnRequest
 from open_maestro.turns.records import RunRecordStore
@@ -101,7 +102,8 @@ def _request_for(
 ) -> tuple[TurnRequest, str | None, str | None] | JSONResponse:
     """Why: a playbook launch needs the rendered prompt and its milestone.
     What: the ``TurnRequest`` (surface "ui"; CLI ``--runtime/--model/--agent``
-    fill unset pins) plus (epic_id, milestone_id); a 404 response for an
+    fill unset pins; chain and swarm are off on the scripted runtime) plus
+    (epic_id, milestone_id); a 404 response for an
     unknown prompt. Remembered playbook answers fill unanswered inputs, and new
     non-blank answers are saved for next time (R-2: re-read and merge).
     Test: prompt "design-001" -> text is the rendered template, from_playbook True.
@@ -112,9 +114,13 @@ def _request_for(
         "model": body.model or ctx.default_model,
         "runtime": body.runtime or ctx.default_runtime,
     }
+    # A scripted turn replays a whole turn; chain/swarm planning would consume
+    # it as the plan and then run each step on a cost-selected *real* runtime
+    # (chain steps ignore the pin), so a demo console must never plan.
+    scripted = pins["runtime"] == SCRIPTED_RUNTIME
     common = {
-        "chain": body.chain,
-        "swarm": body.swarm,
+        "chain": body.chain and not scripted,
+        "swarm": body.swarm and not scripted,
         "dry_run": body.dry_run,
         "prefer_local": body.prefer_local,
         "edited": body.edited,
