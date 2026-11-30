@@ -1,22 +1,28 @@
+import { useNavigate } from "react-router";
+import { errorDetail } from "../api/client";
+import { useInitProject } from "../api/queries";
 import { Button } from "../ds/Button";
 import { CodeChip } from "../ds/CodeChip";
 import { MonoText } from "../ds/MonoText";
 import { PageHeader } from "../ds/PageHeader";
 
-const INIT_PENDING_NOTE =
-  "Available once the backend ships POST /api/project/init (next backend pull request).";
-
 /**
  * Why: `/api/milestones` answers `404 not_initialized` for a directory with no
- * milestone plan; the console must say so and point to the fix instead of
- * showing an error.
- * What: explains the state and offers "Initialize project". The button stays
- * disabled (with a tooltip and a described-by note) until
- * `POST /api/project/init` exists.
- * Test: a 404 `{code:"not_initialized", path}` renders this heading, the path
- * and a disabled "Initialize project" button.
+ * milestone plan (MAE-120); the console must offer the fix, not an error.
+ * What: "Initialize project" posts `POST /api/project/init`; on 201/200 it
+ * refetches the plan and goes to the Dashboard; a failure is shown inline.
+ * Test: NotInitialized.test.tsx (init → Dashboard + refetch, error detail).
  */
 export function NotInitialized({ path }: { path: string | null }) {
+  // The 404 body carries the plan-file path; show the project directory once.
+  const dir = path ? path.replace(/[\\/]\.open-maestro[\\/]milestones\.yaml$/, "") : null;
+  const init = useInitProject();
+  const navigate = useNavigate();
+
+  const onInit = () => {
+    init.mutate(undefined, { onSuccess: () => void navigate("/") });
+  };
+
   return (
     <>
       <PageHeader title="Initialize project" sub="This directory has no milestone plan yet." />
@@ -27,20 +33,19 @@ export function NotInitialized({ path }: { path: string | null }) {
         <div className="stack">
           <p className="ink-2">
             No <CodeChip>.open-maestro/milestones.yaml</CodeChip> in{" "}
-            {path ? <MonoText>{path}</MonoText> : "the project directory"}. Initializing creates the eight lifecycle
+            {dir ? <MonoText>{dir}</MonoText> : "the project directory"}. Initializing creates the eight lifecycle
             milestones and adds the project to the registry.
           </p>
           <div className="row">
-            <span title={INIT_PENDING_NOTE}>
-              <Button variant="primary" disabled aria-describedby="init-pending">
-                Initialize project
-              </Button>
-            </span>
+            <Button variant="primary" disabled={init.isPending} onClick={onInit}>
+              {init.isPending ? "Initializing…" : "Initialize project"}
+            </Button>
           </div>
-          <p id="init-pending" className="small muted">
-            {INIT_PENDING_NOTE} Until then, run <MonoText>maestro --discover-milestones</MonoText> in the project
-            directory; it creates the default plan, then reload this page.
-          </p>
+          {init.isError && (
+            <p className="notice notice--warn small" role="alert">
+              {errorDetail(init.error)}
+            </p>
+          )}
         </div>
       </section>
     </>

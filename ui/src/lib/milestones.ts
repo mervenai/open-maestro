@@ -1,4 +1,4 @@
-import type { Artifact, Blocker, Epic, Milestone, MilestonePlan, Summary } from "../api/types";
+import type { Artifact, Blocker, Epic, Milestone, MilestonePlan, RegistryProject, Summary } from "../api/types";
 
 export interface NormalizedSummary {
   overallPct: number;
@@ -159,4 +159,26 @@ export function awaitingItems(plan: MilestonePlan): AwaitingItem[] {
 /** Why/What: "in_progress" → "in progress" for badge labels. Test: trivial. */
 export function statusLabel(status: string): string {
   return status.replace(/_/g, " ");
+}
+
+/**
+ * Why: the registry summary says `overall_completion` and a list of
+ * `"<epic>/<milestone>"` refs; the picker shows a percentage and a readable
+ * milestone name, and accepts the `overall_pct` spelling too.
+ * What: `{pct, current}` where `pct` is null without a summary and `current`
+ * is the first ref's milestone id as words ("design-blueprint" → "Design Blueprint").
+ * Test: `{overall_completion: 26, current_milestone: ["a/design-blueprint"]}` →
+ * `{pct: 26, current: "Design Blueprint"}`; null summary → `{pct: null, current: null}`.
+ */
+export function normalizeProjectSummary(s: RegistryProject["summary"]): { pct: number | null; current: string | null } {
+  if (!s) return { pct: null, current: null };
+  const raw = Array.isArray(s.current_milestone) ? s.current_milestone[0] : s.current_milestone;
+  const id = raw ? raw.slice(raw.indexOf("/") + 1) : "";
+  const current = id
+    ? id
+        .split("-")
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(" ")
+    : null;
+  return { pct: s.overall_pct ?? s.overall_completion ?? null, current };
 }

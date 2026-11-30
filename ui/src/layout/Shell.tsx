@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Outlet, useLocation } from "react-router";
+import { Link, Outlet, useLocation } from "react-router";
 import { useMilestones, useProject } from "../api/queries";
 import type { LockInfo } from "../api/types";
 import { CountBadge } from "../ds/CountBadge";
@@ -97,10 +97,10 @@ export function Shell() {
         <div className="main-col">
           <header className="app-header">
             <div className="row">
-              <div>
+              <Link to="/projects" className="proj-switch" title="Switch project">
                 <div className="proj-name">{projectName}</div>
                 {epic && <div className="proj-epic">Epic: {epic.name}</div>}
-              </div>
+              </Link>
               <LockPill run={activeRun} lock={project.data?.lock} />
               <span className="spacer" />
               <ThemeToggle />

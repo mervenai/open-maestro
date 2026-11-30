@@ -39,6 +39,8 @@ export interface LockInfo {
 
 export interface Project {
   name: string;
+  /** Id of this project in the registry (`GET /api/projects`); lets the picker mark the served project. */
+  registry_id?: string;
   /** Brief contract name; build plan §4.2 calls it `root`. Either may arrive. */
   path?: string;
   root?: string;
@@ -123,4 +125,47 @@ export interface ApiErrorBody {
   error?: string;
   detail?: unknown;
   path?: string;
+}
+
+/**
+ * `GET /api/projects` item (`routes/projects.py`, `registry.py`). `summary`
+ * is null for an uninitialised or unreadable project; `current_milestone` is
+ * a list of `"<epic>/<milestone>"` refs. `live` is the console serving the
+ * path right now. `lib/milestones.ts#normalizeProjectSummary` also accepts the
+ * `overall_pct` / singular spelling used elsewhere.
+ */
+export interface RegistryProject {
+  id: string;
+  name: string;
+  path: string;
+  last_opened: string;
+  pinned: boolean;
+  initialized: boolean;
+  missing: boolean;
+  summary: {
+    overall_completion?: number;
+    overall_pct?: number;
+    current_milestone?: string[] | string | null;
+  } | null;
+  live: { port: number; pid: number } | null;
+}
+
+export interface ProjectsResponse {
+  projects: RegistryProject[];
+}
+
+/** `POST /api/projects/{id}/open`. A `spawned` url carries the launch token in its fragment. */
+export interface OpenResult {
+  url: string;
+  mode: "existing" | "spawned";
+  port: number;
+  pid: number;
+}
+
+/** `POST /api/project/init` (201 created, 200 already initialised). */
+export interface InitResult {
+  initialized: boolean;
+  already_initialized: boolean;
+  epics: number;
+  milestones: number;
 }
