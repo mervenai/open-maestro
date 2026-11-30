@@ -5,6 +5,14 @@ import { createQueryClient } from "./api/queries";
 import { App } from "./App";
 import { bootstrapAuth } from "./auth";
 import { applyTheme, readStoredTheme } from "./ds/theme";
+// Geist and Geist Mono are bundled (latin subset, only the weights the design
+// uses) so the console never fetches anything from outside 127.0.0.1 (design
+// section 8). The OFL licences ship next to the build in public/licenses/.
+import "@fontsource/geist/latin-400.css";
+import "@fontsource/geist/latin-500.css";
+import "@fontsource/geist/latin-600.css";
+import "@fontsource/geist-mono/latin-400.css";
+import "@fontsource/geist-mono/latin-500.css";
 import "./ds/tokens.css";
 import "./ds/components.css";
 import "./ds/console.css";

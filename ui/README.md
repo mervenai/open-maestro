@@ -66,6 +66,7 @@ src/
 Components live in `src/ds/` under the names the design uses (Button, CodeChip, MonoText, CountBadge, StatusBadge, DataTable, KpiCard/KpiRow, PageHeader, NavItem/Sidebar, TrustNote, DemoBanner, ThemeToggle).
 
 - `src/ds/tokens.css`: the colour, radius, shadow and font tokens, copied verbatim from the preview's `:root` and dark blocks. Change a token here, not in components.
+- Fonts: Geist and Geist Mono come from `@fontsource/geist` and `@fontsource/geist-mono` (latin subset, weights 400/500/600 and 400/500), imported in `src/main.tsx` and bundled by Vite, so the console makes no external requests. Their SIL OFL 1.1 licences are in `public/licenses/` and ship in the build. The system font stack in `tokens.css` is the fallback.
 - `src/ds/components.css`: the preview's class vocabulary (`.kpi-card`, `.status-badge--*`, `.milestone-column`, ...). Copy further sections from the preview as later slices need them.
 - `src/ds/console.css`: the few additions the React app needs (link nav items, skip link, static lock pill).
 
