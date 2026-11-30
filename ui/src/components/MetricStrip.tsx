@@ -14,7 +14,7 @@ export function MetricStrip({ metrics, label = "Run metrics" }: { metrics: Metri
   return (
     <div className="metric-strip" role="group" aria-label={label}>
       {metrics.map((m) => (
-        <div key={m.label}>
+        <div key={m.label} data-testid={`metric-${m.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}>
           <div className="kpi-label">{m.label}</div>
           <div className="v">{m.value}</div>
         </div>

@@ -49,7 +49,7 @@ export function Blockers({ epic, milestone, etag }: Props) {
   return (
     <>
       {open.map((b) => (
-        <div key={b.id} className="blocker">
+        <div key={b.id} className="blocker" data-testid="blocker">
           <b>{blockerTitle(b)}</b>
           <br />
           {b.description}

@@ -295,8 +295,8 @@ For the eventual implementation:
 - **Stream bridge:** fixture tests on `parse_claude_stream_line` (text, tool_use, tool_result, permission denials).
 - **`tests/test_ui_api.py`** (`httpx.AsyncClient(ASGITransport)`, `pytest.importorskip("fastapi")`): 401/403; 404 when uninitialised; PATCH drift; 409 single-flight; cancel; awaiting-input POST clears the marker and queues a follow-up; interaction resolve; redaction.
 - **SSE:** ordering and `Last-Event-ID` replay.
-- **Frontend:** Vitest for hooks; Playwright (`ui/e2e/`) walks demo steps 1-7 and 10 in Phase 1 and all 10 steps from Phase 2 (§9, §11), against `maestro --ui --demo --no-browser --ui-port 0`.
-- **Packaging:** CI builds the wheel and installs it with and without `[ui]`.
+- **Frontend:** Vitest for hooks; Playwright (`ui/e2e/`) walks demo steps 1-7 and 10 in Phase 1 and all 10 steps from Phase 2 (§9, §11), against `maestro --ui --demo --no-browser --ui-port 0`. **Implemented (MAE-131, 2026-11-30):** `ui/e2e/demo-walkthrough.spec.ts` (steps 1-7 and 10; 8-9 skipped as Phase 2) plus smoke, auth, 400 px layout/theme and no-egress specs run in the CI `ui` job (`npm run e2e`); the global setup starts the console with `OPEN_MAESTRO_SCRIPT_FAST=1`, and teardown sends SIGINT and asserts the demo's temp directory is gone. A real-speed `@slow` test (elapsed clock) runs with `E2E_SLOW=1`.
+- **Packaging:** CI builds the wheel and installs it with and without `[ui]`. **Implemented (MAE-131, 2026-11-30):** the CI `package` job runs `uv build`, `scripts/check_wheel.py` (wheel and SPA each under 3 MiB, `index.html` and `ui/demo/` present, no `node_modules` or source maps) and `scripts/smoke_wheel.sh` (bare install: `maestro --ui` hint and exit 1; `[ui]` install: the demo console answers `/api/health`).
 - **Manual:** a real project in `auto` permission mode, with the REPL in a second terminal observing the lock.
 
 ## 13. Risks and open questions
@@ -466,3 +466,4 @@ The server formats the answers with `format_answers_message`, clears the marker,
 | 2026-11-29 | v0.3.4 | Appendix B marked implemented (MAE-113) with field drift corrected (ULID `id`, `cli` surface, `awaiting`, `agent`); Appendix A notes run_id tagging implemented (MAE-114) |
 | 2026-11-30 | v0.4 | Phase 1 decisions: React 19 (was 18); `headless` run-record surface added; dry runs recorded; REPL/CLI register projects; sse-starlette confirmed |
 | 2026-11-30 | v0.4.1 | Slice B backend implemented: §7.4, §7.5, §7.7, §7.8 and §7.9 gain implemented notes. Build plan §4.3 drift resolved as planned, except: SSE frames are flat `{seq, run_id, ts, event, …payload}` (not `{type, payload}`); a refused run is `409 run_in_progress` with `holder` (not `run_active`/`run_locked`); list endpoints are wrapped (`{runs}`, `{events}`, `{pending}`, `{models}`, `{agents}`); the notify event is `notice` (not `run.notice`). |
+| 2026-11-30 | v0.4.2 | §12 Frontend (Playwright) and Packaging bullets marked implemented (MAE-131) |

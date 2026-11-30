@@ -18,7 +18,7 @@ export interface KpiCardProps {
 export function KpiCard({ label, value, sub, bar, textValue = false }: KpiCardProps) {
   const pct = bar === undefined ? null : Math.max(0, Math.min(100, bar));
   return (
-    <div className="kpi-card">
+    <div className="kpi-card" data-testid={`kpi-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}>
       <div className="kpi-label">{label}</div>
       <div className={textValue ? "kpi-value kpi-value--text" : "kpi-value"}>{value}</div>
       {pct !== null && (

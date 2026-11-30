@@ -51,7 +51,7 @@ function RunRecordPanel({ rec, status }: { rec: RunDetailRecord; status: RunStat
         <dt>Surface</dt>
         <dd>{rec.surface}</dd>
         <dt>Session</dt>
-        <dd className="mono-text">{rec.session_id ?? "—"}</dd>
+        <dd className="mono-text" data-testid="run-session">{rec.session_id ?? "—"}</dd>
         <dt>Started</dt>
         <dd>{fmtWhen(rec.started)}</dd>
         {rec.ended && (
@@ -61,7 +61,7 @@ function RunRecordPanel({ rec, status }: { rec: RunDetailRecord; status: RunStat
           </>
         )}
         <dt>Critic verdict</dt>
-        <dd>
+        <dd data-testid="run-critic-verdict">
           {rec.critic_verdict ? (
             <StatusBadge status={rec.critic_verdict.toLowerCase() === "block" ? "block" : rec.critic_verdict.toLowerCase() === "warn" ? "warn" : "pass"} label={rec.critic_verdict} />
           ) : (
