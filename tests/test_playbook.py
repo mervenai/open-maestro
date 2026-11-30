@@ -450,9 +450,11 @@ def test_default_playbook_tags_analysis_prompts_read_only(tmp_project: Path) -> 
     """The bundled playbook marks analysis/pre-dev prompts as read-only."""
     playbook = load_playbook(tmp_project)
     by_id = {p.id: p for deck in playbook.decks.values() for p in deck.prompts}
-    assert by_id["intake-001"].read_only is True  # PRD synthesis
-    assert by_id["intake-002"].read_only is True  # reuse assessment
-    assert by_id["intake-003"].read_only is True  # risk register
+    # MAE-202: the intake prompts must write their artifact (synthesis, reuse
+    # assessment, risk register), so they are not read-only (as design-002).
+    assert by_id["intake-001"].read_only is False  # PRD synthesis
+    assert by_id["intake-002"].read_only is False  # reuse assessment
+    assert by_id["intake-003"].read_only is False  # risk register
     assert by_id["plan-001"].read_only is True  # verify architecture
     assert by_id["design-002"].read_only is False  # blueprint diagram (writes docs/diagrams/)
     # Build/implementation/QA prompts stay mutating.
@@ -532,3 +534,25 @@ def test_branch_delivery_skill_exists() -> None:
 
     bundle = skills_dir / "bundle-execution" / "SKILL.md"
     assert "branch-delivery" in bundle.read_text()
+
+
+_REPO = Path(__file__).resolve().parents[1]
+_PLAYBOOK_COPIES = [
+    _REPO / "src/open_maestro/milestones/playbooks/software-consulting.yaml",
+    _REPO / "docs/playbooks/internal-engineering.yaml",
+    _REPO / "src/open_maestro/ui/demo/fixture-project/dot-open-maestro/playbook.yaml",
+]
+
+
+@pytest.mark.parametrize("path", _PLAYBOOK_COPIES, ids=lambda p: p.name)
+@pytest.mark.parametrize("prompt_id", ["intake-001", "intake-002", "intake-003"])
+def test_intake_prompts_may_write_their_artifact(path: Path, prompt_id: str) -> None:
+    """MAE-202 (UAT qa-003 D-2): a prompt whose artifact_target is its required
+    output must not be read-only, or every agent refuses to write it."""
+    import yaml
+
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    prompts = {p["id"]: p for p in raw["milestone_prompts"]["intake-discovery"]}
+    prompt = prompts[prompt_id]
+    assert prompt["artifact_target"].startswith("docs/intake/")
+    assert prompt.get("read_only", False) is False

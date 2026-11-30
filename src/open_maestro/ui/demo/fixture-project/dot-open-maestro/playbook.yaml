@@ -15,7 +15,6 @@ milestone_prompts:
       order: 1
       agent_hint: research
       tags: [discover]
-      read_only: true
       artifact_target: docs/intake/synthesis-{date}.md
       prompt: |
         Read the PRD/RFP in the requirements/ folder and any linked documents.
@@ -35,7 +34,6 @@ milestone_prompts:
       order: 2
       agent_hint: research
       tags: [discover, architecture]
-      read_only: true
       artifact_target: docs/intake/reuse-assessment.md
       prompt: |
         Search the codebase for existing capabilities that could be reused for this feature.
@@ -50,7 +48,6 @@ milestone_prompts:
       order: 3
       agent_hint: research
       tags: [discover, planning]
-      read_only: true
       artifact_target: docs/intake/risk-register.md
       prompt: |
         Based on the PRD, synthesis, and reuse assessment, create a risk register.
