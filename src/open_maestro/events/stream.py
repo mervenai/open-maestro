@@ -5,6 +5,11 @@ file-like output stream.  Two formats are supported:
 
 * ``json``  — one JSON object per line (machine-readable).
 * ``text``  — concise human-readable lines.
+
+Both formats are redacted by default (MAE-167, ``events.redact``): the same
+rules as the per-run event log, so a terminal ``--stream`` piped to a file or a
+CI log never holds a credential the run records would have hidden. Pass
+``redact=False`` to ``StreamingHandler`` / ``ndjson_line`` to opt out in code.
 """
 
 from __future__ import annotations
@@ -16,6 +21,7 @@ from datetime import UTC, datetime
 from typing import Any, TextIO
 
 from open_maestro.events.context import RUN_ID_KEY
+from open_maestro.events.redact import redact_payload
 
 
 @dataclass
@@ -29,8 +35,11 @@ class StreamingHandler:
     stream: TextIO = sys.stderr
     format: str = "json"
     include_timestamp: bool = True
+    redact: bool = True
 
     def __call__(self, event_type: str, payload: dict[str, Any]) -> None:
+        if self.redact:
+            payload = redact_payload(payload)
         if self.format == "json":
             self._emit_json(event_type, payload)
         else:
@@ -38,7 +47,8 @@ class StreamingHandler:
 
     def _emit_json(self, event_type: str, payload: dict[str, Any]) -> None:
         self.stream.write(
-            ndjson_line(event_type, payload, include_timestamp=self.include_timestamp)
+            # Already redacted in __call__ when self.redact is set.
+            ndjson_line(event_type, payload, include_timestamp=self.include_timestamp, redact=False)
         )
         self.stream.flush()
 
@@ -51,14 +61,23 @@ class StreamingHandler:
         self.stream.flush()
 
 
-def ndjson_line(event_type: str, payload: dict[str, Any], *, include_timestamp: bool = True) -> str:
+def ndjson_line(
+    event_type: str,
+    payload: dict[str, Any],
+    *,
+    include_timestamp: bool = True,
+    redact: bool = True,
+) -> str:
     """Why: ``--stream --stream-format json`` and the per-run event log
     (``runs/<id>.ndjson``, MAE-113) must serialise events identically.
     What: one JSON object plus newline: ``event``, ``run_id`` (null outside a
     turn, MAE-114), the payload keys, and ``ts`` when ``include_timestamp``.
+    The payload is redacted first unless ``redact=False`` (MAE-167).
     Test: ndjson_line("x", {"a": 1}, include_timestamp=False) ==
     '{"event": "x", "run_id": null, "a": 1}' + newline.
     """
+    if redact:
+        payload = redact_payload(payload)
     record: dict[str, Any] = {"event": event_type, RUN_ID_KEY: None, **payload}
     if include_timestamp:
         record["ts"] = datetime.now(UTC).isoformat()

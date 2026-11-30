@@ -28,6 +28,7 @@ from test_turn_service import (
 from open_maestro.awaiting_input import marker_path
 from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
+from open_maestro.runtime.stream_parse import BUS_EVENT_TYPES, parse_claude_stream_line
 from open_maestro.turns import ConversationState, TurnOutcome, TurnRequest
 from open_maestro.turns.records import (
     PROMPT_MAX_BYTES,
@@ -362,3 +363,113 @@ def test_run_record_rejects_an_unknown_surface(bad: str) -> None:
     with pytest.raises(ValueError, match="surface"):
         RunRecord(id="A", surface=bad)  # type: ignore[arg-type]
     assert RunRecord(id="A").surface == "headless"
+
+
+# --- Redaction (MAE-167, scan S-04) ------------------------------------------
+
+# Fake credentials, assembled at runtime so no scanner flags this file.
+FAKE_SK = "sk-" + "proj" + "A1b2C3d4" * 4
+FAKE_BEARER = "eyJhbGciOi" + "J9.fakeToken123"
+FAKE_AKIA = "AKIA" + "Z" * 4 + "ABCDEFGHIJKL"
+SECRETS = (FAKE_SK, FAKE_BEARER, FAKE_AKIA)
+STREAM_FIXTURES = Path(__file__).parent / "fixtures" / "stream"
+
+
+class SecretRuntime(RecordingRuntime):
+    """Why/What: the recording runtime whose result text echoes every fake secret.
+    Test: its result text contains FAKE_SK, FAKE_BEARER and FAKE_AKIA."""
+
+    async def _result(self, method: str, prompt: str, session_id: str | None, config: Any):
+        result: AgentResult = await super()._result(method, prompt, session_id, config)
+        result.text = (
+            f"Done. I set OPENAI_API_KEY={FAKE_SK} and called the API with "
+            f"'Authorization: Bearer {FAKE_BEARER}'. AWS key: {FAKE_AKIA}. Tests pass."
+        )
+        return result
+
+
+def _assert_no_secret_on_disk(root: Path) -> list[Path]:
+    """Why/What: grep the raw bytes of every runs/ file for each fake secret.
+    Returns the files checked. Test: fails naming the file that leaks."""
+    files = sorted(p for p in _runs(root).iterdir() if p.is_file())
+    assert files, "no run files written"
+    for path in files:
+        data = path.read_bytes()
+        for secret in SECRETS:
+            assert secret.encode() not in data, f"{secret[:6]}… leaked into {path.name}"
+    return files
+
+
+async def test_secrets_never_reach_run_files(project: Path) -> None:  # noqa: F811
+    bus = EventBus()
+
+    async def emit_tool_activity() -> None:
+        command = f"OPENAI_API_KEY={FAKE_SK} curl -H 'Authorization: Bearer {FAKE_BEARER}' api"
+        await bus.emit("tool.call", {"tool_name": "Bash", "tool_input": {"command": command}})
+        await bus.emit(
+            "tool.result",
+            {"tool_name": "Bash", "summary": f"aws_access_key_id = {FAKE_AKIA}", "is_error": False},
+        )
+        await bus.emit("runtime.text", {"delta": f"Your key is {FAKE_SK}."})
+
+    calls: list[dict[str, Any]] = []
+    service = _with_runtime(_service(project, calls), SecretRuntime, calls, emit_tool_activity)
+    outcome = await service.run(
+        _free(f"Deploy with OPENAI_API_KEY={FAKE_SK} and keep the {FAKE_AKIA} key"),
+        ConversationState(),
+    )
+
+    files = _assert_no_secret_on_disk(project)
+    assert {p.suffix for p in files} == {".yaml", ".ndjson", ".md"}
+    rec = _only_record(project)
+    assert "[REDACTED]" in rec["prompt"] and "[REDACTED]" in rec["result_excerpt"]
+    md = (_runs(project) / f"{outcome.run_id}.md").read_text(encoding="utf-8")
+    assert md.startswith("Done. I set OPENAI_API_KEY=[REDACTED] and called the API")
+    assert "AWS key: [REDACTED]. Tests pass." in md  # non-secret text unchanged
+    log = (_runs(project) / f"{outcome.run_id}.ndjson").read_text(encoding="utf-8")
+    events = [json.loads(line) for line in log.splitlines()]
+    call = next(e for e in events if e["event"] == "tool.call")
+    assert call["tool_name"] == "Bash"
+    assert call["tool_input"]["command"] == (
+        "OPENAI_API_KEY=[REDACTED] curl -H 'Authorization: [REDACTED]' api"
+    )
+    text = next(e for e in events if e["event"] == "runtime.text")
+    assert text["delta"] == "Your key is [REDACTED]."
+    # Only what is persisted is rewritten; the live result handed back is not.
+    assert outcome.result is not None and FAKE_SK in outcome.result.text
+
+
+async def test_claude_stream_json_fixture_with_a_key_is_redacted(project: Path) -> None:  # noqa: F811
+    """MAE-167 AC: a stream-json fixture, fed through the real parser with a
+    fake key spliced into a tool input, a tool result and assistant text."""
+    raw = (STREAM_FIXTURES / "claude-read-tool.ndjson").read_text(encoding="utf-8")
+    raw = (
+        raw.replace("I'll read the README first.", f"Using {FAKE_SK} from .env")
+        .replace("origin main", f"https://x:{FAKE_SK}@example.com/o/r main")
+        .replace("Multi-agent orchestration.", f"AWS_SECRET_ACCESS_KEY={FAKE_AKIA}")
+    )
+    assert raw.count(FAKE_SK) >= 2 and FAKE_AKIA in raw
+    bus = EventBus()
+
+    async def replay() -> None:
+        names: dict[str, str] = {}
+        for line in raw.splitlines():
+            for event in parse_claude_stream_line(line, names):
+                if event.type in BUS_EVENT_TYPES:
+                    await bus.emit(event.type, event.payload)
+
+    await _service(project, [], on_call=replay).run(_free(), ConversationState())
+    _assert_no_secret_on_disk(project)
+    (log,) = _runs(project).glob("*.ndjson")
+    text = log.read_text(encoding="utf-8")
+    assert text.count("[REDACTED]") >= 3
+    assert '"tool_name": "Read"' in text  # non-secret events still logged
+
+
+async def test_failed_turn_error_is_redacted(project: Path) -> None:  # noqa: F811
+    def boom() -> None:
+        raise RuntimeError(f"401 from provider: invalid key {FAKE_SK}")
+
+    await _service(project, [], on_call=boom).run(_free(), ConversationState())
+    _assert_no_secret_on_disk(project)
+    assert _only_record(project)["error"] == "401 from provider: invalid key [REDACTED]"
