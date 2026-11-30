@@ -13,7 +13,9 @@
   cookie (401). Every request needs a ``Host`` of ``127.0.0.1:<port>`` or
   ``localhost:<port>`` (403; blocks DNS rebinding). State-changing requests whose
   ``Origin`` is present and is not this console are refused (403; blocks CSRF).
-- No CORS headers are ever sent.
+- No CORS headers are ever sent. Every response carries ``SECURITY_HEADERS``
+  (no framing, nosniff, no referrer, a same-origin CSP), and a mutation body
+  over 64 KiB (or without a length) is refused with 413 (e1 scan CS-04/CS-05).
 
 The guard is a pure ASGI middleware (not ``BaseHTTPMiddleware``) so it does not
 buffer the streaming responses that the SSE feed adds later.
@@ -30,13 +32,29 @@ from starlette.datastructures import Headers
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import get_route_path
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 AUTH_PATH = "/api/auth"
 HEALTH_PATH = "/api/health"
 _PUBLIC_API_PATHS = frozenset({AUTH_PATH, HEALTH_PATH})
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _MAX_SESSIONS = 64
+#: Request bodies above this are refused with 413 (e1 scan CS-05); the largest
+#: legitimate body (an edited prompt) is a few KB.
+MAX_BODY_BYTES = 64 * 1024
+#: Sent on every response (e1 scan CS-04): no framing (clickjacking from another
+#: loopback origin, which is same-site), no sniffing, no referrer, same-origin only.
+SECURITY_HEADERS = [
+    (b"x-frame-options", b"DENY"),
+    (b"x-content-type-options", b"nosniff"),
+    (b"referrer-policy", b"no-referrer"),
+    (
+        b"content-security-policy",
+        b"default-src 'self'; img-src 'self' data:; font-src 'self' data:; "
+        b"style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; "
+        b"form-action 'self'; frame-ancestors 'none'",
+    ),
+]
 
 
 class ErrorCode:
@@ -47,6 +65,7 @@ class ErrorCode:
     BAD_TOKEN = "bad_token"
     FORBIDDEN_HOST = "forbidden_host"
     FORBIDDEN_ORIGIN = "forbidden_origin"
+    PAYLOAD_TOO_LARGE = "payload_too_large"
 
 
 def cookie_name(port: int) -> str:
@@ -160,6 +179,7 @@ class AuthState:
 _DETAILS = {
     ErrorCode.FORBIDDEN_HOST: "Host header is not this console's loopback address.",
     ErrorCode.FORBIDDEN_ORIGIN: "Origin does not match this console.",
+    ErrorCode.PAYLOAD_TOO_LARGE: f"Request body over {MAX_BODY_BYTES} bytes or without a length.",
     ErrorCode.UNAUTHORIZED: (
         "No console session. The URL printed by `maestro --ui` works once; "
         "relaunch `maestro --ui` to get a new one."
@@ -170,6 +190,19 @@ _BAD_TOKEN_DETAIL = (
     "Token does not match this console or was already used; "
     "relaunch `maestro --ui` to get a new URL."
 )
+
+
+def body_too_large(method: str, headers: Headers) -> bool:
+    """Why: uvicorn reads any body size into memory (e1 scan CS-05).
+    What: True for a mutation whose Content-Length is missing (chunked; browsers
+    always send one), malformed or over :data:`MAX_BODY_BYTES`.
+    Test: tests/test_ui_hardening.py (413 cases)."""
+    if method.upper() in _SAFE_METHODS:
+        return False
+    length = headers.get("content-length")
+    if length is None:
+        return "transfer-encoding" in headers
+    return not (length.isdigit() and len(length) <= 12 and int(length) <= MAX_BODY_BYTES)
 
 
 class GuardMiddleware:
@@ -188,21 +221,30 @@ class GuardMiddleware:
             return
         headers = Headers(scope=scope)
         request = Request(scope)
+        method = scope.get("method", "GET")
         refusal = self.auth.check(
-            scope.get("method", "GET"),
+            method,
             get_route_path(scope),  # the path the router matches (root_path stripped)
             headers.get("host"),
             headers.get("origin"),
             request.cookies.get(self.auth.cookie_name),
         )
+        if refusal is None and body_too_large(method, headers):
+            refusal = 413, ErrorCode.PAYLOAD_TOO_LARGE
+
+        async def send_secured(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                message["headers"] = [*message.get("headers", []), *SECURITY_HEADERS]
+            await send(message)
+
         if refusal is None:
-            await self.app(scope, receive, send)
+            await self.app(scope, receive, send_secured)
             return
         status, code = refusal
         if scope["type"] == "websocket":
             await send({"type": "websocket.close", "code": 1008})
             return
-        await error_response(status, code, _DETAILS[code])(scope, receive, send)
+        await error_response(status, code, _DETAILS[code])(scope, receive, send_secured)
 
 
 async def exchange_token(request: Request) -> Response:

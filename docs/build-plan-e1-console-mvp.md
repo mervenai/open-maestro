@@ -341,6 +341,7 @@ Planned test files are listed per story in `docs/traceability-e1-console-mvp.md`
 | Never serve `config.yaml` | Static serving is rooted at `src/open_maestro/ui/static/`; no route reads project config; traversal tests in A3. The `GET /api/project` response never includes the publish token or API keys (masked by omission). |
 | Loopback only | `--ui-host` accepts `127.0.0.1`, `::1`, `localhost`; anything else exits 2 (D-2). Host allow-list blocks DNS rebinding. |
 | Run-lock interaction | The UI never deletes another surface's `run.lock`; it reports the holder (pid, surface, started) in the 409 and the lock pill. |
+| e1 scan (impl-005, 2026-12-01) | [`docs/security/scan-report-e1-2026-12-01.md`](security/scan-report-e1-2026-12-01.md): no unaddressed Critical/High. Fixed in the scan PR: security headers (CS-04), 64 KiB body cap with 413 (CS-05), `since` 422 (CS-06). Open: MAE-179 (session cookie reaches every loopback port), MAE-180 (launch token in browser argv on Linux). `::1` is not accepted by `--ui-host` (the "Loopback only" row above is ahead of the code). |
 
 ## 8. Open questions register (e1)
 

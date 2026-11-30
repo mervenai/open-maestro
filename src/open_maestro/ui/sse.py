@@ -213,12 +213,15 @@ class EventFeed:
 
 def parse_since(since: str | None, last_event_id: str | None) -> int | None:
     """Why: ``Last-Event-ID`` (browser reconnect) wins over ``?since=`` (first load).
-    What: the first of the two that is a non-negative integer, else None.
+    What: the first of the two that is a non-negative integer of at most 18
+    digits, else None.
     Test: parse_since("3", "7") == 7; parse_since("x", None) is None.
     """
     for raw in (last_event_id, since):
-        if raw is not None and raw.strip().isascii() and raw.strip().isdigit():
-            return int(raw.strip())
+        value = (raw or "").strip()
+        # isascii: "²".isdigit(); the length cap: int() refuses > 4300 digits (a 500).
+        if value.isascii() and value.isdigit() and len(value) <= 18:
+            return int(value)
     return None
 
 
