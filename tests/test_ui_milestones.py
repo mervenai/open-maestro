@@ -1,0 +1,296 @@
+"""Milestone board mutations over the console API (MAE-122, DN-14; design §6)."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+pytest.importorskip("fastapi")
+
+import httpx  # noqa: E402
+
+from open_maestro.events.bus import EventBus  # noqa: E402
+from open_maestro.milestones import mutations  # noqa: E402
+from open_maestro.milestones.store import MilestoneStore  # noqa: E402
+from open_maestro.ui.app import create_app  # noqa: E402
+from open_maestro.ui.routes import milestones as route  # noqa: E402
+
+TOKEN = "test-token-ms"
+PORT = 8766
+BASE = f"http://127.0.0.1:{PORT}"
+EPIC = "default"
+INTAKE = f"/api/milestones/{EPIC}/intake-discovery"
+BLUEPRINT = f"/api/milestones/{EPIC}/design-blueprint"
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    """Why/What: an initialised project (default 8-milestone plan). Test: fixture."""
+    root = tmp_path / "proj"
+    root.mkdir()
+    MilestoneStore(root).load()
+    return root
+
+
+@asynccontextmanager
+async def _authed_client(root: Path, tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
+    """Why/What: an in-process client that already exchanged the token. Test: helper."""
+    app = create_app(root, token=TOKEN, port=PORT, static_dir=tmp_path / "static")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE) as client:
+        assert (await client.post("/api/auth", json={"token": TOKEN})).status_code == 204
+        yield client
+
+
+@pytest.fixture
+async def authed(project: Path, tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
+    """Why/What: client holding a console session for ``project``. Test: fixture."""
+    async with _authed_client(project, tmp_path) as client:
+        yield client
+
+
+@pytest.fixture
+def events() -> Iterator[list[tuple[str, dict[str, Any]]]]:
+    """Why/What: records every bus event emitted during a test. Test: fixture."""
+    seen: list[tuple[str, dict[str, Any]]] = []
+
+    def handler(event_type: str, payload: dict[str, Any]) -> None:
+        seen.append((event_type, payload))
+
+    bus = EventBus()
+    bus.on("*", handler)
+    yield seen
+    bus.off("*", handler)
+
+
+def _ms(body: dict[str, Any], milestone_id: str) -> dict[str, Any]:
+    return next(m for m in body["epics"][0]["milestones"] if m["id"] == milestone_id)
+
+
+def _plan(root: Path):  # noqa: ANN202 - MilestonePlan
+    return MilestoneStore(root).load(create_if_missing=False)
+
+
+async def test_get_includes_artifact_check_and_etag(
+    authed: httpx.AsyncClient, project: Path
+) -> None:
+    (project / "requirements").mkdir()
+    (project / "requirements" / "brief.md").write_text("x")
+    resp = await authed.get("/api/milestones")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert resp.headers["etag"] == body["etag"]
+    intake = _ms(body, "intake-discovery")
+    assert intake["artifact_check"] == {
+        "required_missing": [],
+        "detected": ["requirements/brief.md"],
+    }
+    assert intake["artifacts"][0]["detected"] is True
+    blueprint = _ms(body, "design-blueprint")
+    assert "docs/blueprint*.md" in blueprint["artifact_check"]["required_missing"]
+    assert blueprint["gate_advisory"] == []
+    # The GET is read-only: detected flags are not written back.
+    assert _plan(project).epics[0].milestones[0].artifacts[0].detected is False
+
+
+async def test_patch_in_progress_persists_and_recomputes_summary(
+    authed: httpx.AsyncClient, project: Path, events: list[tuple[str, dict[str, Any]]]
+) -> None:
+    resp = await authed.patch(INTAKE, json={"status": "in_progress", "progress": 40})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["milestone"]["status"] == "in_progress"
+    assert body["milestone"]["progress"] == 40
+    assert body["summary"]["current_milestone_ids"] == [f"{EPIC}/intake-discovery"]
+    # weight 10 of 100 at 40% -> floor(400/100) = 4
+    assert body["summary"]["overall_completion"] == 4
+    reloaded = _plan(project)
+    assert reloaded.epics[0].milestones[0].status.value == "in_progress"
+    assert reloaded.summary.overall_completion == 4
+    after = (await authed.get("/api/milestones")).json()
+    assert after["summary"]["overall_completion"] == 4
+    assert resp.headers["etag"] == after["etag"]
+    assert (
+        "milestone.updated",
+        {"epic_id": EPIC, "milestone_id": "intake-discovery", "status": "in_progress"},
+    ) in events
+
+
+async def test_complete_with_missing_artifact_is_409_then_200_once_created(
+    authed: httpx.AsyncClient, project: Path
+) -> None:
+    resp = await authed.patch(INTAKE, json={"status": "completed"})
+    assert resp.status_code == 409
+    body = resp.json()
+    assert body["error"] == "artifact_check_failed"
+    assert body["required_missing"] == ["requirements/*"]
+    assert _plan(project).epics[0].milestones[0].status.value == "not_started"
+
+    (project / "requirements").mkdir()
+    (project / "requirements" / "brief.md").write_text("x")
+    resp = await authed.patch(INTAKE, json={"status": "completed"})
+    assert resp.status_code == 200, resp.text
+    # store.update may auto-populate work epics once intake completes, so the
+    # overall % is whatever the reloaded plan says, and it moved off 0.
+    reloaded = _plan(project)
+    assert resp.json()["summary"]["overall_completion"] == reloaded.summary.overall_completion > 0
+    ms = reloaded.epics[0].milestones[0]
+    assert ms.status.value == "completed"
+    assert ms.completed_at is not None and ms.started_at is not None
+
+
+async def test_force_bypasses_artifact_check(authed: httpx.AsyncClient, project: Path) -> None:
+    resp = await authed.patch(BLUEPRINT, json={"status": "completed", "force": True})
+    assert resp.status_code == 200, resp.text
+    assert _plan(project).get_milestone(EPIC, "design-blueprint").status.value == "completed"
+
+
+async def test_review_gate_problems_are_409_unless_forced(
+    authed: httpx.AsyncClient, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import open_maestro.review.blueprint as blueprint
+
+    (project / "requirements").mkdir()
+    (project / "requirements" / "a.md").write_text("x")
+    monkeypatch.setattr(
+        blueprint, "milestone_review_problems", lambda _root, _ms: ["doc: no audit"]
+    )
+    resp = await authed.patch(INTAKE, json={"status": "completed"})
+    assert resp.status_code == 409
+    assert resp.json()["error"] == "review_gate_failed"
+    assert resp.json()["problems"] == ["doc: no audit"]
+    forced = await authed.patch(INTAKE, json={"status": "completed", "force": True})
+    assert forced.status_code == 200
+
+
+async def test_reopen_clears_completed_at(authed: httpx.AsyncClient, project: Path) -> None:
+    assert (
+        await authed.patch(BLUEPRINT, json={"status": "completed", "force": True})
+    ).status_code == 200
+    resp = await authed.patch(BLUEPRINT, json={"status": "in_progress"})
+    assert resp.status_code == 200
+    ms = _plan(project).get_milestone(EPIC, "design-blueprint")
+    assert ms.status.value == "in_progress"
+    assert ms.completed_at is None
+
+
+async def test_drift_mid_session_is_409_and_file_untouched(
+    authed: httpx.AsyncClient, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_open = mutations.open_session
+    plan_file = MilestoneStore(project).file_path
+
+    def drifting_open(path: str | Path) -> mutations.MutationSession:
+        session = real_open(path)
+        plan_file.write_text(plan_file.read_text() + "\n# edited elsewhere\n")
+        st = plan_file.stat()
+        os.utime(plan_file, (st.st_atime, session.baseline_mtime + 5))
+        return session
+
+    monkeypatch.setattr(route, "open_session", drifting_open)
+    resp = await authed.patch(INTAKE, json={"status": "in_progress"})
+    assert resp.status_code == 409
+    assert resp.json()["error"] == "drift"
+    assert plan_file.read_text().endswith("# edited elsewhere\n")
+    assert _plan(project).epics[0].milestones[0].status.value == "not_started"
+
+
+async def test_stale_etag_is_409_drift(authed: httpx.AsyncClient, project: Path) -> None:
+    etag = (await authed.get("/api/milestones")).json()["etag"]
+    plan_file = MilestoneStore(project).file_path
+    st = plan_file.stat()
+    os.utime(plan_file, (st.st_atime, st.st_mtime + 5))  # another writer saved
+    before = plan_file.read_bytes()
+    resp = await authed.patch(INTAKE, json={"status": "in_progress", "etag": etag})
+    assert resp.status_code == 409
+    assert resp.json()["error"] == "drift"
+    assert plan_file.read_bytes() == before
+    via_header = await authed.patch(
+        INTAKE, json={"status": "in_progress"}, headers={"If-Match": etag}
+    )
+    assert via_header.status_code == 409
+    fresh = (await authed.get("/api/milestones")).json()["etag"]
+    ok = await authed.patch(INTAKE, json={"status": "in_progress", "etag": fresh})
+    assert ok.status_code == 200
+
+
+async def test_blocker_round_trip(
+    authed: httpx.AsyncClient, project: Path, events: list[tuple[str, dict[str, Any]]]
+) -> None:
+    resp = await authed.post(
+        f"{BLUEPRINT}/blockers", json={"description": "Waiting on legal", "owner": "Dana"}
+    )
+    assert resp.status_code == 201, resp.text
+    blocker = resp.json()["blocker"]
+    assert blocker["description"] == "Waiting on legal (owner: Dana)"
+    assert resp.json()["milestone_status"] == "blocked"
+    plan = (await authed.get("/api/milestones")).json()
+    assert [b["id"] for b in plan["summary"]["active_blockers"]] == [blocker["id"]]
+    assert _ms(plan, "design-blueprint")["blockers"][0]["id"] == blocker["id"]
+    assert (
+        "blocker.added",
+        {"epic_id": EPIC, "milestone_id": "design-blueprint", "blocker_id": blocker["id"]},
+    ) in events
+
+    url = f"{BLUEPRINT}/blockers/{blocker['id']}"
+    resolved = await authed.request("DELETE", url, json={"resolution": "legal signed"})
+    assert resolved.status_code == 200, resolved.text
+    assert resolved.json()["blocker"]["resolved_at"] is not None
+    assert resolved.json()["summary"]["active_blockers"] == []
+    plan = (await authed.get("/api/milestones")).json()
+    assert plan["summary"]["active_blockers"] == []
+    kept = _ms(plan, "design-blueprint")["blockers"][0]
+    assert "legal signed" in kept["description"]
+    assert any(e[0] == "blocker.resolved" for e in events)
+
+    again = await authed.delete(url)
+    assert again.status_code == 409
+    assert again.json()["error"] == "already_resolved"
+
+
+async def test_resolve_unknown_or_foreign_blocker_is_404(authed: httpx.AsyncClient) -> None:
+    made = await authed.post(f"{BLUEPRINT}/blockers", json={"description": "x"})
+    bid = made.json()["blocker"]["id"]
+    assert (await authed.delete(f"{INTAKE}/blockers/{bid}")).status_code == 404
+    assert (await authed.delete(f"{BLUEPRINT}/blockers/nope")).json()["error"] == "unknown_ref"
+
+
+async def test_invalid_status_is_422(authed: httpx.AsyncClient) -> None:
+    resp = await authed.patch(INTAKE, json={"status": "done"})
+    assert resp.status_code == 422
+    assert resp.json()["error"] == "invalid_status"
+
+
+async def test_unknown_ids_are_404(authed: httpx.AsyncClient) -> None:
+    resp = await authed.patch(f"/api/milestones/{EPIC}/nope", json={"status": "in_progress"})
+    assert resp.status_code == 404
+    assert resp.json()["error"] == "unknown_ref"
+    resp = await authed.post(
+        "/api/milestones/nope/intake-discovery/blockers", json={"description": "x"}
+    )
+    assert resp.status_code == 404
+
+
+async def test_not_initialised_is_404(tmp_path: Path) -> None:
+    root = tmp_path / "empty"
+    root.mkdir()
+    async with _authed_client(root, tmp_path) as client:
+        resp = await client.patch(INTAKE, json={"status": "in_progress"})
+        assert resp.status_code == 404
+        assert resp.json()["error"] == "not_initialized"
+        resp = await client.post(f"{INTAKE}/blockers", json={"description": "x"})
+        assert resp.status_code == 404
+    assert list(root.iterdir()) == []
+
+
+async def test_mutations_without_cookie_are_401(project: Path, tmp_path: Path) -> None:
+    app = create_app(project, token=TOKEN, port=PORT, static_dir=tmp_path / "static")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE) as c:
+        assert (await c.patch(INTAKE, json={"status": "in_progress"})).status_code == 401
+        assert (await c.post(f"{INTAKE}/blockers", json={"description": "x"})).status_code == 401
+        assert (await c.delete(f"{INTAKE}/blockers/x")).status_code == 401
+    assert _plan(project).epics[0].milestones[0].status.value == "not_started"

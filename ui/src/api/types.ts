@@ -83,6 +83,10 @@ export interface Milestone {
   exit_criteria: string[];
   blockers: Blocker[];
   notes?: string;
+  /** Live artifact check from the detector (MAE-122); absent on older servers. */
+  artifact_check?: ArtifactCheck;
+  /** Review-gate/diagram advisories, present on in-progress milestones (MAE-122). */
+  gate_advisory?: string[];
 }
 
 export interface Epic {
@@ -117,6 +121,47 @@ export interface MilestonePlan {
   epics: Epic[];
   summary: Summary;
   gate_advisory?: string;
+  /** Plan file version; sent back with mutations so a stale board gets 409 drift. */
+  etag?: string;
+}
+
+/** `artifact_check` on each milestone of `GET /api/milestones` (MAE-122). */
+export interface ArtifactCheck {
+  /** Required artifact globs with no match on disk. */
+  required_missing: string[];
+  /** Project-relative paths matched by any of the milestone's artifact globs. */
+  detected: string[];
+}
+
+/** `PATCH /api/milestones/{epic}/{milestone}` body (MAE-122). */
+export interface StatusChangeRequest {
+  status: MilestoneStatus;
+  progress?: number;
+  /** Skip the artifact and review gates, like `/complete --force`. */
+  force?: boolean;
+  note?: string;
+  etag?: string;
+}
+
+export interface StatusChangeResult {
+  milestone: Milestone;
+  old_status: MilestoneStatus;
+  summary: Summary;
+  etag: string;
+}
+
+/** `POST /api/milestones/{epic}/{milestone}/blockers` body (DN-14). */
+export interface NewBlockerRequest {
+  description: string;
+  owner?: string;
+  etag?: string;
+}
+
+export interface BlockerResult {
+  blocker: Blocker;
+  summary: Summary;
+  etag: string;
+  milestone_status?: MilestoneStatus;
 }
 
 /** Error envelope. The brief uses `code`; build plan §4.2 uses `error`. */
@@ -125,6 +170,10 @@ export interface ApiErrorBody {
   error?: string;
   detail?: unknown;
   path?: string;
+  /** 409 `artifact_check_failed`: the required globs with no match. */
+  required_missing?: string[];
+  /** 409 `review_gate_failed`: review-gate problems per artifact. */
+  problems?: string[];
 }
 
 /**

@@ -2,8 +2,12 @@ import type { Artifact, Epic, Milestone, MilestonePlan } from "../api/types";
 import { CodeChip } from "../ds/CodeChip";
 import { PageHeader } from "../ds/PageHeader";
 import { StatusBadge } from "../ds/StatusBadge";
-import { normalizeSummary, resolveCurrent } from "../lib/milestones";
+import { ToastHost } from "../ds/Toast";
+import { isArtifactDetected, normalizeSummary, resolveCurrent } from "../lib/milestones";
 import { MilestonesBoundary } from "./MilestonesBoundary";
+import { Blockers } from "./milestones/Blockers";
+import { GateBox } from "./milestones/GateBox";
+import { StatusActions } from "./milestones/StatusActions";
 
 type ArtifactState = "ok" | "miss" | "no";
 
@@ -12,7 +16,7 @@ type ArtifactState = "ok" | "miss" | "no";
  * otherwise (the preview's rule). Test: Milestones.test checks the ✕ label.
  */
 function artifactState(a: Artifact, m: Milestone): ArtifactState {
-  if (a.detected) return "ok";
+  if (isArtifactDetected(a, m)) return "ok";
   return a.required && m.status !== "not_started" ? "miss" : "no";
 }
 
@@ -22,18 +26,27 @@ const ARTIFACT_MARK: Record<ArtifactState, { glyph: string; sr: string }> = {
   no: { glyph: "○", sr: "not detected" },
 };
 
+interface ColumnProps {
+  epic: Epic;
+  m: Milestone;
+  isCurrent: boolean;
+  etag?: string;
+}
+
 /**
- * Why: MAE-122's board, read-only until the PATCH endpoints land (Slice C).
+ * Why: MAE-122's board: status changes and blockers without editing YAML.
  * What: one `.milestone-column` per milestone: order, status, name, id,
- * weight, progress bar (in progress), exit criteria, artifacts, open blockers.
+ * weight, Start/Reopen, progress bar (in progress), exit criteria, artifacts
+ * (live check), open blockers with Resolve, Add blocker, and on the current
+ * milestone the artifact-check gate box with Mark complete.
  * Exit criteria have no per-item state in `milestones.yaml`, so they show met
  * only when the milestone is completed.
- * Test: Milestones.test asserts 8 columns, the current column and a blocker.
+ * Test: Milestones.test asserts 8 columns, the gate, and every action.
  */
-function MilestoneColumn({ m, isCurrent }: { m: Milestone; isCurrent: boolean }) {
+function MilestoneColumn({ epic, m, isCurrent, etag }: ColumnProps) {
   const done = m.status === "completed";
   const cls = ["milestone-column", isCurrent && "is-current", done && "is-done"].filter(Boolean).join(" ");
-  const openBlockers = m.blockers.filter((b) => !b.resolved_at);
+  const gated = isCurrent && !done && m.status !== "skipped";
   return (
     <section className={cls} role="listitem" aria-label={m.name} aria-current={isCurrent ? "step" : undefined}>
       <div>
@@ -47,6 +60,7 @@ function MilestoneColumn({ m, isCurrent }: { m: Milestone; isCurrent: boolean })
           <CodeChip>{m.id}</CodeChip>
           <span className="tabular">weight {m.weight}</span>
         </div>
+        <StatusActions epic={epic} milestone={m} etag={etag} />
         {m.status === "in_progress" && m.progress != null && (
           <>
             <div className="bar" role="meter" aria-label={`${m.name} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={m.progress}>
@@ -96,28 +110,20 @@ function MilestoneColumn({ m, isCurrent }: { m: Milestone; isCurrent: boolean })
           })}
         </ul>
       </div>
-      {openBlockers.map((b) => (
-        <div key={b.id} className="blocker">
-          <b>Blocker {b.id}</b>
-          <br />
-          {b.description}
-          <div className="row small muted" style={{ marginTop: 4 }}>
-            raised {b.created_at.slice(0, 10)}
-          </div>
-        </div>
-      ))}
+      <Blockers epic={epic} milestone={m} etag={etag} />
+      {gated && <GateBox epic={epic} milestone={m} etag={etag} />}
     </section>
   );
 }
 
-function EpicBoard({ epic, currentId, showHeading }: { epic: Epic; currentId: string | null; showHeading: boolean }) {
+function EpicBoard({ epic, currentId, showHeading, etag }: { epic: Epic; currentId: string | null; showHeading: boolean; etag?: string }) {
   const milestones = [...epic.milestones].sort((a, b) => a.order - b.order);
   return (
     <section className="epic-section" aria-label={`Epic ${epic.name}`}>
       {showHeading && <h2>{epic.name}</h2>}
       <div className="board" role="list" tabIndex={0} aria-label={`${epic.name} milestones`}>
         {milestones.map((m) => (
-          <MilestoneColumn key={m.id} m={m} isCurrent={`${epic.id}/${m.id}` === currentId} />
+          <MilestoneColumn key={m.id} epic={epic} m={m} isCurrent={`${epic.id}/${m.id}` === currentId} etag={etag} />
         ))}
       </div>
     </section>
@@ -142,7 +148,7 @@ function Board({ plan }: { plan: MilestonePlan }) {
           {epics.length} epics · {count} milestones
         </>
       )}{" "}
-      · overall {overall}% · read-only until Slice C
+      · overall {overall}%
     </>
   );
   return (
@@ -158,7 +164,7 @@ function Board({ plan }: { plan: MilestonePlan }) {
       />
       {epics.length === 0 && <p className="muted">The plan has no epics.</p>}
       {epics.map((e) => (
-        <EpicBoard key={e.id} epic={e} currentId={currentId} showHeading={epics.length > 1} />
+        <EpicBoard key={e.id} epic={e} currentId={currentId} showHeading={epics.length > 1} etag={plan.etag} />
       ))}
     </>
   );
@@ -166,5 +172,10 @@ function Board({ plan }: { plan: MilestonePlan }) {
 
 /** Why/What: the `/milestones` route. Test: Milestones.test.tsx. */
 export function Milestones() {
-  return <MilestonesBoundary>{(plan) => <Board plan={plan} />}</MilestonesBoundary>;
+  return (
+    <>
+      <MilestonesBoundary>{(plan) => <Board plan={plan} />}</MilestonesBoundary>
+      <ToastHost />
+    </>
+  );
 }
