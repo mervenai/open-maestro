@@ -19,3 +19,7 @@ installpackage/*.whl
 
 # built Operator Console SPA; shipped through hatch `artifacts`, never committed (DN-3)
 /src/open_maestro/ui/static/
+# Operator Console SPA sources: build outputs and deps, never committed
+ui/node_modules/
+ui/dist/
+ui/coverage/

@@ -27,3 +27,32 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest -q
+
+  ui:
+    # Operator Console SPA (DN-9). Node only here; the `test` job stays Node-free.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    env:
+      CI: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ui/.nvmrc
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Report bundle size
+        run: du -sh ../src/open_maestro/ui/static && ls -l ../src/open_maestro/ui/static/assets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: console-spa
+          path: src/open_maestro/ui/static/
+          if-no-files-found: error
+          retention-days: 7
