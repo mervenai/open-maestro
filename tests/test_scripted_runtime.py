@@ -168,6 +168,42 @@ def test_turn_id_selects_the_named_turn(tmp_path: Path, fast: None) -> None:
     assert [_run(fallback, tmp_path).text for _ in range(2)] == ["design", "rulings"]
 
 
+def test_selected_turn_side_effects_happen_once_per_runtime(
+    tmp_path: Path, fast: None, bus_events: list
+) -> None:
+    """Why: one console turn can call the same runtime twice (the PM's
+    read-only analysis pass, then the writer pass); the demo must not replay
+    the tool log, the file writes and the questions twice (MAE-130).
+    What: an id-selected turn emits its events, writes its files and the
+    awaiting marker on the first call of a runtime instance; later calls on
+    that instance return the same result only. A new instance replays again.
+    Test: this test.
+    """
+    script = tmp_path / "once.yaml"
+    script.write_text(
+        "turns:\n"
+        "  - id: design\n"
+        "    events: [{type: runtime.text, payload: {delta: drafting}}]\n"
+        "    write_files: [{path: docs/out.md, content: first}]\n"
+        "    awaiting_input: {questions: [{id: Q1, question: 'Approve'}]}\n"
+        "    result: {text: drafted, tokens_in: 10, tokens_out: 2}\n",
+        encoding="utf-8",
+    )
+    runtime = ScriptedRuntime(script_path=script, turn_id=["design"])
+    first = _run(runtime, tmp_path)
+    (tmp_path / "docs" / "out.md").write_text("edited", encoding="utf-8")
+    awaiting_input.clear(tmp_path)
+    second = _run(runtime, tmp_path)
+    assert (first.text, second.text) == ("drafted", "drafted")
+    assert (second.input_tokens, second.output_tokens) == (10, 2)
+    assert [t for t, _ in bus_events].count("runtime.text") == 1
+    assert (tmp_path / "docs" / "out.md").read_text() == "edited"
+    assert awaiting_input.load(tmp_path) is None
+    _run(ScriptedRuntime(script_path=script, turn_id=["design"]), tmp_path)
+    assert [t for t, _ in bus_events].count("runtime.text") == 2
+    assert (tmp_path / "docs" / "out.md").read_text() == "first"
+
+
 def test_unknown_or_duplicate_turn_ids_are_errors(tmp_path: Path, fast: None) -> None:
     """Why: a typo'd demo turn id must fail loudly, not replay the wrong turn.
     What: an unknown string id raises ScriptError naming it; duplicate ids in

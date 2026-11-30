@@ -53,7 +53,11 @@ instead of the sequential cursor. A string must name a turn (else
 :class:`ScriptError`); a list picks the first id the script defines and falls
 back to sequential replay when none matches. The console sets the list from
 the request: the playbook ``prompt_id``, else ``rulings`` for a synthesized
-follow-up, else ``ask`` (``ui/runs.py``). Within a turn the order is:
+follow-up, else ``ask`` (``ui/runs.py``). An id-selected turn has side
+effects (events, file writes, the awaiting-input marker) only on the first call
+of a runtime instance; later calls on the same instance return its result
+alone, because one console turn may call the runtime more than once (the PM's
+read-only analysis pass hands off to a writer pass, MAE-130). Within a turn the order is:
 events, then file writes, then the awaiting-input marker (last, as the
 playbook protocol requires), then the result. The project root is
 ``config.cwd`` when given, else the current directory.
@@ -244,6 +248,8 @@ class ScriptedRuntime(AgentRuntime):
         self._event_bus = event_bus or EventBus()
         self._script: Script | None = None
         self._next_turn = 0
+        #: Indexes of id-selected turns already replayed by this instance.
+        self._replayed: set[int] = set()
         #: DN-11 turn selection; see :meth:`_take_turn`. Settable after creation
         #: (the console's runtime factory sets it per request).
         self.turn_id = turn_id
@@ -306,33 +312,39 @@ class ScriptedRuntime(AgentRuntime):
                 return index
         return None
 
-    def _take_turn(self) -> tuple[int, ScriptTurn]:
+    def _take_turn(self) -> tuple[int, ScriptTurn, bool]:
+        """Why/What: the turn to replay as ``(index, turn, replay_effects)``;
+        ``replay_effects`` is False for an id-selected turn this instance has
+        already replayed. Test: two run() calls with turn_id=["x"] -> True, False."""
         script = self._load()
         selected = self._selected_turn(script)
         if selected is not None:
-            return selected, script.turns[selected]
+            first = selected not in self._replayed
+            self._replayed.add(selected)
+            return selected, script.turns[selected], first
         turns = script.turns
         index = min(self._next_turn, len(turns) - 1)
         self._next_turn += 1
-        return index, turns[index]
+        return index, turns[index], True
 
     async def _replay(self, config: AgentConfig | None) -> AgentResult:
         start = time.monotonic()
-        index, turn = self._take_turn()
+        index, turn, replay_effects = self._take_turn()
         root = Path(config.cwd) if config is not None and config.cwd else Path.cwd()
         targets = [(_resolve_inside(root, f.path), f.content) for f in turn.write_files]
         fast = os.environ.get(FAST_ENV, "").strip().lower() in _TRUTHY
+        tool_calls = [
+            {"name": e.payload.get("tool_name"), "input": e.payload.get("tool_input")}
+            for e in turn.events
+            if e.type == TOOL_CALL
+        ]
+        if not replay_effects:
+            return self._result(index, turn.result, tool_calls, start)
 
-        tool_calls: list[dict[str, Any]] = []
         for event in turn.events:
             if event.delay_ms and not fast:
                 await asyncio.sleep(event.delay_ms / 1000)
-            payload = dict(event.payload)
-            if event.type == TOOL_CALL:
-                tool_calls.append(
-                    {"name": payload.get("tool_name"), "input": payload.get("tool_input")}
-                )
-            await self._event_bus.emit(event.type, payload)
+            await self._event_bus.emit(event.type, dict(event.payload))
 
         for target, content in targets:
             target.parent.mkdir(parents=True, exist_ok=True)

@@ -156,6 +156,8 @@ cd /path/to/project && maestro --ui    # or --no-browser to only print the URL
 
 The URL printed to stderr (`Maestro console: http://127.0.0.1:<port>/#t=<token>`) carries a single-use token generated at each launch: the first page that opens it exchanges the token for a session cookie, after which the URL no longer signs anyone in. Reloading the page keeps the session; a new tab in the same browser shares the cookie, but another browser (or a cleared cookie) needs a relaunch of `maestro --ui` for a new URL. Open it on the same machine. The server listens on loopback only, there is no remote-binding option, and running consoles are listed in `~/.open-maestro/ui-servers.yaml` (pid, port, path; no tokens) until they exit. Without the extra, `maestro --ui` prints an install hint and exits 1.
 
+**Demo mode.** `maestro --ui --demo` needs no backend, credentials or network. It serves a temporary copy of the packaged "Acme Claims Portal (demo)" project on the scripted runtime, with a Demo banner, and deletes the copy on Ctrl+C. While it runs, `HOME` points into the temporary directory, so it leaves no trace in `~/.open-maestro`. It works from an installed wheel (the fixture ships in it), so it is a quick way to check a `[ui]` install or to show the console to someone. See the README, "Demo mode".
+
 ## Backend setup
 
 ### Claude Code

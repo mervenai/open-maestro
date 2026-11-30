@@ -69,7 +69,8 @@ def project_id_for(path: Path) -> str:
 def _inspect(path: Path) -> tuple[bool, str, ProjectSummary | None]:
     """Why: listing must never create files or raise for a bad project.
     What: ``(initialized, name, summary)`` via ``load(create_if_missing=False)``;
-    any failure yields ``(False, <directory name>, None)``.
+    the name is the plan's ``project_name``, else its ``project_id``; any failure
+    yields ``(False, <directory name>, None)``.
     Test: empty dir, broken YAML and a real plan (tests/test_project_registry.py).
     """
     try:
@@ -80,7 +81,7 @@ def _inspect(path: Path) -> tuple[bool, str, ProjectSummary | None]:
         overall_completion=int(plan.summary.overall_completion),
         current_milestone=list(plan.summary.current_milestone_ids),
     )
-    return True, plan.project_id or path.name, summary
+    return True, plan.project_name or plan.project_id or path.name, summary
 
 
 class ProjectRegistry:

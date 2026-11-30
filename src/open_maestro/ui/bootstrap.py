@@ -53,7 +53,8 @@ class ConsoleContext:
     """Why: one place holding what every console turn needs, built at ``--ui`` start.
     What: project root, ``TurnSettings``, the collaborators ``TurnService`` takes,
     and the request defaults that come from CLI flags (``--runtime``, ``--model``,
-    ``--agent``) for runs whose body leaves them unset.
+    ``--agent``) for runs whose body leaves them unset. ``demo`` (``--demo``,
+    MAE-130) pins every turn to the scripted runtime and shows the Demo banner.
     Test: ConsoleContext(root, TurnSettings(), registry) has a SessionStore,
     a ContextBudget and the EventBus singleton by default.
     """
@@ -69,6 +70,7 @@ class ConsoleContext:
     default_runtime: str | None = None
     default_model: str | None = None
     default_agent: str | None = None
+    demo: bool = False
 
 
 def _sync_sources(registry: SourceRegistry, *, force: bool) -> None:
@@ -165,4 +167,5 @@ async def build_console_context(
         default_runtime=_arg(args, "runtime"),
         default_model=_arg(args, "model"),
         default_agent=_arg(args, "agent"),
+        demo=bool(_arg(args, "demo", False)),
     )

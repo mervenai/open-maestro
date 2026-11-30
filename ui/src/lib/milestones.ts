@@ -80,14 +80,15 @@ export function resolveCurrent(plan: MilestonePlan): MilestoneRef | null {
 
 /**
  * Why/What: the "next" milestone after the current one — the summary's ref,
- * else the first not-started milestone after the current one.
- * Test: fixture → build-planning.
+ * else the first not-started milestone after the current one. With nothing in
+ * progress, current falls back to the summary's next, so that ref is skipped.
+ * Test: fixture → build-planning; design-blueprint completed → implementation.
  */
 export function resolveNext(plan: MilestonePlan): MilestoneRef | null {
-  const fromSummary = findMilestone(plan, normalizeSummary(plan.summary).nextRef);
-  if (fromSummary) return fromSummary;
-  const pairs = orderedPairs(plan);
   const cur = resolveCurrent(plan);
+  const fromSummary = findMilestone(plan, normalizeSummary(plan.summary).nextRef);
+  if (fromSummary && fromSummary.milestone !== cur?.milestone) return fromSummary;
+  const pairs = orderedPairs(plan);
   const start = cur ? pairs.findIndex((p) => p.milestone === cur.milestone) + 1 : 0;
   return pairs.slice(start).find((p) => p.milestone.status === "not_started") ?? null;
 }

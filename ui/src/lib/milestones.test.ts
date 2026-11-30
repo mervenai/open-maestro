@@ -13,6 +13,7 @@ import {
   normalizeSummary,
   requiredMissing,
   resolveCurrent,
+  resolveNext,
 } from "./milestones";
 
 const clone = (): MilestonePlan => structuredClone(fixtureMilestones);
@@ -74,6 +75,25 @@ describe("resolveCurrent", () => {
     plan.epics = [];
     plan.summary = { active_blockers: [], client_ready: false };
     expect(resolveCurrent(plan)).toBeNull();
+  });
+});
+
+describe("resolveNext", () => {
+  it("uses the summary ref when it differs from current", () => {
+    expect(resolveNext(fixtureMilestones)?.milestone.id).toBe("build-planning");
+  });
+
+  it("skips past current when nothing is in progress (summary next == current)", () => {
+    const plan = clone();
+    (plan.epics[0]?.milestones[2] as Milestone).status = "completed";
+    plan.summary = {
+      current_milestone_ids: [],
+      next_milestone_ids: ["claims-intake/build-planning"],
+      active_blockers: [],
+      client_ready: false,
+    };
+    expect(resolveCurrent(plan)?.milestone.id).toBe("build-planning");
+    expect(resolveNext(plan)?.milestone.id).toBe("implementation");
   });
 });
 

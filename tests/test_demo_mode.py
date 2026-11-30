@@ -1,0 +1,432 @@
+"""Demo mode: ``maestro --ui --demo`` (MAE-130, design §9, build plan Slice C2).
+
+Covers the packaged fixture (DN-10), the scripted demo turns picked by id
+(DN-11), ``prepare_demo_project`` (temp copy, sandbox HOME, forced flags,
+cleanup), ``GET /api/project`` → ``demo: true``, and the no-network guarantee.
+Turns go through the real console path: ``build_console_context`` with the
+bundled agents, ``RunManager`` and ``TurnService``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import ipaddress
+import os
+import socket
+import sys
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+import yaml
+
+from open_maestro import cli
+from open_maestro.milestones.store import MilestoneStore
+from open_maestro.review.blueprint import (
+    GATE_PROFILE,
+    find_blueprint_artifacts,
+    milestone_review_problems,
+)
+from open_maestro.review.gate import GateLedger, default_store, sha
+from open_maestro.runtime.scripted import FAST_ENV, SCRIPT_ENV, load_script
+from open_maestro.turns.records import RunRecordStore
+from open_maestro.ui import demo
+from open_maestro.ui.app import close_console, create_app
+from open_maestro.ui.bootstrap import build_console_context
+from open_maestro.ui.registry import ProjectRegistry, register_cwd_if_initialized
+
+TOKEN = "demo-token"
+PORT = 8798
+
+#: The preview's ten past runs (docs/prototypes/operator-console-preview.html, PAST), oldest first.
+PAST_IDS = [
+    "01JD6Q8T2V4K9XRM3C7HNB5WZA",
+    "01JD6RZ1M8E3QW5TJ0P4XGK2VB",
+    "01JD9BC5N7H2RT8YK4D1QW6MFC",
+    "01JD9E4X3J6PV0ZS9A2LTB7NDD",
+    "01JDE7K2W5Q8MC1NV3R6HZ4TPE",
+    "01JDEF0G9B3XL6YT2W8KJ5RCSF",
+    "01JDQ2H6T1R4NZ8VC5M0XKB3WG",
+    "01JDSX7P4C9WE2KG6Y1TN8QH5H",
+    "01JDYN3V8F5ZA1QJ7T4WC2MR6J",
+    "01JE1A9R6K2TX5HB8N3VD0QZ7K",
+]
+BLUEPRINT = "docs/blueprint-claims-intake.md"
+
+
+def _tree_digest(root: Path) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(p for p in root.rglob("*") if p.is_file()):
+        digest.update(str(path.relative_to(root)).encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def _demo_args(*extra: str) -> argparse.Namespace:
+    return cli._build_parser().parse_args(["--ui", "--demo", "--no-browser", *extra])
+
+
+@pytest.fixture
+def fast(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(FAST_ENV, "1")
+
+
+@pytest.fixture
+async def demo_console(fast: None) -> AsyncIterator[tuple[httpx.AsyncClient, Any, Path]]:
+    """Why/What: the console exactly as ``--ui --demo`` builds it, in process:
+    prepare_demo_project, build_console_context (bundled agents), create_app."""
+    args = _demo_args()
+    with demo.prepare_demo_project(args) as project:
+        ctx = await build_console_context(args, project.root)
+        app = create_app(project.root, token=TOKEN, port=PORT, console=ctx)
+        transport = httpx.ASGITransport(app=app)
+        try:
+            async with httpx.AsyncClient(
+                transport=transport, base_url=f"http://127.0.0.1:{PORT}"
+            ) as client:
+                assert (await client.post("/api/auth", json={"token": TOKEN})).status_code == 204
+                yield client, app, project.root
+        finally:
+            await close_console(app)
+
+
+async def _run(client: httpx.AsyncClient, app: Any, body: dict[str, Any]) -> dict[str, Any]:
+    resp = await client.post("/api/runs", json=body)
+    assert resp.status_code == 202, resp.text
+    run_id = resp.json()["run_id"]
+    await app.state.runs.wait_idle(timeout=15)
+    record = (await client.get(f"/api/runs/{run_id}")).json()
+    assert record["id"] == run_id
+    return dict(record)
+
+
+# -- fixture (DN-10) -------------------------------------------------------------
+
+
+def test_copy_fixture_renames_state_dir_and_leaves_package_untouched(tmp_path: Path) -> None:
+    before = _tree_digest(demo.FIXTURE_DIR)
+    root = demo.copy_fixture(tmp_path)
+    assert (root / ".open-maestro" / "milestones.yaml").is_file()
+    assert not (root / demo.FIXTURE_STATE_DIR).exists()
+    assert (root / ".open-maestro" / ".gitignore").read_text().strip() == "*"
+    assert _tree_digest(demo.FIXTURE_DIR) == before
+    assert not (demo.FIXTURE_DIR / ".open-maestro").exists()
+
+
+def test_fixture_plan_matches_the_preview(tmp_path: Path) -> None:
+    plan = MilestoneStore(demo.copy_fixture(tmp_path)).load(create_if_missing=False)
+    assert plan.project_name == demo.DEMO_PROJECT_NAME
+    [epic] = plan.epics
+    assert epic.name == "Claims intake modernisation"
+    status = {m.id: (m.status.value, m.progress) for m in epic.milestones}
+    assert len(status) == 8
+    assert status["intake-discovery"] == ("completed", 100)
+    assert status["execution-planning"] == ("completed", 100)
+    assert status["design-blueprint"] == ("in_progress", 40)
+    # 10 + 10 + 15 * 40% of 100 total weight.
+    assert plan.summary.overall_completion == 26
+    assert plan.summary.current_milestone_ids == [f"{epic.id}/design-blueprint"]
+    [blocker] = plan.summary.active_blockers
+    assert (blocker.id, blocker.milestone_id) == ("RR-2", "build-planning")
+    assert "staging DB access" in blocker.description
+
+
+def test_fixture_runs_are_the_ten_past_runs_newest_first(tmp_path: Path) -> None:
+    records = RunRecordStore(demo.copy_fixture(tmp_path)).list_recent(limit=50)
+    assert [r.id for r in records] == PAST_IDS[::-1]
+    newest = records[0]
+    assert (newest.prompt_id, newest.status.value) == ("design-004", "completed")
+    assert [r.status.value for r in records].count("cancelled") == 1
+
+
+def test_copy_fixture_rebases_history_to_now(tmp_path: Path) -> None:
+    now = datetime(2027, 3, 4, 15, 0, tzinfo=UTC)
+    root = demo.copy_fixture(tmp_path, now=now)
+    records = RunRecordStore(root).list_recent(limit=50)
+    newest = records[0]
+    assert newest.ended is not None
+    assert now - timedelta(hours=1) < newest.ended < now
+    # Spacing is kept: the preview's runs span Nov 18 10:02 to "Today" 09:41.
+    assert newest.started - records[-1].started == timedelta(days=11, hours=23, minutes=39)
+    plan = MilestoneStore(root).load(create_if_missing=False)
+    [blocker] = plan.summary.active_blockers
+    assert blocker.created_at is not None and blocker.created_at.date() < now.date()
+    history = yaml.safe_load((root / ".open-maestro" / "prompt_history.yaml").read_text())
+    assert max(r["last_run_at"] for r in history["runs"]).startswith("2027-03-04")
+
+
+def test_fixture_is_small() -> None:
+    size = sum(p.stat().st_size for p in demo.FIXTURE_DIR.rglob("*") if p.is_file())
+    assert size < 150 * 1024
+
+
+def test_script_turns_are_selected_by_id() -> None:
+    script = load_script(demo.SCRIPT_PATH)
+    # The catch-all is turn 0: a fresh runtime with no matching id replays it.
+    assert [t.id for t in script.turns] == ["default", "design-001", "rulings", "ask"]
+    design = script.turns[1]
+    assert design.result is not None
+    assert (design.result.tokens_in, design.result.tokens_out) == (41210, 6893)
+    assert design.result.cost == pytest.approx(0.30)
+    assert [q.id for q in design.awaiting_input.questions] == ["OQ-3", "OQ-4"]  # type: ignore[union-attr]
+
+
+# -- prepare_demo_project --------------------------------------------------------
+
+
+def test_prepare_demo_project_sandboxes_and_cleans_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_home = Path(os.environ["HOME"])
+    monkeypatch.setenv(SCRIPT_ENV, "/elsewhere.yaml")
+    monkeypatch.delenv("MAESTRO_CRITIC_GATE", raising=False)
+    cwd = Path.cwd()
+    args = _demo_args("--runtime", "claude-cli")
+    with demo.prepare_demo_project(args) as project:
+        assert Path.cwd() == project.root
+        assert project.root.name == "acme-claims-portal"
+        assert os.environ[SCRIPT_ENV] == str(demo.SCRIPT_PATH)
+        assert os.environ["MAESTRO_CRITIC_GATE"] == "off"
+        assert Path.home() == project.home and project.home.is_relative_to(project.base)
+        assert args.runtime == "scripted"
+        assert (args.skip_sync, args.no_memory, args.no_llm_route) == (True, True, True)
+        base = project.base
+    assert not base.exists()
+    assert Path.cwd() == cwd
+    assert os.environ[SCRIPT_ENV] == "/elsewhere.yaml"
+    assert "MAESTRO_CRITIC_GATE" not in os.environ
+    assert Path.home() == real_home
+
+
+def test_demo_registers_in_the_sandbox_registry_only() -> None:
+    real_home = Path.home()
+    with demo.prepare_demo_project(_demo_args()) as project:
+        register_cwd_if_initialized(project.root)
+        [entry] = ProjectRegistry().list()
+        assert entry.name == demo.DEMO_PROJECT_NAME
+        assert entry.summary is not None and entry.summary.overall_completion == 26
+    assert not (real_home / ".open-maestro").exists()
+
+
+def test_demo_requires_ui(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["maestro", "--demo"])
+    with pytest.raises(SystemExit) as exc:
+        import asyncio
+
+        asyncio.run(cli.main_async())
+    assert exc.value.code == 2
+    assert "--demo requires --ui" in capsys.readouterr().err
+
+
+# -- the console in demo mode ----------------------------------------------------
+
+
+async def test_project_reports_demo(demo_console: tuple[httpx.AsyncClient, Any, Path]) -> None:
+    client, _app, root = demo_console
+    body = (await client.get("/api/project")).json()
+    assert body["demo"] is True
+    assert body["name"] == demo.DEMO_PROJECT_NAME
+    assert body["initialized"] is True
+    runs = (await client.get("/api/runs")).json()["runs"]
+    assert [r["id"] for r in runs] == PAST_IDS[::-1]
+    assert root.is_dir()
+
+
+async def test_project_is_not_demo_without_the_flag(tmp_path: Path) -> None:
+    app = create_app(tmp_path, token=TOKEN, port=PORT)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url=f"http://127.0.0.1:{PORT}"
+    ) as client:
+        await client.post("/api/auth", json={"token": TOKEN})
+        assert (await client.get("/api/project")).json()["demo"] is False
+
+
+async def test_design_001_then_rulings(demo_console: tuple[httpx.AsyncClient, Any, Path]) -> None:
+    client, app, root = demo_console
+    before = (await client.get("/api/milestones")).json()
+    blueprint = next(m for m in before["epics"][0]["milestones"] if m["id"] == "design-blueprint")
+    assert blueprint["artifact_check"]["required_missing"] == ["docs/blueprint*.md"]
+
+    record = await _run(client, app, {"prompt_id": "design-001"})
+    assert record["status"] == "awaiting_input"
+    assert record["runtime"] == "scripted"
+    assert record["critic_verdict"] == "WARN"
+    assert record["tokens"] == {"input": 41210, "output": 6893}
+    assert record["cost"] == pytest.approx(0.30)
+    assert (root / BLUEPRINT).read_text().startswith("# Claims Intake Blueprint")
+    events = (await client.get(f"/api/runs/{record['id']}/events")).json()["events"]
+    names = [e.get("event", e.get("type")) for e in events]
+    # One replay, although the PM hands off from research (read-only) to a writer.
+    assert names.count("chain.critic_gate") == 1, names
+    assert names.count("tool.call") == 5, names
+
+    batch = (await client.get("/api/awaiting-input")).json()["batch"]
+    questions = batch["questions"]
+    assert [q["register_id"] for q in questions] == ["OQ-3", "OQ-4"]
+
+    resp = await client.post(
+        "/api/awaiting-input",
+        json={"batch_id": batch["id"], "answers": {"1": "REST + OpenAPI 3.1", "2": "DEFER"}},
+    )
+    assert resp.status_code in (200, 202), resp.text
+    await app.state.runs.wait_idle(timeout=15)
+    follow = (await client.get(f"/api/runs/{resp.json()['run_id']}")).json()
+    runs = (await client.get("/api/runs?limit=2")).json()["runs"]
+    assert [r["id"] for r in runs] == [follow["id"], record["id"]]  # newest first
+    assert follow["status"] == "completed"
+    assert follow["runtime"] == "scripted"
+    assert "D-7" in (root / "docs" / "design-decisions.md").read_text()
+    assert (await client.get("/api/awaiting-input")).json() == {"batch": None}
+
+    after = (await client.get("/api/milestones")).json()
+    blueprint = next(m for m in after["epics"][0]["milestones"] if m["id"] == "design-blueprint")
+    assert blueprint["artifact_check"]["required_missing"] == []
+
+
+async def test_demo_forces_scripted_even_when_pinned(
+    demo_console: tuple[httpx.AsyncClient, Any, Path],
+) -> None:
+    client, app, _root = demo_console
+    record = await _run(
+        client,
+        app,
+        {"text": "Which risks touch attachments?", "runtime": "claude-cli", "swarm": True},
+    )
+    assert record["runtime"] == "scripted"
+    assert record["status"] == "completed"
+    assert "demo replay" in (await client.get(f"/api/runs/{record['id']}")).json()["result_text"]
+
+
+async def test_demo_makes_no_non_loopback_connection(
+    demo_console: tuple[httpx.AsyncClient, Any, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    attempts: list[Any] = []
+
+    def _loopback(address: Any) -> bool:
+        host = address[0] if isinstance(address, tuple) else address
+        try:
+            return ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            return host == "localhost" or isinstance(address, str)  # AF_UNIX paths
+
+    real_connect = socket.socket.connect
+    real_create = socket.create_connection
+
+    def guarded_connect(self: socket.socket, address: Any) -> Any:
+        if not _loopback(address):
+            attempts.append(address)
+            raise OSError(f"demo mode must not connect to {address!r}")
+        return real_connect(self, address)
+
+    def guarded_create(address: Any, *args: Any, **kwargs: Any) -> socket.socket:
+        if not _loopback(address):
+            attempts.append(address)
+            raise OSError(f"demo mode must not connect to {address!r}")
+        return real_create(address, *args, **kwargs)
+
+    monkeypatch.setattr(socket.socket, "connect", guarded_connect)
+    monkeypatch.setattr(socket, "create_connection", guarded_create)
+
+    client, app, _root = demo_console
+    design = await _run(client, app, {"prompt_id": "design-001"})
+    batch = (await client.get("/api/awaiting-input")).json()["batch"]
+    await client.post(
+        "/api/awaiting-input",
+        json={"batch_id": batch["id"], "answers": {"1": "REST", "2": "DEFER"}},
+    )
+    await app.state.runs.wait_idle(timeout=15)
+    ask = await _run(client, app, {"text": "Summarise the open questions", "chain": True})
+    other = await _run(client, app, {"prompt_id": "design-002"})
+    assert design["status"] == "awaiting_input"
+    assert ask["status"] == other["status"] == "completed"
+    assert attempts == []
+
+
+def _write_scripted_blueprint(root: Path, turn_id: str) -> Path:
+    """Why/What: writes the blueprint exactly as the script's *turn_id* turn
+    does (the script output is fixed), so ledger hashes can be recomputed."""
+    [turn] = [t for t in load_script(demo.SCRIPT_PATH).turns if t.id == turn_id]
+    [content] = [f.content for f in turn.write_files if f.path == BLUEPRINT]
+    doc = root / BLUEPRINT
+    doc.write_text(content, encoding="utf-8")
+    return doc
+
+
+def test_fixture_ships_passing_gate_ledgers_for_final_gated_docs(tmp_path: Path) -> None:
+    """Step 10: the gated docs' final bytes (fixture + the rulings blueprint)
+    each have a shipped deep-review ledger that passes ``check``."""
+    root = demo.copy_fixture(tmp_path)
+    _write_scripted_blueprint(root, "rulings")
+    ledger = GateLedger().for_project(root)
+    gated = [str(p.relative_to(root)) for p in find_blueprint_artifacts(root)]
+    assert gated == [
+        BLUEPRINT,
+        "docs/intake-api-contract-v0.md",
+        "docs/template-spec.md",
+    ]
+    for rel in gated:
+        doc = root / rel
+        assert (default_store(root) / f"{sha(doc)}.json").is_file(), rel
+        assert ledger.check(doc, profile=GATE_PROFILE) == [], rel
+    plan = MilestoneStore(root).load(create_if_missing=False)
+    milestone = next(m for m in plan.epics[0].milestones if m.id == "design-blueprint")
+    assert milestone_review_problems(root, milestone) == []
+    # The design-001 draft was never reviewed: only the ruled version passes.
+    draft = _write_scripted_blueprint(root, "design-001")
+    assert ledger.check(draft, profile=GATE_PROFILE) != []
+
+
+async def test_launch_form_shows_remembered_inputs(
+    demo_console: tuple[httpx.AsyncClient, Any, Path],
+) -> None:
+    client, _app, _root = demo_console
+    body = (await client.get("/api/prompts?milestone=design-blueprint")).json()
+    design = next(p for p in body["prompts"] if p["id"] == "design-001")
+    assert [(i["key"], i["label"], i["remembered"]) for i in design["inputs"]] == [
+        ("epic_name", "Epic name", "Claims intake modernisation"),
+        ("target_repo", "Target repository", "acme-claims-api"),
+    ]
+
+
+def test_fixture_playbook_keeps_the_bundled_prompt_ids() -> None:
+    from open_maestro.milestones import playbook
+
+    bundled = Path(playbook.__file__).parent / "playbooks" / "software-consulting.yaml"
+    fixture = demo.FIXTURE_DIR / demo.FIXTURE_STATE_DIR / "playbook.yaml"
+
+    def ids(path: Path) -> dict[str, list[str]]:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        return {m: [p["id"] for p in ps] for m, ps in raw["milestone_prompts"].items()}
+
+    assert ids(fixture) == ids(bundled)
+
+
+async def test_step_10_mark_complete_without_force(
+    demo_console: tuple[httpx.AsyncClient, Any, Path],
+) -> None:
+    client, app, root = demo_console
+    await _run(client, app, {"prompt_id": "design-001"})
+    batch = (await client.get("/api/awaiting-input")).json()["batch"]
+    await client.post(
+        "/api/awaiting-input",
+        json={"batch_id": batch["id"], "answers": {"1": "REST + OpenAPI 3.1", "2": "DEFER"}},
+    )
+    await app.state.runs.wait_idle(timeout=15)
+    resp = await client.patch(
+        "/api/milestones/default/design-blueprint", json={"status": "completed"}
+    )
+    assert resp.status_code == 200, resp.text
+    plan = MilestoneStore(root).load(create_if_missing=False)
+    milestone = next(m for m in plan.epics[0].milestones if m.id == "design-blueprint")
+    assert milestone.status.value == "completed"
+
+
+def test_fixture_yaml_parses() -> None:
+    for path in demo.FIXTURE_DIR.rglob("*.yaml"):
+        assert yaml.safe_load(path.read_text(encoding="utf-8")) is not None, path

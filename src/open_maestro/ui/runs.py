@@ -51,6 +51,7 @@ from open_maestro.awaiting_input import AwaitingInputBatch, marker_path
 from open_maestro.events.context import run_id as run_id_var
 from open_maestro.runtime.base import AgentConfig, AgentRuntime
 from open_maestro.runtime.factory import create_runtime
+from open_maestro.runtime.scripted import RUNTIME_NAME as SCRIPTED_RUNTIME
 from open_maestro.runtime.scripted import ScriptedRuntime
 from open_maestro.turns.context import new_run_id
 from open_maestro.turns.lock import RunLock
@@ -335,6 +336,12 @@ class RunManager:
             # the previous turn ended on: known only now for a queued one.
             run.request = dataclasses.replace(
                 run.request, runtime=self.state.session_runtime or self.ctx.default_runtime
+            )
+        if self.ctx.demo:
+            # Demo mode (MAE-130): whatever the body pinned, replay the script;
+            # chain and swarm would build further (real) runtimes and critics.
+            run.request = dataclasses.replace(
+                run.request, runtime=SCRIPTED_RUNTIME, chain=False, swarm=False
             )
         req = run.request
         if req.prompt_id is not None:

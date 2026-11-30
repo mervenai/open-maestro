@@ -1,0 +1,5 @@
+key,summary,acceptance_criteria
+ACP-101,Submit a claim,"Given a valid policy number, when I submit, then I get a claim reference"
+ACP-102,Retry a submission safely,"Given the same Idempotency-Key, when I resubmit, then the original claim is returned"
+ACP-103,Upload a document,"Given a submitted claim, when I upload a PDF, then it shows scanning until released"
+ACP-104,Look up claim status,"Given a claim reference, when I open the status link, then I see the current status"

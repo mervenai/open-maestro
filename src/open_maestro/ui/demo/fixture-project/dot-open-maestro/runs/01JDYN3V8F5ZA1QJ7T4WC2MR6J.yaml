@@ -1,0 +1,23 @@
+id: 01JDYN3V8F5ZA1QJ7T4WC2MR6J
+surface: repl
+status: completed
+started: '2026-11-28T15:12:00Z'
+ended: '2026-11-28T15:15:02Z'
+prompt: Create UX/template spec
+prompt_id: design-003
+epic_id: default
+milestone_id: design-blueprint
+agent: research
+runtime: claude-cli
+model: claude-opus-5-5
+session_id: null
+tokens:
+  input: 31600
+  output: 5020
+cost: 0.2268
+critic_verdict: PASS
+permission_denials: []
+artifact_warning: null
+awaiting: 0
+error: null
+result_excerpt: 'Create UX/template spec: wrote docs/template-spec.md.'
