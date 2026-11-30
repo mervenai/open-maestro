@@ -9,7 +9,7 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 STATE_DIRNAME = ".open-maestro"
-GITIGNORE_CONTENT = "*\n!.gitignore\n"
+GITIGNORE_CONTENT = "*\n"
 
 
 def ensure_state_gitignore(state_dir: Path) -> bool:
@@ -17,10 +17,11 @@ def ensure_state_gitignore(state_dir: Path) -> bool:
 
     Why: run records, prompts and results must not be one ``git add -A`` away from a
     client repo, and this must work whatever the repo's own ``.gitignore`` says.
-    What: creates the directory and ``.gitignore`` (``*`` plus ``!.gitignore``) if the
-    file is absent, atomically (temp file, then ``os.link`` which refuses to replace).
-    An existing file, even a user-edited one, is never touched. Never raises; returns
-    True only when this call created the file.
+    What: creates the directory and ``.gitignore`` (just ``*``: it matches the file itself,
+    and git still honours an ignored ``.gitignore``) if the file is absent, atomically
+    (temp file, then ``os.link`` which refuses to replace). An existing file, even a
+    user-edited one, is never touched. Never raises; returns True only when this call
+    created the file.
     Test: tests/test_state_gitignore.py (fresh, existing untouched, real ``git status``).
     """
     target = state_dir / ".gitignore"

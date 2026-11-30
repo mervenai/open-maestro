@@ -32,7 +32,7 @@ def _project(tmp_path: Path) -> Path:
 
 
 def test_content_is_self_ignoring() -> None:
-    assert GITIGNORE_CONTENT == "*\n!.gitignore\n"
+    assert GITIGNORE_CONTENT == "*\n"
 
 
 def test_creates_directory_and_file_once(tmp_path: Path) -> None:
@@ -46,7 +46,7 @@ def test_creates_directory_and_file_once(tmp_path: Path) -> None:
 def test_user_modified_file_is_never_overwritten(tmp_path: Path) -> None:
     state = tmp_path / ".open-maestro"
     state.mkdir()
-    custom = "*\n!.gitignore\n!milestones.yaml\n"
+    custom = "*\n!milestones.yaml\n"
     (state / ".gitignore").write_text(custom)
     assert ensure_state_gitignore(state) is False
     assert (state / ".gitignore").read_text() == custom
@@ -98,7 +98,7 @@ def test_discover_milestones_adds_it_to_an_older_project(
 
 
 @needs_git
-def test_git_status_shows_only_the_ignore_file(tmp_path: Path) -> None:
+def test_git_status_shows_nothing_under_state_dir(tmp_path: Path) -> None:
     project = _project(tmp_path)
     _git(project, "init", "-q")
     initialize_project(project)
@@ -106,7 +106,7 @@ def test_git_status_shows_only_the_ignore_file(tmp_path: Path) -> None:
     (project / ".open-maestro" / "runs" / "r1.yaml").write_text("status: completed\n")
     (project / "README.md").write_text("hi\n")
     status = _git(project, "status", "--short", "--untracked-files=all").splitlines()
-    assert sorted(status) == ["?? .open-maestro/.gitignore", "?? README.md"]
+    assert status == ["?? README.md"]  # MAE-168: nothing under .open-maestro/
     assert not (project / ".gitignore").exists()  # the client's root file is untouched
 
 
@@ -118,7 +118,4 @@ def test_operator_can_opt_in_to_committing_the_plan(tmp_path: Path) -> None:
     with (project / ".open-maestro" / ".gitignore").open("a") as handle:
         handle.write("!milestones.yaml\n")
     status = _git(project, "status", "--short", "--untracked-files=all").splitlines()
-    assert sorted(status) == [
-        "?? .open-maestro/.gitignore",
-        "?? .open-maestro/milestones.yaml",
-    ]
+    assert status == ["?? .open-maestro/milestones.yaml"]

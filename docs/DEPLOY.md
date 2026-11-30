@@ -610,24 +610,25 @@ button) it also writes `.open-maestro/.gitignore`:
 
 ```
 *
-!.gitignore
 ```
 
-The directory ignores everything in it, so `git add -A` never picks up run
-records, and your project's own `.gitignore` is never modified. Only
-`.open-maestro/.gitignore` itself shows up as untracked; commit it or leave it.
-Maestro creates the file only when it is absent and never overwrites an edited
+The directory ignores everything in it, including that `.gitignore` itself (git
+still honours it), so `git add -A` never picks up run records, `git status`
+shows nothing under `.open-maestro/`, and your project's own `.gitignore` is
+never modified. Maestro creates the file only when it is absent and never overwrites an edited
 one.
 
 Teams that **want** to commit the plan (to share milestone progress through the
-repository) add exceptions to that file:
+repository) delete that file, or add `!` exceptions to it (they work alongside
+`*`):
 
 ```
 *
-!.gitignore
 !milestones.yaml
 !playbook.yaml
 ```
+
+Add `!.gitignore` as well if the team should share the ignore file itself.
 
 Do not commit `runs/`, `sessions/`, `run.lock` or `prompt_*.yaml`: they hold
 prompts and model output, and a cloned repository can carry crafted state that
