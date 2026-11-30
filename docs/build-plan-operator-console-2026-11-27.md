@@ -164,6 +164,21 @@ Backlogged in the story CSV (found in QA of the slice B/C PRs, including PR #51)
 - **MAE-177.** The shell `grep` here skips git-ignored files and `.open-maestro/.gitignore` is `*`, so `grep -r` under `.open-maestro/` returns nothing. Verification docs should use `/usr/bin/grep` or Python.
 - **MAE-178.** `/api/milestones` returned an intermittent 404 right after console start on a freshly initialised project (twice in #51 QA). Investigate a plan-file write/read race; add a retry or ordering guarantee with a test.
 
+### 5.9 Findings during Phase 1 Slice B integration
+
+Backlogged in the story CSV (found in QA and review of the Slice B backend PRs #46 and #53); none block the e1 exit criterion. IDs MAE-179..189 are reserved for the e1 security scan (a concurrent PR), so this batch starts at MAE-190.
+
+- **MAE-190.** Persist `run_seq` in the run event log: a failed `.ndjson` write mid-run makes numbering drift between the sidecar and live SSE and can hide a log line (Medium, #53 review).
+- **MAE-191.** Chain planner steps ignore `--runtime`/`TurnRequest.runtime` on real runtimes (only the scripted case was fixed in #53).
+- **MAE-192.** After a crash or force-kill the run record stays `running` and a new console shows a false "Running" pill; finalise it as `failed` (`error: process died`) when the lock holder pid is dead.
+- **MAE-193.** Make `prompt_history.save` atomic (tmp + rename); a crash mid-write corrupts `prompt_history.yaml` and breaks `/api/prompts` and prompt unlocking.
+- **MAE-194.** A queued awaiting-input follow-up still starts after its source run is cancelled; drop it and restore the Inbox batch.
+- **MAE-195.** Tokens and cost only arrive on `run.completed`; emit cumulative counters on `runtime.*` payloads so the Run detail metric strip ticks live.
+- **MAE-196.** `ui-servers.yaml`: two consoles starting simultaneously lose an entry and dead pids are never pruned; use a lock or atomic merge and prune dead entries.
+- **MAE-197.** The one-shot CLI run record says `awaiting: 0` even when the turn wrote an awaiting-input batch (#46 QA).
+- **MAE-198.** The Ask screen's chain/swarm toggles are silently ignored on `--runtime scripted`; disable them with a tooltip and expose the capability in `GET /api/models`.
+- **MAE-199.** The Launch confirm sheet says "research" although the PM hands the writing step to another agent (and on scripted runtimes the turn plays twice); show the "research → writer hand-off" and reuse the same scripted turn.
+
 ## 6. Epic e1: Console MVP (`e1-console-mvp`)
 
 ### 6.1 Milestones
@@ -311,12 +326,12 @@ Each epic closes demo-delivery with `release-001` and then `story-sync-001`. The
 - **Permission mode.** `--permission-mode` already reaches the claude-cli subprocess unmapped (`claude_cli.py:222-223`); only `auto` appears in the installed `claude --help` choices. MAE-141 maps or validates the value per runtime (design OQ-3). v1 always sends `auto`, and the Launch sheet shows it read-only with no picker; read-only prompts are constrained by the blocked-tool set (`pm.py:274-277`), not by a different permission mode (design D-6). Remote binding is not a v1 option (design D-2): MAE-117 refuses non-loopback hosts with no override.
 - **Stale local plan.** The primary checkout holds a 2026-10-01 default-only `milestones.yaml` with every milestone `not_started`. Back it up before adopting the Appendix.
 
-## 12. Story index (MAE-110 … MAE-178)
+## 12. Story index (MAE-110 … MAE-199)
 
 | Epic | Stories |
 |---|---|
 | e0-backend-seams | MAE-138 test-session isolation, MAE-139 add_epic, MAE-140 review gate via `--review`, MAE-141 permission-mode mapping, MAE-142 uv.lock refresh, MAE-143 ruff baseline, MAE-145 golden CI guard, MAE-131 deps declaration (part), MAE-130 scripted runtime (part), MAE-110 TurnService, MAE-111 OperatorIO, MAE-112 stream bridge, MAE-113 run records, MAE-114 run-id tagging, MAE-115 side-effect-free reads, MAE-116 run lock; found during Phase 0 slice 1: MAE-144 playbook prompt title for `/next`, MAE-146 read-only prompt notice; found during Phase 0 slice 2: MAE-147..154 (see §5.3); found during Phase 0 slice 3: MAE-155..162 (see §5.4); found during e0 QA & Integration: MAE-163..165 (see §5.5); found during the e0 security scan: MAE-166..170 (see §5.6) |
-| e1-console-mvp | MAE-117 launcher, MAE-118 auth, MAE-119 registry, MAE-120 init, MAE-121 dashboard, MAE-122 milestone board, MAE-123 launch, MAE-124 ask, MAE-125 SSE log, MAE-126 cancel, MAE-127 inbox, MAE-128 mid-turn interactions, MAE-129 runs, MAE-130 demo mode (rest), MAE-131 packaging (rest); found during Phase 1 slice A: MAE-171..173 (see §5.7); found during Phase 1 slices B/C: MAE-174..178 (see §5.8) |
+| e1-console-mvp | MAE-117 launcher, MAE-118 auth, MAE-119 registry, MAE-120 init, MAE-121 dashboard, MAE-122 milestone board, MAE-123 launch, MAE-124 ask, MAE-125 SSE log, MAE-126 cancel, MAE-127 inbox, MAE-128 mid-turn interactions, MAE-129 runs, MAE-130 demo mode (rest), MAE-131 packaging (rest); found during Phase 1 slice A: MAE-171..173 (see §5.7); found during Phase 1 slices B/C: MAE-174..178 (see §5.8); found during Phase 1 Slice B integration: MAE-190..199 (see §5.9; MAE-179..189 reserved for the e1 security scan) |
 | e2-gates-review | MAE-132 critic blocking, MAE-133 persona reviews and ledger, MAE-134 artifact diff, MAE-135 blockers, todos and notes |
 | e3-admin | MAE-136 models, agents, sources and usage admin |
 | Out of plan | MAE-137 client portal and workbench (Phase 4) |
