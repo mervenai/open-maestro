@@ -48,7 +48,7 @@ function MilestoneColumn({ epic, m, isCurrent, etag }: ColumnProps) {
   const cls = ["milestone-column", isCurrent && "is-current", done && "is-done"].filter(Boolean).join(" ");
   const gated = isCurrent && !done && m.status !== "skipped";
   return (
-    <section className={cls} role="listitem" aria-label={m.name} aria-current={isCurrent ? "step" : undefined}>
+    <section className={cls} role="listitem" aria-label={m.name} aria-current={isCurrent ? "step" : undefined} data-testid="milestone-column" data-status={m.status}>
       <div>
         <div className="row">
           <span className="ms-order">{String(m.order).padStart(2, "0")}</span>

@@ -1,0 +1,48 @@
+/**
+ * Layout checks on the shared console: at a 400 px phone width no screen
+ * scrolls the page sideways (wide tables and the board scroll inside their own
+ * containers), and the header's Theme button switches to dark and is
+ * remembered across a reload.
+ */
+import { expect, SCREENS, test } from "./fixtures";
+
+const NARROW = SCREENS.filter((s) => s.path !== "/ask"); // the six screens of §9's walkthrough
+
+test.describe("400 px viewport", () => {
+  test.use({ viewport: { width: 400, height: 860 } });
+
+  for (const screen of NARROW) {
+    test(`${screen.heading} has no page-level horizontal overflow`, async ({ page }) => {
+      await page.goto(screen.path);
+      await expect(page.getByRole("heading", { name: screen.heading, level: 1 })).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(scrollWidth, `${screen.path}: document wider than the viewport`).toBeLessThanOrEqual(clientWidth);
+    });
+  }
+});
+
+test("Theme toggles to dark and the choice survives a reload", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Dashboard", level: 1 })).toBeVisible();
+  const html = page.locator("html");
+  const bodyBg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const lightBg = await bodyBg();
+
+  await page.getByRole("button", { name: /^Theme\s*,\s*switch to dark$/ }).click();
+  await expect(html).toHaveAttribute("data-theme", "dark");
+  await expect.poll(bodyBg).not.toBe(lightBg);
+  const darkBg = await bodyBg();
+
+  await page.reload();
+  await expect(html).toHaveAttribute("data-theme", "dark");
+  expect(await bodyBg()).toBe(darkBg);
+
+  await page.getByRole("button", { name: /^Theme\s*,\s*switch to light$/ }).click();
+  await expect(html).toHaveAttribute("data-theme", "light");
+  await expect.poll(bodyBg).toBe(lightBg);
+});

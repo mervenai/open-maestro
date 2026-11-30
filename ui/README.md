@@ -48,11 +48,29 @@ To try the production build instead: `npm run build && npm run mock:static` serv
 | `npm test` | Vitest + Testing Library, single run (no watch mode) |
 | `npm run typecheck` | `tsc --noEmit` (strict) |
 | `npm run lint` | ESLint flat config: typescript-eslint (strict, type-aware) and react-hooks; zero warnings allowed |
+| `npm run e2e` | Playwright end-to-end suite against a real `maestro --ui --demo` (see below); `npm run e2e:slow` runs only the real-speed `@slow` test |
 | `npm run gen:api` | `openapi-typescript ../openapi.json -o src/api/schema.d.ts` |
 
 `gen:api` is a placeholder until the backend exports its schema: the FastAPI app will dump `openapi.json` (build plan §5.3). Until then `src/api/types.ts` holds hand-written types that mirror `src/open_maestro/milestones/models.py` and the Slice A contract; replace them with aliases into `schema.d.ts` once it exists.
 
-From the repository root, `scripts/build_ui.sh` runs `npm ci && npm run build` and prints the output size. CI's `ui` job runs lint, typecheck, test and build on every pull request and uploads the built SPA as the `console-spa` artifact.
+From the repository root, `scripts/build_ui.sh` runs `npm ci && npm run build` and prints the output size. CI's `ui` job runs lint, typecheck, test, build and the Playwright e2e suite on every pull request and uploads the built SPA as the `console-spa` artifact; the `package` job puts that SPA into the wheel and checks it (`scripts/check_wheel.py`, `scripts/smoke_wheel.sh`).
+
+## End-to-end tests (Playwright)
+
+`ui/e2e/` drives the built SPA in headless Chromium against a real console started with `maestro --ui --demo --no-browser --ui-port 0` (design §12, build plan C3). It needs the SPA built and a Python environment with the `[ui]` extra:
+
+```bash
+uv sync --all-extras                 # repository root, once
+cd ui && npm ci && npm run build     # the suite builds nothing
+npx playwright install chromium      # once per Playwright version (CI adds --with-deps)
+npm run e2e                          # about 30 s; report in ui/playwright-report/
+```
+
+- `e2e/global-setup.ts` starts the shared console with `uv run maestro ...` from the repository root (override with `MAESTRO_E2E_CMD`, e.g. `".venv/bin/maestro"`), with `OPEN_MAESTRO_SCRIPT_FAST=1` so the scripted demo has no delays. It parses `Maestro console: <url>#t=<token>` from stderr, spends the token for the session cookie and passes `MAESTRO_E2E_URL` and `MAESTRO_E2E_STORAGE` (a storage-state file) to the tests. `e2e/global-teardown.ts` sends SIGINT and fails unless the console exits 0 and the demo's temporary directory is gone. Console output goes to `e2e/test-results/console-*.log`.
+- Specs: `demo-walkthrough` (design §9 steps 01-07 and 10 in order; 08-09 skipped as Phase 2), `smoke`, `auth`, `layout` (400 px overflow on six screens, dark theme), `no-egress`, and `live-clock` (`@slow`, real speed; runs only with `E2E_SLOW=1`, i.e. `npm run e2e:slow`). The walkthrough and auth specs start their own console: auth needs an unspent single-use token, and the walkthrough changes demo state (runs, Inbox, a completed milestone), so a retry must start clean.
+- Selectors prefer roles and accessible names; `data-testid` is used where text is ambiguous (`kpi-overall`, `metric-elapsed`, `milestone-column` with `data-status`, `blocker`, `run-session`, `run-critic-verdict`). Keep them when refactoring those components.
+- Never commit `playwright-report/`, `e2e/test-results/` or `e2e/.state/` (ignored). CI uploads the first two when the job fails.
+- Vitest ignores `e2e/`; ESLint and `tsc` cover it.
 
 ## Never commit `static/`
 

@@ -23,3 +23,7 @@ installpackage/*.whl
 ui/node_modules/
 ui/dist/
 ui/coverage/
+# Playwright (npm run e2e): reports, traces, screenshots, the per-run console state
+ui/playwright-report/
+ui/e2e/test-results/
+ui/e2e/.state/

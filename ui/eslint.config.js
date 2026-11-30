@@ -6,7 +6,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["node_modules", "dist", "coverage", "src/api/schema.d.ts"] },
+  { ignores: ["node_modules", "dist", "coverage", "src/api/schema.d.ts", "playwright-report", "e2e/test-results", "e2e/.state"] },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
   {

@@ -29,13 +29,15 @@ jobs:
       - run: uv run pytest -q
 
   ui:
-    # Operator Console SPA (DN-9). Node only here; the `test` job stays Node-free.
+    # Operator Console SPA (DN-9). The only job with Node; `test` and `package` stay Node-free.
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: ui
     env:
       CI: "1"
+      UV_PYTHON: "3.12"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -56,3 +58,48 @@ jobs:
           path: src/open_maestro/ui/static/
           if-no-files-found: error
           retention-days: 7
+      # Playwright e2e (MAE-131, design §12): the demo walkthrough and auth/layout/
+      # no-egress checks against `maestro --ui --demo --no-browser --ui-port 0`.
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Python env with the [ui] extra
+        working-directory: .
+        run: uv sync --all-extras
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Playwright e2e
+        run: npm run e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            ui/playwright-report/
+            ui/e2e/test-results/
+          retention-days: 7
+
+  package:
+    # Wheel gate (MAE-131, build plan X-4..X-6): SPA bundled, size limits, and the
+    # bare and [ui] installs. Uses the SPA built by `ui`, so no Node here.
+    needs: ui
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: "1"
+      UV_PYTHON: "3.12"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: console-spa
+          path: src/open_maestro/ui/static/
+      - name: Build sdist and wheel
+        run: uv build
+      - name: Check the wheel (size < 3 MiB, SPA + demo present, no dev files)
+        run: python3 scripts/check_wheel.py dist/*.whl
+      - name: Install the wheel with and without [ui]
+        run: scripts/smoke_wheel.sh dist/*.whl
