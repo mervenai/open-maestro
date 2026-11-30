@@ -1,5 +1,7 @@
 import { Link } from "react-router";
+import { useAwaitingInput, useRuns } from "../api/runQueries";
 import type { Epic, MilestonePlan } from "../api/types";
+import { LogStream } from "../components/LogStream";
 import { buttonClass } from "../ds/buttonClass";
 import { Icon } from "../ds/Icon";
 import { KpiCard } from "../ds/KpiCard";
@@ -16,12 +18,15 @@ import {
   resolveNext,
   statusLabel,
 } from "../lib/milestones";
-import { useConsoleStore } from "../state/store";
+import { elapsedSeconds, fmtClock, fmtCost, fmtInt, fmtWhen } from "../lib/format";
+import { maxKnown } from "../lib/runs";
+import { useNow } from "../lib/useNow";
+import { selectInboxBadge, useConsoleStore } from "../state/store";
 import { MilestonesBoundary } from "./MilestonesBoundary";
 
 /** Why/What: the five KPI tiles, all derived from `/api/milestones` (+ live store). Test: Dashboard.test KPI case. */
 function Kpis({ plan }: { plan: MilestonePlan }) {
-  const pending = useConsoleStore((s) => s.pendingInteractions);
+  const pending = useConsoleStore(selectInboxBadge);
   const summary = normalizeSummary(plan.summary);
   const cur = resolveCurrent(plan);
   const next = resolveNext(plan);
@@ -65,12 +70,23 @@ function Kpis({ plan }: { plan: MilestonePlan }) {
 }
 
 /**
- * Why/What: Live run card; Slice A has no runs API, so it shows the store's
- * active run (fed by SSE once it exists) or the preview's empty state.
- * Test: Dashboard.test "No run in progress".
+ * Why: MAE-121 part 2: the operator sees the active run without leaving the
+ * Dashboard.
+ * What: with an active run: status, prompt id, title, ticking clock, the
+ * last 4 log lines, tokens/cost and "Open run"; otherwise the preview's
+ * empty state with the last run from `GET /api/runs`.
+ * Test: Dashboard.test "live run" and "No run in progress" cases.
  */
 function LiveRun() {
   const run = useConsoleStore((s) => s.activeRun);
+  const live = useConsoleStore((s) => (run ? s.runs[run.runId] : undefined));
+  const runs = useRuns();
+  const now = useNow(run !== null);
+  const rec = run ? runs.data?.find((r) => r.id === run.runId) : undefined;
+  const last = runs.data?.[0];
+  const tin = maxKnown(rec?.tokens?.input ?? null, live?.usage.tokensIn ?? null);
+  const tout = maxKnown(rec?.tokens?.output ?? null, live?.usage.tokensOut ?? null);
+  const cost = maxKnown(rec?.cost ?? null, live?.usage.cost ?? null);
   return (
     <section className="card" aria-labelledby="live-title">
       <div className="card-title">
@@ -79,12 +95,25 @@ function LiveRun() {
         <span className="small muted">SSE · /api/events</span>
       </div>
       {run ? (
-        <div className="row">
-          <StatusBadge status="running" />
-          <b>{run.promptId ?? "free-form"}</b>
-          <span className="spacer" />
-          <MonoText muted>{run.runId}</MonoText>
-        </div>
+        <>
+          <div className="row" style={{ marginBottom: 8 }}>
+            <StatusBadge status="running" />
+            <b>{run.promptId ?? "free-form"}</b>
+            {rec?.prompt && <span className="muted">{rec.prompt.split("\n")[0]?.slice(0, 60)}</span>}
+            <span className="spacer" />
+            <MonoText>{fmtClock(elapsedSeconds(run.startedAt, null, now))}</MonoText>
+          </div>
+          <LogStream compact lines={(live?.lines ?? []).slice(-4)} label="Latest events of the live run" />
+          <div className="row" style={{ marginTop: 10 }}>
+            <MonoText>
+              {fmtInt(tin)} in · {fmtInt(tout)} out · {fmtCost(cost)}
+            </MonoText>
+            <span className="spacer" />
+            <Link className={buttonClass({ size: "sm" })} to={`/runs/${run.runId}`}>
+              Open run
+            </Link>
+          </div>
+        </>
       ) : (
         <div className="empty">
           <Icon name="play" size={28} strokeWidth={1.6} />
@@ -92,7 +121,7 @@ function LiveRun() {
             <b style={{ color: "var(--ink)" }}>No run in progress</b>
           </p>
           <p className="small" style={{ margin: "4px 0 12px" }}>
-            Launching prompts from the console arrives in Slice B.
+            {last ? `Last: ${last.prompt_id ?? "free-form"} · ${last.status} · ${fmtWhen(last.started)}` : "No runs recorded yet."}
           </p>
           <Link className={buttonClass({ variant: "primary" })} to="/launch">
             Launch a prompt
@@ -103,20 +132,48 @@ function LiveRun() {
   );
 }
 
-/** Why/What: blockers + missing artifacts of the current milestone. Test: Dashboard.test awaiting case. */
+/**
+ * Why/What: what needs the operator: kickoff questions from the Inbox and
+ * mid-turn interactions first, then blockers and missing artifacts of the
+ * current milestone. Test: Dashboard.test awaiting case.
+ */
 function AwaitingAction({ plan }: { plan: MilestonePlan }) {
   const items = awaitingItems(plan);
+  const questions = useAwaitingInput().data?.questions ?? [];
+  const interactions = useConsoleStore((s) => s.interactions);
+  const nothing = items.length === 0 && questions.length === 0 && interactions.length === 0;
   return (
     <section className="card" aria-labelledby="awaiting-title">
       <div className="card-title">
         <h2 id="awaiting-title">Awaiting action</h2>
       </div>
       <ul className="list">
-        {items.length === 0 && (
+        {nothing && (
           <li>
             <span className="muted">Nothing awaiting action.</span>
           </li>
         )}
+        {questions.map((q) => (
+          <li key={`q:${q.id}`}>
+            <StatusBadge status="warn" label="question" />
+            <span className="grow">
+              {q.registerId ? `${q.registerId} · ` : ""}
+              {q.question.length > 72 ? `${q.question.slice(0, 72)}…` : q.question}
+            </span>
+            <Link className={buttonClass({ size: "sm" })} to="/inbox">
+              Rule
+            </Link>
+          </li>
+        ))}
+        {interactions.map((i) => (
+          <li key={`i:${i.id}`}>
+            <StatusBadge status="warn" label={i.kind} />
+            <span className="grow">{i.message}</span>
+            <Link className={buttonClass({ size: "sm" })} to="/inbox">
+              Answer
+            </Link>
+          </li>
+        ))}
         {items.map((item) => (
           <li key={item.key}>
             {item.kind === "blocker" ? (
@@ -151,6 +208,46 @@ function AwaitingAction({ plan }: { plan: MilestonePlan }) {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+/**
+ * Why: MAE-121: run cost at a glance, from the same records Runs lists.
+ * What: run count, total tokens and total cost over `GET /api/runs`
+ * (display only, no budget).
+ * Test: Dashboard.test usage case sums two records.
+ */
+function Usage() {
+  const runs = useRuns();
+  const list = runs.data ?? [];
+  const tokens = list.reduce((s, r) => s + (r.tokens?.input ?? 0) + (r.tokens?.output ?? 0), 0);
+  const cost = list.reduce((s, r) => s + (r.cost ?? 0), 0);
+  const priced = list.some((r) => r.cost != null);
+  return (
+    <section className="card" aria-labelledby="usage-title">
+      <div className="card-title">
+        <h2 id="usage-title">Usage</h2>
+        <span className="spacer" />
+        <Link className={buttonClass({ variant: "ghost", size: "sm" })} to="/runs">
+          All runs
+        </Link>
+      </div>
+      {runs.isError || list.length === 0 ? (
+        <p className="ink-2 small">No run records yet. Tokens and cost per run appear here once turns run.</p>
+      ) : (
+        <dl className="kv">
+          <dt>Runs</dt>
+          <dd className="tabular">{list.length}</dd>
+          <dt>Tokens</dt>
+          <dd className="tabular">{fmtInt(tokens)}</dd>
+          <dt>Cost</dt>
+          <dd className="tabular">{priced ? fmtCost(cost) : "n/a"}</dd>
+        </dl>
+      )}
+      <p className="small muted section-gap">
+        From <MonoText>.open-maestro/runs/</MonoText> (newest {list.length || "50"}). Display only; no budget is enforced.
+      </p>
     </section>
   );
 }
@@ -217,16 +314,7 @@ export function Dashboard() {
               <AwaitingAction plan={plan} />
             </div>
             <div className="grid-even section-gap">
-              <section className="card" aria-labelledby="usage-title">
-                <div className="card-title">
-                  <h2 id="usage-title">Usage</h2>
-                  <span className="tag-phase">Slice B</span>
-                </div>
-                <p className="ink-2 small">
-                  Tokens and cost per run appear here once run records are served (<MonoText>GET /api/runs</MonoText>).
-                  Display only; no budget is enforced.
-                </p>
-              </section>
+              <Usage />
               <MilestoneProgress epic={epic} />
             </div>
           </>

@@ -1,88 +1,214 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { queryKeys } from "./api/queries";
+import { runKeys, useAwaitingInput, useInteractions, useRuns } from "./api/runQueries";
+import { parseSseData } from "./lib/events";
+import { isLive } from "./lib/runs";
 import { useConsoleStore } from "./state/store";
 
 export const EVENTS_URL = "/api/events";
 
-type Json = Record<string, unknown>;
+/**
+ * Bus events shown in the run log (design Appendix A, existing and new).
+ * EventSource only delivers named events it listens for, so this list is
+ * explicit; a name not listed here is ignored by the browser, and unnamed
+ * frames (`message`) are still parsed and reduced via `onmessage`.
+ */
+export const LOG_EVENTS = [
+  "task.received",
+  "source.load",
+  "memory.recalled",
+  "search.completed",
+  "context.threshold",
+  "agent.selected",
+  "model.quota_exhausted",
+  "runtime.started",
+  "runtime.working",
+  "runtime.text",
+  "runtime.permission_denied",
+  "runtime.completed",
+  "tool.call",
+  "tool.result",
+  "chain.step_started",
+  "chain.step_completed",
+  "chain.critic_gate",
+  "swarm.started",
+  "swarm.worker_started",
+  "swarm.worker_completed",
+  "session.saved",
+] as const;
 
-const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null;
+/** Lifecycle events that change shared state (store and/or REST caches). */
+export const LIFECYCLE_EVENTS = [
+  "run.started",
+  "run.completed",
+  "run.notice",
+  "interaction.requested",
+  "interaction.resolved",
+  "awaiting.updated",
+  "awaiting.written",
+  "awaiting.cleared",
+  "milestone.updated",
+  "milestone.status_changed",
+  "milestone.blocker_added",
+  "milestone.blocker_resolved",
+  "reset",
+] as const;
+
+export const SUBSCRIBED_EVENTS: readonly string[] = [...LOG_EVENTS, ...LIFECYCLE_EVENTS];
 
 /**
- * Why/What: SSE `data` is a frame `{seq, type, run_id, payload}` (build plan
- * §4.2); returns its `payload` object, or the frame itself when unwrapped.
- * Test: covered by events.test.tsx run.started case.
+ * Why: REST caches must follow the live state without polling (design §8).
+ * What: the query keys to invalidate for an event name: `run.started` →
+ * runs + project; `run.completed` → runs, project, milestones, prompts,
+ * awaiting-input; `milestone.*` → milestones, project, prompts;
+ * `interaction.*` → interactions; `awaiting.*` → awaiting-input; `reset`
+ * (the client fell behind the server's buffer) → every live query. Anything
+ * else invalidates nothing.
+ * Test: events.test asserts run.completed and interaction.requested keys.
  */
-function payloadOf(data: unknown): Json | null {
-  if (typeof data !== "string") return null;
-  try {
-    const frame = JSON.parse(data) as unknown;
-    if (!isObject(frame)) return null;
-    return isObject(frame.payload) ? frame.payload : frame;
-  } catch {
-    return null;
-  }
+export function invalidationsFor(name: string): QueryKey[] {
+  if (name === "run.started") return [runKeys.runs, queryKeys.project];
+  if (name === "run.completed") return [runKeys.runs, queryKeys.project, queryKeys.milestones, runKeys.prompts, runKeys.awaiting];
+  if (name.startsWith("milestone.")) return [queryKeys.milestones, queryKeys.project, runKeys.prompts];
+  if (name.startsWith("interaction.")) return [runKeys.interactions];
+  if (name.startsWith("awaiting.")) return [runKeys.awaiting];
+  if (name === "reset") return LIVE_QUERIES;
+  return [];
 }
 
+/** Queries refetched after a reconnect or a `reset`: what may have changed while we were away. */
+const LIVE_QUERIES: QueryKey[] = [runKeys.runs, runKeys.awaiting, runKeys.interactions, queryKeys.project, queryKeys.milestones, runKeys.prompts];
+
+function invalidate(qc: QueryClient, keys: QueryKey[]): void {
+  for (const queryKey of keys) void qc.invalidateQueries({ queryKey });
+}
+
+/** First and maximum delay before reopening a stream the server closed (non-2xx, proxy 502 while the backend restarts). */
+export const RETRY_BASE_MS = 2_000;
+export const RETRY_MAX_MS = 30_000;
+
 /**
- * Why: one EventSource per tab feeds the live slice and invalidates REST
- * caches (design §8). Slice A has no `/api/events` yet, so this must degrade
- * silently: a 404 makes the browser fail the connection (readyState CLOSED),
- * which we record as "unavailable" without retrying or throwing.
- * What: opens `/api/events`, maps `run.started`/`run.completed`/
- * `interaction.*` into the Zustand store and invalidates milestone/project
- * queries on `run.completed`. No-op where EventSource does not exist (jsdom).
- * Test: `events.test.ts` stubs EventSource, fires `error` with CLOSED and
- * asserts status "unavailable" and no second connection.
+ * Why: one EventSource per app feeds the live store and keeps REST caches
+ * fresh (design §7.7, §8; MAE-125). The browser reconnects a dropped stream
+ * itself and sends `Last-Event-ID`, so the server replays what we missed.
+ * What: opens `/api/events`, listens for SUBSCRIBED_EVENTS (and unnamed
+ * frames), reduces each frame into the store (`ingest`: log lines, active
+ * run, interactions, inbox count, last seq) and invalidates the queries from
+ * `invalidationsFor`. On an open after the first (a reconnect) it refetches
+ * runs, awaiting-input, interactions, project and milestones. When the server
+ * closes the stream outright (readyState CLOSED: a 404 before the backend has
+ * SSE, a proxy 502 during a restart) the browser gives up, so we mark it
+ * "unavailable" and reopen it ourselves with backoff (2 s doubling to 30 s),
+ * resuming with `?since=<last seq>` because a new EventSource carries no
+ * Last-Event-ID. No-op where EventSource does not exist.
+ * Test: `events.test.tsx` with a fake EventSource and fake timers.
  */
 export function useEventStream(): void {
   const queryClient = useQueryClient();
 
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
-    const store = useConsoleStore.getState();
-    store.setStreamStatus("connecting");
-    const source = new EventSource(EVENTS_URL, { withCredentials: true });
+    let source: EventSource | null = null;
+    let retryTimer: number | undefined;
+    let failures = 0;
+    let opens = 0;
 
-    source.onopen = () => {
-      useConsoleStore.getState().setStreamStatus("open");
+    const handle = (ev: MessageEvent<unknown>) => {
+      const named = ev.type && ev.type !== "message" ? ev.type : undefined;
+      const frame = parseSseData(ev.data, named, ev.lastEventId);
+      if (!frame) return;
+      useConsoleStore.getState().ingest(frame);
+      invalidate(queryClient, invalidationsFor(frame.name));
     };
-    source.onerror = () => {
-      // CLOSED means the server refused the stream (e.g. 404 before Slice B);
-      // CONNECTING means the browser is already retrying a dropped stream.
-      if (source.readyState === EventSource.CLOSED) {
-        source.close();
+
+    const connect = () => {
+      const since = useConsoleStore.getState().lastSeq;
+      const es = new EventSource(since === null ? EVENTS_URL : `${EVENTS_URL}?since=${since}`, { withCredentials: true });
+      source = es;
+      useConsoleStore.getState().setStreamStatus("connecting");
+      es.onopen = () => {
+        opens += 1;
+        failures = 0;
+        useConsoleStore.getState().setStreamStatus("open");
+        if (opens > 1) invalidate(queryClient, LIVE_QUERIES);
+      };
+      es.onerror = () => {
+        if (es.readyState !== EventSource.CLOSED) {
+          // The browser is already retrying a dropped stream.
+          useConsoleStore.getState().setStreamStatus("connecting");
+          return;
+        }
+        es.close();
         useConsoleStore.getState().setStreamStatus("unavailable");
-      }
+        failures += 1;
+        retryTimer = window.setTimeout(connect, Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (failures - 1)));
+      };
+      es.onmessage = handle;
+      for (const name of SUBSCRIBED_EVENTS) es.addEventListener(name, handle);
     };
-    source.addEventListener("run.started", (ev: MessageEvent) => {
-      const payload = payloadOf(ev.data);
-      const runId = payload?.run_id;
-      if (typeof runId !== "string" || !runId) return;
-      const promptId = payload.prompt_id;
-      useConsoleStore.getState().setActiveRun({
-        runId,
-        promptId: typeof promptId === "string" ? promptId : null,
-        startedAt: new Date().toISOString(),
-      });
-    });
-    source.addEventListener("run.completed", () => {
-      useConsoleStore.getState().setActiveRun(null);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.milestones });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.project });
-    });
-    source.addEventListener("interaction.requested", () => {
-      const s = useConsoleStore.getState();
-      s.setPendingInteractions(s.pendingInteractions + 1);
-    });
-    source.addEventListener("interaction.resolved", () => {
-      const s = useConsoleStore.getState();
-      s.setPendingInteractions(s.pendingInteractions - 1);
-    });
 
+    connect();
     return () => {
-      source.close();
+      window.clearTimeout(retryTimer);
+      source?.close();
     };
   }, [queryClient]);
+}
+
+/** Delay before re-reading the runs list when it still reports a run the stream has finished. */
+const STALE_RECORD_RECHECK_MS = 1_000;
+
+/**
+ * Why: the store must be right on first load and after a reconnect, not only
+ * after the next event: a run may already be active, questions may already
+ * be waiting.
+ * What: mirrors `GET /api/awaiting-input` into `inboxCount`, `GET
+ * /api/interactions` into `interactions`, and adopts the running (else
+ * queued) record from `GET /api/runs` as the active run, clearing it once
+ * that record has finished. A record that still says running after the
+ * stream delivered its `run.completed` (the refetch raced the record write)
+ * is never re-adopted; the list is re-read once a second later instead.
+ * Test: Dashboard.test "live run"; events.test "does not re-adopt".
+ */
+export function useLiveSync(): void {
+  const queryClient = useQueryClient();
+  const runs = useRuns();
+  const awaiting = useAwaitingInput();
+  const interactions = useInteractions();
+
+  useEffect(() => {
+    if (awaiting.data !== undefined) useConsoleStore.getState().setInboxCount(awaiting.data?.questions.length ?? 0);
+  }, [awaiting.data]);
+
+  useEffect(() => {
+    if (interactions.data) useConsoleStore.getState().setInteractions(interactions.data);
+  }, [interactions.data]);
+
+  useEffect(() => {
+    if (!runs.data) return;
+    const store = useConsoleStore.getState();
+    const finishedByStream = (id: string) => {
+      const st = store.runs[id]?.status;
+      return st != null && !isLive(st);
+    };
+    const candidates = runs.data.filter((r) => isLive(r.status));
+    const stale = candidates.some((r) => finishedByStream(r.id));
+    const live = candidates.filter((r) => !finishedByStream(r.id));
+    const next = live.find((r) => r.status === "running") ?? live.find((r) => r.status === "queued");
+    const current = store.activeRun;
+    if (next && current?.runId !== next.id) {
+      store.setActiveRun({ runId: next.id, promptId: next.prompt_id, startedAt: next.started });
+    } else if (!next && current) {
+      const rec = runs.data.find((r) => r.id === current.runId);
+      if (rec || finishedByStream(current.runId)) store.setActiveRun(null);
+    }
+    if (!stale) return;
+    const t = window.setTimeout(() => {
+      void queryClient.invalidateQueries({ queryKey: runKeys.runs });
+    }, STALE_RECORD_RECHECK_MS);
+    return () => {
+      window.clearTimeout(t);
+    };
+  }, [runs.data, queryClient]);
 }
