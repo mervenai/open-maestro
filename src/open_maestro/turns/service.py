@@ -49,8 +49,7 @@ from open_maestro.runtime.factory import (
 )
 from open_maestro.search.vector_client import VectorSearchClient
 from open_maestro.session.store import SessionStore
-from open_maestro.turns.context import new_run_id
-from open_maestro.turns.context import run_id as run_id_var
+from open_maestro.turns.context import bound_run_id, new_run_id
 from open_maestro.turns.flows import ask_playbook_inputs, collect_rulings
 from open_maestro.turns.io import (
     ESCALATION_CONFIRM,
@@ -189,8 +188,7 @@ class TurnService:
         Test: the fake runtime sees run_id.get() == outcome.run_id; None after.
         """
         rid = new_run_id()
-        token = run_id_var.set(rid)
-        try:
+        with bound_run_id(rid):
             # MAE-116: one run per project across surfaces; refuse, never wait.
             try:
                 lock = RunLock(self.project_root).acquire(req.surface, rid)
@@ -199,14 +197,21 @@ class TurnService:
                 return TurnOutcome(run_id=rid, error=held.message)
             # MAE-113: runs/<id>.yaml (+ .ndjson event log, .md result). The
             # lock is released on any exit, CancelledError included.
-            with (
-                lock,
-                RunRecorder.for_turn(self.project_root, self.bus, rid, req, state) as record,
-            ):
+            recorder = RunRecorder.for_turn(
+                self.project_root, self.bus, rid, req, state, dry_run=self._dry_run(req)
+            )
+            with lock, recorder as record:
                 record.outcome = await self._run(req, state, rid)
                 return record.outcome
-        finally:
-            run_id_var.reset(token)
+
+    def _dry_run(self, req: TurnRequest) -> bool:
+        """Why: a dry run may be asked per turn (``/dry``, ``/plan``) or for the
+        whole process (``--dry-run``, ``--show-plan``); both skip the model call.
+        What: True when any of the four flags is set.
+        Test: _dry_run(TurnRequest("x", show_plan=True)) is True.
+        """
+        s = self.settings
+        return req.dry_run or req.show_plan or s.dry_run or s.show_plan
 
     async def _abort(self, rid: str, *messages: str) -> TurnOutcome:
         """Why/What: early stop before ``pm.handle``: notify each line as an
@@ -368,7 +373,7 @@ class TurnService:
         # runtime session exists and will be resumed.)
         include_history = _turn_includes_history(state, turn_runtime)
         effective_session_id = None if include_history else state.session_id
-        dry_run = req.dry_run or req.show_plan or s.dry_run or s.show_plan
+        dry_run = self._dry_run(req)
 
         # MSTRO-113: execution-style follow-ups ("ok, proceed with the
         # recommended next steps") get the prior turn's output injected

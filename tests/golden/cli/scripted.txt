@@ -1,0 +1,66 @@
+=== argv ===
+['Reply OK', '--runtime', 'scripted', '--no-memory', '--no-llm-route', '--skip-sync']
+=== exit code ===
+0
+=== stdout ===
+Scripted turn complete: wrote docs/scripted-output.md and asked 1 question.
+
+---
+Vendor: scripted
+Model: smart
+Runtime: scripted
+
+Session: scripted-minimal
+
+=== stderr ===
+INFO: Delegating to agent 'analyst' via runtime 'scripted' with guardrails
+
+=== runtime selection ===
+[]
+=== runtime calls ===
+[]
+=== project files ===
+.open-maestro/awaiting-input.yaml:
+  created_at: '<TS>'
+  questions:
+  - audience: lead
+    blocks: docs/scripted-output.md sign-off
+    id: Q1
+    options:
+    - approve
+    - revise
+    question: Approve the scripted summary?
+    recommendation: Approve.
+  source: scripted minimal fixture
+.open-maestro/sessions/scripted-minimal.yaml:
+  agent_id: analyst
+  cost_usd: 0.0116
+  forked_from: null
+  input_tokens: 1200
+  last_output: 'Scripted turn complete: wrote docs/scripted-output.md and asked 1
+    question.
+
+
+    ---
+
+    Vendor: scripted
+
+    Model: smart
+
+    Runtime: scripted'
+  metadata:
+    is_error: false
+  model: smart
+  num_turns: 1
+  output_tokens: 340
+  prompt_summary: Reply OK
+  resumed_from: null
+  runtime_name: scripted
+  session_id: scripted-minimal
+  tokens_used: 1540
+docs/scripted-output.md: '# Scripted output
+
+
+  Written by the scripted runtime from tests/fixtures/scripted/minimal.yaml.
+
+  '

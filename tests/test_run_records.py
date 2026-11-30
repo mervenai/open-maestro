@@ -357,6 +357,31 @@ async def test_record_write_failure_never_breaks_the_turn(
     assert outcome.result is not None and outcome.error is None
 
 
+@pytest.mark.parametrize(
+    ("request_flags", "settings_flags", "expected"),
+    [
+        ({}, {}, False),
+        ({"dry_run": True}, {}, True),
+        ({"show_plan": True}, {}, True),
+        ({}, {"dry_run": True}, True),  # maestro --dry-run / REPL started with it
+        ({}, {"show_plan": True}, True),
+    ],
+)
+async def test_dry_run_turns_are_recorded_as_dry_runs(
+    project: Path,  # noqa: F811
+    request_flags: dict[str, bool],
+    settings_flags: dict[str, bool],
+    expected: bool,
+) -> None:
+    """DN-12: dry runs keep writing a run record, marked ``dry_run: true``."""
+    outcome = await _service(project, [], **settings_flags).run(
+        _free(**request_flags), ConversationState()
+    )
+    rec = _only_record(project)
+    assert rec["id"] == outcome.run_id and rec["dry_run"] is expected
+    assert rec["status"] == "completed"
+
+
 @pytest.mark.parametrize("bad", ["web", "REPL", ""])
 def test_run_record_rejects_an_unknown_surface(bad: str) -> None:
     """MAE-164: the record's surface is one of repl|cli|ui|headless."""

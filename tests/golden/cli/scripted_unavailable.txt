@@ -1,0 +1,16 @@
+=== argv ===
+['Reply OK', '--runtime', 'scripted', '--no-memory', '--no-llm-route', '--skip-sync']
+=== exit code ===
+1
+=== stdout ===
+
+=== stderr ===
+Runtime 'scripted' is not available
+Set OPEN_MAESTRO_SCRIPT=<path to a YAML event script> (see src/open_maestro/runtime/scripted.py).
+
+=== runtime selection ===
+[]
+=== runtime calls ===
+[]
+=== project files ===
+{}

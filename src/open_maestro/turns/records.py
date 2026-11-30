@@ -102,6 +102,8 @@ class RunRecord(BaseModel):
 
     id: str
     surface: Surface = "headless"
+    # DN-12: dry runs keep a record (no session, prompt history or model call).
+    dry_run: bool = False
     status: RunStatus = RunStatus.RUNNING
     started: datetime = Field(default_factory=_now)
     ended: datetime | None = None
@@ -305,14 +307,18 @@ class RunRecorder:
         run_id: str,
         req: TurnRequest,
         state: ConversationState,
+        *,
+        dry_run: bool = False,
     ) -> RunRecorder:
         """Why/What: the opening record for one ``TurnService.run`` call. Epic and
-        milestone come from ``state`` only for playbook prompts (as prompt history).
+        milestone come from ``state`` only for playbook prompts (as prompt history);
+        ``dry_run`` is the turn's effective dry-run/show-plan flag (DN-12).
         Test: a free-form request yields epic_id None even with state context."""
         playbook = req.prompt_id is not None
         record = RunRecord(
             id=run_id,
             surface=req.surface,
+            dry_run=dry_run,
             prompt=req.text,
             prompt_id=req.prompt_id,
             epic_id=state.current_epic_id if playbook else None,
