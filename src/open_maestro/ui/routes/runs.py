@@ -44,6 +44,7 @@ UNKNOWN_RUN = "unknown_run"
 UNKNOWN_PROMPT = "unknown_prompt"
 NOT_RUNNING = "not_running"
 CONSOLE_UNAVAILABLE = "console_unavailable"
+INVALID_SINCE = "invalid_since"
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 
@@ -274,7 +275,10 @@ async def cancel_run(run_id: str, request: Request) -> dict[str, str] | JSONResp
 async def events(request: Request, since: str | None = None) -> Any:
     """Why: the live log, the Inbox badge and query invalidation (MAE-125).
     What: SSE frames from the EventFeed; ``Last-Event-ID`` wins over ``since``.
-    Test: tests/test_ui_sse.py."""
+    A ``since`` that is not a non-negative integer is 422 ``invalid_since``.
+    Test: tests/test_ui_sse.py, tests/test_ui_hardening.py."""
+    if since is not None and parse_since(since, None) is None:
+        return error_response(422, INVALID_SINCE, "'since' must be a non-negative integer.")
     feed: EventFeed | None = getattr(request.app.state, "feed", None)
     if feed is None:
         return console_unavailable()
