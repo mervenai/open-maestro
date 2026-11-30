@@ -82,8 +82,6 @@ describe("Dashboard", () => {
 
     expect(await screen.findByRole("heading", { name: "Initialize project", level: 1 })).toBeInTheDocument();
     expect(screen.getByText("/work/acme")).toBeInTheDocument();
-    const button = screen.getByRole("button", { name: "Initialize project" });
-    expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleDescription(/POST \/api\/project\/init/);
+    expect(screen.getByRole("button", { name: "Initialize project" })).toBeEnabled();
   });
 });

@@ -1,10 +1,11 @@
-import { QueryClient, useQuery } from "@tanstack/react-query";
+import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "./client";
-import type { MilestonePlan, Project } from "./types";
+import type { InitResult, MilestonePlan, OpenResult, Project, ProjectsResponse } from "./types";
 
 export const queryKeys = {
   project: ["project"] as const,
   milestones: ["milestones"] as const,
+  projects: ["projects"] as const,
 };
 
 /**
@@ -50,5 +51,57 @@ export function useMilestones() {
   return useQuery({
     queryKey: queryKeys.milestones,
     queryFn: ({ signal }) => apiFetch<MilestonePlan>("/api/milestones", { signal }),
+  });
+}
+
+/** Why/What: `GET /api/projects`, the registry with live progress. Test: Projects.test. */
+export function useProjects() {
+  return useQuery({
+    queryKey: queryKeys.projects,
+    queryFn: ({ signal }) => apiFetch<ProjectsResponse>("/api/projects", { signal }),
+  });
+}
+
+/**
+ * Why/What: `POST /api/projects/{id}/pin`; refetches the list so pinned rows re-sort.
+ * Test: Projects.test "pin toggles".
+ */
+export function usePinProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; pinned: boolean }) =>
+      apiFetch<unknown>(`/api/projects/${encodeURIComponent(v.id)}/pin`, { method: "POST", json: { pinned: v.pinned } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.projects }),
+  });
+}
+
+/**
+ * Why/What: `POST /api/projects/{id}/open`: spawns or finds that project's console.
+ * Refetches the list afterwards (`last_opened` and `live` change).
+ * Test: Projects.test open cases.
+ */
+export function useOpenProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiFetch<OpenResult>(`/api/projects/${encodeURIComponent(id)}/open`, { method: "POST" }),
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.projects }),
+  });
+}
+
+/**
+ * Why/What: `POST /api/project/init` on the served project; on success the
+ * plan, project header and registry are refetched so the Dashboard renders.
+ * Test: NotInitialized.test.
+ */
+export function useInitProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiFetch<InitResult>("/api/project/init", { method: "POST" }),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: queryKeys.milestones }),
+        qc.invalidateQueries({ queryKey: queryKeys.project }),
+        qc.invalidateQueries({ queryKey: queryKeys.projects }),
+      ]),
   });
 }

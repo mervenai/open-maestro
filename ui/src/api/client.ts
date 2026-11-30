@@ -40,6 +40,18 @@ function errorCode(body: ApiErrorBody | null): string | null {
   return null;
 }
 
+/**
+ * Why: the API's `{error, detail}` envelope carries an operator-readable
+ * `detail` (already token-redacted server side); screens show it inline.
+ * What: that string for an `ApiError`, else the error's message.
+ * Test: `ApiError(504, {error:"spawn_timeout", detail:"too slow"})` → "too slow";
+ * a plain `Error("x")` → "x"; an ApiError without detail → "HTTP 500".
+ */
+export function errorDetail(err: unknown): string {
+  if (err instanceof ApiError && typeof err.body?.detail === "string") return err.body.detail;
+  return err instanceof Error ? err.message : "Unexpected error";
+}
+
 type UnauthorizedHandler = () => void;
 let onUnauthorized: UnauthorizedHandler = () => undefined;
 

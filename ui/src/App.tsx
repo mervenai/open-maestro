@@ -5,6 +5,7 @@ import { Shell } from "./layout/Shell";
 import { Dashboard } from "./screens/Dashboard";
 import { Milestones } from "./screens/Milestones";
 import { Planned } from "./screens/Planned";
+import { Projects } from "./screens/Projects";
 import { SessionExpired } from "./screens/SessionExpired";
 import { useConsoleStore } from "./state/store";
 
@@ -40,17 +41,7 @@ export function App() {
         <Route element={<Shell />}>
           <Route index element={<Dashboard />} />
           <Route path="milestones" element={<Milestones />} />
-          <Route
-            path="projects"
-            element={
-              <Planned
-                title="Projects"
-                slice="A"
-                what="The projects picker over ~/.open-maestro/projects.yaml, with open and initialize, lands with the registry endpoint (GET /api/projects)."
-                stories={["MAE-119", "MAE-120"]}
-              />
-            }
-          />
+          <Route path="projects" element={<Projects />} />
           <Route
             path="launch"
             element={
