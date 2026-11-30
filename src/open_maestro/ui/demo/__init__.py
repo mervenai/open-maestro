@@ -27,6 +27,12 @@ written.
   every demo turn to the scripted runtime with chain and swarm off, whatever the
   request body says (``ui/runs.py``).
 
+The fixture also ships ``gates/<sha>.json`` deep-review ledgers for the final
+bytes of the design blueprint's gated docs (the ``rulings`` turn's blueprint,
+the contract and the spec), so guided-demo step 10 marks the milestone complete
+without Force, and a project ``playbook.yaml`` (the bundled one plus design-001
+``inputs``) so the Launch form shows the remembered answers.
+
 On exit it restores the working directory and the environment and deletes the
 temporary directory.
 """
@@ -145,7 +151,8 @@ def _rebase_history(state: Path, now: datetime) -> None:
     newest run record ends ``NEWEST_RUN_AGE`` before ``now``.
     Test: tests/test_demo_mode.py::test_copy_fixture_rebases_history_to_now.
     """
-    files = sorted(state.rglob("*.yaml"))
+    # The playbook holds no timestamps; keep it byte-identical (comments too).
+    files = sorted(p for p in state.rglob("*.yaml") if p.name != "playbook.yaml")
     docs = {path: yaml.safe_load(path.read_text(encoding="utf-8")) for path in files}
     ends = [
         _parse_time(doc.get("ended") or doc.get("started"))

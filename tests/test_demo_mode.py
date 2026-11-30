@@ -26,6 +26,12 @@ import yaml
 
 from open_maestro import cli
 from open_maestro.milestones.store import MilestoneStore
+from open_maestro.review.blueprint import (
+    GATE_PROFILE,
+    find_blueprint_artifacts,
+    milestone_review_problems,
+)
+from open_maestro.review.gate import GateLedger, default_store, sha
 from open_maestro.runtime.scripted import FAST_ENV, SCRIPT_ENV, load_script
 from open_maestro.turns.records import RunRecordStore
 from open_maestro.ui import demo
@@ -340,6 +346,85 @@ async def test_demo_makes_no_non_loopback_connection(
     assert design["status"] == "awaiting_input"
     assert ask["status"] == other["status"] == "completed"
     assert attempts == []
+
+
+def _write_scripted_blueprint(root: Path, turn_id: str) -> Path:
+    """Why/What: writes the blueprint exactly as the script's *turn_id* turn
+    does (the script output is fixed), so ledger hashes can be recomputed."""
+    [turn] = [t for t in load_script(demo.SCRIPT_PATH).turns if t.id == turn_id]
+    [content] = [f.content for f in turn.write_files if f.path == BLUEPRINT]
+    doc = root / BLUEPRINT
+    doc.write_text(content, encoding="utf-8")
+    return doc
+
+
+def test_fixture_ships_passing_gate_ledgers_for_final_gated_docs(tmp_path: Path) -> None:
+    """Step 10: the gated docs' final bytes (fixture + the rulings blueprint)
+    each have a shipped deep-review ledger that passes ``check``."""
+    root = demo.copy_fixture(tmp_path)
+    _write_scripted_blueprint(root, "rulings")
+    ledger = GateLedger().for_project(root)
+    gated = [str(p.relative_to(root)) for p in find_blueprint_artifacts(root)]
+    assert gated == [
+        BLUEPRINT,
+        "docs/intake-api-contract-v0.md",
+        "docs/template-spec.md",
+    ]
+    for rel in gated:
+        doc = root / rel
+        assert (default_store(root) / f"{sha(doc)}.json").is_file(), rel
+        assert ledger.check(doc, profile=GATE_PROFILE) == [], rel
+    plan = MilestoneStore(root).load(create_if_missing=False)
+    milestone = next(m for m in plan.epics[0].milestones if m.id == "design-blueprint")
+    assert milestone_review_problems(root, milestone) == []
+    # The design-001 draft was never reviewed: only the ruled version passes.
+    draft = _write_scripted_blueprint(root, "design-001")
+    assert ledger.check(draft, profile=GATE_PROFILE) != []
+
+
+async def test_launch_form_shows_remembered_inputs(
+    demo_console: tuple[httpx.AsyncClient, Any, Path],
+) -> None:
+    client, _app, _root = demo_console
+    body = (await client.get("/api/prompts?milestone=design-blueprint")).json()
+    design = next(p for p in body["prompts"] if p["id"] == "design-001")
+    assert [(i["key"], i["label"], i["remembered"]) for i in design["inputs"]] == [
+        ("epic_name", "Epic name", "Claims intake modernisation"),
+        ("target_repo", "Target repository", "acme-claims-api"),
+    ]
+
+
+def test_fixture_playbook_keeps_the_bundled_prompt_ids() -> None:
+    from open_maestro.milestones import playbook
+
+    bundled = Path(playbook.__file__).parent / "playbooks" / "software-consulting.yaml"
+    fixture = demo.FIXTURE_DIR / demo.FIXTURE_STATE_DIR / "playbook.yaml"
+
+    def ids(path: Path) -> dict[str, list[str]]:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        return {m: [p["id"] for p in ps] for m, ps in raw["milestone_prompts"].items()}
+
+    assert ids(fixture) == ids(bundled)
+
+
+async def test_step_10_mark_complete_without_force(
+    demo_console: tuple[httpx.AsyncClient, Any, Path],
+) -> None:
+    client, app, root = demo_console
+    await _run(client, app, {"prompt_id": "design-001"})
+    batch = (await client.get("/api/awaiting-input")).json()["batch"]
+    await client.post(
+        "/api/awaiting-input",
+        json={"batch_id": batch["id"], "answers": {"1": "REST + OpenAPI 3.1", "2": "DEFER"}},
+    )
+    await app.state.runs.wait_idle(timeout=15)
+    resp = await client.patch(
+        "/api/milestones/default/design-blueprint", json={"status": "completed"}
+    )
+    assert resp.status_code == 200, resp.text
+    plan = MilestoneStore(root).load(create_if_missing=False)
+    milestone = next(m for m in plan.epics[0].milestones if m.id == "design-blueprint")
+    assert milestone.status.value == "completed"
 
 
 def test_fixture_yaml_parses() -> None:
