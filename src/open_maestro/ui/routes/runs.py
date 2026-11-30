@@ -64,7 +64,9 @@ class RunBody(BaseModel):
     agent_id: str | None = None
     model: str | None = None
     runtime: str | None = None
-    chain: bool = True
+    # None = the console default (``--chain/--no-chain``, on when unset), off
+    # for read-only prompts (MAE-201). TurnRequest.chain keeps its own default.
+    chain: bool | None = None
     swarm: bool = False
     dry_run: bool = False
     read_only: bool | None = None
@@ -98,12 +100,27 @@ def in_progress_response(exc: RunInProgress) -> JSONResponse:
     return error_response(409, RUN_IN_PROGRESS, str(exc), run_id=exc.run_id, holder=exc.holder)
 
 
+def default_chain(console_default: bool | None, *, read_only: bool) -> bool:
+    """Why: MAE-201: Launch and Ask must not chain by a hard-coded default; a
+    chain multiplies the models a turn calls, and read-only discovery prompts
+    gain nothing from an "implement" step (qa-003 D-9, F-3).
+    What: False for a read-only turn; else the console's ``--chain/--no-chain``
+    (True when the flag was not given, as in the REPL).
+    Test: default_chain(None, read_only=False) is True; (None, read_only=True)
+    is False; (False, read_only=False) is False.
+    """
+    if read_only:
+        return False
+    return True if console_default is None else console_default
+
+
 def _request_for(
     body: RunBody, manager: RunManager, root: Path
 ) -> tuple[TurnRequest, str | None, str | None] | JSONResponse:
     """Why: a playbook launch needs the rendered prompt and its milestone.
     What: the ``TurnRequest`` (surface "ui"; CLI ``--runtime/--model/--agent``
-    fill unset pins; chain and swarm are off on the scripted runtime) plus
+    fill unset pins; an unset ``chain`` takes ``default_chain``; chain and
+    swarm are off on the scripted runtime) plus
     (epic_id, milestone_id); a 404 response for an
     unknown prompt. Remembered playbook answers fill unanswered inputs, and new
     non-blank answers are saved for next time (R-2: re-read and merge).
@@ -119,8 +136,24 @@ def _request_for(
     # it as the plan and then run each step on a cost-selected *real* runtime
     # (chain steps ignore the pin), so a demo console must never plan.
     scripted = pins["runtime"] == SCRIPTED_RUNTIME
+    found = None
+    if body.prompt_id:
+        try:
+            found = find_prompt(root, body.prompt_id)
+        except PromptNotFound as exc:
+            return error_response(404, UNKNOWN_PROMPT, str(exc), prompt_id=body.prompt_id)
+    read_only = (
+        bool(body.read_only)
+        if body.read_only is not None or found is None
+        else bool(found.template.read_only)
+    )
+    chain = (
+        body.chain
+        if body.chain is not None
+        else default_chain(ctx.default_chain, read_only=read_only)
+    )
     common = {
-        "chain": body.chain and not scripted,
+        "chain": chain and not scripted,
         "swarm": body.swarm and not scripted,
         "dry_run": body.dry_run,
         "prefer_local": body.prefer_local,
@@ -129,16 +162,12 @@ def _request_for(
         "surface": "ui",
         **pins,
     }
-    if not body.prompt_id:
+    if found is None:
         return (
-            TurnRequest(text=body.text or "", read_only=bool(body.read_only), **common),
+            TurnRequest(text=body.text or "", read_only=read_only, **common),
             None,
             None,
         )
-    try:
-        found = find_prompt(root, body.prompt_id)
-    except PromptNotFound as exc:
-        return error_response(404, UNKNOWN_PROMPT, str(exc), prompt_id=body.prompt_id)
     inputs = found.template.inputs or []
     answers = remember_prompt_inputs(root, body.prompt_id, inputs, body.input_answers or {})
     base = body.text if body.edited and body.text else found.rendered
@@ -148,7 +177,7 @@ def _request_for(
         text=apply_input_answers(base, inputs, answers),
         prompt_id=body.prompt_id,
         prompt_title=found.template.title,
-        read_only=found.template.read_only if body.read_only is None else body.read_only,
+        read_only=read_only,
         input_answers=answers,
         from_playbook=True,
         **common,

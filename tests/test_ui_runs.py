@@ -12,10 +12,12 @@ import pytest
 pytest.importorskip("fastapi")
 pytest.importorskip("sse_starlette")
 
+from fastapi.responses import JSONResponse  # noqa: E402
 from ui_console_support import (  # noqa: E402
     ASK_TURN,
     RULINGS_TURN,
     console_client,
+    console_context,
     design_turn,
     init_project,
     slow_turn,
@@ -135,7 +137,7 @@ async def test_run_sidecar_has_lifecycle_events_and_is_redacted(
 async def test_scripted_console_never_plans_a_chain(
     project: Path, fast_script: Path, extra: dict[str, Any]
 ) -> None:
-    """Why: the SPA's Launch body omits ``chain`` (the API default is True) and
+    """Why: the SPA's Launch body omits ``chain`` (unset: the console default, on) and
     Ask sends ``chain: true``. On a ``--runtime scripted`` console the chain
     planner then consumed the scripted turn and ran each chain step on a
     cost-selected real runtime (claude-cli), escaping the pin: real tokens on a
@@ -349,7 +351,77 @@ async def test_models_reports_the_console_default(project: Path) -> None:
     Test: this test."""
     async with console_client(project) as (client, _app):
         body = (await client.get("/api/models")).json()
-    assert body["default"] == {"runtime": "scripted", "model": None}
+    # A scripted console never chains (#53), so the toggles default off (MAE-201).
+    assert body["default"] == {"runtime": "scripted", "model": None, "chain": False}
+
+
+@pytest.mark.parametrize(
+    ("console_chain", "expected"), [(None, True), (True, True), (False, False)]
+)
+async def test_models_chain_default_follows_the_console_flag(
+    project: Path, console_chain: bool | None, expected: bool
+) -> None:
+    """Why/What: MAE-201: Ask/Launch take the chain default from ``--chain/--no-chain``
+    (on when not given, as in the REPL), not a hard-coded ``true``.
+    Test: this test."""
+    ctx = console_context(project)
+    ctx.default_runtime, ctx.default_model, ctx.default_chain = (
+        "claude-cli",
+        "claude-haiku",
+        console_chain,
+    )
+    async with console_client(project, ctx) as (client, _app):
+        body = (await client.get("/api/models")).json()
+    assert body["default"] == {"runtime": "claude-cli", "model": "claude-haiku", "chain": expected}
+
+
+@pytest.mark.parametrize(
+    ("body", "console_chain", "expected"),
+    [
+        ({"prompt_id": "design-001"}, None, True),  # default on
+        ({"prompt_id": "design-001"}, False, False),  # --no-chain console
+        ({"prompt_id": "design-002"}, None, False),  # read-only prompt: off
+        ({"prompt_id": "design-002", "chain": True}, None, True),  # explicit wins
+        ({"prompt_id": "design-001", "chain": False}, None, False),
+        ({"text": "hi"}, None, True),
+        ({"text": "hi", "read_only": True}, None, False),
+    ],
+)
+def test_chain_is_set_at_the_request_edge(
+    project: Path, body: dict[str, Any], console_chain: bool | None, expected: bool
+) -> None:
+    """Why: MAE-201: an unset ``chain`` takes the console default (off for
+    read-only prompts, qa-003 D-9) at the request-building edge; TurnRequest's
+    dataclass default is unchanged. Test: this test."""
+    from types import SimpleNamespace
+
+    from open_maestro.ui.routes.runs import RunBody, _request_for
+
+    ctx = SimpleNamespace(
+        default_agent=None,
+        default_model="claude-haiku",
+        default_runtime="claude-cli",
+        default_chain=console_chain,
+    )
+    built = _request_for(RunBody(**body), SimpleNamespace(ctx=ctx), project)
+    assert not isinstance(built, JSONResponse)
+    req, _epic, _milestone = built
+    assert req.chain is expected
+    assert (req.runtime, req.model) == ("claude-cli", "claude-haiku")
+
+
+def test_scripted_pin_still_forces_chain_off(project: Path) -> None:
+    """Why/What: #53 stays intact: an explicit chain on a scripted pin is off. Test: this."""
+    from types import SimpleNamespace
+
+    from open_maestro.ui.routes.runs import RunBody, _request_for
+
+    ctx = SimpleNamespace(
+        default_agent=None, default_model=None, default_runtime="scripted", default_chain=True
+    )
+    built = _request_for(RunBody(text="hi", chain=True), SimpleNamespace(ctx=ctx), project)
+    assert not isinstance(built, JSONResponse)
+    assert built[0].chain is False and built[0].swarm is False
 
 
 async def test_shutdown_cancels_active_run(project: Path, slow_script: Path) -> None:

@@ -17,8 +17,9 @@ from fastapi.responses import JSONResponse
 
 from open_maestro.config.capabilities import CapabilityRegistry
 from open_maestro.runtime.factory import list_runtimes
+from open_maestro.runtime.scripted import RUNTIME_NAME as SCRIPTED_RUNTIME
 from open_maestro.ui.bootstrap import ConsoleContext
-from open_maestro.ui.routes.runs import console_unavailable
+from open_maestro.ui.routes.runs import console_unavailable, default_chain
 
 router = APIRouter(prefix="/api")
 
@@ -57,12 +58,20 @@ def models(request: Request) -> dict[str, Any]:
     run a premium cloud model on a ``--runtime scripted`` demo console).
     What: ``{models: [...], default: {runtime, model}}`` (see
     :func:`model_catalog`); ``default`` holds the console's pins, None when
-    unpinned (the router decides) or without turn support.
+    unpinned (the router decides) or without turn support. ``default.chain``
+    (MAE-201) is the Launch/Ask chain toggle's default for a non-read-only
+    turn: the console's ``--chain/--no-chain``, True when not given; False on a
+    scripted or demo console, which never chains (#53).
     Test: GET /api/models -> a non-empty list and the console's default."""
     console: ConsoleContext | None = getattr(request.app.state, "console", None)
+    never_chains = console is not None and (
+        console.demo or console.default_runtime == SCRIPTED_RUNTIME
+    )
     default = {
         "runtime": console.default_runtime if console else None,
         "model": console.default_model if console else None,
+        "chain": not never_chains
+        and default_chain(console.default_chain if console else None, read_only=False),
     }
     return {"models": model_catalog(), "default": default}
 
