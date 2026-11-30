@@ -444,6 +444,11 @@ class RunManager:
             "session_id": record.session_id,
             "dry_run": record.dry_run,
             "error": record.error,
+            # MAE-200: what actually ran (a chained run lists every step).
+            "runtime": record.runtime,
+            "model": record.model,
+            "runtime_mismatch": record.runtime_mismatch,
+            "step_count": len(record.steps),
         }
 
     async def _emit_completed(self, rid: str, outcome: TurnOutcome) -> None:

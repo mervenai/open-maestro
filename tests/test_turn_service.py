@@ -828,3 +828,32 @@ async def test_milestone_advance_auto_populates_only_outside_the_console(
     epics = MilestoneStore(project).load().epics
     assert (len(epics) > 1) is populated
     assert (intake / "epics.md").exists() is populated
+
+
+async def test_explicit_runtime_pin_reaches_pm_but_escalation_is_not_a_pin(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Why: MAE-191: a pinned turn binds its chain steps to the pin; a turn
+    whose runtime was chosen by the router (or a prefer-local escalation)
+    keeps per-step selection.
+    What: pm.handle gets pin_runtime=True for runtime=/model= pins and False
+    for an escalated turn.
+    Test: this test.
+    """
+    from open_maestro.orchestrator.pm import ProjectManager
+
+    seen: list[bool] = []
+    pins: list[bool] = []
+
+    async def fake_handle(self: ProjectManager, prompt: str, **kwargs: Any) -> AgentResult:
+        pins.append(kwargs["pin_runtime"])
+        return AgentResult(text="ok")
+
+    monkeypatch.setattr(ProjectManager, "handle", fake_handle)
+    monkeypatch.setattr(service_mod, "select_runtime_for_task", _no_local_selector(seen))
+    calls: list[dict[str, Any]] = []
+    service = _service(project, calls, io=StubIO(approve=True))
+    await service.run(TurnRequest(text="x", runtime="fake", model="m"), ConversationState())
+    await service.run(TurnRequest(text="x", runtime="fake"), ConversationState())
+    await service.run(TurnRequest(text="x", prefer_local=True), ConversationState())
+    assert pins == [True, True, False]

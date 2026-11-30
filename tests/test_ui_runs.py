@@ -99,6 +99,10 @@ async def test_launch_prompt_returns_202_and_records_ui_run(
     completed = [p for e, p in seen if e == "run.completed"][-1]
     assert completed["status"] == "awaiting_input" and completed["awaiting"] == 2
     assert completed["tokens"] == {"input": 1200, "output": 340}
+    # MAE-200: run.completed says what ran; a single-agent turn has no steps.
+    assert (completed["runtime"], completed["runtime_mismatch"]) == ("scripted", False)
+    assert completed["step_count"] == 0
+    assert record["steps"] == [] and record["runtime_mismatch"] is False
     # Answers are remembered for the next launch (R-2 merge).
     stored = (project / ".open-maestro" / "prompt_inputs.yaml").read_text()
     assert "claims" in stored
