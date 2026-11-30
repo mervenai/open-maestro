@@ -1,7 +1,7 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { fixtureLiveRecord, RUN_LIVE } from "../test/fixturesRuns";
+import { fixtureLiveRecord, fixtureModels, RUN_LIVE } from "../test/fixturesRuns";
 import { mockFetch, renderApp, sentBodies } from "../test/render";
 import { baseRoutes } from "../test/routesRuns";
 
@@ -43,5 +43,20 @@ describe("Ask", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Lock held by 01JE1C4M7P2Q… · ui · pid 7 (run_in_progress)");
     // The model select starts on the console default, so no model/runtime is sent.
     expect(sentBodies(spy, "POST /api/runs")).toEqual([{ text: "hello", chain: true, swarm: false, dry_run: true }]);
+  });
+
+  it("chain follows the console default instead of a hard-coded on (MAE-201)", async () => {
+    const routes = baseRoutes();
+    routes["GET /api/models"] = { status: 200, body: { ...fixtureModels, default: { runtime: "claude-cli", model: "claude-haiku", chain: false } } };
+    routes["POST /api/runs"] = { status: 409, body: { error: "run_in_progress", run_id: RUN_LIVE, holder: { pid: 7, surface: "ui", started: null } } };
+    const spy = mockFetch(routes);
+    const user = userEvent.setup();
+    renderApp("/ask");
+    await user.type(await screen.findByLabelText("Request"), "hello");
+    await screen.findByRole("option", { name: "console default (claude-cli/claude-haiku)" });
+    expect(screen.getByRole("checkbox", { name: "chain" })).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Preview routing" }));
+    await screen.findByRole("alert");
+    expect(sentBodies(spy, "POST /api/runs")).toEqual([{ text: "hello", chain: false, swarm: false, dry_run: true }]);
   });
 });

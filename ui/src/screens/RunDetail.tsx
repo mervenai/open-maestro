@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError } from "../api/client";
 import { useCancelRun, useRun, useRunEvents } from "../api/runQueries";
-import type { RunDetailRecord, RunStatus } from "../api/runTypes";
+import type { RunDetailRecord, RunStatus, RunStep } from "../api/runTypes";
 import { LogStream } from "../components/LogStream";
 import { MetricStrip } from "../components/MetricStrip";
 import { PendingInteractionCard } from "../components/PendingInteractionCard";
@@ -10,6 +10,7 @@ import { ResetSessionAction } from "../components/ResetSession";
 import { buttonClass } from "../ds/buttonClass";
 import { Button } from "../ds/Button";
 import { CodeChip } from "../ds/CodeChip";
+import { DataTable, type Column } from "../ds/DataTable";
 import { MonoText } from "../ds/MonoText";
 import { PageHeader } from "../ds/PageHeader";
 import { StatusBadge } from "../ds/StatusBadge";
@@ -33,6 +34,35 @@ function displayStatus(rec: RunDetailRecord, live: RunLive | undefined, cancelli
   return { status };
 }
 
+/**
+ * Why: MAE-200: a chained run must show what every step ran on and spent,
+ * not just the record's top-level runtime (qa-003 D-1, D-7).
+ * What: a table of steps (agent, runtime/model, tokens, cost, verdict) with a
+ * warning row when a step overrode the pin; nothing for single-agent runs.
+ * Test: RunDetail.test "chained run lists its steps".
+ */
+const STEP_COLUMNS: Column<RunStep>[] = [
+  { key: "index", header: "#", numeric: true, cell: (s) => s.index },
+  { key: "agent", header: "Agent", cell: (s) => s.agent ?? "—" },
+  {
+    key: "where",
+    header: "Runtime / model",
+    cell: (s) => (
+      <>
+        <MonoText>{[s.runtime, s.model].filter(Boolean).join("/") || "—"}</MonoText>
+        {s.pin_override && <div className="err-line small">pin not honoured: {s.pin_override}</div>}
+      </>
+    ),
+  },
+  { key: "tokens", header: "Tokens in / out", numeric: true, cell: (s) => `${fmtInt(s.tokens?.input ?? null)} / ${fmtInt(s.tokens?.output ?? null)}` },
+  { key: "cost", header: "Cost", numeric: true, cell: (s) => fmtCost(s.cost) },
+  { key: "verdict", header: "Verdict", cell: (s) => s.verdict ?? (s.is_error ? "error" : "—") },
+];
+
+function StepsTable({ steps }: { steps: RunStep[] }) {
+  return <DataTable caption="Chain steps" columns={STEP_COLUMNS} rows={steps} rowKey={(s) => String(s.index)} />;
+}
+
 function RunRecordPanel({ rec, status }: { rec: RunDetailRecord; status: RunStatus }) {
   const running = isLive(status);
   return (
@@ -47,6 +77,22 @@ function RunRecordPanel({ rec, status }: { rec: RunDetailRecord; status: RunStat
         <dd className="mono-text">{rec.model ?? "—"}</dd>
         <dt>Runtime</dt>
         <dd className="mono-text">{rec.runtime ?? "—"}</dd>
+        {rec.runtime_mismatch && (
+          <>
+            <dt>Runtime mismatch</dt>
+            <dd className="err-line" role="alert">
+              Some steps ran on another runtime or model; see Steps.
+            </dd>
+          </>
+        )}
+        {(rec.steps?.length ?? 0) > 0 && (
+          <>
+            <dt>Steps</dt>
+            <dd>
+              <StepsTable steps={rec.steps ?? []} />
+            </dd>
+          </>
+        )}
         <dt>Permission mode</dt>
         <dd>auto</dd>
         <dt>Surface</dt>

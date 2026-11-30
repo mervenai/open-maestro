@@ -117,6 +117,7 @@ function verdictKind(v: string): LogKind {
  * What: an explicit `msg`/`message` wins; otherwise known events are
  * formatted from their Appendix A payloads (`tool.call` → "Read · {input}",
  * `chain.critic_gate` → "WARN · artifact-critic · 2 findings · advisory",
+ * `chain.step_started` → "step 2/3 · code-critic · kimi-cli/kimi-for-coding" (MAE-200),
  * `run.completed` → "status=… · critic_verdict=… · awaiting=N"); unknown
  * events render their payload as `key=value` pairs.
  * Test: logs.test.ts covers each kind and the unknown fallback.
@@ -150,6 +151,20 @@ export function formatEvent(f: EventFrame): { kind: LogKind; msg: string; findin
       const n = typeof p.finding_count === "number" ? p.finding_count : findings.length;
       kind = verdictKind(verdict);
       msg = joinDot(verdict, p.critic, `${n} finding${n === 1 ? "" : "s"}`, p.mode);
+      break;
+    }
+    case "chain.step_started":
+    case "chain.step_completed": {
+      const done = f.name === "chain.step_completed";
+      const where = [p.runtime, p.model].map(str).filter(Boolean).join("/");
+      kind = done ? (p.is_error === true ? "crit" : p.verdict ? verdictKind(str(p.verdict)) : "done") : "";
+      msg = joinDot(
+        `step ${str(p.step)}/${str(p.total)}`,
+        p.agent_id,
+        where,
+        done ? (p.is_error === true ? "error" : "done") : "",
+        done && p.verdict ? str(p.verdict) : "",
+      );
       break;
     }
     case "runtime.completed":

@@ -50,6 +50,24 @@ export interface RunRecord {
   error: string | null;
   result_excerpt: string | null;
   dry_run?: boolean;
+  /** MAE-200: one entry per chain step / swarm worker (absent on older records). */
+  steps?: RunStep[];
+  /** MAE-200: some step ran off the record's runtime (or pinned model). */
+  runtime_mismatch?: boolean;
+}
+
+/** MAE-200 / `turns/records.py` RunStep: what one chain step ran on and spent. */
+export interface RunStep {
+  index: number;
+  agent: string | null;
+  runtime: string | null;
+  model: string | null;
+  tokens: TokenUsage | null;
+  cost: number | null;
+  verdict?: string | null;
+  /** Why the turn's pin was not honoured for this step (runtime unavailable, …). */
+  pin_override?: string | null;
+  is_error?: boolean;
 }
 
 export interface RunDetailRecord extends RunRecord {
@@ -266,6 +284,8 @@ export interface AgentInfo {
 export interface ConsoleDefault {
   runtime: string | null;
   model: string | null;
+  /** MAE-201: the chain toggle's default for a non-read-only turn (`--chain/--no-chain`). */
+  chain: boolean;
 }
 
 /** `GET /api/models` normalised: the catalogue plus the console default. */

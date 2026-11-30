@@ -7,7 +7,7 @@ import { LaunchConfirm } from "../components/LaunchConfirm";
 import { PromptCard } from "../components/PromptCard";
 import { CodeChip } from "../ds/CodeChip";
 import { PageHeader } from "../ds/PageHeader";
-import { CONSOLE_DEFAULT, launchBody } from "../lib/runs";
+import { chainDefault, CONSOLE_DEFAULT, launchBody } from "../lib/runs";
 import { useConsoleStore } from "../state/store";
 
 function InputsCard({ prompt, answers, onChange }: { prompt: Prompt; answers: Record<string, string>; onChange: (key: string, value: string) => void }) {
@@ -56,7 +56,9 @@ function InputsCard({ prompt, answers, onChange }: { prompt: Prompt; answers: Re
  * What: PromptCards for `GET /api/prompts[?milestone=]`; selecting one
  * reveals the Inputs form (prefilled from remembered answers) and the
  * LaunchConfirm sheet; Launch posts `POST /api/runs` and opens the run; a 409
- * shows the lock holder inline.
+ * shows the lock holder inline. The chain toggle (MAE-201) defaults off for
+ * read-only prompts, else to the console default, and is remembered per
+ * prompt for this browser session.
  * Test: `Launch.test.tsx`.
  */
 export function Launch() {
@@ -65,18 +67,20 @@ export function Launch() {
   const models = useModels();
   const start = useStartRun();
   const activeRun = useConsoleStore((s) => s.activeRun);
+  const launchChain = useConsoleStore((s) => s.launchChain);
   const navigate = useNavigate();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [modelChoice, setModelChoice] = useState<string | null>(null);
 
   const modelList = models.data?.models ?? [];
-  const consoleDefault = models.data?.consoleDefault ?? { runtime: null, model: null };
+  const consoleDefault = models.data?.consoleDefault ?? { runtime: null, model: null, chain: true };
   const modelId = modelChoice ?? CONSOLE_DEFAULT;
   const model = modelList.find((m) => m.id === modelId) ?? null;
   const list = prompts.data?.prompts ?? [];
   const selected = list.find((p) => p.id === selectedId) ?? null;
   const milestoneName = prompts.data?.milestone?.name;
+  const chain = selected ? (launchChain[selected.id] ?? chainDefault(selected, consoleDefault)) : false;
 
   const select = (id: string) => {
     const p = list.find((x) => x.id === id);
@@ -88,7 +92,7 @@ export function Launch() {
 
   const launch = () => {
     if (!selected) return;
-    start.mutate(launchBody(selected, answers, model), {
+    start.mutate(launchBody(selected, answers, model, chain), {
       onSuccess: ({ run_id }) => {
         useConsoleStore.getState().setActiveRun({ runId: run_id, promptId: selected.id, startedAt: new Date().toISOString() });
         void navigate(`/runs/${run_id}`);
@@ -156,6 +160,10 @@ export function Launch() {
             consoleDefault={consoleDefault}
             modelId={modelId}
             onModelChange={setModelChoice}
+            chain={chain}
+            onChainChange={(on) => {
+              useConsoleStore.getState().setLaunchChain(selected.id, on);
+            }}
             onLaunch={launch}
             onCancel={() => {
               setSelectedId(null);

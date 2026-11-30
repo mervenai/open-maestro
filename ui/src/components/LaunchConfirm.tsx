@@ -3,7 +3,7 @@ import { Button } from "../ds/Button";
 import { CodeChip } from "../ds/CodeChip";
 import { MonoText } from "../ds/MonoText";
 import { fmtCost, shortId } from "../lib/format";
-import { CONSOLE_DEFAULT, consoleDefaultLabel } from "../lib/runs";
+import { CONSOLE_DEFAULT, consoleDefaultLabel, enforcedPin } from "../lib/runs";
 import { RunConflict } from "./RunConflict";
 
 export interface LaunchConfirmProps {
@@ -13,6 +13,9 @@ export interface LaunchConfirmProps {
   consoleDefault: ConsoleDefault;
   modelId: string;
   onModelChange: (id: string) => void;
+  /** MAE-201: whether the turn may plan a multi-agent chain. */
+  chain: boolean;
+  onChainChange: (chain: boolean) => void;
   onLaunch: () => void;
   onCancel: () => void;
   pending: boolean;
@@ -25,15 +28,17 @@ export interface LaunchConfirmProps {
  * Why: the operator approves every launch before anything is written (design
  * §6, D-6: permission mode is `auto` and shown read-only).
  * What: the preview's forest "Confirm launch" sheet: prompt, agent (from
- * agent_hint, else the router), model select, runtime, permission mode,
- * read-only, cost tier, estimate (the prompt's last cost when known), and
- * Launch / Cancel with the lock-held error line.
- * Test: Launch.test drives model choice, Launch and the 409 line.
+ * agent_hint, else the router), model select, the runtime every step is
+ * held to (MAE-191), the chain toggle (MAE-201), permission mode, read-only,
+ * cost tier, estimate (the prompt's last cost when known), and Launch /
+ * Cancel with the lock-held error line.
+ * Test: Launch.test drives model choice, the chain toggle, Launch and the 409 line.
  */
-export function LaunchConfirm({ prompt, models, consoleDefault, modelId, onModelChange, onLaunch, onCancel, pending, activeRunId, error }: LaunchConfirmProps) {
+export function LaunchConfirm({ prompt, models, consoleDefault, modelId, onModelChange, chain, onChainChange, onLaunch, onCancel, pending, activeRunId, error }: LaunchConfirmProps) {
   const model = models.find((m) => m.id === modelId) ?? null;
-  const pinned = consoleDefault.model ? models.find((m) => m.id === consoleDefault.model) : undefined;
-  const runtime = model?.runtime ?? consoleDefault.runtime ?? pinned?.runtime ?? "router";
+  const pin = enforcedPin(model, consoleDefault, models);
+  const runtime = pin.runtime ?? "router";
+  const pinLabel = pin.runtime ? [pin.runtime, pin.model ?? "model per step"].join("/") : null;
   const lastCost = prompt.history?.cost ?? null;
   return (
     <section className="launch-confirm" aria-labelledby="lc-title">
@@ -74,8 +79,23 @@ export function LaunchConfirm({ prompt, models, consoleDefault, modelId, onModel
             </select>
           </dd>
           <dt>Runtime</dt>
+          <dd data-testid="lc-runtime">
+            <MonoText>{runtime}</MonoText>{" "}
+            <span className="muted small">{pinLabel ? `enforced for every step: ${pinLabel}` : "no pin: each step picks its own"}</span>
+          </dd>
+          <dt>Chain</dt>
           <dd>
-            <MonoText>{runtime}</MonoText>
+            <label className="check">
+              <input
+                type="checkbox"
+                aria-label="Chain"
+                checked={chain}
+                onChange={(e) => {
+                  onChainChange(e.target.checked);
+                }}
+              />{" "}
+              {chain ? "on: may plan several agent steps" : "off: one agent, one runtime"}
+            </label>
           </dd>
           <dt>Permission mode</dt>
           <dd>

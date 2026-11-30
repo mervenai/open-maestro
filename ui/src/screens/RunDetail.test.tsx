@@ -92,6 +92,32 @@ describe("RunDetail", () => {
     expect(screen.getByText("Prompt")).toBeInTheDocument();
   });
 
+  it("chained run lists its steps with runtime, model, usage and the mismatch (MAE-200)", async () => {
+    const routes = baseRoutes();
+    routes[`GET /api/runs/${RUN_DONE}`] = {
+      status: 200,
+      body: {
+        ...record({ id: RUN_DONE, status: "completed", runtime: "claude-cli", model: "claude-haiku" }),
+        runtime_mismatch: true,
+        steps: [
+          { index: 1, agent: "research", runtime: "claude-cli", model: "claude-haiku", tokens: { input: 1200, output: 340 }, cost: 0.0116 },
+          { index: 2, agent: "code-critic", runtime: "kimi-cli", model: "kimi-for-coding", tokens: null, cost: null, verdict: "BLOCK", pin_override: "runtime unavailable" },
+        ],
+        result_text: "done",
+      },
+    };
+    routes[`GET /api/runs/${RUN_DONE}/events`] = { status: 200, body: [] };
+    mockFetch(routes);
+    renderApp(`/runs/${RUN_DONE}`);
+
+    const table = await screen.findByRole("table", { name: "Chain steps" });
+    const rows = within(table).getAllByRole("row");
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).toHaveTextContent(/research.*claude-cli\/claude-haiku.*1,200 \/ 340/);
+    expect(rows[2]).toHaveTextContent(/code-critic.*kimi-cli\/kimi-for-coding.*pin not honoured: runtime unavailable.*BLOCK/);
+    expect(screen.getByText(/Some steps ran on another runtime or model/)).toBeInTheDocument();
+  });
+
   it("says so when the run id is unknown", async () => {
     mockFetch(baseRoutes());
     renderApp("/runs/01JEXXXXXXXXXXXXXXXXXXXXXX");

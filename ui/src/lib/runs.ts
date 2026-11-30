@@ -31,14 +31,39 @@ export function consoleDefaultLabel(d: ConsoleDefault): string {
 }
 
 /**
+ * Why: MAE-201: a chain multiplies the models a turn calls; read-only
+ * discovery prompts gain nothing from it (qa-003 D-9), and the rest follow
+ * the console's `--chain/--no-chain` instead of a hard-coded `true`.
+ * What: the chain toggle's default for `prompt` (null = a free-form turn).
+ * Test: runs.test: read-only prompt → false; otherwise consoleDefault.chain.
+ */
+export function chainDefault(prompt: Prompt | null, d: ConsoleDefault): boolean {
+  return prompt?.readOnly ? false : d.chain;
+}
+
+/**
+ * Why: MAE-191: the confirm sheet must show the runtime/model every step will
+ * be held to, not only the first agent's.
+ * What: `{runtime, model}` the turn is pinned to: the picked model and its
+ * runtime, else the console pins; nulls where the router decides.
+ * Test: runs.test enforcedPin cases.
+ */
+export function enforcedPin(model: ModelInfo | null, d: ConsoleDefault, models: ModelInfo[] = []): { runtime: string | null; model: string | null } {
+  if (model) return { runtime: model.runtime, model: model.id };
+  const pinned = d.model ? models.find((m) => m.id === d.model) : undefined;
+  return { runtime: d.runtime ?? pinned?.runtime ?? null, model: d.model };
+}
+
+/**
  * Why/What: the POST /api/runs body for a playbook launch: prompt id, the
- * answers to every declared input, and the chosen model with its runtime
- * (omitted when the project default applies). The server applies the
+ * answers to every declared input, the chosen model with its runtime
+ * (omitted when the project default applies) and the chain toggle (MAE-201;
+ * always sent so the approved sheet is what runs). The server applies the
  * prompt's agent_hint (MAE-123) and saves the answers to prompt_inputs.yaml.
  * Test: Launch.test asserts the exact body.
  */
-export function launchBody(prompt: Prompt, answers: Record<string, string>, model: ModelInfo | null): StartRunBody {
-  const body: StartRunBody = { prompt_id: prompt.id };
+export function launchBody(prompt: Prompt, answers: Record<string, string>, model: ModelInfo | null, chain: boolean): StartRunBody {
+  const body: StartRunBody = { prompt_id: prompt.id, chain };
   if (prompt.inputs.length > 0) {
     body.input_answers = Object.fromEntries(prompt.inputs.map((i) => [i.key, answers[i.key] ?? i.initial]));
   }
