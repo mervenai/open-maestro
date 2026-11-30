@@ -1,6 +1,16 @@
 import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "./client";
-import type { InitResult, MilestonePlan, OpenResult, Project, ProjectsResponse } from "./types";
+import type {
+  BlockerResult,
+  InitResult,
+  MilestonePlan,
+  NewBlockerRequest,
+  OpenResult,
+  Project,
+  ProjectsResponse,
+  StatusChangeRequest,
+  StatusChangeResult,
+} from "./types";
 
 export const queryKeys = {
   project: ["project"] as const,
@@ -103,5 +113,83 @@ export function useInitProject() {
         qc.invalidateQueries({ queryKey: queryKeys.project }),
         qc.invalidateQueries({ queryKey: queryKeys.projects }),
       ]),
+  });
+}
+
+const milestonePath = (epicId: string, milestoneId: string): string =>
+  `/api/milestones/${encodeURIComponent(epicId)}/${encodeURIComponent(milestoneId)}`;
+
+/**
+ * Why: after our own write the cached plan's `etag` is stale until the
+ * refetch lands; a second quick action would otherwise 409 drift on itself.
+ * What: an onSuccess that stores the returned etag, then invalidates
+ * `milestones` (the refetch updates the board and the Dashboard KPIs).
+ * Test: Milestones.test asserts a GET follows each mutation.
+ */
+function useAfterMilestoneWrite() {
+  const qc = useQueryClient();
+  return async (result: { etag: string }) => {
+    qc.setQueryData<MilestonePlan>(queryKeys.milestones, (old) => (old ? { ...old, etag: result.etag } : old));
+    await qc.invalidateQueries({ queryKey: queryKeys.milestones });
+  };
+}
+
+export interface StatusChangeVars {
+  epicId: string;
+  milestoneId: string;
+  body: StatusChangeRequest;
+}
+
+/**
+ * Why/What: MAE-122, `PATCH /api/milestones/{epic}/{ms}`. A 409 (`drift`,
+ * `artifact_check_failed`, `review_gate_failed`) rejects with `ApiError` for
+ * the caller to render.
+ * Test: Milestones.test asserts the PATCH body and the 409 rendering.
+ */
+export function useMilestoneStatus() {
+  const onSuccess = useAfterMilestoneWrite();
+  return useMutation({
+    mutationFn: ({ epicId, milestoneId, body }: StatusChangeVars) =>
+      apiFetch<StatusChangeResult>(milestonePath(epicId, milestoneId), { method: "PATCH", json: body }),
+    onSuccess,
+  });
+}
+
+export interface AddBlockerVars {
+  epicId: string;
+  milestoneId: string;
+  body: NewBlockerRequest;
+}
+
+/** Why/What: DN-14, `POST .../blockers`. Test: Milestones.test add-blocker case. */
+export function useAddBlocker() {
+  const onSuccess = useAfterMilestoneWrite();
+  return useMutation({
+    mutationFn: ({ epicId, milestoneId, body }: AddBlockerVars) =>
+      apiFetch<BlockerResult>(`${milestonePath(epicId, milestoneId)}/blockers`, { method: "POST", json: body }),
+    onSuccess,
+  });
+}
+
+export interface ResolveBlockerVars {
+  epicId: string;
+  milestoneId: string;
+  blockerId: string;
+  etag?: string;
+}
+
+/**
+ * Why/What: DN-14, `DELETE .../blockers/{id}` (the server keeps the history).
+ * Test: Milestones.test resolve case.
+ */
+export function useResolveBlocker() {
+  const onSuccess = useAfterMilestoneWrite();
+  return useMutation({
+    mutationFn: ({ epicId, milestoneId, blockerId, etag }: ResolveBlockerVars) =>
+      apiFetch<BlockerResult>(`${milestonePath(epicId, milestoneId)}/blockers/${encodeURIComponent(blockerId)}`, {
+        method: "DELETE",
+        json: { etag },
+      }),
+    onSuccess,
   });
 }

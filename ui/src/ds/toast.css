@@ -1,0 +1,12 @@
+/* Toast and board-action styles, copied from docs/prototypes/operator-console-preview.html (.toast). */
+.toast { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); max-width: min(380px, calc(100vw - 32px)); background: var(--ink); color: var(--paper); padding: 10px 14px; border-radius: var(--r-md); font-size: 0.84rem; z-index: 20; box-shadow: 0 4px 16px rgb(0 0 0 / 0.18); }
+.toast[hidden] { display: none; }
+
+.ms-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ms-form { display: grid; gap: 6px; }
+.ms-form label { display: grid; gap: 2px; font-size: 0.75rem; color: var(--ink-2); }
+.ms-form input { width: 100%; min-width: 0; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); padding: 4px 6px; font-size: 0.8rem; }
+.ms-form input:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
+.gate-fail { color: var(--crit); margin: 4px 0 8px; }
+.gate-ok { color: var(--good); margin: 4px 0 8px; }
+.gate-list { margin: 0 0 8px; padding-left: 16px; }

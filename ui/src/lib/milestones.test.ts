@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
-import type { Milestone, MilestonePlan } from "../api/types";
+import type { Artifact, Milestone, MilestonePlan } from "../api/types";
+import { ApiError } from "../api/client";
 import { fixtureMilestones } from "../test/fixtures";
 import {
   awaitingItems,
+  describeMutationError,
   doneWeight,
   findMilestone,
   focusEpic,
+  isArtifactDetected,
   missingRequiredArtifacts,
   normalizeSummary,
+  requiredMissing,
   resolveCurrent,
 } from "./milestones";
 
@@ -101,5 +105,56 @@ describe("awaitingItems", () => {
     plan.summary.active_blockers = [];
     for (const a of plan.epics[0]?.milestones[2]?.artifacts ?? []) a.detected = true;
     expect(awaitingItems(plan)).toEqual([]);
+  });
+});
+
+describe("requiredMissing / isArtifactDetected", () => {
+  const blueprint = (plan: MilestonePlan): Milestone => {
+    const m = plan.epics[0]?.milestones.find((x) => x.id === "design-blueprint");
+    if (!m) throw new Error("fixture");
+    return m;
+  };
+  const artifact = (m: Milestone, i: number): Artifact => {
+    const a = m.artifacts[i];
+    if (!a) throw new Error("fixture");
+    return a;
+  };
+
+  it("falls back to the plan's detected flags without a server check", () => {
+    const m = blueprint(clone());
+    expect(requiredMissing(m)).toEqual(["docs/blueprint*.md"]);
+    expect(isArtifactDetected(artifact(m, 0), m)).toBe(false);
+  });
+
+  it("prefers the server's live artifact_check", () => {
+    const m = blueprint(clone());
+    m.artifact_check = { required_missing: [], detected: ["docs/blueprint.md"] };
+    expect(requiredMissing(m)).toEqual([]);
+    expect(isArtifactDetected(artifact(m, 0), m)).toBe(true);
+    m.artifact_check = { required_missing: ["docs/*spec*.md"], detected: [] };
+    expect(isArtifactDetected(artifact(m, 1), m)).toBe(false);
+  });
+});
+
+describe("describeMutationError", () => {
+  it("makes artifact and review refusals forceable with their items", () => {
+    const art = describeMutationError(new ApiError(409, { error: "artifact_check_failed", required_missing: ["a/*"] }));
+    expect(art).toEqual({ message: "Required artifacts are missing.", items: ["a/*"], forceable: true });
+    const review = describeMutationError(new ApiError(409, { error: "review_gate_failed", problems: ["p"] }));
+    expect(review.forceable).toBe(true);
+    expect(review.items).toEqual(["p"]);
+  });
+
+  it("explains drift without offering force", () => {
+    const drift = describeMutationError(new ApiError(409, { error: "drift", detail: "x" }));
+    expect(drift.forceable).toBe(false);
+    expect(drift.message).toContain("milestones.yaml changed on disk");
+  });
+
+  it("passes other errors through", () => {
+    const invalid = describeMutationError(new ApiError(422, { error: "invalid_status", detail: "Invalid status" }));
+    expect(invalid.message).toBe("Invalid status");
+    expect(describeMutationError(new TypeError("Failed to fetch")).message).toBe("Failed to fetch");
+    expect(describeMutationError("boom").message).toBe("boom");
   });
 });

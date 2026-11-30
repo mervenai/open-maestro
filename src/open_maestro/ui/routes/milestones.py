@@ -1,18 +1,43 @@
-"""``GET /api/milestones`` (MAE-120 read; design §7.3, §7.11).
+"""Milestone board API (MAE-120 read, MAE-122 status, DN-14 blockers; design §6, §7.11).
 
-Uses ``load(create_if_missing=False)`` so a GET never writes the default plan:
-an uninitialised project answers ``404 not_initialized`` instead.
+``GET /api/milestones`` uses ``load(create_if_missing=False)`` so a read never
+writes the default plan: an uninitialised project answers ``404
+not_initialized``. It adds a read-only, per-milestone ``artifact_check`` (from
+:class:`MilestoneDetector`) and ``gate_advisory`` (from
+``commands.gate_advisory``), plus an ``etag`` naming the plan file version.
+
+Mutations go through ``mutations.open_session`` / ``commit`` (drift-guarded)
+and accept that ``etag`` (``If-Match`` header or ``etag`` body field), so a
+board that loaded before someone else saved gets ``409 drift`` instead of
+overwriting. Marking a milestone ``completed`` applies the same artifact and
+review gates as the REPL's ``/complete`` (``force`` mirrors ``--force``).
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
+from open_maestro.events.bus import EventBus
+from open_maestro.milestones.commands import gate_advisory
+from open_maestro.milestones.detector import DetectionSuggestion, MilestoneDetector
+from open_maestro.milestones.models import Milestone, MilestonePlan, MilestoneStatus
+from open_maestro.milestones.mutations import (
+    DriftError,
+    MutationSession,
+    NoPlanError,
+    add_blocker,
+    commit,
+    open_session,
+    resolve_blocker,
+    set_milestone_status,
+)
 from open_maestro.milestones.store import MilestoneNotInitialized, MilestoneStore
 from open_maestro.ui.auth import error_response
 
@@ -20,12 +45,119 @@ router = APIRouter(prefix="/api")
 
 NOT_INITIALIZED = "not_initialized"
 PLAN_UNREADABLE = "plan_unreadable"
+UNKNOWN_REF = "unknown_ref"
+INVALID_STATUS = "invalid_status"
+DRIFT = "drift"
+ARTIFACT_CHECK_FAILED = "artifact_check_failed"
+REVIEW_GATE_FAILED = "review_gate_failed"
+ALREADY_RESOLVED = "already_resolved"
+
+EVENT_MILESTONE_UPDATED = "milestone.updated"
+EVENT_BLOCKER_ADDED = "blocker.added"
+EVENT_BLOCKER_RESOLVED = "blocker.resolved"
+
+DEFAULT_RESOLUTION = "resolved in the console"
+_DRIFT_DETAIL = (
+    "milestones.yaml changed on disk since the board loaded it; reload and retry. "
+    "Nothing was written."
+)
+
+
+class StatusChange(BaseModel):
+    """Body of ``PATCH /api/milestones/{epic}/{ms}``."""
+
+    status: str
+    progress: int | None = Field(None, ge=0, le=100)
+    force: bool = False
+    note: str | None = None
+    etag: str | None = None
+
+
+class NewBlocker(BaseModel):
+    """Body of ``POST .../blockers``."""
+
+    description: str = Field(..., min_length=1)
+    owner: str | None = None
+    etag: str | None = None
+
+
+class BlockerResolution(BaseModel):
+    """Optional body of ``DELETE .../blockers/{id}``."""
+
+    resolution: str | None = None
+    etag: str | None = None
+
+
+class RefusalError(Exception):
+    """A mutation refused with a JSON error (raised inside the threadpool)."""
+
+    def __init__(self, status: int, error: str, detail: str, **extra: object) -> None:
+        super().__init__(detail)
+        self.status = status
+        self.error = error
+        self.detail = detail
+        self.extra = extra
+
+    def response(self) -> JSONResponse:
+        """What: the ``error_response`` for this refusal. Test: 409 drift body."""
+        return error_response(self.status, self.error, self.detail, **self.extra)
+
+
+def plan_etag(mtime: float) -> str:
+    """Why: the board must send back the version it rendered so a later save
+    by another writer is detected (MAE-122 AC). What: a quoted strong ETag of
+    the file mtime, the same value ``open_session`` snapshots.
+    Test: plan_etag(1.5) == '"1.5"'.
+    """
+    return f'"{mtime!r}"'
+
+
+def _milestone_checks(
+    root: Path, plan: MilestonePlan
+) -> dict[tuple[str, str], DetectionSuggestion]:
+    """What: detector suggestions keyed by (epic, milestone); also refreshes
+    each artifact's ``detected`` flag in ``plan`` (in memory only)."""
+    return {(s.epic_id, s.milestone_id): s for s in MilestoneDetector(root).detect(plan)}
+
+
+def _advisory_lines(root: Path) -> tuple[str, list[str]]:
+    text = gate_advisory(root)
+    lines = [ln.strip().removeprefix("- ") for ln in text.splitlines() if ln.strip()]
+    return text, lines
+
+
+def _read_plan(root: Path) -> dict[str, Any]:
+    """Why: the board needs the live artifact check, not stale ``detected``
+    flags. What: plan JSON + per-milestone ``artifact_check``/``gate_advisory``
+    (advisory only on in-progress milestones, as ``/next`` shows it) + ``etag``.
+    Raises ``MilestoneNotInitialized`` / ``RuntimeError`` / ``ValidationError``.
+    Test: tests/test_ui_milestones.py::test_get_includes_artifact_check.
+    """
+    store = MilestoneStore(root)
+    mtime = store.file_path.stat().st_mtime if store.exists() else 0.0
+    plan = store.load(create_if_missing=False)
+    checks = _milestone_checks(root, plan)
+    advisory_text, advisory = _advisory_lines(root)
+    body = plan.model_dump(mode="json")
+    for epic in body["epics"]:
+        for ms in epic["milestones"]:
+            check = checks.get((epic["id"], ms["id"]))
+            ms["artifact_check"] = {
+                "required_missing": list(check.missing_required) if check else [],
+                "detected": list(check.detected_artifacts) if check else [],
+            }
+            in_progress = ms["status"] == MilestoneStatus.IN_PROGRESS.value
+            ms["gate_advisory"] = advisory if in_progress else []
+    body["gate_advisory"] = advisory_text
+    body["etag"] = plan_etag(mtime)
+    return body
 
 
 @router.get("/milestones", response_model=None)
-def milestones(request: Request) -> dict[str, Any] | JSONResponse:
+async def milestones(request: Request) -> JSONResponse:
     """Why: the Dashboard KPIs and the board read the plan and its summary.
-    What: the ``MilestonePlan`` as JSON (``summary`` included); 404
+    What: the ``MilestonePlan`` as JSON (``summary`` included) with
+    ``artifact_check``/``gate_advisory`` per milestone and an ``ETag``; 404
     ``not_initialized`` with the expected ``path`` when there is no plan; 500
     ``plan_unreadable`` for an old-schema or corrupt file.
     Test: empty project -> 404 and the directory stays empty; initialised ->
@@ -34,15 +166,246 @@ def milestones(request: Request) -> dict[str, Any] | JSONResponse:
     root: Path = request.app.state.project_root
     store = MilestoneStore(root)
     try:
-        plan = store.load(create_if_missing=False)
+        body = await run_in_threadpool(_read_plan, root)
     except MilestoneNotInitialized:
-        return error_response(
-            404,
-            NOT_INITIALIZED,
-            "No milestone plan yet; initialise the project first.",
-            code=NOT_INITIALIZED,
-            path=str(store.file_path),
-        )
+        return _not_initialized(store)
     except (RuntimeError, ValidationError) as exc:
         return error_response(500, PLAN_UNREADABLE, str(exc), path=str(store.file_path))
-    return plan.model_dump(mode="json")
+    return JSONResponse(body, headers={"ETag": body["etag"]})
+
+
+def _not_initialized(store: MilestoneStore) -> JSONResponse:
+    return error_response(
+        404,
+        NOT_INITIALIZED,
+        "No milestone plan yet; initialise the project first.",
+        code=NOT_INITIALIZED,
+        path=str(store.file_path),
+    )
+
+
+def _open(root: Path, etag: str | None) -> MutationSession:
+    """What: a drift-guarded session; 404 without a plan, 409 when ``etag``
+    (the version the client rendered) no longer matches the file."""
+    try:
+        session = open_session(root)
+    except NoPlanError as exc:
+        raise RefusalError(404, NOT_INITIALIZED, str(exc), code=NOT_INITIALIZED) from exc
+    if etag is not None and etag != plan_etag(session.baseline_mtime):
+        raise RefusalError(409, DRIFT, _DRIFT_DETAIL)
+    return session
+
+
+def _milestone(session: MutationSession, epic_id: str, milestone_id: str) -> Milestone:
+    milestone = session.plan.get_milestone(epic_id, milestone_id)
+    if milestone is None:
+        raise RefusalError(404, UNKNOWN_REF, f"Unknown milestone '{epic_id}/{milestone_id}'.")
+    return milestone
+
+
+def _commit(session: MutationSession) -> str:
+    """What: save or 409 ``drift`` (file left untouched); returns the new etag."""
+    try:
+        commit(session)
+    except DriftError as exc:
+        raise RefusalError(409, DRIFT, str(exc)) from exc
+    return plan_etag(session.baseline_mtime)
+
+
+def _completion_gates(root: Path, session: MutationSession, epic_id: str, ms: Milestone) -> None:
+    """Why: "Mark complete" must apply the REPL ``/complete`` gates.
+    What: 409 ``artifact_check_failed`` listing missing required globs, else
+    409 ``review_gate_failed`` listing ``milestone_review_problems``."""
+    from open_maestro.review.blueprint import milestone_review_problems
+
+    check = _milestone_checks(root, session.plan).get((epic_id, ms.id))
+    if check and check.missing_required:
+        raise RefusalError(
+            409,
+            ARTIFACT_CHECK_FAILED,
+            f"Required artifacts missing for '{ms.name}': {', '.join(check.missing_required)}.",
+            required_missing=list(check.missing_required),
+        )
+    problems = milestone_review_problems(root, ms)
+    if problems:
+        raise RefusalError(
+            409,
+            REVIEW_GATE_FAILED,
+            f"Adversarial review gate not passed for '{ms.name}'; run `maestro --review <doc>`.",
+            problems=problems,
+        )
+
+
+def _change_status(
+    root: Path, epic_id: str, milestone_id: str, body: StatusChange, etag: str | None
+) -> dict[str, Any]:
+    """Why/What: the PATCH body, run in a worker thread. Order: plan (404),
+    milestone (404), status (422), etag (409 drift), completion gates (409
+    unless ``force``), mutate, commit (409 drift).
+    Test: tests/test_ui_milestones.py PATCH cases.
+    """
+    session = _open(root, None)
+    milestone = _milestone(session, epic_id, milestone_id)
+    try:
+        new_status = MilestoneStatus(body.status)
+    except ValueError as exc:
+        allowed = ", ".join(s.value for s in MilestoneStatus)
+        raise RefusalError(
+            422, INVALID_STATUS, f"Invalid status '{body.status}'. Use one of: {allowed}."
+        ) from exc
+    if etag is not None and etag != plan_etag(session.baseline_mtime):
+        raise RefusalError(409, DRIFT, _DRIFT_DETAIL)
+    if new_status == MilestoneStatus.COMPLETED and not body.force:
+        _completion_gates(root, session, epic_id, milestone)
+    result = set_milestone_status(session, epic_id, milestone_id, new_status.value, body.note)
+    if new_status != MilestoneStatus.COMPLETED:
+        milestone.completed_at = None  # reopening: the old completion date no longer holds
+    elif milestone.started_at is None:
+        milestone.started_at = milestone.completed_at
+    if body.progress is not None:
+        milestone.progress = body.progress
+    new_etag = _commit(session)
+    return {
+        "milestone": milestone.model_dump(mode="json"),
+        "old_status": result["old_status"],
+        "summary": session.plan.summary.model_dump(mode="json"),
+        "etag": new_etag,
+    }
+
+
+def _add_blocker(
+    root: Path, epic_id: str, milestone_id: str, body: NewBlocker, etag: str | None
+) -> dict[str, Any]:
+    """What: appends a blocker via ``mutations.add_blocker`` (the model has no
+    owner field, so an owner is folded into the description)."""
+    session = _open(root, etag)
+    milestone = _milestone(session, epic_id, milestone_id)
+    description = body.description.strip()
+    if not description:
+        raise RefusalError(422, "invalid_blocker", "A blocker needs a description.")
+    owner = (body.owner or "").strip()
+    if owner:
+        description = f"{description} (owner: {owner})"
+    result = add_blocker(session, epic_id, milestone_id, description)
+    new_etag = _commit(session)
+    blocker = next(b for b in milestone.blockers if b.id == result["blocker_id"])
+    return {
+        "blocker": blocker.model_dump(mode="json"),
+        "milestone_status": milestone.status.value,
+        "summary": session.plan.summary.model_dump(mode="json"),
+        "etag": new_etag,
+    }
+
+
+def _resolve_blocker(
+    root: Path,
+    epic_id: str,
+    milestone_id: str,
+    blocker_id: str,
+    body: BlockerResolution,
+    etag: str | None,
+) -> dict[str, Any]:
+    """What: resolves a blocker of this milestone via ``mutations.resolve_blocker``
+    (history kept: ``resolved_at`` set, resolution appended)."""
+    session = _open(root, etag)
+    milestone = _milestone(session, epic_id, milestone_id)
+    blocker = next((b for b in milestone.blockers if b.id == blocker_id), None)
+    if blocker is None:
+        raise RefusalError(
+            404, UNKNOWN_REF, f"No blocker '{blocker_id}' on '{epic_id}/{milestone_id}'."
+        )
+    if blocker.resolved_at is not None:
+        raise RefusalError(409, ALREADY_RESOLVED, f"Blocker '{blocker_id}' is already resolved.")
+    resolve_blocker(session, blocker_id, (body.resolution or "").strip() or DEFAULT_RESOLUTION)
+    new_etag = _commit(session)
+    return {
+        "blocker": blocker.model_dump(mode="json"),
+        "summary": session.plan.summary.model_dump(mode="json"),
+        "etag": new_etag,
+    }
+
+
+async def _run(
+    work: Callable[[], dict[str, Any]],
+    event: Callable[[dict[str, Any]], tuple[str, dict[str, Any]]],
+    status_code: int = 200,
+) -> JSONResponse:
+    """Why: one place turns refusals into JSON and announces successes on the
+    bus (``milestone.updated``, ``blocker.*``) so SSE consumers refresh.
+    What: runs ``work`` in the threadpool, emits ``event(result)``, returns the
+    result with its ``ETag``."""
+    try:
+        result = await run_in_threadpool(work)
+    except RefusalError as refusal:
+        return refusal.response()
+    event_type, payload = event(result)
+    await EventBus().emit(event_type, payload)
+    return JSONResponse(result, status_code=status_code, headers={"ETag": result["etag"]})
+
+
+@router.patch("/milestones/{epic_id}/{milestone_id}", response_model=None)
+async def patch_milestone(
+    request: Request, epic_id: str, milestone_id: str, body: StatusChange
+) -> JSONResponse:
+    """Why: MAE-122 — change a milestone status from the board, persisted via
+    ``mutations.set_milestone_status``.
+    What: 200 ``{milestone, old_status, summary, etag}``; 404
+    ``not_initialized``/``unknown_ref``; 422 ``invalid_status``; 409 ``drift``,
+    ``artifact_check_failed`` (``required_missing``) or ``review_gate_failed``
+    (``problems``) — the gates are skipped with ``force: true``.
+    Test: tests/test_ui_milestones.py.
+    """
+    root: Path = request.app.state.project_root
+    etag = request.headers.get("if-match") or body.etag
+    return await _run(
+        lambda: _change_status(root, epic_id, milestone_id, body, etag),
+        lambda r: (
+            EVENT_MILESTONE_UPDATED,
+            {"epic_id": epic_id, "milestone_id": milestone_id, "status": r["milestone"]["status"]},
+        ),
+    )
+
+
+@router.post("/milestones/{epic_id}/{milestone_id}/blockers", response_model=None)
+async def post_blocker(
+    request: Request, epic_id: str, milestone_id: str, body: NewBlocker
+) -> JSONResponse:
+    """Why: DN-14 — raise a blocker from the board.
+    What: 201 ``{blocker, milestone_status, summary, etag}``; errors as PATCH.
+    Test: tests/test_ui_milestones.py::test_blocker_round_trip.
+    """
+    root: Path = request.app.state.project_root
+    etag = request.headers.get("if-match") or body.etag
+    return await _run(
+        lambda: _add_blocker(root, epic_id, milestone_id, body, etag),
+        lambda r: (
+            EVENT_BLOCKER_ADDED,
+            {"epic_id": epic_id, "milestone_id": milestone_id, "blocker_id": r["blocker"]["id"]},
+        ),
+        status_code=201,
+    )
+
+
+@router.delete("/milestones/{epic_id}/{milestone_id}/blockers/{blocker_id}", response_model=None)
+async def delete_blocker(
+    request: Request,
+    epic_id: str,
+    milestone_id: str,
+    blocker_id: str,
+    body: BlockerResolution | None = None,
+) -> JSONResponse:
+    """Why: DN-14 — resolve a blocker from the board (history is kept).
+    What: 200 ``{blocker, summary, etag}``; 404 unknown blocker; 409
+    ``already_resolved``/``drift``.
+    Test: tests/test_ui_milestones.py::test_blocker_round_trip.
+    """
+    root: Path = request.app.state.project_root
+    payload = body or BlockerResolution()
+    etag = request.headers.get("if-match") or payload.etag
+    return await _run(
+        lambda: _resolve_blocker(root, epic_id, milestone_id, blocker_id, payload, etag),
+        lambda r: (
+            EVENT_BLOCKER_RESOLVED,
+            {"epic_id": epic_id, "milestone_id": milestone_id, "blocker_id": blocker_id},
+        ),
+    )

@@ -1,3 +1,4 @@
+import { ApiError } from "../api/client";
 import type { Artifact, Blocker, Epic, Milestone, MilestonePlan, RegistryProject, Summary } from "../api/types";
 
 export interface NormalizedSummary {
@@ -102,6 +103,65 @@ export function focusEpic(plan: MilestonePlan): Epic | null {
 /** Why/What: required artifacts not yet detected. Test: fixture current → blueprint glob. */
 export function missingRequiredArtifacts(m: Milestone): Artifact[] {
   return m.artifacts.filter((a) => a.required && !a.detected);
+}
+
+/**
+ * Why: the "Mark complete" gate must match the server's `/complete` check,
+ * which reads the disk now, not the `detected` flags saved in the YAML.
+ * What: the server's live `artifact_check.required_missing` when present,
+ * else the required-and-undetected globs from the plan (older servers).
+ * Test: with artifact_check → its list; without → missingRequiredArtifacts paths.
+ */
+export function requiredMissing(m: Milestone): string[] {
+  return m.artifact_check?.required_missing ?? missingRequiredArtifacts(m).map((a) => a.path);
+}
+
+/**
+ * Why/What: the ✓/✕ marks use the live check too: an artifact counts as
+ * detected unless its glob is in `required_missing` (required) or it was not
+ * flagged detected (optional). Test: covered by Milestones.test (✕ label).
+ */
+export function isArtifactDetected(a: Artifact, m: Milestone): boolean {
+  if (m.artifact_check && a.required) return !m.artifact_check.required_missing.includes(a.path);
+  return a.detected;
+}
+
+export const MUTATION_ERRORS = {
+  DRIFT: "drift",
+  ARTIFACT_CHECK_FAILED: "artifact_check_failed",
+  REVIEW_GATE_FAILED: "review_gate_failed",
+} as const;
+
+export interface MutationProblem {
+  message: string;
+  items: string[];
+  /** True when `force: true` would get past this refusal (the gates, not drift). */
+  forceable: boolean;
+}
+
+/**
+ * Why: a 409 from a board action is a reason the operator must read, not a
+ * generic failure; drift and gate refusals need different next steps.
+ * What: maps an error (usually `ApiError`) to a message, the listed globs or
+ * problems, and whether "Force complete" applies.
+ * Test: artifact 409 → forceable with the glob; drift → not forceable with a
+ * reload hint; network error → its message.
+ */
+export function describeMutationError(err: unknown): MutationProblem {
+  if (!(err instanceof Error)) return { message: String(err), items: [], forceable: false };
+  const body = err instanceof ApiError ? err.body : null;
+  const code = err instanceof ApiError ? err.code : null;
+  const detail = typeof body?.detail === "string" ? body.detail : err.message;
+  if (code === MUTATION_ERRORS.ARTIFACT_CHECK_FAILED) {
+    return { message: "Required artifacts are missing.", items: body?.required_missing ?? [], forceable: true };
+  }
+  if (code === MUTATION_ERRORS.REVIEW_GATE_FAILED) {
+    return { message: "The adversarial review gate has not passed.", items: body?.problems ?? [], forceable: true };
+  }
+  if (code === MUTATION_ERRORS.DRIFT) {
+    return { message: "milestones.yaml changed on disk since this board loaded. Nothing was written; the board has been reloaded.", items: [], forceable: false };
+  }
+  return { message: detail, items: [], forceable: false };
 }
 
 /**
