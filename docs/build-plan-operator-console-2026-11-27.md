@@ -154,6 +154,16 @@ Backlogged in the story CSV (found in QA of the slice A PRs, including the PR #4
 
 Open question OQ-e1-2 (handing the browser to an already running console) is already recorded in `docs/build-plan-e1-console-mvp.md`; MAE-172 hardens the same reuse path.
 
+### 5.8 Findings during Phase 1 slices B/C
+
+Backlogged in the story CSV (found in QA of the slice B/C PRs, including PR #51); none block the e1 exit criterion.
+
+- **MAE-174.** `ui/registry.py` summary has `current_milestone` (a list, singular name) but no `next_milestone_ids`, so fresh projects show "—"/0% in the Projects picker. Expose `next_milestone_ids` and align names with `/api/milestones`.
+- **MAE-175.** A scripted-runtime REPL turn completes in 0.3 s but the process spends ~4 s in startup/shutdown waits (event-loop/executor teardown; found during MAE-167 QA). Target < 1.5 s end to end.
+- **MAE-176.** `ui/src/screens/RunDetail` LogStream mounts empty and fills from the fetch, so every line of a finished run fades in. Animate only lines added after mount.
+- **MAE-177.** The shell `grep` here skips git-ignored files and `.open-maestro/.gitignore` is `*`, so `grep -r` under `.open-maestro/` returns nothing. Verification docs should use `/usr/bin/grep` or Python.
+- **MAE-178.** `/api/milestones` returned an intermittent 404 right after console start on a freshly initialised project (twice in #51 QA). Investigate a plan-file write/read race; add a retry or ordering guarantee with a test.
+
 ## 6. Epic e1: Console MVP (`e1-console-mvp`)
 
 ### 6.1 Milestones
@@ -301,12 +311,12 @@ Each epic closes demo-delivery with `release-001` and then `story-sync-001`. The
 - **Permission mode.** `--permission-mode` already reaches the claude-cli subprocess unmapped (`claude_cli.py:222-223`); only `auto` appears in the installed `claude --help` choices. MAE-141 maps or validates the value per runtime (design OQ-3). v1 always sends `auto`, and the Launch sheet shows it read-only with no picker; read-only prompts are constrained by the blocked-tool set (`pm.py:274-277`), not by a different permission mode (design D-6). Remote binding is not a v1 option (design D-2): MAE-117 refuses non-loopback hosts with no override.
 - **Stale local plan.** The primary checkout holds a 2026-10-01 default-only `milestones.yaml` with every milestone `not_started`. Back it up before adopting the Appendix.
 
-## 12. Story index (MAE-110 … MAE-173)
+## 12. Story index (MAE-110 … MAE-178)
 
 | Epic | Stories |
 |---|---|
 | e0-backend-seams | MAE-138 test-session isolation, MAE-139 add_epic, MAE-140 review gate via `--review`, MAE-141 permission-mode mapping, MAE-142 uv.lock refresh, MAE-143 ruff baseline, MAE-145 golden CI guard, MAE-131 deps declaration (part), MAE-130 scripted runtime (part), MAE-110 TurnService, MAE-111 OperatorIO, MAE-112 stream bridge, MAE-113 run records, MAE-114 run-id tagging, MAE-115 side-effect-free reads, MAE-116 run lock; found during Phase 0 slice 1: MAE-144 playbook prompt title for `/next`, MAE-146 read-only prompt notice; found during Phase 0 slice 2: MAE-147..154 (see §5.3); found during Phase 0 slice 3: MAE-155..162 (see §5.4); found during e0 QA & Integration: MAE-163..165 (see §5.5); found during the e0 security scan: MAE-166..170 (see §5.6) |
-| e1-console-mvp | MAE-117 launcher, MAE-118 auth, MAE-119 registry, MAE-120 init, MAE-121 dashboard, MAE-122 milestone board, MAE-123 launch, MAE-124 ask, MAE-125 SSE log, MAE-126 cancel, MAE-127 inbox, MAE-128 mid-turn interactions, MAE-129 runs, MAE-130 demo mode (rest), MAE-131 packaging (rest); found during Phase 1 slice A: MAE-171..173 (see §5.7) |
+| e1-console-mvp | MAE-117 launcher, MAE-118 auth, MAE-119 registry, MAE-120 init, MAE-121 dashboard, MAE-122 milestone board, MAE-123 launch, MAE-124 ask, MAE-125 SSE log, MAE-126 cancel, MAE-127 inbox, MAE-128 mid-turn interactions, MAE-129 runs, MAE-130 demo mode (rest), MAE-131 packaging (rest); found during Phase 1 slice A: MAE-171..173 (see §5.7); found during Phase 1 slices B/C: MAE-174..178 (see §5.8) |
 | e2-gates-review | MAE-132 critic blocking, MAE-133 persona reviews and ledger, MAE-134 artifact diff, MAE-135 blockers, todos and notes |
 | e3-admin | MAE-136 models, agents, sources and usage admin |
 | Out of plan | MAE-137 client portal and workbench (Phase 4) |
