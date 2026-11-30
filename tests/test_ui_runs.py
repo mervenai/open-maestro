@@ -287,6 +287,18 @@ async def test_models_and_agents_catalogues(project: Path) -> None:
     assert {"id": "analyst", "name": "Analyst", "role": "research"} in agents
 
 
+async def test_models_reports_the_console_default(project: Path) -> None:
+    """Why: a console started with ``--runtime scripted`` (or ``--model``) must
+    not be overridden by the first catalogue entry the browser happens to pick;
+    the pickers need the console's pin to offer it as the default.
+    What: GET /api/models carries ``default: {runtime, model}`` from the
+    ConsoleContext (``scripted`` / None in the test console).
+    Test: this test."""
+    async with console_client(project) as (client, _app):
+        body = (await client.get("/api/models")).json()
+    assert body["default"] == {"runtime": "scripted", "model": None}
+
+
 async def test_shutdown_cancels_active_run(project: Path, slow_script: Path) -> None:
     """Why: Ctrl+C must not leave a running record or a held lock (§7.8).
     What: close the console mid-run -> record cancelled, lock released.

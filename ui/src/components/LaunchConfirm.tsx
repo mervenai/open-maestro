@@ -1,13 +1,16 @@
-import type { ModelInfo, Prompt } from "../api/runTypes";
+import type { ConsoleDefault, ModelInfo, Prompt } from "../api/runTypes";
 import { Button } from "../ds/Button";
 import { CodeChip } from "../ds/CodeChip";
 import { MonoText } from "../ds/MonoText";
 import { fmtCost, shortId } from "../lib/format";
+import { CONSOLE_DEFAULT, consoleDefaultLabel } from "../lib/runs";
 import { RunConflict } from "./RunConflict";
 
 export interface LaunchConfirmProps {
   prompt: Prompt;
   models: ModelInfo[];
+  /** The console's CLI pins; the select's first option ("" = send no model/runtime). */
+  consoleDefault: ConsoleDefault;
   modelId: string;
   onModelChange: (id: string) => void;
   onLaunch: () => void;
@@ -27,8 +30,10 @@ export interface LaunchConfirmProps {
  * Launch / Cancel with the lock-held error line.
  * Test: Launch.test drives model choice, Launch and the 409 line.
  */
-export function LaunchConfirm({ prompt, models, modelId, onModelChange, onLaunch, onCancel, pending, activeRunId, error }: LaunchConfirmProps) {
+export function LaunchConfirm({ prompt, models, consoleDefault, modelId, onModelChange, onLaunch, onCancel, pending, activeRunId, error }: LaunchConfirmProps) {
   const model = models.find((m) => m.id === modelId) ?? null;
+  const pinned = consoleDefault.model ? models.find((m) => m.id === consoleDefault.model) : undefined;
+  const runtime = model?.runtime ?? consoleDefault.runtime ?? pinned?.runtime ?? "router";
   const lastCost = prompt.history?.cost ?? null;
   return (
     <section className="launch-confirm" aria-labelledby="lc-title">
@@ -59,7 +64,7 @@ export function LaunchConfirm({ prompt, models, modelId, onModelChange, onLaunch
                 onModelChange(e.target.value);
               }}
             >
-              {models.length === 0 && <option value="">project default</option>}
+              <option value={CONSOLE_DEFAULT}>{consoleDefaultLabel(consoleDefault)}</option>
               {models.map((m) => (
                 <option key={m.id} value={m.id} disabled={m.available === false}>
                   {m.id}
@@ -70,7 +75,7 @@ export function LaunchConfirm({ prompt, models, modelId, onModelChange, onLaunch
           </dd>
           <dt>Runtime</dt>
           <dd>
-            <MonoText>{model?.runtime ?? "project default"}</MonoText>
+            <MonoText>{runtime}</MonoText>
           </dd>
           <dt>Permission mode</dt>
           <dd>

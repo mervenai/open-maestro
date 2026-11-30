@@ -4,7 +4,7 @@ import { useAgents, useModels, useStartRun } from "../api/runQueries";
 import { RunConflict } from "../components/RunConflict";
 import { Button } from "../ds/Button";
 import { PageHeader } from "../ds/PageHeader";
-import { askBody, AUTO_AGENT, defaultModel, type AskForm } from "../lib/runs";
+import { askBody, AUTO_AGENT, CONSOLE_DEFAULT, consoleDefaultLabel, type AskForm } from "../lib/runs";
 import { useConsoleStore } from "../state/store";
 
 /**
@@ -28,8 +28,9 @@ export function Ask() {
     swarm: false,
     dryRun: true,
   });
-  const modelList = models.data ?? [];
-  const model = form.model ?? defaultModel(modelList);
+  const modelList = models.data?.models ?? [];
+  const consoleDefault = models.data?.consoleDefault ?? { runtime: null, model: null };
+  const model = form.model ?? CONSOLE_DEFAULT;
   const runtime = modelList.find((m) => m.id === model)?.runtime ?? null;
 
   const submit = (e: SyntheticEvent) => {
@@ -102,7 +103,7 @@ export function Ask() {
                 setForm((f) => ({ ...f, model: e.target.value }));
               }}
             >
-              {modelList.length === 0 && <option value="">project default</option>}
+              <option value={CONSOLE_DEFAULT}>{consoleDefaultLabel(consoleDefault)}</option>
               {modelList.map((m) => (
                 <option key={m.id} value={m.id} disabled={m.available === false}>
                   {m.id}

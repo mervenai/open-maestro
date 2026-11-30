@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { fixtureLiveRecord, RUN_LIVE } from "../test/fixturesRuns";
+import { fixtureLiveRecord, fixtureModels, RUN_LIVE } from "../test/fixturesRuns";
 import { mockFetch, renderApp, sentBodies } from "../test/render";
 import { baseRoutes } from "../test/routesRuns";
 
@@ -36,9 +36,10 @@ describe("Launch", () => {
 
     const sheet = screen.getByRole("region", { name: "Confirm launch" });
     expect(within(sheet).getByText("from agent_hint")).toBeInTheDocument();
-    expect(within(sheet).getByText("premium · cost_level high")).toBeInTheDocument();
+    expect(within(sheet).getByLabelText("Model")).toHaveValue("");
     await user.selectOptions(within(sheet).getByLabelText("Model"), "deepseek-flash");
     expect(within(sheet).getByText("openai-sdk")).toBeInTheDocument();
+    expect(within(sheet).getByText("standard · cost_level low")).toBeInTheDocument();
     await user.clear(screen.getByLabelText(/Target repo/));
     await user.type(screen.getByLabelText(/Target repo/), "acme-claims-web");
     await user.click(within(sheet).getByRole("button", { name: "Launch" }));
@@ -53,6 +54,28 @@ describe("Launch", () => {
       },
     ]);
     expect(screen.getByRole("link", { name: /Running design-001 · \d\d:\d\d/ })).toHaveAttribute("href", `/runs/${RUN_LIVE}`);
+  });
+
+  it("defaults to the console's pinned runtime and leaves model/runtime to the server", async () => {
+    const routes = baseRoutes();
+    routes["GET /api/models"] = { status: 200, body: { ...fixtureModels, default: { runtime: "scripted", model: null } } };
+    routes["POST /api/runs"] = { status: 202, body: { run_id: RUN_LIVE } };
+    routes[`GET /api/runs/${RUN_LIVE}`] = { status: 200, body: fixtureLiveRecord };
+    routes[`GET /api/runs/${RUN_LIVE}/events`] = { status: 200, body: { events: [] } };
+    const spy = mockFetch(routes);
+    const user = userEvent.setup();
+    renderApp("/launch");
+    await user.click(await screen.findByRole("button", { name: /Select\s+design-001/ }));
+    const sheet = screen.getByRole("region", { name: "Confirm launch" });
+    await within(sheet).findByRole("option", { name: "console default (scripted)" });
+    expect(within(sheet).getByLabelText("Model")).toHaveValue("");
+    expect(within(sheet).getByText("scripted")).toBeInTheDocument();
+    await user.click(within(sheet).getByRole("button", { name: "Launch" }));
+    expect(await screen.findByRole("heading", { name: "Run detail", level: 1 })).toBeInTheDocument();
+    const [body] = sentBodies(spy, "POST /api/runs") as Record<string, unknown>[];
+    expect(body).not.toHaveProperty("model");
+    expect(body).not.toHaveProperty("runtime");
+    expect(body).toMatchObject({ prompt_id: "design-001" });
   });
 
   it("shows the lock holder inline on 409", async () => {

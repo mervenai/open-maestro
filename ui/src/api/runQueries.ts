@@ -4,7 +4,7 @@ import {
   agentsOf,
   eventsOf,
   interactionsOf,
-  modelsOf,
+  catalogOf,
   normalizeAwaiting,
   normalizePromptList,
   runsOf,
@@ -96,7 +96,7 @@ export function useInteractions() {
 export function useModels() {
   return useQuery({
     queryKey: runKeys.models,
-    queryFn: async ({ signal }) => modelsOf(await apiFetch<WireModels>("/api/models", { signal })),
+    queryFn: async ({ signal }) => catalogOf(await apiFetch<WireModels>("/api/models", { signal })),
     staleTime: Infinity,
   });
 }

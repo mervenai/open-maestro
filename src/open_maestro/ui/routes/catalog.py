@@ -51,10 +51,20 @@ def model_catalog() -> list[dict[str, Any]]:
 
 
 @router.get("/models")
-def models() -> dict[str, Any]:
-    """Why/What: ``{models: [...]}`` (see :func:`model_catalog`).
-    Test: GET /api/models -> 200 and a non-empty list."""
-    return {"models": model_catalog()}
+def models(request: Request) -> dict[str, Any]:
+    """Why: the pickers must default to the console's ``--runtime``/``--model``
+    pin, not to the first catalogue entry (which would override the pin, e.g.
+    run a premium cloud model on a ``--runtime scripted`` demo console).
+    What: ``{models: [...], default: {runtime, model}}`` (see
+    :func:`model_catalog`); ``default`` holds the console's pins, None when
+    unpinned (the router decides) or without turn support.
+    Test: GET /api/models -> a non-empty list and the console's default."""
+    console: ConsoleContext | None = getattr(request.app.state, "console", None)
+    default = {
+        "runtime": console.default_runtime if console else None,
+        "model": console.default_model if console else None,
+    }
+    return {"models": model_catalog(), "default": default}
 
 
 @router.get("/agents", response_model=None)

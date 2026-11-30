@@ -262,5 +262,17 @@ export interface AgentInfo {
   role: string;
 }
 
-export type WireModels = { models: ModelInfo[] } | ModelInfo[];
+/** The console's CLI pins (`--runtime` / `--model`); null fields mean the router decides. */
+export interface ConsoleDefault {
+  runtime: string | null;
+  model: string | null;
+}
+
+/** `GET /api/models` normalised: the catalogue plus the console default. */
+export interface ModelCatalog {
+  models: ModelInfo[];
+  consoleDefault: ConsoleDefault;
+}
+
+export type WireModels = { models: ModelInfo[]; default?: Partial<ConsoleDefault> | null } | ModelInfo[];
 export type WireAgents = { agents: AgentInfo[] } | AgentInfo[];

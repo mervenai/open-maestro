@@ -2,6 +2,7 @@ import type {
   AgentInfo,
   AwaitingBatch,
   InteractionKind,
+  ModelCatalog,
   ModelInfo,
   PendingInteraction,
   Prompt,
@@ -37,7 +38,15 @@ export function unwrapList<T>(value: unknown, key: string): T[] {
 
 export const runsOf = (v: WireRunList | null | undefined): RunRecord[] => unwrapList<RunRecord>(v, "runs");
 export const eventsOf = (v: WireEventList | null | undefined): WireEventFrame[] => unwrapList<WireEventFrame>(v, "events");
-export const modelsOf = (v: WireModels | null | undefined): ModelInfo[] => unwrapList<ModelInfo>(v, "models");
+/**
+ * Why/What: `GET /api/models` → the catalogue and the console default (both
+ * fields null for a bare list or an older server without `default`).
+ * Test: Launch.test console-default case.
+ */
+export function catalogOf(v: WireModels | null | undefined): ModelCatalog {
+  const d = v && !Array.isArray(v) ? v.default : null;
+  return { models: unwrapList<ModelInfo>(v, "models"), consoleDefault: { runtime: d?.runtime ?? null, model: d?.model ?? null } };
+}
 export const agentsOf = (v: WireAgents | null | undefined): AgentInfo[] => unwrapList<AgentInfo>(v, "agents");
 
 /**
