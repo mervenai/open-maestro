@@ -105,6 +105,48 @@ async def test_auth_with_right_token_sets_strict_httponly_cookie(
     assert (await client.get("/api/project")).status_code == 200
 
 
+async def test_token_is_single_use(client: httpx.AsyncClient) -> None:
+    """Why: design §7.10 calls the launch token one-time; a token that leaks
+    after the browser used it (shell history, screen share) must be worthless.
+    What: the first exchange -> 204; a second exchange with the same token ->
+    401 bad_token and no new cookie; the first session keeps working."""
+    first = await client.post("/api/auth", json={"token": TOKEN})
+    assert first.status_code == 204
+    second = await client.post("/api/auth", json={"token": TOKEN})
+    assert second.status_code == 401
+    assert second.json()["error"] == "bad_token"
+    assert "set-cookie" not in second.headers
+    assert (await client.get("/api/project")).status_code == 200
+
+
+async def test_spent_token_from_a_fresh_client_gets_no_session(
+    project: Path, static_dir: Path
+) -> None:
+    """Why: the replay a single-use token prevents comes from a different
+    browser/client that has no cookie yet.
+    What: client A exchanges; client B (same app, no cookies) replays the token
+    -> 401 and B still cannot read /api/project; A still can."""
+    app = create_app(project, token=TOKEN, port=PORT, static_dir=static_dir)
+    transport = httpx.ASGITransport(app=app)
+    async with (
+        httpx.AsyncClient(transport=transport, base_url=BASE) as a,
+        httpx.AsyncClient(transport=transport, base_url=BASE) as b,
+    ):
+        assert (await a.post("/api/auth", json={"token": TOKEN})).status_code == 204
+        replay = await b.post("/api/auth", json={"token": TOKEN})
+        assert replay.status_code == 401
+        assert "relaunch" in replay.json()["detail"].lower()
+        assert (await b.get("/api/project")).status_code == 401
+        assert (await a.get("/api/project")).status_code == 200
+
+
+async def test_wrong_token_does_not_spend_the_real_one(client: httpx.AsyncClient) -> None:
+    """Why: a failed guess must not burn the launch token (that would let any
+    local page lock the operator out). What: wrong -> 401, then right -> 204."""
+    assert (await client.post("/api/auth", json={"token": "wrong"})).status_code == 401
+    assert (await client.post("/api/auth", json={"token": TOKEN})).status_code == 204
+
+
 async def test_forged_cookie_is_401(client: httpx.AsyncClient) -> None:
     client.cookies.set(cookie_name(PORT), TOKEN)
     assert (await client.get("/api/project")).status_code == 401

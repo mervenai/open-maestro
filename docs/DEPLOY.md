@@ -154,7 +154,7 @@ pip install '/path/to/open_maestro-<version>-py3-none-any.whl[ui]'
 cd /path/to/project && maestro --ui    # or --no-browser to only print the URL
 ```
 
-The URL printed to stderr (`Maestro console: http://127.0.0.1:<port>/#t=<token>`) carries a token generated at each launch (it can sign in more than one browser tab until the server stops, so treat the URL as a secret); open it on the same machine. The server listens on loopback only, there is no remote-binding option, and running consoles are listed in `~/.open-maestro/ui-servers.yaml` (pid, port, path; no tokens) until they exit. Without the extra, `maestro --ui` prints an install hint and exits 1.
+The URL printed to stderr (`Maestro console: http://127.0.0.1:<port>/#t=<token>`) carries a single-use token generated at each launch: the first page that opens it exchanges the token for a session cookie, after which the URL no longer signs anyone in. Reloading the page keeps the session; a new tab in the same browser shares the cookie, but another browser (or a cleared cookie) needs a relaunch of `maestro --ui` for a new URL. Open it on the same machine. The server listens on loopback only, there is no remote-binding option, and running consoles are listed in `~/.open-maestro/ui-servers.yaml` (pid, port, path; no tokens) until they exit. Without the extra, `maestro --ui` prints an install hint and exits 1.
 
 ## Backend setup
 

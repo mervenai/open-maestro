@@ -337,7 +337,7 @@ maestro --ui                 # prints and opens http://127.0.0.1:<port>/#t=<toke
 maestro --ui --no-browser --ui-port 8765
 ```
 
-The server binds to loopback only (`--ui-host` accepts `127.0.0.1` or `localhost`). The per-launch token in the URL fragment is exchanged for an HttpOnly cookie; API calls without it get 401, and requests with a foreign `Host` or a cross-site `Origin` get 403. Ctrl+C stops it. Without the extra, `maestro --ui` prints the install hint and exits 1. Until the web app is built into `src/open_maestro/ui/static/` (needs Node; source checkouts only), `/` shows a fallback page with the API links.
+The server binds to loopback only (`--ui-host` accepts `127.0.0.1` or `localhost`). The token in the URL fragment is single-use: the page exchanges it once for an HttpOnly session cookie, reloading the page keeps the session, and a new tab or another browser needs that cookie (otherwise relaunch `maestro --ui` for a new URL); API calls without it get 401, and requests with a foreign `Host` or a cross-site `Origin` get 403. Ctrl+C stops it. Without the extra, `maestro --ui` prints the install hint and exits 1. Until the web app is built into `src/open_maestro/ui/static/` (needs Node; source checkouts only), `/` shows a fallback page with the API links.
 
 ## Memory and search
 

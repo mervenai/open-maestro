@@ -563,6 +563,19 @@ async def main_async() -> int:
     args = parser.parse_args()
     if not args.ui and (args.no_browser or args.ui_port is not None or args.ui_host is not None):
         parser.error("--no-browser, --ui-port and --ui-host require --ui")
+    if args.ui:
+        clashing = [
+            flag
+            for flag, on in (
+                ("--mcp-serve", args.mcp_serve),
+                ("--serve-dashboard", args.serve_dashboard),
+                ("--serve-remote-dashboard", args.serve_remote_dashboard),
+                ("--interactive", args.interactive),
+            )
+            if on
+        ]
+        if clashing:
+            parser.error(f"--ui cannot be combined with {', '.join(clashing)}")
 
     if args.verbose:
         log_level = logging.DEBUG

@@ -65,6 +65,22 @@ def test_ui_flags_without_ui_are_argument_errors(
     assert info.value.code == 2
 
 
+@pytest.mark.parametrize(
+    "other",
+    [["--mcp-serve"], ["--serve-dashboard"], ["--serve-remote-dashboard"], ["--interactive"]],
+)
+def test_ui_is_exclusive_with_other_server_modes(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], other: list[str]
+) -> None:
+    """Why: --ui returns before --interactive and after --mcp-serve/--serve-dashboard,
+    so a combination would silently run only one of them.
+    What: argparse error (exit 2) naming --ui; no server starts."""
+    with pytest.raises(SystemExit) as info:
+        _run_cli(monkeypatch, "--ui", "--no-browser", *other)
+    assert info.value.code == 2
+    assert "--ui" in capsys.readouterr().err
+
+
 def test_non_loopback_host_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(SystemExit) as info:
         _run_cli(monkeypatch, "--ui", "--ui-host", "0.0.0.0")

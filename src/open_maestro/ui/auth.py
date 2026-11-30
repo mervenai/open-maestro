@@ -1,10 +1,14 @@
 """Loopback token auth for the console (MAE-118, design §7.10).
 
-- At start-up the launcher creates a per-launch token (``secrets.token_urlsafe(32)``)
+- At start-up the launcher creates a launch token (``secrets.token_urlsafe(32)``)
   and puts it only in the URL fragment, which browsers never send to the server.
 - The SPA posts it to ``POST /api/auth`` and receives a random session id in an
   ``HttpOnly; SameSite=Strict; Path=/`` cookie named per port (cookies ignore
   ports, so two consoles must not share a name). The token is never the cookie.
+- The token is single-use: the first successful exchange spends it, so a copy
+  that leaks later (shell history, a screen share) opens nothing. Reloading the
+  page keeps the session (the cookie); a browser without the cookie needs a
+  relaunch of ``maestro --ui`` for a new URL.
 - Every ``/api/*`` request except ``/api/auth`` and ``/api/health`` needs that
   cookie (401). Every request needs a ``Host`` of ``127.0.0.1:<port>`` or
   ``localhost:<port>`` (403; blocks DNS rebinding). State-changing requests whose
@@ -74,6 +78,7 @@ class AuthState:
     token: str
     port: int
     _sessions: OrderedDict[str, None] = field(default_factory=OrderedDict)
+    _token_spent: bool = False
 
     @property
     def allowed_hosts(self) -> frozenset[str]:
@@ -98,6 +103,19 @@ class AuthState:
         if not isinstance(candidate, str):
             return False
         return secrets.compare_digest(candidate.encode(), self.token.encode())
+
+    def redeem_token(self, candidate: object) -> bool:
+        """Why: design §7.10 makes the launch token one-time; a replayed URL must
+        not mint a second session.
+        What: True (and the token is spent) only for the first matching
+        candidate; a wrong candidate leaves the token unspent. No await between
+        check and spend, so two concurrent exchanges cannot both win.
+        Test: redeem_token("t") is True, then redeem_token("t") is False.
+        """
+        if self._token_spent or not self.token_matches(candidate):
+            return False
+        self._token_spent = True
+        return True
 
     def new_session(self) -> str:
         """Why: the cookie must not be the token (it would then leak via cookies).
@@ -142,8 +160,16 @@ class AuthState:
 _DETAILS = {
     ErrorCode.FORBIDDEN_HOST: "Host header is not this console's loopback address.",
     ErrorCode.FORBIDDEN_ORIGIN: "Origin does not match this console.",
-    ErrorCode.UNAUTHORIZED: "Open the console URL printed by `maestro --ui` to sign in.",
+    ErrorCode.UNAUTHORIZED: (
+        "No console session. The URL printed by `maestro --ui` works once; "
+        "relaunch `maestro --ui` to get a new one."
+    ),
 }
+
+_BAD_TOKEN_DETAIL = (
+    "Token does not match this console or was already used; "
+    "relaunch `maestro --ui` to get a new URL."
+)
 
 
 class GuardMiddleware:
@@ -180,9 +206,11 @@ class GuardMiddleware:
 
 
 async def exchange_token(request: Request) -> Response:
-    """Why: turns the per-launch URL token into an HttpOnly cookie the SPA cannot read.
-    What: ``POST /api/auth {"token": ...}`` -> 204 + Set-Cookie, else 401 bad_token.
-    Test: wrong token -> 401 without Set-Cookie; right token -> 204 and later 200s.
+    """Why: turns the single-use URL token into an HttpOnly cookie the SPA cannot read.
+    What: ``POST /api/auth {"token": ...}`` -> 204 + Set-Cookie the first time;
+    a wrong or already-spent token -> 401 bad_token (existing sessions stay valid).
+    Test: wrong token -> 401 without Set-Cookie; right token -> 204 and later 200s;
+    the same token again -> 401.
     """
     auth: AuthState = request.app.state.auth
     try:
@@ -190,8 +218,8 @@ async def exchange_token(request: Request) -> Response:
     except (ValueError, UnicodeDecodeError):
         payload = None
     candidate = payload.get("token") if isinstance(payload, dict) else None
-    if not auth.token_matches(candidate):
-        return error_response(401, ErrorCode.BAD_TOKEN, "Token does not match this console.")
+    if not auth.redeem_token(candidate):
+        return error_response(401, ErrorCode.BAD_TOKEN, _BAD_TOKEN_DETAIL)
     response = Response(status_code=204)
     response.set_cookie(
         auth.cookie_name,
