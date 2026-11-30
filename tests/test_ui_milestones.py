@@ -71,6 +71,12 @@ def _ms(body: dict[str, Any], milestone_id: str) -> dict[str, Any]:
     return next(m for m in body["epics"][0]["milestones"] if m["id"] == milestone_id)
 
 
+def _write_synthesis(root: Path) -> None:
+    """Intake's required output (MAE-206)."""
+    (root / "docs" / "intake").mkdir(parents=True, exist_ok=True)
+    (root / "docs" / "intake" / "synthesis-2026-12-01.md").write_text("synthesis")
+
+
 def _plan(root: Path):  # noqa: ANN202 - MilestonePlan
     return MilestoneStore(root).load(create_if_missing=False)
 
@@ -80,15 +86,15 @@ async def test_get_includes_artifact_check_and_etag(
 ) -> None:
     (project / "requirements").mkdir()
     (project / "requirements" / "brief.md").write_text("x")
+    _write_synthesis(project)
     resp = await authed.get("/api/milestones")
     assert resp.status_code == 200
     body = resp.json()
     assert resp.headers["etag"] == body["etag"]
     intake = _ms(body, "intake-discovery")
-    assert intake["artifact_check"] == {
-        "required_missing": [],
-        "detected": ["requirements/brief.md"],
-    }
+    assert intake["artifact_check"]["required_missing"] == []
+    assert "requirements/brief.md" in intake["artifact_check"]["detected"]
+    assert "docs/intake/synthesis-2026-12-01.md" in intake["artifact_check"]["detected"]
     assert intake["artifacts"][0]["detected"] is True
     blueprint = _ms(body, "design-blueprint")
     assert "docs/blueprint*.md" in blueprint["artifact_check"]["required_missing"]
@@ -127,11 +133,16 @@ async def test_complete_with_missing_artifact_is_409_then_200_once_created(
     assert resp.status_code == 409
     body = resp.json()
     assert body["error"] == "artifact_check_failed"
-    assert body["required_missing"] == ["requirements/*"]
+    assert body["required_missing"] == ["requirements/*", "docs/intake/synthesis*.md"]
     assert _plan(project).epics[0].milestones[0].status.value == "not_started"
 
     (project / "requirements").mkdir()
     (project / "requirements" / "brief.md").write_text("x")
+    # MAE-206: the brief alone (Intake's input) is not enough.
+    resp = await authed.patch(INTAKE, json={"status": "completed"})
+    assert resp.status_code == 409
+    assert resp.json()["required_missing"] == ["docs/intake/synthesis*.md"]
+    _write_synthesis(project)
     resp = await authed.patch(INTAKE, json={"status": "completed"})
     assert resp.status_code == 200, resp.text
     # store.update may auto-populate work epics once intake completes, so the
@@ -156,6 +167,7 @@ async def test_review_gate_problems_are_409_unless_forced(
 
     (project / "requirements").mkdir()
     (project / "requirements" / "a.md").write_text("x")
+    _write_synthesis(project)
     monkeypatch.setattr(
         blueprint, "milestone_review_problems", lambda _root, _ms: ["doc: no audit"]
     )
@@ -355,7 +367,7 @@ async def test_mark_complete_ignores_an_existing_epics_doc(
     Test: this test."""
     (project / "requirements").mkdir()
     (project / "requirements" / "brief.md").write_text("x")
-    (project / "docs" / "intake").mkdir(parents=True)
+    _write_synthesis(project)
     (project / "docs" / "intake" / "epics.md").write_text("### E1 \u2014 Audit Capture\n")
 
     resp = await authed.patch(INTAKE, json={"status": "completed"})

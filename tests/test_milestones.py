@@ -280,6 +280,7 @@ class TestMilestoneCommands:
         plan = store.load()
         (tmp_path / "requirements").mkdir()
         (tmp_path / "requirements" / "PRD.md").write_text("PRD")
+        _write_synthesis(tmp_path)
 
         result = handle_complete_command(tmp_path, ["intake-discovery"])
         assert "completed" in result
@@ -357,6 +358,7 @@ class TestMilestoneDetector:
         # Create a requirements file to satisfy intake-discovery.
         (tmp_path / "requirements").mkdir()
         (tmp_path / "requirements" / "PRD.md").write_text("PRD")
+        _write_synthesis(tmp_path)
 
         detector = MilestoneDetector(tmp_path)
         suggestions = detector.detect(plan)
@@ -395,6 +397,7 @@ class TestMilestoneDetector:
         plan = store.load()
         (tmp_path / "requirements").mkdir()
         (tmp_path / "requirements" / "PRD.md").write_text("PRD")
+        _write_synthesis(tmp_path)
 
         detector = MilestoneDetector(tmp_path)
         suggestions = detector.detect(plan)
@@ -1016,3 +1019,32 @@ class TestIntakeEpicSideEffects:
         s = plan.summary
         assert (s.completed_weight, s.total_weight) == (10, 90)
         assert s.overall_completion == 100 * s.completed_weight // s.total_weight
+
+
+def _write_synthesis(root: Path) -> None:
+    """Intake's required output (MAE-206): docs/intake/synthesis-<date>.md."""
+    (root / "docs" / "intake").mkdir(parents=True, exist_ok=True)
+    (root / "docs" / "intake" / "synthesis-2026-12-01.md").write_text("synthesis")
+
+
+class TestIntakeRequiresSynthesis:
+    """MAE-206 (UAT qa-003 D-6): the brief is Intake's input; its output is the
+    synthesis, so the artifact check needs both."""
+
+    def test_brief_alone_does_not_satisfy_intake(self, tmp_path: Path) -> None:
+        plan = MilestoneStore(tmp_path).load()
+        (tmp_path / "requirements").mkdir()
+        (tmp_path / "requirements" / "brief.md").write_text("brief")
+        by_key = {(s.epic_id, s.milestone_id): s for s in MilestoneDetector(tmp_path).detect(plan)}
+        assert by_key[("default", "intake-discovery")].suggested_status != MilestoneStatus.COMPLETED
+        assert (
+            "docs/intake/synthesis*.md" in by_key[("default", "intake-discovery")].missing_required
+        )
+
+    def test_synthesis_under_docs_intake_satisfies_it(self, tmp_path: Path) -> None:
+        plan = MilestoneStore(tmp_path).load()
+        (tmp_path / "requirements").mkdir()
+        (tmp_path / "requirements" / "brief.md").write_text("brief")
+        _write_synthesis(tmp_path)
+        by_key = {(s.epic_id, s.milestone_id): s for s in MilestoneDetector(tmp_path).detect(plan)}
+        assert by_key[("default", "intake-discovery")].suggested_status == MilestoneStatus.COMPLETED
