@@ -161,7 +161,7 @@ export function formatEvent(f: EventFrame): { kind: LogKind; msg: string; findin
     case "run.started":
       msg = joinDot(p.prompt_id ? `prompt_id=${str(p.prompt_id)}` : "free-form", p.agent, p.runtime, p.model);
       break;
-    case "run.notice": {
+    case "notice": {
       const level = str(p.level);
       kind = level === "error" ? "crit" : level === "warning" || level === "warn" ? "warn" : "";
       break;

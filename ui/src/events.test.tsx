@@ -40,12 +40,18 @@ describe("useEventStream", () => {
     expect(useConsoleStore.getState().streamStatus).toBe("idle");
   });
 
+  it("does not subscribe to event names the backend never emits", () => {
+    for (const name of ["run.notice", "milestone.blocker_added", "milestone.blocker_resolved", "milestone.status_changed"]) {
+      expect(SUBSCRIBED_EVENTS).not.toContain(name);
+    }
+  });
+
   it("opens one stream on /api/events and listens for the named events", () => {
     FakeEventSource.install();
     const { es } = mount();
     expect(FakeEventSource.instances).toHaveLength(1);
     expect(es.url).toBe(EVENTS_URL);
-    for (const name of ["tool.call", "tool.result", "runtime.text", "chain.critic_gate", "run.started", "run.completed", "interaction.requested", "interaction.resolved", "awaiting.updated", "milestone.updated", "reset"]) {
+    for (const name of ["tool.call", "tool.result", "runtime.text", "chain.critic_gate", "run.started", "run.completed", "interaction.requested", "interaction.resolved", "awaiting.updated", "milestone.updated", "notice", "blocker.added", "blocker.resolved", "reset"]) {
       expect(SUBSCRIBED_EVENTS).toContain(name);
       expect(es.listeners.has(name)).toBe(true);
     }
@@ -214,7 +220,9 @@ describe("useEventStream", () => {
 
 describe("invalidationsFor", () => {
   it("maps event names to query keys and ignores log-only events", () => {
-    expect(invalidationsFor("milestone.status_changed")).toEqual([queryKeys.milestones, queryKeys.project, runKeys.prompts]);
+    expect(invalidationsFor("milestone.updated")).toEqual([queryKeys.milestones, queryKeys.project, runKeys.prompts]);
+    expect(invalidationsFor("blocker.added")).toEqual([queryKeys.milestones, queryKeys.project, runKeys.prompts]);
+    expect(invalidationsFor("blocker.resolved")).toEqual([queryKeys.milestones, queryKeys.project, runKeys.prompts]);
     expect(invalidationsFor("awaiting.cleared")).toEqual([runKeys.awaiting]);
     expect(invalidationsFor("run.started")).toEqual([runKeys.runs, queryKeys.project]);
     expect(invalidationsFor("tool.call")).toEqual([]);

@@ -29,7 +29,7 @@ describe("formatEvent", () => {
       kind: "done",
       msg: "status=awaiting_input · critic_verdict=WARN · awaiting=2",
     });
-    expect(formatEvent(f("run.notice", { level: "warning", message: "Escalation cancelled." }))).toMatchObject({ kind: "warn", msg: "Escalation cancelled." });
+    expect(formatEvent(f("notice", { level: "warning", message: "Escalation cancelled." }))).toMatchObject({ kind: "warn", msg: "Escalation cancelled." });
   });
 
   it("prefers an explicit msg and falls back to key=value pairs", () => {
