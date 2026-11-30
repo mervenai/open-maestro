@@ -143,6 +143,46 @@ def test_turns_advance_then_repeat_last(tmp_path: Path, fast: None) -> None:
     assert texts == ["one", "two", "two"]
 
 
+IDS_SCRIPT = (
+    "turns:\n"
+    "  - {id: design, result: {text: design}}\n"
+    "  - {id: rulings, result: {text: rulings}}\n"
+    "  - {result: {text: plain}}\n"
+)
+
+
+def test_turn_id_selects_the_named_turn(tmp_path: Path, fast: None) -> None:
+    """Why: DN-11; a runtime rebuilt per turn must replay the turn meant for it.
+    What: a string id picks that turn every time; a list picks the first id the
+    script defines; a list with no match falls back to sequential replay.
+    Test: this test.
+    """
+    script = tmp_path / "ids.yaml"
+    script.write_text(IDS_SCRIPT, encoding="utf-8")
+    named = ScriptedRuntime(script_path=script, turn_id="rulings")
+    assert [_run(named, tmp_path).text for _ in range(2)] == ["rulings", "rulings"]
+    listed = ScriptedRuntime(script_path=script, turn_id=["design-001", "design"])
+    assert _run(listed, tmp_path).text == "design"
+    assert _run(listed, tmp_path).metadata["scripted_turn"] == 0
+    fallback = ScriptedRuntime(script_path=script, turn_id=["ask"])
+    assert [_run(fallback, tmp_path).text for _ in range(2)] == ["design", "rulings"]
+
+
+def test_unknown_or_duplicate_turn_ids_are_errors(tmp_path: Path, fast: None) -> None:
+    """Why: a typo'd demo turn id must fail loudly, not replay the wrong turn.
+    What: an unknown string id raises ScriptError naming it; duplicate ids in
+    a script fail validation. Test: this test.
+    """
+    script = tmp_path / "ids.yaml"
+    script.write_text(IDS_SCRIPT, encoding="utf-8")
+    with pytest.raises(ScriptError, match="no turn with id 'nope'"):
+        _run(ScriptedRuntime(script_path=script, turn_id="nope"), tmp_path)
+    dup = tmp_path / "dup.yaml"
+    dup.write_text("turns:\n  - {id: a}\n  - {id: a}\n", encoding="utf-8")
+    with pytest.raises(ScriptError, match="duplicate turn id"):
+        _run(ScriptedRuntime(script_path=dup), tmp_path)
+
+
 def test_env_var_configures_script(
     tmp_path: Path, fast: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:

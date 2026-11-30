@@ -8,11 +8,46 @@ works without the ``[ui]`` extra.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
+
+    from open_maestro.ui.bootstrap import ConsoleContext
+
+
+def _attach_console(app: Any, console: ConsoleContext) -> None:
+    """Why: the run routes, the SSE feed and the interactions route share one
+    WebIO, one RunManager and one EventFeed per console process (Slice B).
+    What: sets ``app.state.console``, ``feed``, ``webio`` and ``runs``; the feed
+    subscribes to the bus now, so events are buffered from the first request.
+    Test: create_app(..., console=ctx).state.runs.ctx is ctx.
+    """
+    from open_maestro.ui.runs import RunManager
+    from open_maestro.ui.sse import EventFeed
+    from open_maestro.ui.webio import WebIO
+
+    app.state.console = console
+    app.state.feed = EventFeed(console.bus)
+    app.state.webio = WebIO(console.bus)
+    app.state.runs = RunManager(console, app.state.webio)
+
+
+async def close_console(app: Any) -> None:
+    """Why: shutdown must finalise the active run and leave the singleton bus clean.
+    What: cancels and awaits the active run (RunManager.shutdown), then closes
+    the SSE feed; a no-op for an app without a console; idempotent.
+    Test: after close_console, an emitted event is not buffered by the feed.
+    """
+    runs = getattr(app.state, "runs", None)
+    if runs is not None:
+        await runs.shutdown()
+    feed = getattr(app.state, "feed", None)
+    if feed is not None:
+        feed.close()
 
 
 def create_app(
@@ -21,24 +56,44 @@ def create_app(
     token: str,
     port: int,
     static_dir: Path | None = None,
+    console: ConsoleContext | None = None,
 ) -> FastAPI:
     """Why: one factory for the launcher and the tests, serving one project per process.
     What: a FastAPI app with the Host/Origin/cookie guard, ``POST /api/auth``,
-    the routers (health, project + init, milestones, projects), a JSON error shape for
-    HTTP errors, and the SPA/fallback catch-all. ``port`` is the real bound port
-    (it defines the allowed Host and Origin values and the cookie name);
-    ``static_dir`` defaults to the packaged SPA build directory.
+    the routers (health, project + init, milestones, projects, prompts, runs +
+    events, awaiting-input, interactions, models/agents), a JSON error shape for
+    HTTP and validation errors, and the SPA/fallback catch-all. ``port`` is the
+    real bound port (it defines the allowed Host and Origin values and the cookie
+    name); ``static_dir`` defaults to the packaged SPA build directory.
+    ``console`` (built by ``ui.bootstrap``) enables turns; without it the run,
+    event, interaction and agent routes answer 503 ``console_unavailable``.
+    The lifespan shutdown calls :func:`close_console`.
     Test: tests/test_ui_app.py drives it through httpx.ASGITransport.
     """
     from fastapi import FastAPI
+    from fastapi.exceptions import RequestValidationError
     from starlette.exceptions import HTTPException as StarletteHTTPException
     from starlette.requests import Request
     from starlette.responses import JSONResponse
 
     import open_maestro
     from open_maestro.ui.auth import AUTH_PATH, AuthState, GuardMiddleware, exchange_token
-    from open_maestro.ui.routes import milestones, project, projects
+    from open_maestro.ui.routes import (
+        awaiting,
+        catalog,
+        interactions,
+        milestones,
+        project,
+        projects,
+        prompts,
+        runs,
+    )
     from open_maestro.ui.static import DEFAULT_STATIC_DIR, mount_static
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        yield
+        await close_console(app)
 
     app = FastAPI(
         title="Maestro console",
@@ -46,10 +101,23 @@ def create_app(
         docs_url=None,
         redoc_url=None,
         openapi_url="/api/openapi.json",
+        lifespan=lifespan,
     )
     app.state.project_root = Path(project_root).resolve()
     app.state.auth = AuthState(token=token, port=port)
     app.state.projects_open_lock = asyncio.Lock()  # one spawn at a time (routes.projects)
+    if console is not None:
+        _attach_console(app, console)
+
+    @app.exception_handler(RequestValidationError)
+    async def _invalid(_request: Request, exc: RequestValidationError) -> JSONResponse:
+        errors = [
+            {"loc": list(err.get("loc", ())), "msg": err.get("msg", "")} for err in exc.errors()
+        ]
+        return JSONResponse(
+            {"error": "invalid_request", "detail": "Invalid request.", "errors": errors},
+            status_code=422,
+        )
 
     @app.exception_handler(StarletteHTTPException)
     async def _http_error(_request: Request, exc: StarletteHTTPException) -> JSONResponse:
@@ -64,6 +132,11 @@ def create_app(
     app.include_router(project.router)
     app.include_router(milestones.router)
     app.include_router(projects.router)
+    app.include_router(prompts.router)
+    app.include_router(runs.router)
+    app.include_router(awaiting.router)
+    app.include_router(interactions.router)
+    app.include_router(catalog.router)
     mount_static(app, static_dir if static_dir is not None else DEFAULT_STATIC_DIR)
     app.add_middleware(GuardMiddleware, auth=app.state.auth)
     return app

@@ -1,0 +1,69 @@
+"""Catalogues for the Launch and Ask pickers: ``GET /api/models``, ``GET /api/agents``.
+
+Models come from the capability registry (``config/default_capabilities.yaml``
+plus the user and project overrides, ``CapabilityRegistry.load``). Each model is
+listed once, under the runtime that would serve it: the first of its runtimes
+that is available now, else its first declared runtime (``available: false``),
+the same rule ``runtime_for_model`` uses for a pinned model. Agents come from
+the console's tiered agent registry.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+
+from open_maestro.config.capabilities import CapabilityRegistry
+from open_maestro.runtime.factory import list_runtimes
+from open_maestro.ui.bootstrap import ConsoleContext
+from open_maestro.ui.routes.runs import console_unavailable
+
+router = APIRouter(prefix="/api")
+
+
+def model_catalog() -> list[dict[str, Any]]:
+    """Why: the Ask screen's model picker (MAE-124).
+    What: ``[{id, name, runtime, tier, cost_level, available}]`` sorted by name;
+    models no runtime declares are skipped.
+    Test: the default registry yields a non-empty list with string ids."""
+    runtimes = list_runtimes()
+    rows: list[dict[str, Any]] = []
+    for model in CapabilityRegistry.load().list_models():
+        declared = list(model.identifiers)
+        if not declared:
+            continue
+        runtime = next((rt for rt in declared if runtimes.get(rt)), declared[0])
+        caps = model.capabilities
+        rows.append(
+            {
+                "id": model.id,
+                "name": model.name,
+                "runtime": runtime,
+                "tier": str(caps.tier),
+                "cost_level": str(caps.cost_level),
+                "available": bool(runtimes.get(runtime)),
+            }
+        )
+    rows.sort(key=lambda row: (str(row["name"]).lower(), row["id"]))
+    return rows
+
+
+@router.get("/models")
+def models() -> dict[str, Any]:
+    """Why/What: ``{models: [...]}`` (see :func:`model_catalog`).
+    Test: GET /api/models -> 200 and a non-empty list."""
+    return {"models": model_catalog()}
+
+
+@router.get("/agents", response_model=None)
+def agents(request: Request) -> dict[str, Any] | JSONResponse:
+    """Why: the Ask screen's agent picker (MAE-124).
+    What: ``{agents: [{id, name, role}]}`` sorted by id; 503 without turn support.
+    Test: GET /api/agents -> the console registry's agents."""
+    console: ConsoleContext | None = getattr(request.app.state, "console", None)
+    if console is None:
+        return console_unavailable()
+    listed = sorted(console.registry.list(), key=lambda agent: agent.id)
+    return {"agents": [{"id": a.id, "name": a.name, "role": a.role} for a in listed]}

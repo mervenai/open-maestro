@@ -9,6 +9,8 @@ shared.
 
 from __future__ import annotations
 
+import os
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -36,6 +38,8 @@ def _load_prompt_inputs(project_root: Path) -> dict[str, dict[str, str]]:
         data = yaml.safe_load(store_path.read_text(encoding="utf-8")) or {}
     except Exception:
         return {}
+    if not isinstance(data, dict):
+        return {}
     return {
         str(prompt_id): {str(name): str(val) for name, val in answers.items()}
         for prompt_id, answers in data.items()
@@ -43,12 +47,53 @@ def _load_prompt_inputs(project_root: Path) -> dict[str, dict[str, str]]:
     }
 
 
+#: Public name for the console's Launch cards (MAE-123).
+load_prompt_inputs = _load_prompt_inputs
+
+
 def _save_prompt_inputs(project_root: Path, store: dict[str, dict[str, str]]) -> None:
-    """Why/What: persist the stored answers (sorted yaml).
-    Test: save then _load_prompt_inputs round-trips."""
+    """Why: the REPL and the console both write this file (R-2); a reader must
+    never see half of it.
+    What: persist the stored answers (sorted yaml) via temp file + rename.
+    Test: save then _load_prompt_inputs round-trips; no temp file is left."""
     store_path = _prompt_inputs_file(project_root)
     store_path.parent.mkdir(parents=True, exist_ok=True)
-    store_path.write_text(yaml.safe_dump(store, sort_keys=True), encoding="utf-8")
+    fd, tmp = tempfile.mkstemp(prefix=".prompt_inputs.", suffix=".tmp", dir=store_path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(yaml.safe_dump(store, sort_keys=True))
+        os.replace(tmp, store_path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def remember_prompt_inputs(
+    project_root: Path,
+    prompt_id: str,
+    inputs: list[dict[str, str]],
+    answers: dict[str, str],
+) -> dict[str, str]:
+    """Why: the console's Launch form pre-supplies playbook inputs (MAE-123);
+    they must be remembered like REPL answers without losing a concurrent
+    REPL write (R-2).
+    What: the effective answers for the declared ``inputs``: a non-blank given
+    answer, else the stored one, else blank (``apply_input_answers`` then
+    uses the template default). New non-blank answers are merged into the
+    store as re-read just before saving, atomically. Undeclared names are dropped.
+    Test: stored {"client": "Acme"}, answers {} -> {"client": "Acme"} and no
+    write; answers {"client": "Beta"} -> "Beta" saved.
+    """
+    names = [name for item in inputs if (name := item.get("name", ""))]
+    given = {name: str(answers.get(name, "")).strip() for name in names}
+    stored = _load_prompt_inputs(project_root).get(prompt_id, {})
+    effective = {name: given[name] or stored.get(name, "") for name in names}
+    fresh = {name: value for name, value in given.items() if value}
+    if any(stored.get(name) != value for name, value in fresh.items()):
+        store = _load_prompt_inputs(project_root)
+        store[prompt_id] = {**store.get(prompt_id, {}), **fresh}
+        _save_prompt_inputs(project_root, store)
+    return effective
 
 
 async def ask_playbook_inputs(

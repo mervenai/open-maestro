@@ -331,3 +331,21 @@ def test_acquire_rejects_an_unknown_surface(tmp_path: Path, bad: str) -> None:
     with pytest.raises(ValueError, match="surface"):
         RunLock(tmp_path).acquire(bad, "run-1")  # type: ignore[arg-type]
     assert not _lock_path(tmp_path).exists()
+
+
+def test_holder_reports_a_live_lock_without_touching_it(tmp_path: Path) -> None:
+    """Why: the console answers 409 with the holder before starting a run
+    (MAE-126) and must never take or reclaim the lock to find out.
+    What: live lock -> its holder; absent, dead-pid or garbage -> None, and
+    the file is left in place. Test: this test."""
+    lock = RunLock(tmp_path)
+    assert lock.holder() is None
+    with lock.acquire("repl", "r1"):
+        holder = lock.holder()
+        assert holder is not None
+        assert (holder.pid, holder.surface, holder.run_id) == (os.getpid(), "repl", "r1")
+    stale = LockHolder(pid=_dead_pid(), surface="ui", run_id="old", started="t")
+    _write_lock(tmp_path, stale.to_json())
+    assert lock.holder() is None and _lock_path(tmp_path).exists()
+    _write_lock(tmp_path, "garbage")
+    assert lock.holder() is None and _lock_path(tmp_path).read_text() == "garbage"

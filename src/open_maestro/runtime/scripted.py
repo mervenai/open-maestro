@@ -45,7 +45,15 @@ executed, so ``tool_guard`` and ``blocked_tools`` are not consulted.
 
 Each ``run()``/``resume()``/``fork()`` call consumes the next turn, in order.
 After the last turn the last turn repeats (it does not wrap around), so a
-one-turn script answers every prompt the same way. Within a turn the order is:
+one-turn script answers every prompt the same way.
+
+Turn ids (DN-11): a turn may carry ``id: <name>`` (unique per script), and
+``ScriptedRuntime(turn_id=...)`` (or the ``turn_id`` attribute) selects it
+instead of the sequential cursor. A string must name a turn (else
+:class:`ScriptError`); a list picks the first id the script defines and falls
+back to sequential replay when none matches. The console sets the list from
+the request: the playbook ``prompt_id``, else ``rulings`` for a synthesized
+follow-up, else ``ask`` (``ui/runs.py``). Within a turn the order is:
 events, then file writes, then the awaiting-input marker (last, as the
 playbook protocol requires), then the result. The project root is
 ``config.cwd`` when given, else the current directory.
@@ -60,7 +68,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from open_maestro import awaiting_input
 from open_maestro.events.bus import EventBus
@@ -68,7 +76,7 @@ from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
 from open_maestro.runtime.stream_parse import TOOL_CALL
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine
+    from collections.abc import Callable, Coroutine, Sequence
 
 RUNTIME_NAME = "scripted"
 SCRIPT_ENV = "OPEN_MAESTRO_SCRIPT"
@@ -139,8 +147,9 @@ class ScriptResult(_Strict):
 
 
 class ScriptTurn(_Strict):
-    """Everything one ``run()`` call replays."""
+    """Everything one ``run()`` call replays; ``id`` names it for turn selection (DN-11)."""
 
+    id: str | None = None
     events: list[ScriptEvent] = Field(default_factory=list)
     write_files: list[ScriptFile] = Field(default_factory=list)
     awaiting_input: ScriptAwaitingInput | None = None
@@ -151,6 +160,19 @@ class Script(_Strict):
     """A whole script. Test: ``Script(turns=[])`` fails (at least one turn)."""
 
     turns: list[ScriptTurn] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _unique_ids(self) -> Script:
+        ids = [turn.id for turn in self.turns if turn.id is not None]
+        duplicates = sorted({i for i in ids if ids.count(i) > 1})
+        if duplicates:
+            raise ValueError(f"duplicate turn id(s): {', '.join(duplicates)}")
+        return self
+
+    def index_of(self, turn_id: str) -> int | None:
+        """Why/What: position of the turn named ``turn_id``, or None.
+        Test: a script with turns [design, rulings] -> index_of("rulings") == 1."""
+        return next((i for i, turn in enumerate(self.turns) if turn.id == turn_id), None)
 
 
 def load_script(path: Path) -> Script:
@@ -216,11 +238,15 @@ class ScriptedRuntime(AgentRuntime):
         self,
         script_path: str | Path | None = None,
         event_bus: EventBus | None = None,
+        turn_id: str | Sequence[str] | None = None,
     ) -> None:
         self._explicit_path = Path(script_path) if script_path else None
         self._event_bus = event_bus or EventBus()
         self._script: Script | None = None
         self._next_turn = 0
+        #: DN-11 turn selection; see :meth:`_take_turn`. Settable after creation
+        #: (the console's runtime factory sets it per request).
+        self.turn_id = turn_id
 
     @classmethod
     def from_config(cls, config: AgentConfig) -> ScriptedRuntime:
@@ -257,8 +283,35 @@ class ScriptedRuntime(AgentRuntime):
             self._script = load_script(path)
         return self._script
 
+    def _selected_turn(self, script: Script) -> int | None:
+        """Why: DN-11; a runtime rebuilt every turn must replay the turn meant
+        for it, not turn 0 again.
+        What: ``turn_id`` as a string must name a turn (ScriptError otherwise);
+        as a sequence, the first id the script defines wins, and none -> None
+        (sequential replay). Test: turn_id="rulings" -> that turn's index.
+        """
+        if self.turn_id is None:
+            return None
+        if isinstance(self.turn_id, str):
+            index = script.index_of(self.turn_id)
+            if index is None:
+                raise ScriptError(
+                    f"Scripted runtime: script {self.script_path} has no turn with id "
+                    f"{self.turn_id!r}"
+                )
+            return index
+        for candidate in self.turn_id:
+            index = script.index_of(candidate)
+            if index is not None:
+                return index
+        return None
+
     def _take_turn(self) -> tuple[int, ScriptTurn]:
-        turns = self._load().turns
+        script = self._load()
+        selected = self._selected_turn(script)
+        if selected is not None:
+            return selected, script.turns[selected]
+        turns = script.turns
         index = min(self._next_turn, len(turns) - 1)
         self._next_turn += 1
         return index, turns[index]

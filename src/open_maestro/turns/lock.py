@@ -222,6 +222,22 @@ class RunLock:
             return None
         return raw, LockHolder.from_json(raw)
 
+    def holder(self) -> LockHolder | None:
+        """Why: the console answers 409 with who holds the slot before it
+        starts a run (MAE-126), without taking or reclaiming the lock.
+        What: the holder when ``run.lock`` exists, parses and its pid is alive;
+        None otherwise (absent, unreadable, unparsable or stale). Never writes.
+        Test: inside acquire("repl", "r1") -> holder().surface == "repl"; after -> None.
+        """
+        try:
+            current = self._read()
+        except OSError:
+            return None
+        if current is None or current[1] is None:
+            return None
+        holder = current[1]
+        return holder if pid_alive(holder.pid) else None
+
     def _reclaim_if_stale(self) -> None:
         """Why: a crashed run (SIGKILL, power loss) leaves its lock behind.
         What: raises ``RunLockHeld`` for a live holder; removes a dead-pid or

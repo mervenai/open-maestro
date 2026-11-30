@@ -194,7 +194,9 @@ def _build_server(app: Any) -> Any:
 
 async def serve_ui(args: argparse.Namespace) -> int:
     """Why: the single entry point behind ``maestro --ui`` (MAE-117).
-    What: checks the extra, binds the loopback socket, prints
+    What: checks the extra, builds the turn collaborators (``ui.bootstrap``:
+    agents, source sync unless ``--skip-sync``, memory unless ``--no-memory``;
+    exit 1 with no agents), binds the loopback socket, prints
     ``Maestro console: <url>#t=<token>`` to stderr, records the server, registers
     an initialised project in ``projects.yaml`` (best effort), opens the
     browser unless ``--no-browser``, and serves until Ctrl+C. Returns 0, or 1
@@ -204,15 +206,23 @@ async def serve_ui(args: argparse.Namespace) -> int:
     """
     ensure_ui_extra()
     from open_maestro.ui.app import create_app
+    from open_maestro.ui.bootstrap import NoAgentsError, build_console_context
     from open_maestro.ui.registry import register_cwd_if_initialized
 
     host = args.ui_host or DEFAULT_HOST
     project_root = Path.cwd().resolve()
     token = os.environ.pop(TOKEN_ENV, None) or secrets.token_urlsafe(32)
+    # Source sync and memory set-up block, so they run before serving (DN-7).
+    try:
+        console = await build_console_context(args, project_root)
+    except NoAgentsError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
     with bind_loopback(host, args.ui_port or 0) as sock:
         port = int(sock.getsockname()[1])
         url = f"http://{host}:{port}/#t={token}"
-        server = _build_server(create_app(project_root, token=token, port=port))
+        app = create_app(project_root, token=token, port=port, console=console)
+        server = _build_server(app)
         print(f"Maestro console: {url}", file=sys.stderr, flush=True)
         entry = record_server(port, project_root)
         register_cwd_if_initialized(project_root)  # feeds the Projects picker (MAE-119)
