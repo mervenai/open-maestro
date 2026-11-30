@@ -8,6 +8,10 @@ Every ``TurnService.run`` writes, under ``.open-maestro/runs/``:
   ``events.stream.ndjson_line`` per event;
 - ``<id>.md``: the full result text (only when the turn produced one).
 
+All three are redacted (MAE-167, ``events.redact``): event payloads through
+``ndjson_line``, the result and the YAML record through ``redact``; ``prompt``
+is redacted before it is capped, so a cut never leaves half a key behind.
+
 ``<id>`` is the turn's ``run_id`` (a ULID, so file names sort by start time).
 Records are pruned to the newest 200 after each finalize. Recording never
 breaks a turn: write failures are logged and the turn carries on.
@@ -29,6 +33,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from open_maestro.events.bus import EventBus
 from open_maestro.events.context import RUN_ID_KEY
+from open_maestro.events.redact import redact, redact_text
 from open_maestro.events.stream import ndjson_line
 from open_maestro.runtime.stream_parse import summarize_tool_input
 from open_maestro.turns.models import ConversationState, Surface, TurnOutcome, TurnRequest
@@ -89,7 +94,7 @@ def _truncate_bytes(text: str, limit: int = PROMPT_MAX_BYTES) -> str:
 class RunRecord(BaseModel):
     """Why: one durable, surface-independent record per turn so the UI can list
     REPL and UI runs alike and usage can be rolled up from them (MAE-129, MAE-136).
-    What: Appendix B's fields; ``prompt`` is capped at 2 KB on assignment.
+    What: Appendix B's fields; ``prompt`` is redacted, then capped at 2 KB, on assignment.
     Test: RunRecord(id="x", started=now, prompt="a" * 5000).prompt has 2048 bytes.
     """
 
@@ -120,7 +125,7 @@ class RunRecord(BaseModel):
     @field_validator("prompt")
     @classmethod
     def _cap_prompt(cls, value: str) -> str:
-        return _truncate_bytes(value)
+        return _truncate_bytes(redact_text(value, max_bytes=None))
 
 
 def _atomic_write(path: Path, text: str) -> None:
@@ -164,7 +169,9 @@ class RunRecordStore:
 
     def _write(self, record: RunRecord) -> Path:
         path = self.path(record.id)
-        body = yaml.safe_dump(record.model_dump(mode="json"), sort_keys=False, allow_unicode=True)
+        # Also redacts error, artifact_warning and denial summaries (MAE-167).
+        data = redact(record.model_dump(mode="json"), max_bytes=None)
+        body = yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
         _atomic_write(path, body)
         return path
 
@@ -179,19 +186,21 @@ class RunRecordStore:
     def finalize(self, record: RunRecord, result_text: str | None = None) -> Path:
         """Why: the record's final status/usage replace the ``running`` snapshot.
         What: sets ``ended`` (if unset), rewrites ``<id>.yaml``, writes the full
-        result to ``<id>.md`` when given, then prunes to the newest 200.
+        (redacted, untruncated) result to ``<id>.md`` when given, then prunes to
+        the newest 200.
         Test: finalize(record, "full text") -> A.md == "full text", ended set.
         """
         if record.ended is None:
             record.ended = _now()
         path = self._write(record)
         if result_text:
-            _atomic_write(self.path(record.id, ".md"), result_text)
+            _atomic_write(self.path(record.id, ".md"), redact_text(result_text, max_bytes=None))
         self.prune()
         return path
 
     def append_event(self, run_id: str, event_type: str, payload: dict[str, Any]) -> None:
-        """Why/What: append one event to ``<id>.ndjson`` in the ``--stream`` format.
+        """Why/What: append one event to ``<id>.ndjson`` in the ``--stream``
+        format, redacted (``ndjson_line`` redacts by default, MAE-167).
         Test: two appends -> two JSON lines with matching ``event`` names."""
         self.runs_dir.mkdir(parents=True, exist_ok=True)
         with self.path(run_id, ".ndjson").open("a", encoding="utf-8") as handle:
@@ -384,7 +393,9 @@ class RunRecorder:
             rec.cost = result.cost_usd
             rec.critic_verdict = meta.get("critic_verdict")
             rec.permission_denials = _denials(meta.get("permission_denials")) or self._denials
-            rec.result_excerpt = result.text[:RESULT_EXCERPT_CHARS] or None
+            # Redact the whole text before cutting, so no partial key survives.
+            excerpt = redact_text(result.text, max_bytes=None)[:RESULT_EXCERPT_CHARS]
+            rec.result_excerpt = excerpt or None
         rec.status = self._status(outcome)
         return result.text if result is not None else None
 
