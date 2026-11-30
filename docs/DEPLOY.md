@@ -601,6 +601,39 @@ workstation installation:
 **→ See [Dashboard Setup & Updating](DASHBOARD.md)** — export, serve, publish
 **→ See [Dashboard Infrastructure Setup](dashboard-infra-setup.md)** — one-time merven.ai/Supabase setup
 
+### Keeping `.open-maestro/` out of version control
+
+Maestro keeps run records, prompts, results and the milestone plan under
+`<project>/.open-maestro/`. When it creates that directory (first
+`maestro --discover-milestones`, first REPL start, or the console's Initialize
+button) it also writes `.open-maestro/.gitignore`:
+
+```
+*
+```
+
+The directory ignores everything in it, including that `.gitignore` itself (git
+still honours it), so `git add -A` never picks up run records, `git status`
+shows nothing under `.open-maestro/`, and your project's own `.gitignore` is
+never modified. Maestro creates the file only when it is absent and never overwrites an edited
+one.
+
+Teams that **want** to commit the plan (to share milestone progress through the
+repository) delete that file, or add `!` exceptions to it (they work alongside
+`*`):
+
+```
+*
+!milestones.yaml
+!playbook.yaml
+```
+
+Add `!.gitignore` as well if the team should share the ignore file itself.
+
+Do not commit `runs/`, `sessions/`, `run.lock` or `prompt_*.yaml`: they hold
+prompts and model output, and a cloned repository can carry crafted state that
+Maestro would trust (scan findings S-05, L-01, L-04).
+
 ## Recommended starting workflow
 
 For new teams, start with research and analysis tasks:

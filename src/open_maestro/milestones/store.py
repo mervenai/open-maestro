@@ -11,6 +11,7 @@ import yaml
 
 from open_maestro.milestones.models import MilestonePlan
 from open_maestro.milestones.templates import default_software_template
+from open_maestro.project_state import ensure_state_gitignore
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +129,7 @@ class MilestoneStore:
                 project_id=_normalize_project_id(self.project_path.name),
                 project_path=str(self.project_path),
             )
+            ensure_state_gitignore(self.open_maestro_dir)  # MAE-168 (S-05)
             self.save(plan)
             return plan
 

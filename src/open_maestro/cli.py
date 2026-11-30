@@ -29,16 +29,15 @@ from open_maestro.memory import create_memory_client
 from open_maestro.milestones import (
     DashboardPublisher,
     MervenSyncError,
-    MilestoneDetector,
     MilestoneStore,
     SupabaseDashboardPublisher,
     export_dashboard_html,
     export_dashboard_json,
     export_dashboard_markdown,
     serve_dashboard,
-    summarize_suggestions,
     sync_from_merven,
 )
+from open_maestro.milestones.discovery import discover_milestones, format_discovery_report
 from open_maestro.monitor.live import Monitor
 from open_maestro.orchestrator.pm import ProjectManager
 from open_maestro.orchestrator.router import LLMTaskRouter
@@ -57,6 +56,19 @@ from open_maestro.turns.context import new_run_id
 from open_maestro.turns.lock import RunLock, RunLockHeld
 
 logger = logging.getLogger(__name__)
+
+
+def _register_project(root: Path) -> None:
+    """Why: the console's project picker should list projects used from the CLI (DN-15).
+    What: best-effort registry upsert, only if ``root`` has a milestone plan; never raises.
+    Test: tests/test_project_registry.py (one-shot) and tests/test_project_init.py (discover).
+    """
+    try:
+        from open_maestro.ui.registry import register_cwd_if_initialized
+
+        register_cwd_if_initialized(root)
+    except Exception:
+        logger.debug("project registration skipped", exc_info=True)
 
 
 def _resolve_agent_tiers(explicit: Path | None) -> tuple[Path | None, Path | None, Path]:
@@ -549,22 +561,8 @@ async def main_async() -> int:
         return 0
 
     if args.discover_milestones:
-        store = MilestoneStore(Path.cwd())
-        plan = store.load()
-        detector = MilestoneDetector(Path.cwd())
-        suggestions = detector.detect(plan)
-        summary = summarize_suggestions(suggestions)
-        print(f"Project: {plan.project_id}")
-        print(f"Overall completion: {plan.summary.overall_completion}%")
-        print("\nDetected milestone suggestions:")
-        for s in summary["suggestions"]:
-            print(
-                f"  {s['epic_id']}/{s['milestone_id']}: {s['suggested_status']} "
-                f"(confidence {s['confidence']}) — {s['reason']}"
-            )
-            if s["missing_required"]:
-                for missing in s["missing_required"]:
-                    print(f"    missing: {missing}")
+        print(format_discovery_report(discover_milestones(Path.cwd())))
+        _register_project(Path.cwd())  # the plan exists now (MAE-119, DN-15)
         return 0
 
     if args.export_dashboard:
@@ -955,6 +953,7 @@ async def main_async() -> int:
         swarm=args.swarm,
         runtime_config=runtime_config,
     )
+    _register_project(Path.cwd())  # DN-15
     # MAE-116: the one-shot path shares the project's run lock with the REPL/UI.
     try:
         lock = RunLock(Path.cwd()).acquire("cli", new_run_id())

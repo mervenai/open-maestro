@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- (MAE-119) **Project registry** (`open_maestro.ui.registry`, pure Python): `ProjectRegistry` over `~/.open-maestro/projects.yaml` (`{projects: [{id, name, path, last_opened, pinned}]}`) with `list`/`upsert`/`remove`/`pin`, atomic writes, and a corrupt file backed up to `projects.yaml.bak` before starting fresh. `list()` adds `initialized`, `missing` and `summary` (overall %, current milestone) on read via `load(create_if_missing=False)` and never creates files or raises for a broken project. The REPL (after milestone discovery) and the one-shot CLI (before the run lock) register the working directory on a best-effort basis, only when `.open-maestro/milestones.yaml` exists; failures are logged at debug and REPL output is unchanged (golden test and goldens unmodified). The HTTP routes and the picker UI follow in a later PR.
+- (MAE-120) **`initialize_project(path)`** (`open_maestro.ui.init`): creates the default 8-milestone plan exactly as `--discover-milestones` does, registers the project, and returns an `InitResult`; on an initialised project it writes nothing and returns `already_initialized=True`. The CLI handler moved into `milestones.discovery` (`discover_milestones`, `format_discovery_report`); `--discover-milestones` output is byte-identical.
+
+### Security
+- (MAE-168, scan S-05) `.open-maestro/` now ignores itself in version control: when `MilestoneStore` creates the default plan, and on `--discover-milestones` and `initialize_project`, Maestro writes `.open-maestro/.gitignore` containing just `*` (it ignores itself, so `git status` shows nothing under `.open-maestro/`), atomically and only if absent (an edited file is never overwritten). The client's root `.gitignore` is untouched. Teams that want to commit `milestones.yaml` add `!milestones.yaml` to that file (documented in `docs/DEPLOY.md`). Still open on MAE-168: the guard at the other `.open-maestro/` writers (run records, locks, sessions) and the `RunLock` `OverflowError` handling (L-01).
+
 ## [3.9.0] - 2026-11-30
 
 **Phase 0 of the Operator Console: the REPL's per-turn logic is now a reusable `TurnService` with an `OperatorIO` protocol, run records, run-id-tagged events, a cross-surface run lock, a claude-cli stream→EventBus bridge, a scripted runtime, and a passable review gate — with the REPL transcript unchanged (golden-tested).**
