@@ -15,6 +15,7 @@ from open_maestro.orchestrator.chain import (
     ChainPlanner,
     HandoffPlan,
     HandoffStep,
+    RuntimePin,
     is_direct_action,
 )
 from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
@@ -543,3 +544,182 @@ class TestChainCriticGate:
             )
         assert len(runtime.critic_calls) == 1
         assert "CODE REVIEW BLOCK" in result.text
+
+
+class PinRecordingRuntime(GateRuntime):
+    """GateRuntime that records each run's model and reports usage (MAE-191/200)."""
+
+    def __init__(self, name: str = "claude-cli", available: bool = True):
+        super().__init__()
+        self._name = name
+        self._available = available
+        self.models: list[str | None] = []
+
+    @property
+    def runtime_name(self) -> str:
+        return self._name
+
+    def is_available(self) -> bool:
+        return self._available
+
+    async def run(self, prompt: str, config: AgentConfig | None = None) -> AgentResult:
+        self.models.append(config.model if config else None)
+        result = await super().run(prompt, config)
+        result.input_tokens, result.output_tokens, result.cost_usd = 10, 5, 0.01
+        return result
+
+
+async def _run_pinned_chain(gate_registry, runtime, *, pin, selected=("kimi-cli", "kimi-k2")):
+    """Two steps (read-only researcher, mutating engineer -> critic pass) under ``pin``.
+
+    ``select_runtime_for_task`` offers kimi-cli, the provider the qa-003 run
+    silently landed on (D-1); a pinned chain must never ask it.
+    """
+    from open_maestro.events.bus import EventBus
+
+    bus = EventBus()
+    events: list[tuple[str, dict]] = []
+    bus.on("*", lambda name, payload: events.append((name, payload)))
+    plan = HandoffPlan(
+        steps=[
+            HandoffStep(agent_id="researcher", purpose="read the brief"),
+            HandoffStep(agent_id="engineer", purpose="implement the parser"),
+        ],
+        original_prompt="build a parser",
+    )
+    executor = ChainExecutor(registry=gate_registry, event_bus=bus, pin=pin)
+    with (
+        patch(
+            "open_maestro.runtime.factory.select_runtime_for_task", return_value=selected
+        ) as select,
+        patch("open_maestro.runtime.factory.create_runtime", return_value=runtime) as create,
+        patch("open_maestro.orchestrator.chain.critic_mod.snapshot_head", return_value="dead"),
+        patch(
+            "open_maestro.orchestrator.chain.critic_mod.detect_source_changes",
+            side_effect=[[], [("src/app.py", 80)]],
+        ),
+    ):
+        result = await executor.execute(plan, original_prompt="build a parser")
+    return result, select, create, events
+
+
+class TestChainRuntimePin:
+    """MAE-191 / MAE-200: the turn's pin binds every step and critic, and the
+    result says what actually ran (qa-003 D-1, D-7)."""
+
+    async def test_pin_binds_every_step_and_the_critic(self, gate_registry):
+        runtime = PinRecordingRuntime("claude-cli")
+        result, select, create, _ = await _run_pinned_chain(
+            gate_registry, runtime, pin=RuntimePin("claude-cli", "claude-haiku")
+        )
+
+        assert runtime.step_calls == 2
+        assert len(runtime.critic_calls) == 1
+        assert {call.args[0] for call in create.call_args_list} == {"claude-cli"}
+        # Two steps + one critic pass, each on the pinned model.
+        assert runtime.models == ["claude-haiku"] * 3
+        select.assert_not_called()
+        steps = result.metadata["steps"]
+        assert [(s["runtime"], s["model"]) for s in steps] == [("claude-cli", "claude-haiku")] * 2
+
+    async def test_unpinned_chain_keeps_cost_selection(self, gate_registry):
+        runtime = PinRecordingRuntime("kimi-cli")
+        result, select, create, _ = await _run_pinned_chain(gate_registry, runtime, pin=None)
+
+        assert {call.args[0] for call in create.call_args_list} == {"kimi-cli"}
+        assert select.call_count == 3  # two steps + the critic pass
+        assert [s["runtime"] for s in result.metadata["steps"]] == ["kimi-cli", "kimi-cli"]
+
+    async def test_runtime_only_pin_picks_models_on_that_runtime(self, gate_registry):
+        runtime = PinRecordingRuntime("claude-cli")
+        with patch(
+            "open_maestro.config.models.ModelResolver.select_for_task",
+            return_value="claude-sonnet",
+        ) as on_runtime:
+            _, select, create, _ = await _run_pinned_chain(
+                gate_registry, runtime, pin=RuntimePin("claude-cli")
+            )
+
+        select.assert_not_called()
+        assert {call.args[0] for call in on_runtime.call_args_list} == {"claude-cli"}
+        assert {call.args[0] for call in create.call_args_list} == {"claude-cli"}
+        assert runtime.models == ["claude-sonnet"] * 3
+
+    async def test_unavailable_pin_falls_back_loudly(self, gate_registry):
+        runtime = PinRecordingRuntime("claude-cli", available=False)
+        result, select, _, events = await _run_pinned_chain(
+            gate_registry, runtime, pin=RuntimePin("claude-cli", "claude-haiku")
+        )
+
+        assert select.call_count == 3
+        notices = [p for name, p in events if name == "notice"]
+        assert notices and all(p["level"] == "warning" for p in notices)
+        assert "claude-cli" in notices[0]["message"]
+        assert "kimi-cli/kimi-k2" in notices[0]["message"]
+        steps = result.metadata["steps"]
+        assert all(s["pin_override"] == "runtime unavailable" for s in steps)
+        assert [s["runtime"] for s in steps] == ["kimi-cli", "kimi-cli"]
+
+    async def test_steps_record_usage_verdict_and_totals(self, gate_registry):
+        runtime = PinRecordingRuntime("claude-cli")
+        result, _, _, events = await _run_pinned_chain(
+            gate_registry, runtime, pin=RuntimePin("claude-cli", "claude-haiku")
+        )
+
+        first, second = result.metadata["steps"]
+        assert first == {
+            "index": 1,
+            "agent": "researcher",
+            "agent_id": "researcher",
+            "runtime": "claude-cli",
+            "model": "claude-haiku",
+            "tokens": {"input": 10, "output": 5},
+            "cost": 0.01,
+            "is_error": False,
+        }
+        # The engineer step carries its critic pass: usage summed, verdict kept.
+        assert second["tokens"] == {"input": 20, "output": 10}
+        assert second["cost"] == pytest.approx(0.02)
+        assert second["verdict"] == "BLOCK"
+        assert result.metadata["critic_verdict"] == "BLOCK"
+        assert (result.input_tokens, result.output_tokens) == (30, 15)
+        assert result.cost_usd == pytest.approx(0.03)
+
+        started = [p for name, p in events if name == "chain.step_started"]
+        assert [(p["step"], p["runtime"], p["model"]) for p in started] == [
+            (1, "claude-cli", "claude-haiku"),
+            (2, "claude-cli", "claude-haiku"),
+        ]
+        completed = [p for name, p in events if name == "chain.step_completed"]
+        assert completed[0]["step_tokens"] == {"input": 10, "output": 5}
+        # tokens/cost on step_completed are running totals for the live strip.
+        assert completed[1]["tokens"] == {"input": 30, "output": 15}
+        assert completed[1]["cost"] == pytest.approx(0.03)
+        assert completed[1]["verdict"] == "BLOCK"
+
+    async def test_pm_passes_the_turn_pin_to_the_chain(self, sample_registry):
+        from open_maestro.orchestrator.pm import ProjectManager
+
+        seen: dict[str, object] = {}
+        real_init = ChainExecutor.__init__
+
+        def spy_init(self, *args, **kwargs):
+            seen["pin"] = kwargs.get("pin")
+            real_init(self, *args, **kwargs)
+
+        pm = ProjectManager(runtime=FakeRuntime(), registry=sample_registry)
+        with (
+            patch.object(ChainExecutor, "__init__", spy_init),
+            patch.object(ChainExecutor, "execute", AsyncMock(return_value=AgentResult("ok"))),
+        ):
+            await pm.handle(
+                "implement a parser",
+                agent_id="engineer",
+                model="claude-haiku",
+                chain=True,
+                swarm=False,
+                pin_runtime=True,
+            )
+            assert seen["pin"] == RuntimePin("fake", "claude-haiku")
+            await pm.handle("implement a parser", agent_id="engineer", chain=True, swarm=False)
+            assert seen["pin"] is None

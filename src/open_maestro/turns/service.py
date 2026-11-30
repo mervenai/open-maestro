@@ -488,6 +488,10 @@ class TurnService:
                     swarm=req.swarm,
                     runtime_config=runtime_config,
                     prefer_local=req.prefer_local,
+                    # MAE-191: an explicit runtime/model pin binds every chain
+                    # step, critic pass and swarm worker, not just the first
+                    # agent; the SESSION_NOT_FOUND retry keeps it too.
+                    pin_runtime=req.runtime is not None or req.model is not None,
                 )
 
             return handle

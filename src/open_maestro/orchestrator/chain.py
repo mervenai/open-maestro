@@ -123,6 +123,108 @@ class StepResult:
     runtime_name: str
     model: str | None
     result: AgentResult
+    #: Why the turn's runtime pin was not honoured for this step (None = honoured or no pin).
+    pin_override: str | None = None
+
+
+@dataclass(frozen=True)
+class RuntimePin:
+    """Why: MAE-191: a turn pinned to a runtime/model (``--runtime``/``--model``,
+    the console's pins, the REPL's ``/model``) must run every chain step, critic
+    pass and swarm worker there, not on each agent's cost-selected backend.
+    What: the pinned ``runtime`` and, optionally, ``model`` (None = pick the
+    best model for each step *on that runtime*).
+    Test: ChainExecutor(pin=RuntimePin("claude-cli", "claude-haiku")) calls
+    create_runtime("claude-cli", ...) for every step and the critic.
+    """
+
+    runtime: str
+    model: str | None = None
+
+
+@dataclass
+class _Selection:
+    """Runtime/model chosen for one agent run, and why a pin was overridden."""
+
+    runtime_name: str
+    model: str | None
+    pin_override: str | None = None
+
+
+_VERDICT_RANK = {"APPROVE": 0, "PASS": 0, "WARN": 1, "BLOCK": 2}
+
+
+def worst_verdict(verdicts: list[str | None]) -> str | None:
+    """Why: a chained run has one record-level critic verdict (D-4) though
+    several steps may have been reviewed.
+    What: the most severe of ``verdicts`` (BLOCK > WARN > APPROVE/PASS);
+    None when there is none.
+    Test: worst_verdict([None, "WARN", "APPROVE"]) == "WARN"; [] -> None.
+    """
+    known = [v.upper() for v in verdicts if v]
+    if not known:
+        return None
+    return max(known, key=lambda v: _VERDICT_RANK.get(v, 1))
+
+
+def _sum_known(values: list[Any]) -> Any:
+    known = [v for v in values if v is not None]
+    return sum(known) if known else None
+
+
+def step_usage(result: AgentResult) -> dict[str, Any]:
+    """Why: MAE-200: per-step tokens and cost, including the step's critic pass,
+    so a chained run's record is not ``tokens: null, cost: null`` (D-7).
+    What: ``{"tokens": {"input", "output"} | None, "cost": float | None}`` for
+    ``result`` plus any ``critic_usage`` it carries.
+    Test: AgentResult(input_tokens=3, cost_usd=0.1, metadata={"critic_usage":
+    {"input": 1, "output": 2, "cost": 0.05}}) -> tokens {4, 2}, cost 0.15.
+    """
+    critic = result.metadata.get("critic_usage") or {}
+    tin = _sum_known([result.input_tokens, critic.get("input")])
+    tout = _sum_known([result.output_tokens, critic.get("output")])
+    tokens = None if tin is None and tout is None else {"input": tin, "output": tout}
+    return {"tokens": tokens, "cost": _sum_known([result.cost_usd, critic.get("cost")])}
+
+
+def step_record(index: int, sr: StepResult) -> dict[str, Any]:
+    """Why: MAE-200: the run record and Run detail list what each step ran on.
+    What: ``{index, agent, agent_id, runtime, model, tokens, cost, is_error,
+    verdict?, pin_override?}`` for one executed step (``agent_id`` kept for
+    older readers of ``metadata["steps"]``). A ``code-critic`` step's own
+    verdict is parsed from its text.
+    Test: tests/test_chain.py TestChainRuntimePin.
+    """
+    usage = step_usage(sr.result)
+    verdict = sr.result.metadata.get("critic_verdict")
+    if verdict is None and sr.agent.id == "code-critic":
+        verdict = critic_mod.parse_verdict(sr.result.text)
+    entry: dict[str, Any] = {
+        "index": index,
+        "agent": sr.step.agent_id,
+        "agent_id": sr.step.agent_id,
+        "runtime": sr.runtime_name,
+        "model": sr.model,
+        "tokens": usage["tokens"],
+        "cost": usage["cost"],
+        "is_error": sr.result.is_error,
+    }
+    if verdict:
+        entry["verdict"] = verdict
+    if sr.pin_override:
+        entry["pin_override"] = sr.pin_override
+    return entry
+
+
+def aggregate_steps(entries: list[dict[str, Any]]) -> dict[str, Any]:
+    """Why/What: cumulative ``{"tokens": {...} | None, "cost": float | None}``
+    over ``step_record`` entries (None when no step reported usage).
+    Test: entries with cost 0.1 and None -> cost 0.1; no tokens -> tokens None.
+    """
+    tin = _sum_known([(e.get("tokens") or {}).get("input") for e in entries])
+    tout = _sum_known([(e.get("tokens") or {}).get("output") for e in entries])
+    tokens = None if tin is None and tout is None else {"input": tin, "output": tout}
+    return {"tokens": tokens, "cost": _sum_known([e.get("cost") for e in entries])}
 
 
 class ChainPlanner:
@@ -347,12 +449,14 @@ class ChainExecutor:
         base_config: AgentConfig | None = None,
         prefer_local: bool = False,
         critic_gate: bool = True,
+        pin: RuntimePin | None = None,
     ):
         self.registry = registry
         self.event_bus = event_bus
         self.base_config = base_config or AgentConfig()
         self.prefer_local = prefer_local
         self.critic_gate = critic_gate
+        self.pin = pin
 
     async def execute(
         self,
@@ -373,7 +477,12 @@ class ChainExecutor:
         step_results: list[StepResult] = []
         prior_outputs: list[str] = []
 
+        entries: list[dict[str, Any]] = []
+
         for idx, step in enumerate(plan.steps, start=1):
+            agent = self.registry.get(step.agent_id)
+            profile = self._step_profile(step, agent, base_profile)
+            selection = await self._select(agent, profile, idx)
             await self._emit(
                 "chain.step_started",
                 {
@@ -381,10 +490,10 @@ class ChainExecutor:
                     "total": len(plan.steps),
                     "agent_id": step.agent_id,
                     "purpose": step.purpose,
+                    "runtime": selection.runtime_name,
+                    "model": selection.model,
                 },
             )
-
-            agent = self.registry.get(step.agent_id)
 
             # Per-step critic gate: capture a git baseline before mutating
             # steps so the post-step diff can be attributed to this step.
@@ -394,8 +503,6 @@ class ChainExecutor:
             if self.critic_gate and _agent_can_mutate(agent) and agent.id != "code-critic":
                 before_ref = critic_mod.snapshot_head(Path.cwd())
                 baseline = dict(critic_mod.detect_source_changes(Path.cwd(), None))
-
-            profile = self._step_profile(step, agent, base_profile)
 
             step_prompt = self._build_step_prompt(
                 step,
@@ -418,6 +525,7 @@ class ChainExecutor:
                     deny_dangerous=deny_dangerous,
                     max_turns=max_turns,
                     mcp_servers=mcp_servers,
+                    selection=selection,
                 )
             except Exception as exc:
                 logger.exception("Chain step %s failed", idx)
@@ -425,7 +533,7 @@ class ChainExecutor:
                     text=f"Step failed: {exc}",
                     is_error=True,
                 )
-                runtime_name, config = "unknown", AgentConfig()
+                runtime_name, config = selection.runtime_name, AgentConfig(model=selection.model)
 
             # Per-step critic gate: review only the delta this step produced.
             if self.critic_gate and baseline is not None and not result.is_error:
@@ -451,25 +559,36 @@ class ChainExecutor:
                         mcp_servers=mcp_servers,
                     )
 
-            await self._emit(
-                "chain.step_completed",
-                {
-                    "step": idx,
-                    "total": len(plan.steps),
-                    "agent_id": step.agent_id,
-                    "is_error": result.is_error,
-                },
+            step_result = StepResult(
+                step=step,
+                agent=agent,
+                runtime_name=runtime_name,
+                model=config.model,
+                result=result,
+                pin_override=selection.pin_override,
             )
+            entry = step_record(idx, step_result)
+            entries.append(entry)
+            totals = aggregate_steps(entries)
+            completed: dict[str, Any] = {
+                "step": idx,
+                "total": len(plan.steps),
+                "agent_id": step.agent_id,
+                "is_error": result.is_error,
+                "runtime": runtime_name,
+                "model": config.model,
+                "step_tokens": entry["tokens"],
+                "step_cost": entry["cost"],
+                # Running totals: the live metric strip reads tokens/cost as
+                # cumulative (ui/src/lib/events.ts usageOf).
+                "tokens": totals["tokens"],
+                "cost": totals["cost"],
+            }
+            if entry.get("verdict"):
+                completed["verdict"] = entry["verdict"]
+            await self._emit("chain.step_completed", completed)
 
-            step_results.append(
-                StepResult(
-                    step=step,
-                    agent=agent,
-                    runtime_name=runtime_name,
-                    model=config.model,
-                    result=result,
-                )
-            )
+            step_results.append(step_result)
             prior_outputs.append(f"## {agent.name} ({agent.role})\n\n{result.text}")
 
             if result.is_error:
@@ -490,56 +609,24 @@ class ChainExecutor:
         deny_dangerous: bool = False,
         max_turns: int | None = None,
         mcp_servers: dict[str, Any] | None = None,
+        selection: _Selection | None = None,
     ) -> tuple[str, AgentConfig, AgentResult]:
         """Run one agent on a prompt and return (runtime, config, result).
 
-        Shared by the step loop and the per-step critic gate so both go
-        through identical runtime/model selection, policy, and guard handling.
+        Shared by the step loop, the per-step critic gate and swarm workers so
+        all go through identical runtime/model selection (``_select``: the
+        turn's pin when set, MAE-191), policy, and guard handling.
         """
-        from open_maestro.config.models import ModelResolver
-        from open_maestro.runtime.factory import (
-            create_runtime,
-            select_runtime_for_task,
-        )
         from open_maestro.security.policy import PermissionPolicy, evaluate
 
-        # Pick the cheapest capable runtime/model for this run, skipping any
-        # model whose quota died earlier in this session.
-        try:
-            runtime_name, model_id = select_runtime_for_task(
-                profile,
-                # No cost floor: capability scoring enforces minimum bars,
-                # so cheap capable models take routine steps.
-                min_cost_level=CostLevel.LOW,
-                prefer_local=self.prefer_local,
-                exclude=quota_mod.exhausted(),
-            )
-        except Exception as exc:
-            logger.warning("Chain step %s runtime selection failed: %s", idx, exc)
-            runtime_name = self.base_config.extra.get("runtime_name", "openai-sdk")
-            model_id = None
-
-        runtime = create_runtime(
-            runtime_name,
-            config=AgentConfig(
-                extra={
-                    "api_key": self.base_config.extra.get("api_key"),
-                    "base_url": self.base_config.extra.get("base_url"),
-                }
-            ),
-        )
+        if selection is None:
+            selection = await self._select(agent, profile, idx)
+        runtime_name = selection.runtime_name
+        resolved_model = selection.model
+        runtime = self._make_runtime(runtime_name)
         # Forward chain-level events to runtimes that emit them (openai-sdk).
         if hasattr(runtime, "_event_bus"):
             runtime._event_bus = self.event_bus
-
-        resolved_model = model_id
-        if resolved_model is None:
-            resolver = ModelResolver()
-            resolved_model = resolver.resolve(
-                agent.model,
-                runtime_name,
-                profile=profile,
-            )
 
         agent_config = agent.to_config()
         agent_config["model"] = resolved_model
@@ -607,6 +694,8 @@ class ChainExecutor:
             result = await runtime.run(prompt, config=config)
 
         result.metadata["selected_agent"] = agent.id
+        if selection.pin_override:
+            result.metadata["pin_override"] = selection.pin_override
         # A quota failure here must be remembered for the rest of the
         # session: parallel workers that have not selected a model yet (and
         # the pm-level fallback loop) read this circuit.
@@ -621,6 +710,85 @@ class ChainExecutor:
             },
         )
         return runtime_name, config, result
+
+    def _make_runtime(self, runtime_name: str) -> AgentRuntime:
+        from open_maestro.runtime.factory import create_runtime
+
+        return create_runtime(
+            runtime_name,
+            config=AgentConfig(
+                extra={
+                    "api_key": self.base_config.extra.get("api_key"),
+                    "base_url": self.base_config.extra.get("base_url"),
+                }
+            ),
+        )
+
+    async def _select(self, agent: AgentDefinition, profile: TaskProfile, idx: int) -> _Selection:
+        """Why: MAE-191: a pinned turn must not be re-routed per agent; an
+        unpinned one keeps the cheapest-capable selection (and prefer-local).
+        What: the pinned runtime with the pinned model, else the best model for
+        ``profile`` on that runtime, else the agent's alias resolved there.
+        When the pinned runtime cannot be built or is unavailable, falls back
+        to cost-based selection, emits a ``notice`` (level warning) and sets
+        ``pin_override`` so the record says so: never silently.
+        Test: tests/test_chain.py TestChainRuntimePin.
+        """
+        from open_maestro.config.models import ModelResolver
+
+        pin = self.pin
+        override: str | None = None
+        if pin is not None:
+            override = self._pin_unusable(pin.runtime)
+            if override is None:
+                model = pin.model or self._model_on(pin.runtime, agent, profile)
+                return _Selection(pin.runtime, model)
+        runtime_name, model_id = self._cost_select(profile, idx)
+        if model_id is None:
+            model_id = ModelResolver().resolve(agent.model, runtime_name, profile=profile)
+        if pin is not None and override is not None:
+            message = (
+                f"Pinned runtime {pin.runtime} could not run {agent.id} ({override}); "
+                f"using {runtime_name}/{model_id} instead."
+            )
+            logger.warning("%s", message)
+            await self._emit("notice", {"level": "warning", "message": message})
+        return _Selection(runtime_name, model_id, override)
+
+    def _pin_unusable(self, runtime_name: str) -> str | None:
+        """Why/What: the reason the pinned runtime cannot be used, else None.
+        Test: an unknown runtime name -> "runtime unavailable: Unknown runtime ..."."""
+        try:
+            available = self._make_runtime(runtime_name).is_available()
+        except Exception as exc:
+            return f"runtime unavailable: {exc}"
+        return None if available else "runtime unavailable"
+
+    @staticmethod
+    def _model_on(runtime_name: str, agent: AgentDefinition, profile: TaskProfile) -> str | None:
+        from open_maestro.config.models import ModelResolver
+
+        resolver = ModelResolver()
+        chosen = resolver.select_for_task(runtime_name, profile, exclude=quota_mod.exhausted())
+        return chosen or resolver.resolve(agent.model, runtime_name, profile=profile)
+
+    def _cost_select(self, profile: TaskProfile, idx: int) -> tuple[str, str | None]:
+        from open_maestro.runtime.factory import select_runtime_for_task
+
+        # Pick the cheapest capable runtime/model for this run, skipping any
+        # model whose quota died earlier in this session.
+        try:
+            return select_runtime_for_task(
+                profile,
+                # No cost floor: capability scoring enforces minimum bars,
+                # so cheap capable models take routine steps.
+                min_cost_level=CostLevel.LOW,
+                prefer_local=self.prefer_local,
+                exclude=quota_mod.exhausted(),
+            )
+        except Exception as exc:
+            logger.warning("Chain step %s runtime selection failed: %s", idx, exc)
+            return self.base_config.extra.get("runtime_name", "openai-sdk"), None
 
     async def _run_critic_pass(
         self,
@@ -666,7 +834,7 @@ class ChainExecutor:
             critic,
             base_profile,
         )
-        _runtime_name, _config, critic_result = await self._run_agent(
+        critic_runtime, critic_config, critic_result = await self._run_agent(
             critic,
             critic_prompt,
             idx=0,
@@ -678,6 +846,14 @@ class ChainExecutor:
             max_turns=max_turns,
             mcp_servers=mcp_servers,
         )
+        # The critic pass is paid for too: count it against this step (MAE-200).
+        result.metadata["critic_usage"] = {
+            "runtime": critic_runtime,
+            "model": critic_config.model,
+            "input": critic_result.input_tokens,
+            "output": critic_result.output_tokens,
+            "cost": critic_result.cost_usd,
+        }
         if critic_result.is_error:
             logger.warning("Chain critic gate: critic pass failed: %s", critic_result.text)
             return result
@@ -810,36 +986,18 @@ class ChainExecutor:
         final_result = step_results[-1].result
         is_error = any(sr.result.is_error for sr in step_results)
 
-        # Aggregate metrics across all steps for context monitoring.
-        total_cost = 0.0
-        total_tokens = 0
-        total_input_tokens = 0
-        total_output_tokens = 0
-        total_duration_ms = 0
-        for sr in step_results:
-            if sr.result.cost_usd is not None:
-                total_cost += sr.result.cost_usd
-            if sr.result.tokens_used is not None:
-                total_tokens += sr.result.tokens_used
-            if sr.result.input_tokens is not None:
-                total_input_tokens += sr.result.input_tokens
-            if sr.result.output_tokens is not None:
-                total_output_tokens += sr.result.output_tokens
-            if sr.result.duration_ms is not None:
-                total_duration_ms += sr.result.duration_ms
+        # Aggregate metrics across all steps (critic passes included) for
+        # context monitoring and the run record (MAE-200, D-7).
+        entries = [step_record(i, sr) for i, sr in enumerate(step_results, start=1)]
+        totals = aggregate_steps(entries)
+        tokens = totals["tokens"] or {}
+        total_tokens = _sum_known([sr.result.tokens_used for sr in step_results])
+        total_duration_ms = _sum_known([sr.result.duration_ms for sr in step_results])
 
-        metadata: dict[str, Any] = {
-            "chain": True,
-            "steps": [
-                {
-                    "agent_id": sr.step.agent_id,
-                    "runtime": sr.runtime_name,
-                    "model": sr.model,
-                    "is_error": sr.result.is_error,
-                }
-                for sr in step_results
-            ],
-        }
+        metadata: dict[str, Any] = {"chain": True, "steps": entries}
+        verdict = worst_verdict([e.get("verdict") for e in entries])
+        if verdict:
+            metadata["critic_verdict"] = verdict
         # Propagate quota exhaustion from a failing step so pm.handle can
         # fall back to another model instead of dead-ending the turn.
         if is_error:
@@ -854,10 +1012,10 @@ class ChainExecutor:
         return AgentResult(
             text="\n".join(lines),
             session_id=final_result.session_id,
-            cost_usd=total_cost or None,
+            cost_usd=totals["cost"],
             tokens_used=total_tokens or None,
-            input_tokens=total_input_tokens or None,
-            output_tokens=total_output_tokens or None,
+            input_tokens=tokens.get("input"),
+            output_tokens=tokens.get("output"),
             duration_ms=total_duration_ms or None,
             is_error=is_error,
             metadata=metadata,

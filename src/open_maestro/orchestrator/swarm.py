@@ -43,6 +43,9 @@ from open_maestro.orchestrator.chain import (
     ChainExecutor,
     HandoffStep,
     StepResult,
+    aggregate_steps,
+    step_record,
+    worst_verdict,
 )
 from open_maestro.runtime.base import AgentConfig, AgentResult
 from open_maestro.security.policy import _MUTATING_TOOLS
@@ -1154,36 +1157,18 @@ class SwarmExecutor(ChainExecutor):
 
         final_result = step_results[-1].result
 
-        # Aggregate metrics across all workers for context monitoring.
-        total_cost = 0.0
-        total_tokens = 0
-        total_input_tokens = 0
-        total_output_tokens = 0
-        total_duration_ms = 0
-        for sr in step_results:
-            if sr.result.cost_usd is not None:
-                total_cost += sr.result.cost_usd
-            if sr.result.tokens_used is not None:
-                total_tokens += sr.result.tokens_used
-            if sr.result.input_tokens is not None:
-                total_input_tokens += sr.result.input_tokens
-            if sr.result.output_tokens is not None:
-                total_output_tokens += sr.result.output_tokens
-            if sr.result.duration_ms is not None:
-                total_duration_ms += sr.result.duration_ms
+        # Aggregate metrics across all workers for context monitoring and the
+        # run record (MAE-200): per-worker entries share the chain step shape.
+        entries = [step_record(i, sr) for i, sr in enumerate(step_results, start=1)]
+        totals = aggregate_steps(entries)
+        tokens = totals["tokens"] or {}
+        total_tokens = sum(sr.result.tokens_used or 0 for sr in step_results)
+        total_duration_ms = sum(sr.result.duration_ms or 0 for sr in step_results)
 
-        metadata: dict[str, Any] = {
-            "swarm": True,
-            "workers": [
-                {
-                    "agent_id": sr.step.agent_id,
-                    "runtime": sr.runtime_name,
-                    "model": sr.model,
-                    "is_error": sr.result.is_error,
-                }
-                for sr in step_results
-            ],
-        }
+        metadata: dict[str, Any] = {"swarm": True, "workers": entries, "steps": entries}
+        verdict = worst_verdict([e.get("verdict") for e in entries])
+        if verdict:
+            metadata["critic_verdict"] = verdict
         if degraded:
             metadata["swarm_degraded"] = True
             metadata["swarm_failed_workers"] = [
@@ -1217,10 +1202,10 @@ class SwarmExecutor(ChainExecutor):
         return AgentResult(
             text="\n".join(lines),
             session_id=final_result.session_id,
-            cost_usd=total_cost or None,
+            cost_usd=totals["cost"],
             tokens_used=total_tokens or None,
-            input_tokens=total_input_tokens or None,
-            output_tokens=total_output_tokens or None,
+            input_tokens=tokens.get("input"),
+            output_tokens=tokens.get("output"),
             duration_ms=total_duration_ms or None,
             is_error=is_error,
             metadata=metadata,

@@ -38,6 +38,7 @@ from open_maestro.orchestrator import critic as critic_mod
 from open_maestro.orchestrator.chain import (
     ChainExecutor,
     ChainPlanner,
+    RuntimePin,
     is_direct_action,
 )
 from open_maestro.orchestrator.load import (
@@ -214,8 +215,14 @@ class ProjectManager:
         swarm: bool = True,
         runtime_config: AgentConfig | None = None,
         prefer_local: bool = False,
+        pin_runtime: bool = False,
     ) -> AgentResult:
-        """Handle a user task by delegating to the best specialist agent."""
+        """Handle a user task by delegating to the best specialist agent.
+
+        ``pin_runtime`` (MAE-191): the caller pinned this turn's runtime
+        (``self.runtime``) and/or ``model``; chain steps, critic passes and
+        swarm workers then run there instead of on per-agent selections.
+        """
         profile = task_profile or TaskProfiler.from_prompt(prompt)
         ctx = OrchestrationContext(original_prompt=prompt)
 
@@ -347,6 +354,7 @@ class ProjectManager:
             swarm=swarm,
             runtime_config=runtime_config,
             prefer_local=prefer_local,
+            pin_runtime=pin_runtime,
         )
         result, config, resolved_model = await self._execute_once(
             ctx,
@@ -381,6 +389,18 @@ class ProjectManager:
             )
             if not new_runtime or not new_model:
                 break
+            if pin_runtime:
+                # The pin cannot be honoured any more: say so, never silently.
+                await self.event_bus.emit(
+                    "notice",
+                    {
+                        "level": "warning",
+                        "message": (
+                            f"Pinned model {failed_model} is out of quota ({reason}); "
+                            f"continuing on {new_runtime}/{new_model}."
+                        ),
+                    },
+                )
             if new_runtime != self.runtime.runtime_name:
                 self.runtime = create_runtime(new_runtime, config=runtime_config)
             logger.info(
@@ -537,6 +557,7 @@ class ProjectManager:
         swarm: bool,
         runtime_config: AgentConfig | None,
         prefer_local: bool,
+        pin_runtime: bool = False,
     ) -> tuple[AgentResult, AgentConfig, str | None]:
         """Resolve the model and execute the task exactly once.
 
@@ -584,6 +605,10 @@ class ProjectManager:
             chain = False
         if chain and not resume and not fork:
             ctx.executed_as_chain = True
+            # MAE-191: a pinned turn runs every step, critic and worker on the
+            # pin; the planners already use self.runtime and the pinned model.
+            # A runtime-only pin picks each step's model on that runtime.
+            pin = RuntimePin(self.runtime.runtime_name, model) if pin_runtime else None
             swarm_plan = None
             if swarm:
                 swarm_planner = SwarmPlanner(
@@ -616,6 +641,7 @@ class ProjectManager:
                     base_config=runtime_config or AgentConfig(),
                     prefer_local=prefer_local,
                     critic_gate=self.critic_gate,
+                    pin=pin,
                 )
                 result = await swarm_executor.execute(
                     swarm_plan,
@@ -661,6 +687,7 @@ class ProjectManager:
                     base_config=runtime_config or AgentConfig(),
                     prefer_local=prefer_local,
                     critic_gate=self.critic_gate,
+                    pin=pin,
                 )
                 result = await executor.execute(
                     plan,
