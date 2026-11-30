@@ -31,7 +31,7 @@ from open_maestro.events.bus import EventBus
 from open_maestro.events.context import RUN_ID_KEY
 from open_maestro.events.stream import ndjson_line
 from open_maestro.runtime.stream_parse import summarize_tool_input
-from open_maestro.turns.models import ConversationState, TurnOutcome, TurnRequest
+from open_maestro.turns.models import ConversationState, Surface, TurnOutcome, TurnRequest
 
 logger = logging.getLogger(__name__)
 
@@ -39,8 +39,6 @@ RUNS_DIRNAME = "runs"
 DEFAULT_KEEP = 200
 PROMPT_MAX_BYTES = 2048
 RESULT_EXCERPT_CHARS = 500
-
-Surface = Literal["repl", "ui", "cli"]
 
 
 class RunStatus(StrEnum):
@@ -98,7 +96,7 @@ class RunRecord(BaseModel):
     model_config = {"validate_assignment": True}
 
     id: str
-    surface: Surface = "repl"
+    surface: Surface = "headless"
     status: RunStatus = RunStatus.RUNNING
     started: datetime = Field(default_factory=_now)
     ended: datetime | None = None

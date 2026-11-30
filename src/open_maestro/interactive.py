@@ -1556,6 +1556,7 @@ async def run_interactive(args: Any) -> int:
                 fast=state.fast,
                 synthesized=synthesized_input,
                 from_playbook=from_playbook,
+                surface="repl",  # MAE-164: TurnRequest defaults to "headless"
             ),
             state,
         )

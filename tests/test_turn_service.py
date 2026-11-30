@@ -39,6 +39,7 @@ from open_maestro.turns.io import (
     AWAITING_RULINGS,
     ESCALATION_CONFIRM,
     Choice,
+    HeadlessIO,
     NotifyLevel,
     OperatorIO,
     playbook_input_key,
@@ -554,3 +555,35 @@ def test_run_ids_are_ulids_and_session_ids_normalise() -> None:
     assert _normalize_session_id(f"session_{uuid}") == uuid
     assert _normalize_session_id("session_abc") == "session_abc"
     assert _normalize_session_id("golden-session-1") == "golden-session-1"
+
+
+# --- MAE-164: the surface a turn declares ---------------------------------------
+
+
+def _record_of(root: Path, rid: str) -> dict[str, Any]:
+    path = root / ".open-maestro" / "runs" / f"{rid}.yaml"
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+async def test_headless_turn_records_surface_headless(project: Path) -> None:
+    """Why: MAE-164 AC: a caller that sets no surface is recorded as
+    ``headless``, never ``repl`` (DN-13).
+    What: a HeadlessIO turn with the default TurnRequest.surface.
+    Test: this test."""
+    req = TurnRequest(text="hello", runtime="fake", chain=False)
+    assert req.surface == "headless"
+    outcome = await _service(project, [], io=HeadlessIO()).run(req, ConversationState())
+    assert _record_of(project, outcome.run_id)["surface"] == "headless"
+
+
+@pytest.mark.parametrize("surface", ["repl", "cli", "ui", "headless"])
+async def test_declared_surface_is_recorded(project: Path, surface: str) -> None:
+    req = TurnRequest(text="hello", runtime="fake", chain=False, surface=surface)
+    outcome = await _service(project, [], io=HeadlessIO()).run(req, ConversationState())
+    assert _record_of(project, outcome.run_id)["surface"] == surface
+
+
+@pytest.mark.parametrize("bad", ["web", "REPL", "", "api"])
+def test_invalid_surface_is_rejected(bad: str) -> None:
+    with pytest.raises(ValueError, match="surface"):
+        TurnRequest(text="x", surface=bad)  # type: ignore[arg-type]

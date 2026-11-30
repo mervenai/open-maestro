@@ -96,7 +96,7 @@ async def test_record_is_running_while_the_turn_executes(project: Path) -> None:
     (during,) = seen
     assert during["id"] == outcome.run_id
     assert during["status"] == "running" and during["ended"] is None
-    assert during["surface"] == "repl" and during["prompt"] == "hello"
+    assert during["surface"] == "headless" and during["prompt"] == "hello"  # MAE-164 default
 
 
 async def test_completed_record_has_usage_session_and_result_files(
@@ -354,3 +354,11 @@ async def test_record_write_failure_never_breaks_the_turn(
     monkeypatch.setattr(RunRecordStore, "append_event", fail)
     outcome = await _service(project, []).run(_free(), ConversationState())
     assert outcome.result is not None and outcome.error is None
+
+
+@pytest.mark.parametrize("bad", ["web", "REPL", ""])
+def test_run_record_rejects_an_unknown_surface(bad: str) -> None:
+    """MAE-164: the record's surface is one of repl|cli|ui|headless."""
+    with pytest.raises(ValueError, match="surface"):
+        RunRecord(id="A", surface=bad)  # type: ignore[arg-type]
+    assert RunRecord(id="A").surface == "headless"
