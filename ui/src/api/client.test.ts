@@ -1,0 +1,42 @@
+import { describe, expect, it, vi } from "vitest";
+import { mockFetch } from "../test/render";
+import { ApiError, apiFetch, setUnauthorizedHandler } from "./client";
+import { shouldRetry } from "./queries";
+
+describe("apiFetch", () => {
+  it("returns parsed JSON and undefined for 204", async () => {
+    mockFetch({ "GET /api/health": { status: 200, body: { status: "ok", version: "3.9.0" } }, "POST /api/auth": { status: 204 } });
+    await expect(apiFetch("/api/health")).resolves.toEqual({ status: "ok", version: "3.9.0" });
+    await expect(apiFetch("/api/auth", { method: "POST", json: { token: "x" } })).resolves.toBeUndefined();
+  });
+
+  it.each([
+    [{ code: "not_initialized", path: "/p" }],
+    [{ error: "not_initialized" }],
+    [{ detail: { error: "not_initialized" } }],
+    [{ detail: { code: "not_initialized" } }],
+  ])("normalizes the error code from %j", async (body) => {
+    mockFetch({ "GET /api/milestones": { status: 404, body } });
+    const err = await apiFetch("/api/milestones").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(404);
+    expect((err as ApiError).code).toBe("not_initialized");
+  });
+
+  it("calls the unauthorized handler on 401", async () => {
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    mockFetch({ "GET /api/project": { status: 401 } });
+    await expect(apiFetch("/api/project")).rejects.toBeInstanceOf(ApiError);
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("shouldRetry", () => {
+  it("never retries 4xx, retries other failures twice", () => {
+    expect(shouldRetry(0, new ApiError(404, null))).toBe(false);
+    expect(shouldRetry(0, new ApiError(503, null))).toBe(true);
+    expect(shouldRetry(0, new TypeError("network"))).toBe(true);
+    expect(shouldRetry(2, new TypeError("network"))).toBe(false);
+  });
+});

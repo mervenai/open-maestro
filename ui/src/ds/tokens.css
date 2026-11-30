@@ -1,0 +1,62 @@
+/* Design tokens: copied verbatim from docs/prototypes/operator-console-preview.html (:root + dark blocks).
+   Light palette on :root; dark follows prefers-color-scheme unless data-theme="light"; data-theme="dark" forces it. */
+:root {
+  --forest: #1a3c34;
+  --forest-2: #24503f;
+  --paper: #f7f6f3;
+  --surface: #fdfcfa;
+  --surface-2: #f0efea;
+  --surface-3: #e8e6df;
+  --line: #e2dfd7;
+  --line-strong: #cbc7bc;
+  --ink: #1b2420;
+  --ink-2: #4a5550;
+  --ink-3: #737d78;
+  --teal: #1fb5a5;
+  --teal-ink: #0b7a6f;
+  --teal-soft: #ddf2ee;
+  --good: #2c7d48;
+  --good-soft: #e2f0e5;
+  --warn: #9a5c00;
+  --warn-soft: #f8ecd5;
+  --crit: #b8342b;
+  --crit-soft: #f7e0dc;
+  --sidebar-bg: #1a3c34;
+  --sidebar-ink: #e7efe9;
+  --sidebar-ink-2: #a9c0b6;
+  --sidebar-active: #2a5547;
+  --sidebar-line: #2d5246;
+  --demo-bg: #1a3c34;
+  --demo-ink: #e9f3ef;
+  --diff-add: #e4f3e7;
+  --diff-add-ink: #1f5f33;
+  --shadow: 0 1px 2px rgb(27 36 32 / 0.06);
+  --focus: 0 0 0 2px var(--paper), 0 0 0 4px var(--teal);
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 10px;
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --forest: #2f6b5a; --forest-2: #3a7c69; --paper: #0e1412; --surface: #141c19; --surface-2: #1a2420; --surface-3: #212d28;
+    --line: #25312c; --line-strong: #34443d; --ink: #e5ece8; --ink-2: #a8b5ae; --ink-3: #7d8b84;
+    --teal: #34cdbb; --teal-ink: #5edccc; --teal-soft: #113430;
+    --good: #66c486; --good-soft: #142a1c; --warn: #e3a64c; --warn-soft: #2f2412; --crit: #f07b70; --crit-soft: #351a19;
+    --sidebar-bg: #101a17; --sidebar-ink: #dfe9e4; --sidebar-ink-2: #8fa69c; --sidebar-active: #1d3a31; --sidebar-line: #1f312b;
+    --demo-bg: #173a31; --demo-ink: #d8efe7; --diff-add: #13291b; --diff-add-ink: #8fdca7;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --forest: #2f6b5a; --forest-2: #3a7c69; --paper: #0e1412; --surface: #141c19; --surface-2: #1a2420; --surface-3: #212d28;
+  --line: #25312c; --line-strong: #34443d; --ink: #e5ece8; --ink-2: #a8b5ae; --ink-3: #7d8b84;
+  --teal: #34cdbb; --teal-ink: #5edccc; --teal-soft: #113430;
+  --good: #66c486; --good-soft: #142a1c; --warn: #e3a64c; --warn-soft: #2f2412; --crit: #f07b70; --crit-soft: #351a19;
+  --sidebar-bg: #101a17; --sidebar-ink: #dfe9e4; --sidebar-ink-2: #8fa69c; --sidebar-active: #1d3a31; --sidebar-line: #1f312b;
+  --demo-bg: #173a31; --demo-ink: #d8efe7; --diff-add: #13291b; --diff-add-ink: #8fdca7;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+}

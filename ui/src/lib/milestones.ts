@@ -1,0 +1,162 @@
+import type { Artifact, Blocker, Epic, Milestone, MilestonePlan, Summary } from "../api/types";
+
+export interface NormalizedSummary {
+  overallPct: number;
+  currentRef: string | null;
+  nextRef: string | null;
+  activeBlockers: Blocker[];
+  clientReady: boolean;
+}
+
+/**
+ * Why: the Slice A brief names summary fields `overall_pct` /
+ * `current_milestone` / `next_milestone`, while `models.py` and build plan
+ * §4.2 use `overall_completion` / `current_milestone_ids` /
+ * `next_milestone_ids`. The UI must render whichever the backend ships.
+ * What: maps either spelling to one camelCase shape; contract names win.
+ * Test: both spellings yield the same NormalizedSummary; missing → 0/null.
+ */
+export function normalizeSummary(s: Summary): NormalizedSummary {
+  return {
+    overallPct: s.overall_pct ?? s.overall_completion ?? 0,
+    currentRef: s.current_milestone ?? s.current_milestone_ids?.[0] ?? null,
+    nextRef: s.next_milestone ?? s.next_milestone_ids?.[0] ?? null,
+    activeBlockers: s.active_blockers,
+    clientReady: s.client_ready,
+  };
+}
+
+export interface MilestoneRef {
+  epic: Epic;
+  milestone: Milestone;
+}
+
+/**
+ * Why: summary refs are `"<epic>/<milestone>"` (models.py) but a bare
+ * milestone id is also plausible from the API.
+ * What: finds the milestone by full ref, or by bare id across epics.
+ * Test: "claims-intake/design-blueprint" and "build-planning" both resolve;
+ * unknown or null refs return null.
+ */
+export function findMilestone(plan: MilestonePlan, ref: string | null | undefined): MilestoneRef | null {
+  if (!ref) return null;
+  const slash = ref.indexOf("/");
+  const epicId = slash >= 0 ? ref.slice(0, slash) : null;
+  const msId = slash >= 0 ? ref.slice(slash + 1) : ref;
+  for (const epic of plan.epics) {
+    if (epicId !== null && epic.id !== epicId) continue;
+    const milestone = epic.milestones.find((m) => m.id === msId);
+    if (milestone) return { epic, milestone };
+  }
+  return null;
+}
+
+const byOrder = <T extends { order: number }>(a: T, b: T): number => a.order - b.order;
+
+function orderedPairs(plan: MilestonePlan): MilestoneRef[] {
+  return [...plan.epics]
+    .sort(byOrder)
+    .flatMap((epic) => [...epic.milestones].sort(byOrder).map((milestone) => ({ epic, milestone })));
+}
+
+/**
+ * Why: the Dashboard and the board highlight one "current" milestone.
+ * What: the summary's current ref; else the first in-progress milestone; else
+ * the first not completed/skipped one (by epic then milestone order).
+ * Test: fixture → design-blueprint; empty summary → same via fallback; no
+ * epics → null.
+ */
+export function resolveCurrent(plan: MilestonePlan): MilestoneRef | null {
+  const fromSummary = findMilestone(plan, normalizeSummary(plan.summary).currentRef);
+  if (fromSummary) return fromSummary;
+  const pairs = orderedPairs(plan);
+  return (
+    pairs.find((p) => p.milestone.status === "in_progress") ??
+    pairs.find((p) => p.milestone.status !== "completed" && p.milestone.status !== "skipped") ??
+    null
+  );
+}
+
+/**
+ * Why/What: the "next" milestone after the current one — the summary's ref,
+ * else the first not-started milestone after the current one.
+ * Test: fixture → build-planning.
+ */
+export function resolveNext(plan: MilestonePlan): MilestoneRef | null {
+  const fromSummary = findMilestone(plan, normalizeSummary(plan.summary).nextRef);
+  if (fromSummary) return fromSummary;
+  const pairs = orderedPairs(plan);
+  const cur = resolveCurrent(plan);
+  const start = cur ? pairs.findIndex((p) => p.milestone === cur.milestone) + 1 : 0;
+  return pairs.slice(start).find((p) => p.milestone.status === "not_started") ?? null;
+}
+
+/**
+ * Why/What: the epic the screens focus on — the current milestone's epic,
+ * else the first epic by order. Test: fixture → "claims-intake".
+ */
+export function focusEpic(plan: MilestonePlan): Epic | null {
+  return resolveCurrent(plan)?.epic ?? [...plan.epics].sort(byOrder)[0] ?? null;
+}
+
+/** Why/What: required artifacts not yet detected. Test: fixture current → blueprint glob. */
+export function missingRequiredArtifacts(m: Milestone): Artifact[] {
+  return m.artifacts.filter((a) => a.required && !a.detected);
+}
+
+/**
+ * Why/What: completed vs total weight of non-skipped milestones, for the
+ * "20 of 100 weight done" KPI. Test: fixture epic → {done: 20, total: 100}.
+ */
+export function doneWeight(milestones: Milestone[]): { done: number; total: number } {
+  const active = milestones.filter((m) => m.status !== "skipped");
+  return {
+    done: active.filter((m) => m.status === "completed").reduce((s, m) => s + m.weight, 0),
+    total: active.reduce((s, m) => s + m.weight, 0),
+  };
+}
+
+export interface AwaitingItem {
+  kind: "blocker" | "artifact";
+  key: string;
+  text: string;
+  ref: string;
+  detail?: string[];
+}
+
+/**
+ * Why: the Dashboard's "Awaiting action" card is derived only from
+ * `/api/milestones` in Slice A (Inbox questions arrive in Slice B).
+ * What: one item per active blocker, then one item summarizing the current
+ * milestone's missing required artifacts (if not completed).
+ * Test: fixture → [blocker RR-2, "design-blueprint: 1 required artifact
+ * missing"]; clean plan → [].
+ */
+export function awaitingItems(plan: MilestonePlan): AwaitingItem[] {
+  const items: AwaitingItem[] = normalizeSummary(plan.summary).activeBlockers.map((b) => ({
+    kind: "blocker",
+    key: `blocker:${b.epic_id}:${b.id}`,
+    text: b.description,
+    ref: b.milestone_id ?? b.epic_id,
+  }));
+  const cur = resolveCurrent(plan);
+  if (cur && cur.milestone.status !== "completed") {
+    const missing = missingRequiredArtifacts(cur.milestone);
+    if (missing.length > 0) {
+      const noun = missing.length === 1 ? "artifact" : "artifacts";
+      items.push({
+        kind: "artifact",
+        key: `artifact:${cur.epic.id}:${cur.milestone.id}`,
+        text: `${cur.milestone.id}: ${missing.length} required ${noun} missing`,
+        ref: cur.milestone.id,
+        detail: missing.map((a) => a.path),
+      });
+    }
+  }
+  return items;
+}
+
+/** Why/What: "in_progress" → "in progress" for badge labels. Test: trivial. */
+export function statusLabel(status: string): string {
+  return status.replace(/_/g, " ");
+}
