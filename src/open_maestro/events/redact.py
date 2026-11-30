@@ -19,7 +19,9 @@ Rules, applied to a deep copy:
   is redacted only in that last case, when the name says it is a secret: on its
   own it is usually a commit sha or a digest.
 - **Truncation.** Strings longer than ``max_bytes`` (4 KB by default) keep
-  their first ``max_bytes`` UTF-8 bytes plus ``…[truncated N bytes]``.
+  their first ``max_bytes`` UTF-8 bytes plus ``…[truncated N bytes]``. Only
+  that head (plus a 1 KB margin) is scanned, and every pattern is linear, so
+  redaction time is bounded whatever the input (MAE-167 QA).
 
 ``redact`` is idempotent: redacting its output changes nothing.
 """
@@ -44,13 +46,19 @@ _KEY_PAIR_RE = re.compile(r"(?:^|_)(?:api|private|access)_key(?:_|$)")
 _CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 _WORD_SPLIT_RE = re.compile(r"[^a-z0-9]+")
 
-# Name ending in a credential word, then ``=`` or ``:``, then the value.
-_NAME = r"[A-Za-z0-9_.-]*(?:api[_-]?key|token|secret|password|passwd|credentials?|authorization)"
+# A name ending in a credential word, then ``=`` or ``:``, then the value. Only
+# the credential word is matched, not the rest of the name: the name is kept
+# verbatim either way, and a ``[\w.-]*`` prefix backtracked quadratically on
+# long runs like ``a.a.a…`` (MAE-167 QA). Each start position now costs O(1).
+_NAME = r"(?:api[_-]?key|token|secret|password|passwd|credentials?|authorization)"
 _NOT_DONE = rf"(?!{re.escape(REDACTED)})"
 _ASSIGNMENT_RE = re.compile(
-    rf"(?i)\b({_NAME})([\"']?\s*[:=]\s*)([\"']?){_NOT_DONE}"
+    rf"(?i)({_NAME})([\"']?\s*[:=]\s*)([\"']?){_NOT_DONE}"
     r"((?:(?:bearer|basic|token)\s+)?[^\s\"'&;,]+)"
 )
+# Chars scanned past the truncation cut, so a secret that starts before the
+# cut is matched whole (every pattern is anchored at the secret's start).
+_SCAN_MARGIN = 1024
 # Cookie headers carry several ``k=v; k2=v2`` pairs: redact to the end of the value.
 _COOKIE_RE = re.compile(rf"(?i)\b((?:set-)?cookie)(\s*:\s*){_NOT_DONE}([^\s\"'][^\r\n\"']*)")
 _PEM_RE = re.compile(
@@ -94,11 +102,10 @@ def _truncate(text: str, max_bytes: int) -> str:
     return f"{kept}…[truncated {len(raw) - len(kept.encode('utf-8'))} bytes]"
 
 
-def redact_text(text: str, *, max_bytes: int | None = MAX_STRING_BYTES) -> str:
-    """Why: secrets reach logs inside free text (commands, tool output, replies).
-    What: replaces every secret-shaped substring (module docstring) with
-    ``[REDACTED]``, then truncates to ``max_bytes`` (``None``: no truncation).
-    Test: redact_text("OPENAI_API_KEY=sk-" + "a" * 30) == "OPENAI_API_KEY=[REDACTED]".
+def _scrub(text: str) -> str:
+    """Why/What: replaces every secret-shaped substring (module docstring) with
+    ``[REDACTED]``; linear in ``len(text)``.
+    Test: _scrub("OPENAI_API_KEY=sk-" + "a" * 30) == "OPENAI_API_KEY=[REDACTED]".
     """
     text = _PEM_RE.sub(REDACTED, text)
     text = _COOKIE_RE.sub(rf"\1\2{REDACTED}", text)
@@ -106,7 +113,36 @@ def redact_text(text: str, *, max_bytes: int | None = MAX_STRING_BYTES) -> str:
     text = _BEARER_RE.sub(rf"\1\2{REDACTED}", text)
     for pattern in _TOKEN_PATTERNS:
         text = pattern.sub(REDACTED, text)
-    return text if max_bytes is None else _truncate(text, max_bytes)
+    return text
+
+
+def redact_text(text: str, *, max_bytes: int | None = MAX_STRING_BYTES) -> str:
+    """Why: secrets reach logs inside free text (commands, tool output, replies).
+    What: ``[REDACTED]`` for every secret-shaped substring, then truncation to
+    ``max_bytes`` (``None``: no truncation). With a cap, only a window of
+    ``max_bytes`` + ``_SCAN_MARGIN`` characters is scanned (the rest is cut
+    anyway), so a 1 MB tool dump costs about what a 5 KB one does. The margin
+    means a secret straddling the cut is matched whole, not left half-visible;
+    if redactions shrink the head so far that the kept part would reach the
+    window's edge, the window doubles and is rescanned (total work stays linear).
+    The ``…[truncated N bytes]`` count is of the bytes dropped.
+    Test: redact_text("OPENAI_API_KEY=sk-" + "a" * 30) == "OPENAI_API_KEY=[REDACTED]".
+    """
+    if max_bytes is None:
+        return _scrub(text)
+    # A char is at least one byte, so the window holds the first max_bytes bytes.
+    window = max_bytes + _SCAN_MARGIN
+    while len(text) > window:
+        head = _scrub(text[:window])
+        kept = head.encode("utf-8")[:max_bytes].decode("utf-8", errors="ignore")
+        # The last chars of ``head`` may be an unmatched fragment of a key cut by
+        # the window (e.g. ``sk-`` + 15 chars): they must never be kept.
+        if len(head) - len(kept) >= _SCAN_MARGIN // 2:
+            dropped = len(head.encode("utf-8")) - len(kept.encode("utf-8"))
+            dropped += len(text[window:].encode("utf-8"))
+            return f"{kept}…[truncated {dropped} bytes]"
+        window *= 2
+    return _truncate(_scrub(text), max_bytes)
 
 
 def redact(obj: Any, *, max_bytes: int | None = MAX_STRING_BYTES) -> Any:

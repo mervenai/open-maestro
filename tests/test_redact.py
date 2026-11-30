@@ -7,8 +7,11 @@ are in ``tests/test_run_records.py``.
 
 from __future__ import annotations
 
+import base64
 import io
 import json
+import random
+import time
 
 import pytest
 
@@ -182,3 +185,57 @@ def test_streaming_handler_opt_out_keeps_raw_payload() -> None:
     out = io.StringIO()
     StreamingHandler(stream=out, include_timestamp=False, redact=False)("x", {"k": SK})
     assert SK in out.getvalue()
+
+
+# --- Linear time (MAE-167 QA): no input makes the redactor backtrack ----------
+
+# Target 0.5 s per call on a dev machine; asserted at 2 s so a slow CI runner
+# cannot flake. Before the fix the first case did not finish in 20 s.
+TIME_BUDGET_S = 2.0
+PATHOLOGICAL = {
+    "dotted-name-run": "a." * 500_000 + "=",
+    "dashed-words": "word-" * 200_000,
+    "base64url-1mb": base64.urlsafe_b64encode(random.Random(167).randbytes(786_432)).decode(),
+    "key-value-pairs-1mb": "KEY=value;" * 100_000,
+}
+
+
+@pytest.mark.parametrize("max_bytes", [MAX_STRING_BYTES, None], ids=["capped", "uncapped"])
+@pytest.mark.parametrize("name", sorted(PATHOLOGICAL))
+def test_pathological_inputs_fast(name: str, max_bytes: int | None) -> None:
+    """Why: a tool dump of name characters joined by ``.``/``-`` made the
+    assignment pattern backtrack quadratically (1 MB: minutes), stalling the turn.
+    What: each 1 MB input redacts within the budget, capped (stream output) and
+    uncapped (run records redact the full text). Test: this test."""
+    text = PATHOLOGICAL[name]
+    start = time.perf_counter()
+    redact_text(text, max_bytes=max_bytes)
+    elapsed = time.perf_counter() - start
+    assert elapsed < TIME_BUDGET_S, f"{name} ({max_bytes=}) took {elapsed:.2f} s"
+
+
+def test_long_names_and_secrets_at_the_cut_are_still_redacted() -> None:
+    """Why: the linear patterns must not trade detection for speed.
+    What: a 200-char name before ``_TOKEN=`` is still an assignment; a key that
+    starts just before the 4 KB cut is redacted, not left half-visible."""
+    name = "A" * 200 + "_TOKEN"
+    assert redact_text(f"{name}=hunter2x") == f"{name}={REDACTED}"
+    tail = "x" * (MAX_STRING_BYTES - 3) + f" {SK} " + "y" * 10_000
+    out = redact_text(tail)
+    assert "sk-" not in out and "abc123" not in out
+    assert out.endswith(
+        f"[truncated {len(tail) + len(REDACTED) - len(SK) - MAX_STRING_BYTES} bytes]"
+    )
+
+
+def test_redactions_that_shrink_the_head_never_keep_a_cut_key() -> None:
+    """Why: redacting many long keys shrinks the scanned window below 4 KB, so the
+    kept text could reach the window's edge, where a key cut by the window is too
+    short to match (``sk-`` + 14 chars) and would be written out.
+    What: the kept text equals a full scan's and holds no key fragment.
+    Test: 63-char stride puts a 17-char ``sk-`` fragment exactly at the 5 KB edge."""
+    text = ("sk-" + "Q" * 59 + " ") * 2_000
+    out = redact_text(text)
+    assert "sk-" not in out and "QQ" not in out
+    full = redact_text(text, max_bytes=None)
+    assert out.split("…[truncated")[0] == full.encode()[:MAX_STRING_BYTES].decode()

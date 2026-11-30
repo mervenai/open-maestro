@@ -155,3 +155,33 @@ class TestSessionStore:
         assert len(removed) == 3
         remaining = tmp_store.list_recent(limit=10)
         assert len(remaining) == 2
+
+
+def test_saved_session_holds_no_secret(tmp_store: SessionStore, tmp_path: Path) -> None:
+    """Why: MAE-167 QA: the session record copied the prompt and the last output
+    to .open-maestro/sessions/ raw, so a key typed or echoed in a turn was on disk.
+    What: prompt_summary and last_output are redacted on save (not truncated);
+    token counts and ids are kept. Test: this test."""
+    secret = "sk-proj-" + "Ab3dE5fG7h" * 5  # fake, assembled at runtime
+    long_tail = "ok " * 3000  # > 4 KB: must not be truncated
+    tmp_store.save(
+        SessionRecord(
+            session_id="sess_secret",
+            runtime_name="fake",
+            agent_id="engineer",
+            model="smart",
+            prompt_summary=f"Deploy with OPENAI_API_KEY={secret}",
+            last_output=f"Used Bearer {secret} {long_tail}",
+            created_at=datetime.now(UTC),
+            updated_at=datetime.now(UTC),
+            tokens_used=12,
+            input_tokens=7,
+        )
+    )
+    raw = (tmp_path / "sessions" / "sess_secret.yaml").read_text(encoding="utf-8")
+    assert secret not in raw
+    loaded = tmp_store.get("sess_secret")
+    assert loaded is not None
+    assert loaded.prompt_summary == "Deploy with OPENAI_API_KEY=[REDACTED]"
+    assert loaded.last_output == f"Used Bearer [REDACTED] {long_tail}"
+    assert (loaded.session_id, loaded.tokens_used, loaded.input_tokens) == ("sess_secret", 12, 7)

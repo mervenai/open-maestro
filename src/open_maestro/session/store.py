@@ -15,6 +15,8 @@ from typing import Any
 
 import yaml
 
+from open_maestro.events.redact import redact
+
 logger = logging.getLogger(__name__)
 
 
@@ -92,7 +94,12 @@ class SessionStore:
         raise RuntimeError(f"Cannot create any session storage directory: {self._base_dirs}")
 
     def save(self, record: SessionRecord) -> Path:
-        """Persist *record* atomically, creating or updating as needed."""
+        """Persist *record* atomically, creating or updating as needed.
+
+        The file is redacted (``events.redact``, not truncated): the prompt
+        summary and last output can hold a key typed or echoed in a turn
+        (MAE-167). The in-memory ``record`` is not changed.
+        """
         existing_path = self._find_existing(record.session_id)
         base_dir = existing_path.parent if existing_path else self._writable_dir()
         path = self._record_path(record.session_id, base_dir)
@@ -110,7 +117,7 @@ class SessionStore:
                 delete=False,
                 encoding="utf-8",
             ) as f:
-                yaml.safe_dump(record.to_dict(), f, sort_keys=False)
+                yaml.safe_dump(redact(record.to_dict(), max_bytes=None), f, sort_keys=False)
                 temp_path = Path(f.name)
             temp_path.replace(path)
         except OSError as exc:
