@@ -1,7 +1,7 @@
 # Operator Console UI Wrapper Design for Open Maestro
 
-- **Date:** 2026-11-26 (v0.1); revised 2026-11-27 (v0.2), 2026-11-28 (v0.3, v0.3.1), 2026-11-29 (v0.3.2, v0.3.3)
-- **Status:** Draft v0.3.3 (decisions locked; open items listed in §13.1)
+- **Date:** 2026-11-26 (v0.1); revised 2026-11-27 (v0.2), 2026-11-28 (v0.3, v0.3.1), 2026-11-29 (v0.3.2, v0.3.3, v0.3.4), 2026-11-30 (v0.4)
+- **Status:** Draft v0.4 (decisions locked; open items listed in §13.1)
 - **Related:** `docs/milestone-guided-experience-design.md`, `docs/DASHBOARD.md`, `docs/code-critic-gate-plan.md`, `docs/requirements/Merven platform prototype.html` and `docs/requirements/AutonomyAI.png` (both tracked since PR #12)
 
 > The two `docs/requirements/` inputs are directional material. They are now tracked in the repository (PR #12).
@@ -13,7 +13,7 @@
 - **Unresolved items by severity (§13.1):** 11 non-decision items (4 with Status Open: OQ-1, OQ-2, OQ-3, R-1; 7 with Mitigation planned). By severity: Critical 0, High 4 (OQ-3, R-1, R-3, R-8), Medium 4 (OQ-1, R-2, R-5, R-7), Low 3 (OQ-2, R-4, R-6).
 - **Design-freeze blockers:** none. No item is Critical. Each High item must be closed before the phase named in its "Target phase" column exits; that is a phase-exit condition, not a design-freeze blocker. The first High **risk**, R-1, remains Open (§13.1); MAE-126 owns the mitigation: verifying cancel on `kimi-acp`/`openai-sdk` and recording partial artifacts in the run record.
 - **Owners:** decisions and open items are owned by role, not by name: **Product owner (Operator Console)**, **Tech lead (Operator Console)** and **Security reviewer**. The owner of each item is in §13.1.
-- **What changed since the previous round:** see §15 Change history (v0.2, review gate `068da645211d8f00`; v0.3, review gate `9763756ce6380ea2`; v0.3.1, review gate `2f53ae8ebb64c1e2`; v0.3.2, review gate `246ae6eb383b5776`; v0.3.3, requirements inputs tracked and backlog MAE-142-146 referenced, this round).
+- **What changed since the previous round:** see §15 Change history (v0.2, review gate `068da645211d8f00`; v0.3, review gate `9763756ce6380ea2`; v0.3.1, review gate `2f53ae8ebb64c1e2`; v0.3.2, review gate `246ae6eb383b5776`; v0.3.3, requirements inputs tracked and backlog MAE-142-146 referenced; v0.4, Phase 1 decisions DN-1..15, this round).
 - **Final vs conditional:** three classes. **Final (locked):** the "Locked decisions" paragraph in §1, the §2 non-goals, §5.1, §7.2, §7.7, §7.10, and register rows D-1 … D-9. **Conditional:** §11 Phases 2-4 (re-planned at each phase start), the OQ-n and R-n rows of §13.1, and Appendix C payloads (illustrative, finalised by the OpenAPI schema). **Plan of record** (everything else, including §5.2, §6-§10, §11 Phases 0-1, §12, §14 and Appendices A-B): current and binding, changed only through an entry in §15.
 - **Corrections:** open a pull request against this file, or comment on the relevant MAE story in `docs/maestro-user-stories.csv` / Jira. The Tech lead (design owner) triages corrections.
 
@@ -230,7 +230,7 @@ At start-up the server generates a token with `secrets.token_urlsafe(32)` and pu
 
 ## 8. Frontend architecture
 
-- **Stack:** Vite, React 18, strict TypeScript; `react-router` routes `/`, `/milestones`, `/launch`, `/ask`, `/runs`, `/runs/:id`, `/inbox`, `/gates`, `/admin/*`; TanStack Query for REST; types generated with `openapi-typescript`.
+- **Stack:** Vite, React 19, strict TypeScript; `react-router` routes `/`, `/milestones`, `/launch`, `/ask`, `/runs`, `/runs/:id`, `/inbox`, `/gates`, `/admin/*`; TanStack Query for REST; types generated with `openapi-typescript`.
 - **Live updates:** one `useEventStream()` hook owns the `EventSource` and feeds a small Zustand store (active run, log lines, pending interactions). It invalidates queries on `run.completed` and `interaction.*`. No `milestone.*` bus events exist today, so milestone queries are invalidated on `run.completed` and after the UI's own PATCH requests.
 - **Components:** design-system components are re-implemented locally in `ui/src/ds/` under Merven's names: Button, CodeChip, MonoText, CountBadge, Icon, StatusBadge, DataTable, KpiCard/KpiRow, PageHeader, NavItem/Sidebar (200 px), MaskedCredential, TrustNote. Console-specific: LogStream, InteractionCard, MilestoneColumn, PromptCard, LaunchConfirm.
 - **Tokens:** `--forest #1a3c34`, `--paper #f7f6f3`, `--teal #1fb5a5`; flat cards; Geist and Geist Mono via `@fontsource` (OFL; ship the licence) with a system-font fallback.
@@ -452,3 +452,4 @@ The server formats the answers with `format_answers_message`, clears the marker,
 | 2026-11-29 | v0.3.2 | round-5: version bookkeeping, REPL side-effect wording (gate `246ae6eb383b5776`) |
 | 2026-11-29 | v0.3.3 | requirements inputs now tracked (PR #12); backlog MAE-142–146 referenced |
 | 2026-11-29 | v0.3.4 | Appendix B marked implemented (MAE-113) with field drift corrected (ULID `id`, `cli` surface, `awaiting`, `agent`); Appendix A notes run_id tagging implemented (MAE-114) |
+| 2026-11-30 | v0.4 | Phase 1 decisions: React 19 (was 18); `headless` run-record surface added; dry runs recorded; REPL/CLI register projects; sse-starlette confirmed |
