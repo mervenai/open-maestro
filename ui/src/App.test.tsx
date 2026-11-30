@@ -19,12 +19,12 @@ describe("App", () => {
     expect(screen.queryByRole("navigation", { name: "Console" })).not.toBeInTheDocument();
   });
 
-  it("renders a Slice placeholder for routes not built yet", async () => {
+  it("deep-links to Run detail and keeps Runs current in the sidebar", async () => {
     mockFetch(ok);
     renderApp("/runs/01JE1ABC");
 
     expect(await screen.findByRole("heading", { name: "Run detail", level: 1 })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Planned in Slice B" })).toBeInTheDocument();
+    expect(screen.getByText(/No run record with this id\./)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Runs" })).toHaveAttribute("aria-current", "page");
   });
 

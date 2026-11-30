@@ -25,11 +25,25 @@ Vite proxies `/api` to `http://127.0.0.1:7341`. Set `MAESTRO_UI_PORT=<port>` bef
 
 Auth: the API only accepts requests that carry the session cookie. `maestro --ui` prints a launch URL ending in `#t=<token>`. Open the same fragment on the dev server (`http://127.0.0.1:5173/#t=<token>`); the app posts the token to `POST /api/auth`, receives the HttpOnly cookie, and removes the fragment from the address bar. A 401 at any point shows the "Session expired" screen; relaunch `maestro --ui` to get a fresh token.
 
+### Without a backend: the mock API
+
+`mock/server.mjs` is a dependency-free Node server that implements the Slice B contract (and the Slice A reads the shell needs) with a scripted runtime: launching `design-001` replays the preview's 24-event run (tool calls and results, runtime text, a `chain.critic_gate` WARN with 2 findings), completes it as `awaiting_input`, and writes a 2-question awaiting-input batch; sending rulings starts a follow-up run in the same session; `POST /api/runs` answers 409 `run_in_progress` while a run is active; Cancel works on any running turn; an Ask whose text mentions "escalate" stops at an escalation confirm (answer it in the Inbox or on Run detail; No ends the run as cancelled).
+
+```bash
+cd ui
+npm run dev:mock      # mock API on 127.0.0.1:7341 (or MAESTRO_UI_PORT / --port)
+npm run dev           # second terminal: Vite proxies /api to it → http://127.0.0.1:5173
+```
+
+To try the production build instead: `npm run build && npm run mock:static` serves `../src/open_maestro/ui/static` and the API on one port. `--speed 0.25` runs the scripts 4x faster (tests, screenshots). The mock needs no token; its fixtures are imported from `src/test/fixtures.ts` (Node strips the types), so it shows the same Acme Claims Portal as the tests.
+
 ## Scripts
 
 | Command | What it does |
 |---|---|
 | `npm run dev` | Vite dev server with the `/api` proxy |
+| `npm run dev:mock` | Mock console API on 7341 (`mock/server.mjs`, see above) |
+| `npm run mock:static` | Mock API plus the built SPA from `../src/open_maestro/ui/static` on one port |
 | `npm run build` | Type-check, then build into `../src/open_maestro/ui/static/` |
 | `npm test` | Vitest + Testing Library, single run (no watch mode) |
 | `npm run typecheck` | `tsc --noEmit` (strict) |
@@ -51,15 +65,34 @@ src/
   main.tsx            token exchange, then render
   App.tsx             routes; SessionExpired after any 401
   auth.ts             #t= fragment → POST /api/auth → strip fragment
-  events.ts           useEventStream(): /api/events; no-op until the backend serves it
-  api/                client.ts (fetch wrapper, ApiError), queries.ts (TanStack hooks), types.ts
-  state/store.ts      Zustand: session, active run, pending interactions, stream status
-  lib/milestones.ts   pure derivations (summary normalization, current/next, awaiting items)
+  events.ts           useEventStream() (one EventSource → store + query invalidation), useLiveSync()
+  api/                client.ts (fetch wrapper, ApiError), queries.ts + runQueries.ts (TanStack hooks),
+                      types.ts (Slice A) + runTypes.ts (Slice B), normalize.ts (tolerant wire → UI shapes)
+  state/store.ts      Zustand: session, active run, per-run log buffers (≤ 2,000 lines), pending
+                      interactions, Inbox count, stream status, last seq, last rulings sent
+  lib/                milestones.ts, events.ts (frame parsing, log formatting, usage), format.ts, runs.ts
+  components/         LogStream, MetricStrip, PromptCard, LaunchConfirm, InteractionCard,
+                      PendingInteractionCard, RunConflict
   layout/Shell.tsx    sidebar, header, lock pill, demo banner
   ds/                 design system (below)
-  screens/            Dashboard, Milestones, NotInitialized, Planned, SessionExpired
-  test/               fixtures, fetch mock, setup
+  screens/            Dashboard, Milestones, Launch, Ask, Runs, RunDetail, Inbox, NotInitialized,
+                      Planned, SessionExpired
+  test/               fixtures (+ fixturesRuns), fetch mock, fake EventSource, setup
+mock/                 server.mjs + scripts.mjs: the mock API above
 ```
+
+## Live events
+
+`useEventStream()` (mounted once, in the Shell) opens one `EventSource('/api/events')`. The browser reconnects a dropped stream and sends `Last-Event-ID`; the server replays from its buffer. After a reconnect the app refetches runs, awaiting-input, interactions, project and milestones; a refused stream (e.g. 404) is marked unavailable and not retried.
+
+Frames are accepted in both shapes: the backend brief's flat `{seq, run_id, ts, event, ...payload}` and the design's `{seq, run_id, ts, type, payload}` (`lib/events.ts: parseFrame`). Every frame with a `run_id` becomes a line in that run's buffer (de-duplicated by `seq`, capped at 2,000). Cumulative usage is read from any payload that carries `tokens: {input, output}` / `usage: {input_tokens, output_tokens}` and `cost` / `cost_usd`.
+
+Subscribed event names (`SUBSCRIBED_EVENTS`; EventSource only delivers names it listens for, unnamed frames go through `onmessage`, anything else is ignored):
+
+- Log: `task.received`, `source.load`, `memory.recalled`, `search.completed`, `context.threshold`, `agent.selected`, `model.quota_exhausted`, `runtime.started`, `runtime.working`, `runtime.text`, `runtime.permission_denied`, `runtime.completed`, `tool.call`, `tool.result`, `chain.step_started`, `chain.step_completed`, `chain.critic_gate`, `swarm.started`, `swarm.worker_started`, `swarm.worker_completed`, `session.saved`.
+- Lifecycle: `run.started` (sets the active run; invalidates runs, project), `run.completed` (clears it; invalidates runs, project, milestones, prompts, awaiting-input), `run.notice`, `interaction.requested` / `interaction.resolved` (store + interactions query), `awaiting.updated` / `awaiting.written` / `awaiting.cleared` (Inbox count + awaiting-input query), `milestone.updated` / `milestone.status_changed` / `milestone.blocker_added` / `milestone.blocker_resolved` (milestones, project, prompts), `reset` (refetch everything live).
+
+`useLiveSync()` mirrors `GET /api/awaiting-input`, `GET /api/interactions` and `GET /api/runs` into the store, so the badge, the active run and the header pill are right on first load, not only after the next event.
 
 ## Design system and tokens
 

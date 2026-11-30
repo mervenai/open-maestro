@@ -19,6 +19,7 @@ main:focus { outline: none; }
 
 /* Static lock pill (the preview's is a button; here it only reports). */
 .lock-pill { cursor: default; }
+a.lock-pill { cursor: pointer; text-decoration: none; }
 .lock-pill.is-locked { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
 .lock-pill.is-locked .dot { background: var(--warn); }
 
@@ -52,3 +53,7 @@ a.proj-switch:focus-visible { outline: 2px solid var(--teal); outline-offset: 1p
 .tag-demo { background: var(--teal-soft); color: var(--teal-ink); }
 .data-table tr:has(.is-missing) { opacity: 0.6; }
 .path-cell { display: inline-block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+
+/* Slice B: a log line plus its critic findings render as one group. */
+.log-group { display: contents; }
+.interaction-card form { margin-top: 4px; }

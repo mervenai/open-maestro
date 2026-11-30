@@ -1,7 +1,10 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { FakeEventSource } from "../test/fakeEventSource";
 import { fixtureMilestones, fixtureProject } from "../test/fixtures";
+import { fixtureAwaiting, fixtureRuns, record, RUN_LIVE } from "../test/fixturesRuns";
 import { mockFetch, renderApp } from "../test/render";
+import { baseRoutes } from "../test/routesRuns";
 
 const ok = { "GET /api/project": { status: 200, body: fixtureProject }, "GET /api/milestones": { status: 200, body: fixtureMilestones } };
 
@@ -83,5 +86,43 @@ describe("Dashboard", () => {
     expect(await screen.findByRole("heading", { name: "Initialize project", level: 1 })).toBeInTheDocument();
     expect(screen.getByText("/work/acme")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Initialize project" })).toBeEnabled();
+  });
+
+  it("shows the active run: last 4 log lines, tokens and cost, Open run, and the header pill", async () => {
+    FakeEventSource.install();
+    const routes = baseRoutes();
+    const started = new Date(Date.now() - 65_000).toISOString();
+    routes["GET /api/runs"] = { status: 200, body: { runs: [record({ id: RUN_LIVE, status: "running", started, ended: null, prompt_id: "design-001", prompt: "Draft the data and API contract", tokens: null, cost: null }), ...fixtureRuns] } };
+    mockFetch(routes);
+    renderApp("/");
+
+    const live = await screen.findByRole("region", { name: "Live run" });
+    expect(await within(live).findByRole("link", { name: "Open run" })).toHaveAttribute("href", `/runs/${RUN_LIVE}`);
+    act(() => {
+      const es = FakeEventSource.latest();
+      for (let seq = 1; seq <= 6; seq++) es.emit("tool.call", { seq, run_id: RUN_LIVE, event: "tool.call", tool_name: "Read", input_summary: `file-${seq}.md`, tokens: { input: 1000 * seq, output: 10 * seq }, cost: 0.01 * seq });
+    });
+    const lines = within(live).getByRole("log").querySelectorAll(".log-line");
+    expect([...lines].map((l) => l.querySelector(".msg")?.textContent)).toEqual(["Read · file-3.md", "Read · file-4.md", "Read · file-5.md", "Read · file-6.md"]);
+    expect(live).toHaveTextContent("6,000 in · 60 out · $0.06");
+    expect(within(live).getByText("design-001")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^Running design-001 · 01:0\d$/ })).toHaveClass("lock-pill", "is-running");
+  });
+
+  it("lists Inbox questions under Awaiting action and sums run usage", async () => {
+    const routes = baseRoutes();
+    routes["GET /api/awaiting-input"] = { status: 200, body: fixtureAwaiting };
+    mockFetch(routes);
+    renderApp("/");
+
+    const card = await screen.findByRole("region", { name: "Awaiting action" });
+    expect(await within(card).findByText(/^OQ-3 · Should the claims intake API be REST/)).toBeInTheDocument();
+    expect(within(card).getAllByRole("link", { name: "Rule" })[0]).toHaveAttribute("href", "/inbox");
+    expect(screen.getByRole("group", { name: "Key figures" })).toHaveTextContent(/Inbox pending\s*2/);
+    const usage = screen.getByRole("region", { name: "Usage" });
+    expect(usage).toHaveTextContent("Runs3");
+    expect(usage).toHaveTextContent("Tokens113,720");
+    expect(usage).toHaveTextContent("Cost$0.69");
+    expect(within(screen.getByRole("region", { name: "Live run" })).getByText(/^Last: design-004 · completed · /)).toBeInTheDocument();
   });
 });

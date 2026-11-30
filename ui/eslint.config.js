@@ -13,7 +13,7 @@ export default tseslint.config(
     languageOptions: {
       globals: { ...globals.browser },
       parserOptions: {
-        projectService: { allowDefaultProject: ["eslint.config.js"] },
+        projectService: { allowDefaultProject: ["eslint.config.js", "mock/*.mjs"] },
         tsconfigRootDir: import.meta.dirname,
       },
     },
@@ -28,8 +28,9 @@ export default tseslint.config(
     },
   },
   {
-    files: ["eslint.config.js", "vite.config.ts"],
-    languageOptions: { globals: { ...globals.node } },
+    // Node-side files; spread first so our languageOptions keep the Node globals.
+    files: ["eslint.config.js", "vite.config.ts", "mock/**/*.mjs"],
     ...tseslint.configs.disableTypeChecked,
+    languageOptions: { ...tseslint.configs.disableTypeChecked.languageOptions, globals: { ...globals.node } },
   },
 );

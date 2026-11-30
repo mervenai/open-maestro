@@ -2,10 +2,14 @@ import { BrowserRouter, Link, Route, Routes } from "react-router";
 import { setUnauthorizedHandler } from "./api/client";
 import { PageHeader } from "./ds/PageHeader";
 import { Shell } from "./layout/Shell";
+import { Ask } from "./screens/Ask";
 import { Dashboard } from "./screens/Dashboard";
+import { Inbox } from "./screens/Inbox";
+import { Launch } from "./screens/Launch";
 import { Milestones } from "./screens/Milestones";
-import { Planned } from "./screens/Planned";
 import { Projects } from "./screens/Projects";
+import { RunDetail } from "./screens/RunDetail";
+import { Runs } from "./screens/Runs";
 import { SessionExpired } from "./screens/SessionExpired";
 import { useConsoleStore } from "./state/store";
 
@@ -24,9 +28,9 @@ function NotFound() {
 }
 
 /**
- * Why: one router for the v1 console routes (design §8); only Dashboard and
- * the read-only Milestones board are implemented in this slice, the others
- * are stable placeholders so links and deep links already work.
+ * Why: one router for the v1 console routes (design §8): Dashboard,
+ * Milestones, and the Slice B run screens (Launch, Ask, Runs, Run detail,
+ * Inbox); screens not built yet are stable placeholders so links work.
  * What: SessionExpired replaces everything after a 401; otherwise the Shell
  * frames the routed screen.
  * Test: `App.test.tsx` (401 → session expired, placeholders) and the screen
@@ -42,61 +46,11 @@ export function App() {
           <Route index element={<Dashboard />} />
           <Route path="milestones" element={<Milestones />} />
           <Route path="projects" element={<Projects />} />
-          <Route
-            path="launch"
-            element={
-              <Planned
-                title="Launch"
-                slice="B"
-                what="Playbook prompts for the current milestone with remembered inputs and the launch confirm sheet."
-                stories={["MAE-123"]}
-              />
-            }
-          />
-          <Route
-            path="ask"
-            element={
-              <Planned
-                title="Ask"
-                slice="B"
-                what="Free-form requests with agent, model, chain, swarm and dry-run toggles."
-                stories={["MAE-124"]}
-              />
-            }
-          />
-          <Route
-            path="runs"
-            element={
-              <Planned
-                title="Runs"
-                slice="B"
-                what="Run records with status, tokens, cost and critic verdict, newest first."
-                stories={["MAE-129"]}
-              />
-            }
-          />
-          <Route
-            path="runs/:id"
-            element={
-              <Planned
-                title="Run detail"
-                slice="B"
-                what="Live log over SSE, prompt, result, tokens, cost, permission denials and Cancel."
-                stories={["MAE-125", "MAE-126", "MAE-129"]}
-              />
-            }
-          />
-          <Route
-            path="inbox"
-            element={
-              <Planned
-                title="Inbox"
-                slice="B"
-                what="Kickoff questions to rule on or defer, and mid-turn interactions such as escalation confirms."
-                stories={["MAE-127", "MAE-128"]}
-              />
-            }
-          />
+          <Route path="launch" element={<Launch />} />
+          <Route path="ask" element={<Ask />} />
+          <Route path="runs" element={<Runs />} />
+          <Route path="runs/:id" element={<RunDetail />} />
+          <Route path="inbox" element={<Inbox />} />
           <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>

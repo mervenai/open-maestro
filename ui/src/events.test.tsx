@@ -1,32 +1,14 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { createQueryClient } from "./api/queries";
-import { EVENTS_URL, useEventStream } from "./events";
-import { useConsoleStore } from "./state/store";
-
-class FakeEventSource {
-  static readonly CONNECTING = 0;
-  static readonly OPEN = 1;
-  static readonly CLOSED = 2;
-  static instances: FakeEventSource[] = [];
-  readyState = FakeEventSource.CONNECTING;
-  onopen: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  listeners = new Map<string, (ev: MessageEvent) => void>();
-  close = vi.fn(() => {
-    this.readyState = FakeEventSource.CLOSED;
-  });
-  constructor(public url: string) {
-    FakeEventSource.instances.push(this);
-  }
-  addEventListener(type: string, fn: (ev: MessageEvent) => void) {
-    this.listeners.set(type, fn);
-  }
-  emit(type: string, data: unknown) {
-    this.listeners.get(type)?.(new MessageEvent(type, { data: JSON.stringify(data) }));
-  }
-}
+import { createQueryClient, queryKeys } from "./api/queries";
+import { runKeys } from "./api/runQueries";
+import { EVENTS_URL, invalidationsFor, RETRY_BASE_MS, SUBSCRIBED_EVENTS, useEventStream } from "./events";
+import { LOG_CAP, useConsoleStore } from "./state/store";
+import { FakeEventSource } from "./test/fakeEventSource";
+import { record } from "./test/fixturesRuns";
+import { mockFetch, renderApp } from "./test/render";
+import { baseRoutes } from "./test/routesRuns";
 
 function Probe() {
   useEventStream();
@@ -34,61 +16,244 @@ function Probe() {
 }
 
 function mount() {
-  return render(
-    <QueryClientProvider client={createQueryClient()}>
+  const client = createQueryClient();
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  const view = render(
+    <QueryClientProvider client={client}>
       <Probe />
     </QueryClientProvider>,
   );
+  return { view, invalidate, es: FakeEventSource.latest() };
 }
+
+const RUN = "01JE1C4M7P2QX8RT5VW9YZ3B6D";
+const invalidatedKeys = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((c) => (c[0] as { queryKey: unknown }).queryKey);
 
 describe("useEventStream", () => {
   it("is a no-op where EventSource does not exist", () => {
     vi.stubGlobal("EventSource", undefined);
-    mount();
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <Probe />
+      </QueryClientProvider>,
+    );
     expect(useConsoleStore.getState().streamStatus).toBe("idle");
   });
 
-  it("marks the stream unavailable on a refused connection (404 before Slice B) without retrying", () => {
-    FakeEventSource.instances = [];
-    vi.stubGlobal("EventSource", FakeEventSource);
-    mount();
-    const es = FakeEventSource.instances[0];
-    expect(es?.url).toBe(EVENTS_URL);
-    expect(useConsoleStore.getState().streamStatus).toBe("connecting");
-
-    act(() => {
-      if (!es) return;
-      es.readyState = FakeEventSource.CLOSED;
-      es.onerror?.();
-    });
-    expect(useConsoleStore.getState().streamStatus).toBe("unavailable");
+  it("opens one stream on /api/events and listens for the named events", () => {
+    FakeEventSource.install();
+    const { es } = mount();
     expect(FakeEventSource.instances).toHaveLength(1);
+    expect(es.url).toBe(EVENTS_URL);
+    for (const name of ["tool.call", "tool.result", "runtime.text", "chain.critic_gate", "run.started", "run.completed", "interaction.requested", "interaction.resolved", "awaiting.updated", "milestone.updated", "reset"]) {
+      expect(SUBSCRIBED_EVENTS).toContain(name);
+      expect(es.listeners.has(name)).toBe(true);
+    }
   });
 
-  it("tracks run.started / run.completed and interaction counts", () => {
-    FakeEventSource.instances = [];
-    vi.stubGlobal("EventSource", FakeEventSource);
-    const view = mount();
-    const es = FakeEventSource.instances[0] as FakeEventSource;
+  it("marks a refused stream unavailable, then reopens it with backoff from the last seq", () => {
+    vi.useFakeTimers();
+    try {
+      FakeEventSource.install();
+      const { es } = mount();
+      expect(useConsoleStore.getState().streamStatus).toBe("connecting");
+      act(() => {
+        es.open();
+        es.emit("tool.call", { seq: 41, run_id: RUN, event: "tool.call", tool_name: "Read" });
+        es.fail(FakeEventSource.CLOSED);
+      });
+      expect(useConsoleStore.getState().streamStatus).toBe("unavailable");
+      expect(FakeEventSource.instances).toHaveLength(1);
+      act(() => {
+        vi.advanceTimersByTime(RETRY_BASE_MS - 1);
+      });
+      expect(FakeEventSource.instances).toHaveLength(1);
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(FakeEventSource.instances).toHaveLength(2);
+      expect(FakeEventSource.latest().url).toBe(`${EVENTS_URL}?since=41`);
+      // A second refusal doubles the delay.
+      act(() => {
+        FakeEventSource.latest().fail(FakeEventSource.CLOSED);
+        vi.advanceTimersByTime(RETRY_BASE_MS * 2 - 1);
+      });
+      expect(FakeEventSource.instances).toHaveLength(2);
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(FakeEventSource.instances).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
+  it("reduces run.started and tool.call (brief's flat frame) into the store", () => {
+    FakeEventSource.install();
+    const { es } = mount();
     act(() => {
-      es.onopen?.();
-      es.emit("run.started", { seq: 1, type: "run.started", payload: { run_id: "01JE", prompt_id: "design-001" } });
-      es.emit("interaction.requested", {});
-      es.emit("interaction.requested", {});
-      es.emit("interaction.resolved", {});
+      es.open();
+      es.emit("run.started", { seq: 7, run_id: RUN, ts: "2026-11-30T10:00:00Z", event: "run.started", prompt_id: "design-001", agent: "research" }, "7");
+      es.emit(
+        "tool.call",
+        { seq: 8, run_id: RUN, ts: "2026-11-30T10:00:02Z", event: "tool.call", tool_name: "Read", input_summary: '{"file_path": "docs/plan.md"}', tokens: { input: 8420, output: 0 } },
+        "8",
+      );
     });
     const s = useConsoleStore.getState();
     expect(s.streamStatus).toBe("open");
-    expect(s.activeRun).toMatchObject({ runId: "01JE", promptId: "design-001" });
-    expect(s.pendingInteractions).toBe(1);
+    expect(s.activeRun).toEqual({ runId: RUN, promptId: "design-001", startedAt: "2026-11-30T10:00:00Z" });
+    expect(s.lastSeq).toBe(8);
+    const lines = s.runs[RUN]?.lines ?? [];
+    expect(lines.map((l) => l.name)).toEqual(["run.started", "tool.call"]);
+    expect(lines[1]).toMatchObject({ kind: "tool", msg: 'Read · {"file_path": "docs/plan.md"}', seq: 8 });
+    expect(s.runs[RUN]?.usage.tokensIn).toBe(8420);
+  });
 
+  it("accepts the design's wrapped frame {type, payload} too", () => {
+    FakeEventSource.install();
+    const { es } = mount();
     act(() => {
-      es.emit("run.completed", { payload: { run_id: "01JE" } });
+      es.emit("runtime.text", { seq: 3, type: "runtime.text", run_id: RUN, ts: "2026-11-30T10:00:05Z", payload: { delta: "Drafting DTOs…" } });
     });
-    expect(useConsoleStore.getState().activeRun).toBeNull();
+    expect(useConsoleStore.getState().runs[RUN]?.lines[0]).toMatchObject({ kind: "text", msg: "Drafting DTOs…" });
+  });
 
+  it("de-duplicates a replayed seq and caps each run's buffer", () => {
+    FakeEventSource.install();
+    const { es } = mount();
+    act(() => {
+      const frame = { seq: 1, run_id: RUN, ts: "2026-11-30T10:00:00Z", event: "tool.call", tool_name: "Read" };
+      es.emit("tool.call", frame);
+      es.emit("tool.call", frame);
+    });
+    expect(useConsoleStore.getState().runs[RUN]?.lines).toHaveLength(1);
+    act(() => {
+      for (let seq = 2; seq <= LOG_CAP + 5; seq++) es.emit("tool.result", { seq, run_id: RUN, event: "tool.result", tool_name: "Read" });
+    });
+    const lines = useConsoleStore.getState().runs[RUN]?.lines ?? [];
+    expect(lines).toHaveLength(LOG_CAP);
+    expect(lines.at(-1)?.seq).toBe(LOG_CAP + 5);
+    expect(lines[0]?.seq).toBe(6);
+  });
+
+  it("run.completed clears the active run, records the status and invalidates run, milestone and Inbox queries", () => {
+    FakeEventSource.install();
+    const { es, invalidate } = mount();
+    act(() => {
+      es.emit("run.started", { seq: 1, run_id: RUN, event: "run.started", prompt_id: "design-001" });
+    });
+    invalidate.mockClear();
+    act(() => {
+      es.emit("run.completed", { seq: 2, run_id: RUN, event: "run.completed", status: "awaiting_input", awaiting: 2, tokens: { input: 41210, output: 6893 }, cost: 0.3 });
+    });
+    const s = useConsoleStore.getState();
+    expect(s.activeRun).toBeNull();
+    expect(s.runs[RUN]?.status).toBe("awaiting_input");
+    expect(s.runs[RUN]?.usage).toEqual({ tokensIn: 41210, tokensOut: 6893, cost: 0.3 });
+    expect(s.inboxCount).toBe(2);
+    expect(invalidatedKeys(invalidate)).toEqual(expect.arrayContaining([runKeys.runs, queryKeys.milestones, queryKeys.project, runKeys.awaiting, runKeys.prompts]));
+  });
+
+  it("interaction.requested adds a pending card and invalidates interactions; resolved removes it", () => {
+    FakeEventSource.install();
+    const { es, invalidate } = mount();
+    act(() => {
+      es.emit("interaction.requested", { seq: 4, run_id: RUN, event: "interaction.requested", id: "ia-1", key: "escalation", kind: "confirm", prompt: "Escalate to claude-opus-5-5?" });
+    });
+    expect(useConsoleStore.getState().interactions).toEqual([
+      { id: "ia-1", runId: RUN, key: "escalation", kind: "confirm", message: "Escalate to claude-opus-5-5?", choices: [], default: null },
+    ]);
+    expect(invalidatedKeys(invalidate)).toContainEqual(runKeys.interactions);
+    act(() => {
+      es.emit("interaction.resolved", { seq: 5, run_id: RUN, event: "interaction.resolved", id: "ia-1", value: false });
+    });
+    expect(useConsoleStore.getState().interactions).toEqual([]);
+  });
+
+  it("refetches runs and the Inbox after a reconnect, not on the first open", () => {
+    FakeEventSource.install();
+    const { es, invalidate } = mount();
+    act(() => {
+      es.open();
+    });
+    expect(invalidate).not.toHaveBeenCalled();
+    act(() => {
+      es.fail(FakeEventSource.CONNECTING);
+    });
+    expect(useConsoleStore.getState().streamStatus).toBe("connecting");
+    act(() => {
+      es.open();
+    });
+    expect(invalidatedKeys(invalidate)).toEqual(expect.arrayContaining([runKeys.runs, runKeys.awaiting, runKeys.interactions]));
+    expect(FakeEventSource.instances).toHaveLength(1);
+  });
+
+  it("tolerates unknown and malformed frames", () => {
+    FakeEventSource.install();
+    const { es, invalidate } = mount();
+    act(() => {
+      es.emit("message", { seq: 9, run_id: RUN, event: "brand.new_event", detail: "x" });
+      es.listeners.get("tool.call")?.forEach((fn) => {
+        fn(new MessageEvent("tool.call", { data: "not json" }));
+      });
+    });
+    const lines = useConsoleStore.getState().runs[RUN]?.lines ?? [];
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ name: "brand.new_event", msg: "detail=x" });
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
+  it("closes the stream on unmount", () => {
+    FakeEventSource.install();
+    const { es, view } = mount();
     view.unmount();
     expect(es.close).toHaveBeenCalled();
+  });
+});
+
+describe("invalidationsFor", () => {
+  it("maps event names to query keys and ignores log-only events", () => {
+    expect(invalidationsFor("milestone.status_changed")).toEqual([queryKeys.milestones, queryKeys.project, runKeys.prompts]);
+    expect(invalidationsFor("awaiting.cleared")).toEqual([runKeys.awaiting]);
+    expect(invalidationsFor("run.started")).toEqual([runKeys.runs, queryKeys.project]);
+    expect(invalidationsFor("tool.call")).toEqual([]);
+  });
+});
+
+describe("useLiveSync", () => {
+  it("adopts the running record over a newer queued one", async () => {
+    const routes = baseRoutes();
+    routes["GET /api/runs"] = {
+      status: 200,
+      body: {
+        runs: [
+          record({ id: "01JE2QUEUED000000000000000", status: "queued", prompt_id: "design-004", started: "2026-11-30T10:05:00Z", ended: null }),
+          record({ id: RUN, status: "running", prompt_id: "design-001", started: "2026-11-30T10:00:00Z", ended: null }),
+        ],
+      },
+    };
+    mockFetch(routes);
+    renderApp("/runs");
+    expect(await screen.findByRole("link", { name: /^Running design-001 · / })).toHaveAttribute("href", `/runs/${RUN}`);
+  });
+
+  it("does not re-adopt a run the stream finished when a refetch still says running", async () => {
+    FakeEventSource.install();
+    const routes = baseRoutes();
+    routes["GET /api/runs"] = { status: 200, body: { runs: [record({ id: RUN, status: "running", prompt_id: "design-001", ended: null })] } };
+    mockFetch(routes);
+    renderApp("/runs");
+    await screen.findByRole("link", { name: /^Running design-001 · / });
+    // The refetch races the record write: still "running", with newer usage (so the data changes).
+    routes["GET /api/runs"] = { status: 200, body: { runs: [record({ id: RUN, status: "running", prompt_id: "design-001", ended: null, tokens: { input: 99_000, output: 1 } })] } };
+    act(() => {
+      FakeEventSource.latest().emit("run.completed", { seq: 5, run_id: RUN, event: "run.completed", status: "completed" });
+    });
+    // The invalidated runs query refetches and the (stale) record still says running.
+    expect(await screen.findByText("Idle · lock free")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(useConsoleStore.getState().activeRun).toBeNull();
+    expect(screen.getByText("Idle · lock free")).toBeInTheDocument();
   });
 });

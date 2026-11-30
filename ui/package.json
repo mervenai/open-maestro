@@ -9,6 +9,8 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:mock": "node mock/server.mjs",
+    "mock:static": "node mock/server.mjs --static ../src/open_maestro/ui/static",
     "build": "tsc --noEmit -p tsconfig.json && vite build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint . --max-warnings 0",

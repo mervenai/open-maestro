@@ -1,0 +1,210 @@
+/**
+ * Pure event-frame handling for the live log: parse an SSE / NDJSON frame,
+ * turn it into a LogStream line, and read cumulative token usage from it.
+ */
+
+export type Json = Record<string, unknown>;
+
+export const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
+
+export interface EventFrame {
+  seq: number | null;
+  runId: string | null;
+  ts: string;
+  name: string;
+  payload: Json;
+}
+
+const ENVELOPE = new Set(["seq", "run_id", "ts", "event", "type", "payload"]);
+
+/**
+ * Why: the backend brief sends `{seq, run_id, ts, event, ...payload}` (flat,
+ * name under `event`) while design Appendix A wraps `{seq, run_id, ts, type,
+ * payload}`; `/api/runs/{id}/events` may omit `seq`. One parser serves SSE and
+ * the persisted log.
+ * What: name = `event` ?? `type` ?? the SSE event name; payload = `payload`
+ * when it is an object, else every non-envelope key; run id from the frame or
+ * the payload; seq from the frame, else `fallbackSeq` (the SSE `id:`).
+ * Returns null for non-objects or frames without a name.
+ * Test: flat and wrapped frames parse to the same EventFrame.
+ */
+export function parseFrame(raw: unknown, fallbackName?: string, fallbackSeq?: number | null): EventFrame | null {
+  if (!isObject(raw)) return null;
+  const name = typeof raw.event === "string" ? raw.event : typeof raw.type === "string" ? raw.type : fallbackName;
+  if (!name) return null;
+  let payload: Json;
+  if (isObject(raw.payload)) {
+    payload = raw.payload;
+  } else {
+    payload = {};
+    for (const [k, v] of Object.entries(raw)) if (!ENVELOPE.has(k)) payload[k] = v;
+  }
+  const runId = typeof raw.run_id === "string" ? raw.run_id : typeof payload.run_id === "string" ? payload.run_id : null;
+  const seq = typeof raw.seq === "number" ? raw.seq : fallbackSeq ?? null;
+  const ts = typeof raw.ts === "string" ? raw.ts : new Date().toISOString();
+  return { seq, runId, ts, name, payload };
+}
+
+/**
+ * Why/What: parses an SSE `data:` string; malformed JSON → null.
+ * Test: parseSseData('{"event":"x"}', "x", 3)?.seq === 3; parseSseData("nope") === null.
+ */
+export function parseSseData(data: unknown, name?: string, lastEventId?: string): EventFrame | null {
+  if (typeof data !== "string") return null;
+  const idSeq = lastEventId && /^\d+$/.test(lastEventId) ? Number(lastEventId) : null;
+  try {
+    return parseFrame(JSON.parse(data) as unknown, name, idSeq);
+  } catch {
+    return null;
+  }
+}
+
+export type LogKind = "" | "tool" | "text" | "warn" | "done" | "crit";
+
+export interface Finding {
+  loc: string;
+  text: string;
+}
+
+export interface LogLine {
+  /** Stable React key and de-duplication key. */
+  id: string;
+  seq: number | null;
+  ts: string;
+  name: string;
+  kind: LogKind;
+  msg: string;
+  findings: Finding[];
+}
+
+const str = (v: unknown): string => (typeof v === "string" ? v : v == null ? "" : typeof v === "number" || typeof v === "boolean" ? String(v) : JSON.stringify(v));
+
+function joinDot(...parts: unknown[]): string {
+  return parts.map(str).filter((p) => p !== "").join(" · ");
+}
+
+function compactPayload(p: Json): string {
+  return Object.entries(p)
+    .filter(([k, v]) => k !== "run_id" && k !== "source" && v != null && v !== "")
+    .map(([k, v]) => `${k}=${str(v)}`)
+    .join(" ");
+}
+
+function findingsOf(p: Json): Finding[] {
+  const raw = p.findings;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(isObject).map((f) => ({ loc: str(f.loc ?? f.location ?? f.file), text: str(f.text ?? f.message ?? f.summary) }));
+}
+
+function verdictKind(v: string): LogKind {
+  const u = v.toUpperCase();
+  if (u === "BLOCK" || u === "FAIL") return "crit";
+  if (u === "WARN") return "warn";
+  return "done";
+}
+
+/**
+ * Why: the log shows one readable line per event with the preview's kinds
+ * (tool / text / warn / done / crit), whatever emitter produced it.
+ * What: an explicit `msg`/`message` wins; otherwise known events are
+ * formatted from their Appendix A payloads (`tool.call` → "Read · {input}",
+ * `chain.critic_gate` → "WARN · artifact-critic · 2 findings · advisory",
+ * `run.completed` → "status=… · critic_verdict=… · awaiting=N"); unknown
+ * events render their payload as `key=value` pairs.
+ * Test: logs.test.ts covers each kind and the unknown fallback.
+ */
+export function formatEvent(f: EventFrame): { kind: LogKind; msg: string; findings: Finding[] } {
+  const p = f.payload;
+  const explicit = str(p.msg ?? p.message);
+  let kind: LogKind = "";
+  let msg = "";
+  let findings: Finding[] = [];
+  switch (f.name) {
+    case "tool.call":
+      kind = "tool";
+      msg = joinDot(p.tool_name ?? p.name, p.input_summary ?? p.tool_input);
+      break;
+    case "tool.result":
+      kind = p.is_error === true ? "warn" : "tool";
+      msg = joinDot(p.tool_name ?? p.name, p.is_error === true ? "error" : "ok", p.summary);
+      break;
+    case "runtime.text":
+      kind = "text";
+      msg = str(p.delta ?? p.text);
+      break;
+    case "runtime.permission_denied":
+      kind = "warn";
+      msg = joinDot("denied", p.tool_name, p.input_summary, p.reason);
+      break;
+    case "chain.critic_gate": {
+      const verdict = str(p.verdict ?? p.critic_verdict ?? "PASS");
+      findings = findingsOf(p);
+      const n = typeof p.finding_count === "number" ? p.finding_count : findings.length;
+      kind = verdictKind(verdict);
+      msg = joinDot(verdict, p.critic, `${n} finding${n === 1 ? "" : "s"}`, p.mode);
+      break;
+    }
+    case "runtime.completed":
+      kind = "done";
+      break;
+    case "run.completed": {
+      const status = str(p.status);
+      kind = status === "failed" || status === "cancelled" || status === "refused" ? "crit" : "done";
+      msg = joinDot(
+        `status=${status}`,
+        p.critic_verdict ? `critic_verdict=${str(p.critic_verdict)}` : "",
+        typeof p.awaiting === "number" && p.awaiting > 0 ? `awaiting=${p.awaiting}` : "",
+        p.error,
+      );
+      break;
+    }
+    case "run.started":
+      msg = joinDot(p.prompt_id ? `prompt_id=${str(p.prompt_id)}` : "free-form", p.agent, p.runtime, p.model);
+      break;
+    case "run.notice": {
+      const level = str(p.level);
+      kind = level === "error" ? "crit" : level === "warning" || level === "warn" ? "warn" : "";
+      break;
+    }
+    case "interaction.requested":
+      kind = "warn";
+      msg = joinDot(p.kind, p.prompt ?? p.message);
+      break;
+    default:
+      break;
+  }
+  if (explicit) msg = explicit;
+  if (!msg) msg = compactPayload(p);
+  if (findings.length === 0) findings = findingsOf(p);
+  return { kind, msg, findings };
+}
+
+/** Why/What: EventFrame → LogLine with a stable id (`s<seq>`, else ts+name+index). Test: logs.test. */
+export function toLogLine(f: EventFrame, index = 0): LogLine {
+  const { kind, msg, findings } = formatEvent(f);
+  return { id: f.seq != null ? `s${f.seq}` : `t${f.ts}|${f.name}|${index}`, seq: f.seq, ts: f.ts, name: f.name, kind, msg, findings };
+}
+
+export interface UsageSnapshot {
+  tokensIn: number | null;
+  tokensOut: number | null;
+  cost: number | null;
+}
+
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+/**
+ * Why: the metric strip ticks while a run streams; events that carry usage
+ * report it cumulatively (`tokens:{input,output}` as in run.completed, or
+ * Anthropic-style `usage:{input_tokens,output_tokens}`), plus `cost`/`cost_usd`.
+ * What: returns whatever usage the payload carries (nulls for absent fields).
+ * Test: {tokens:{input:5,output:2}, cost:0.1} → {5, 2, 0.1}; {} → all null.
+ */
+export function usageOf(p: Json): UsageSnapshot {
+  const t = isObject(p.tokens) ? p.tokens : isObject(p.usage) ? p.usage : null;
+  return {
+    tokensIn: t ? num(t.input) ?? num(t.input_tokens) : null,
+    tokensOut: t ? num(t.output) ?? num(t.output_tokens) : null,
+    cost: num(p.cost) ?? num(p.cost_usd),
+  };
+}

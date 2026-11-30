@@ -1,0 +1,119 @@
+import { act, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { FakeEventSource } from "../test/fakeEventSource";
+import { useConsoleStore } from "../state/store";
+import { fixtureLiveRecord, record, RUN_DONE, RUN_FOLLOW, RUN_LIVE } from "../test/fixturesRuns";
+import { mockFetch, renderApp, sentBodies } from "../test/render";
+import { baseRoutes } from "../test/routesRuns";
+
+function liveRoutes() {
+  const routes = baseRoutes();
+  routes[`GET /api/runs/${RUN_LIVE}`] = { status: 200, body: fixtureLiveRecord };
+  routes[`GET /api/runs/${RUN_LIVE}/events`] = {
+    status: 200,
+    body: { events: [{ seq: 1, run_id: RUN_LIVE, ts: "2026-11-30T10:00:00Z", event: "task.received", msg: "prompt_id=design-blueprint/design-001 surface=ui" }] },
+  };
+  routes[`POST /api/runs/${RUN_LIVE}/cancel`] = { status: 202, body: { status: "cancelling" } };
+  return routes;
+}
+
+describe("RunDetail", () => {
+  it("merges the persisted log with live SSE lines and ticks the metric strip", async () => {
+    FakeEventSource.install();
+    mockFetch(liveRoutes());
+    renderApp(`/runs/${RUN_LIVE}`);
+
+    const log = await screen.findByRole("log", { name: "Run event log" });
+    await within(log).findByText("prompt_id=design-blueprint/design-001 surface=ui");
+    const es = FakeEventSource.latest();
+    act(() => {
+      es.emit("tool.call", { seq: 1, run_id: RUN_LIVE, event: "task.received", msg: "duplicate of seq 1" });
+      es.emit("tool.call", { seq: 2, run_id: RUN_LIVE, ts: "2026-11-30T10:00:02Z", event: "tool.call", tool_name: "Read", input_summary: "docs/plan.md", tokens: { input: 14600, output: 0 }, cost: 0.06 });
+    });
+    expect(log.querySelectorAll(".log-line")).toHaveLength(2);
+    expect(within(log).getByText("Read · docs/plan.md")).toBeInTheDocument();
+    const strip = screen.getByRole("group", { name: "Run metrics" });
+    expect(strip).toHaveTextContent("Tokens in14,600");
+    expect(strip).toHaveTextContent("Cost$0.06");
+    expect(strip).toHaveTextContent(/Elapsed\d\d:\d\d/);
+    expect(screen.getByRole("status", { name: "Status: running" })).toBeInTheDocument();
+  });
+
+  it("Cancel posts to the run and flips the status pill", async () => {
+    const routes = liveRoutes();
+    const spy = mockFetch(routes);
+    const user = userEvent.setup();
+    renderApp(`/runs/${RUN_LIVE}`);
+
+    await user.click(await screen.findByRole("button", { name: "Cancel run" }));
+    expect(sentBodies(spy, `POST /api/runs/${RUN_LIVE}/cancel`)).toHaveLength(1);
+    expect(await screen.findByRole("status", { name: "Status: cancelling" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel run" })).not.toBeInTheDocument();
+  });
+
+  it("flips to cancelled when run.completed arrives over SSE", async () => {
+    FakeEventSource.install();
+    const routes = liveRoutes();
+    mockFetch(routes);
+    renderApp(`/runs/${RUN_LIVE}`);
+    await screen.findByRole("status", { name: "Status: running" });
+    routes[`GET /api/runs/${RUN_LIVE}`] = { status: 200, body: { ...fixtureLiveRecord, status: "cancelled", ended: new Date().toISOString() } };
+    act(() => {
+      FakeEventSource.latest().emit("run.completed", { seq: 9, run_id: RUN_LIVE, event: "run.completed", status: "cancelled" });
+    });
+    expect(await screen.findByRole("status", { name: "Status: cancelled" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Run metrics" })).toHaveTextContent("Duration");
+  });
+
+  it("shows the prompt, result, critic verdict and permission denials of a finished run", async () => {
+    const routes = baseRoutes();
+    routes[`GET /api/runs/${RUN_DONE}`] = {
+      status: 200,
+      body: {
+        ...record({ id: RUN_DONE, critic_verdict: "WARN", awaiting: 2, status: "awaiting_input" }),
+        permission_denials: [{ tool: "Bash", input_summary: "command=git push origin main" }],
+        result_text: "Wrote docs/blueprint-claims-intake.md (44 lines, v1.0-draft).",
+      },
+    };
+    routes[`GET /api/runs/${RUN_DONE}/events`] = { status: 200, body: [] };
+    mockFetch(routes);
+    renderApp(`/runs/${RUN_DONE}`);
+
+    expect(await screen.findByText("Wrote docs/blueprint-claims-intake.md (44 lines, v1.0-draft).")).toBeInTheDocument();
+    const denials = screen.getByRole("list", { name: "Permission denials" });
+    expect(within(denials).getByText("Bash")).toBeInTheDocument();
+    expect(within(denials).getByText("command=git push origin main")).toBeInTheDocument();
+    expect(screen.getByText("WARN")).toHaveClass("status-badge--warn");
+    expect(screen.getByRole("link", { name: "Open Inbox" })).toHaveAttribute("href", "/inbox");
+    expect(screen.queryByRole("button", { name: "Cancel run" })).not.toBeInTheDocument();
+    expect(screen.getByText("No events were recorded for this run.")).toBeInTheDocument();
+    expect(screen.getByText("Prompt")).toBeInTheDocument();
+  });
+
+  it("says so when the run id is unknown", async () => {
+    mockFetch(baseRoutes());
+    renderApp("/runs/01JEXXXXXXXXXXXXXXXXXXXXXX");
+    expect(await screen.findByText(/No run record with this id\./)).toBeInTheDocument();
+  });
+
+  it("moving to another run resets cancel state", async () => {
+    const routes = liveRoutes();
+    routes[`GET /api/runs/${RUN_FOLLOW}`] = { status: 200, body: { ...fixtureLiveRecord, id: RUN_FOLLOW } };
+    routes[`GET /api/runs/${RUN_FOLLOW}/events`] = { status: 200, body: { events: [] } };
+    mockFetch(routes);
+    const user = userEvent.setup();
+    renderApp(`/runs/${RUN_LIVE}`);
+
+    await user.click(await screen.findByRole("button", { name: "Cancel run" }));
+    await screen.findByRole("status", { name: "Status: cancelling" });
+    act(() => {
+      useConsoleStore.getState().setActiveRun({ runId: RUN_FOLLOW, promptId: "design-001", startedAt: new Date().toISOString() });
+    });
+    await user.click(screen.getByRole("link", { name: /^Running design-001/ }));
+
+    expect(await screen.findByText(RUN_FOLLOW)).toBeInTheDocument();
+    expect(await screen.findByRole("status", { name: "Status: running" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel run" })).toBeEnabled();
+  });
+});

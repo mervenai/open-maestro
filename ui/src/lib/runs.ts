@@ -1,0 +1,100 @@
+import { ApiError } from "../api/client";
+import type { ModelInfo, Prompt, RunConflictBody, StartRunBody } from "../api/runTypes";
+import { fmtCost, fmtWhen } from "./format";
+
+/** Why/What: a run that can still stream events or be cancelled. Test: isLive("queued") && !isLive("completed"). */
+export function isLive(status: string | null | undefined): boolean {
+  return status === "running" || status === "queued";
+}
+
+/** Why/What: the larger of two possibly-unknown cumulative figures (record vs live stream). Test: maxKnown(null, 3) === 3. */
+export function maxKnown(a: number | null, b: number | null): number | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return Math.max(a, b);
+}
+
+/** Why/What: the model a select starts on: the first available one, else none (project default). Test: Launch.test body. */
+export function defaultModel(models: ModelInfo[]): string {
+  return (models.find((m) => m.available !== false) ?? models[0])?.id ?? "";
+}
+
+/**
+ * Why/What: the POST /api/runs body for a playbook launch: prompt id, the
+ * answers to every declared input, and the chosen model with its runtime
+ * (omitted when the project default applies). The server applies the
+ * prompt's agent_hint (MAE-123) and saves the answers to prompt_inputs.yaml.
+ * Test: Launch.test asserts the exact body.
+ */
+export function launchBody(prompt: Prompt, answers: Record<string, string>, model: ModelInfo | null): StartRunBody {
+  const body: StartRunBody = { prompt_id: prompt.id };
+  if (prompt.inputs.length > 0) {
+    body.input_answers = Object.fromEntries(prompt.inputs.map((i) => [i.key, answers[i.key] ?? i.initial]));
+  }
+  if (model) {
+    body.model = model.id;
+    body.runtime = model.runtime;
+  }
+  return body;
+}
+
+export const AUTO_AGENT = "auto";
+
+export interface AskForm {
+  text: string;
+  agent: string;
+  model: string;
+  chain: boolean;
+  swarm: boolean;
+  dryRun: boolean;
+}
+
+/**
+ * Why/What: the POST /api/runs body for a free-form turn (MAE-124): the text,
+ * the agent unless "auto" (router), the model and its runtime, and the three
+ * toggles sent explicitly (the API default for swarm is false).
+ * Test: Ask.test asserts the exact body.
+ */
+export function askBody(f: AskForm, runtime: string | null): StartRunBody {
+  const body: StartRunBody = { text: f.text.trim(), chain: f.chain, swarm: f.swarm, dry_run: f.dryRun };
+  if (f.agent !== AUTO_AGENT) body.agent_id = f.agent;
+  if (f.model) body.model = f.model;
+  if (f.model && runtime) body.runtime = runtime;
+  return body;
+}
+
+/** Why/What: "Last run Today 09:41 · completed · $0.32" or "Never run". Test: Launch.test history line. */
+export function historyLine(p: Prompt): string {
+  const h = p.history;
+  if (!h?.lastRunAt) return "Never run";
+  return [`Last run ${fmtWhen(h.lastRunAt)}`, h.status, h.cost != null ? fmtCost(h.cost) : null].filter(Boolean).join(" · ");
+}
+
+export interface Holder {
+  code: string;
+  runId: string | null;
+  surface: string | null;
+  pid: number | null;
+  started: string | null;
+}
+
+/**
+ * Why: a 409 from POST /api/runs (or /api/awaiting-input) must say who holds
+ * `.open-maestro/run.lock`, whichever shape the server uses: the brief's
+ * `{error:"run_in_progress", run_id, holder:{pid,surface,started}}` or build
+ * plan §4.2's `run_active {run_id}` / `run_locked {surface, pid, run_id}`.
+ * What: the holder from an ApiError(409), else null.
+ * Test: runs.test: both shapes give the same Holder; a 500 gives null.
+ */
+export function holderOf(err: unknown): Holder | null {
+  if (!(err instanceof ApiError) || err.status !== 409) return null;
+  const b = (err.body ?? {}) as RunConflictBody;
+  const h = b.holder ?? null;
+  return {
+    code: err.code ?? "run_in_progress",
+    runId: b.run_id ?? null,
+    surface: h?.surface ?? b.surface ?? null,
+    pid: h?.pid ?? b.pid ?? null,
+    started: h?.started ?? b.started ?? null,
+  };
+}

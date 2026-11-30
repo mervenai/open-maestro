@@ -8,22 +8,27 @@ import { NavItem, PlannedNavItem } from "../ds/NavItem";
 import { NavSection, Sidebar } from "../ds/Sidebar";
 import { ThemeToggle } from "../ds/ThemeToggle";
 import { TrustNote } from "../ds/TrustNote";
-import { useEventStream } from "../events";
+import { useEventStream, useLiveSync } from "../events";
+import { elapsedSeconds, fmtClock } from "../lib/format";
 import { focusEpic } from "../lib/milestones";
-import { useConsoleStore, type ActiveRun } from "../state/store";
+import { useNow } from "../lib/useNow";
+import { selectInboxBadge, useConsoleStore, type ActiveRun } from "../state/store";
 
 /**
- * Why/What: the header's run-lock pill: running (from the live store), held
- * by another surface (from `/api/project`), or idle.
- * Test: App test with `lock: null` reads "Idle · lock free".
+ * Why/What: the header's run-lock pill: running (from the live store, with a
+ * ticking "mm:ss" and a link to the run), held by another surface (from
+ * `/api/project`), or idle.
+ * Test: App test with `lock: null` reads "Idle · lock free"; Dashboard live
+ * case reads "Running design-001 · 00:".
  */
 function LockPill({ run, lock }: { run: ActiveRun | null; lock: LockInfo | null | undefined }) {
+  const now = useNow(run !== null);
   if (run) {
     return (
-      <span className="lock-pill is-running" role="status">
+      <Link className="lock-pill is-running" to={`/runs/${run.runId}`} title="Open the running turn">
         <span className="dot" />
-        Running {run.promptId ?? "free-form"}
-      </span>
+        Running {run.promptId ?? "free-form"} · {fmtClock(elapsedSeconds(run.startedAt, null, now))}
+      </Link>
     );
   }
   if (lock && lock.held !== false) {
@@ -53,10 +58,11 @@ function LockPill({ run, lock }: { run: ActiveRun | null; lock: LockInfo | null 
  */
 export function Shell() {
   useEventStream();
+  useLiveSync();
   const project = useProject();
   const milestones = useMilestones();
   const activeRun = useConsoleStore((s) => s.activeRun);
-  const pending = useConsoleStore((s) => s.pendingInteractions);
+  const pending = useConsoleStore(selectInboxBadge);
   const location = useLocation();
   const mainRef = useRef<HTMLElement>(null);
   const firstRender = useRef(true);
