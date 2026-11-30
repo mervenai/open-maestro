@@ -341,6 +341,16 @@ The server binds to loopback only (`--ui-host` accepts `127.0.0.1` or `localhost
 
 Each console serves one project. The Projects picker (`/api/projects`) lists every project you have used with Maestro (`~/.open-maestro/projects.yaml`); opening one reuses its running console or starts `maestro --ui --no-browser` in that directory (log in `~/.open-maestro/ui-logs/<id>.log`), so you get one server per project.
 
+From the console you can run turns in that project, with the same agents, memory and run lock as the REPL:
+
+- **Launch** a playbook prompt for the current milestone (`GET /api/prompts`). Its inputs are pre-filled with your remembered answers, and prompts still gated by `after` are shown with what unlocks them.
+- **Ask** a free-form question, optionally pinning an agent, model or runtime, or turning chain, swarm or dry run on or off (`GET /api/agents`, `GET /api/models`).
+- **Watch it live.** `GET /api/events` is a Server-Sent Events feed of the turn's events (tool calls, text, critic gates, `run.started` / `run.completed`). It is redacted like the run log and replays after a reconnect. **Cancel** acts like Esc Esc in the REPL.
+- **Answer the agent.** Its awaiting-input questions appear in the Inbox (`/api/awaiting-input`). Rule on each one or defer it; the reply runs as the next turn in the same session. Mid-turn questions, such as escalating to a paid model, appear there too (`/api/interactions`). An unanswered one is cancelled after 30 minutes.
+- **Browse runs** (`/api/runs`) from the console, the REPL and the CLI, with the result, event log, tokens and cost.
+
+One run at a time per project: while a REPL, CLI or console run holds `.open-maestro/run.lock`, a launch answers 409 and names the holder. `--runtime`, `--model` and `--agent` given with `--ui` are defaults for runs that do not choose their own; `--skip-sync` and `--no-memory` apply as in the REPL. A restarted console starts a fresh conversation.
+
 ## Memory and search
 
 Open Maestro integrates with the same MCP tools already available in your environment:

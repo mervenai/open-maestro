@@ -1,5 +1,5 @@
 import { ApiError } from "../api/client";
-import type { ModelInfo, Prompt, RunConflictBody, StartRunBody } from "../api/runTypes";
+import type { ConsoleDefault, ModelInfo, Prompt, RunConflictBody, StartRunBody } from "../api/runTypes";
 import { fmtCost, fmtWhen } from "./format";
 
 /** Why/What: a run that can still stream events or be cancelled. Test: isLive("queued") && !isLive("completed"). */
@@ -14,9 +14,20 @@ export function maxKnown(a: number | null, b: number | null): number | null {
   return Math.max(a, b);
 }
 
-/** Why/What: the model a select starts on: the first available one, else none (project default). Test: Launch.test body. */
-export function defaultModel(models: ModelInfo[]): string {
-  return (models.find((m) => m.available !== false) ?? models[0])?.id ?? "";
+/** Model-select value for "use the console default" (no model/runtime in the body). */
+export const CONSOLE_DEFAULT = "";
+
+/**
+ * Why: the pickers must default to the console's `--runtime`/`--model` pin;
+ * defaulting to the first catalogue entry overrode the pin (a premium
+ * claude-cli run on a `--runtime scripted` demo console).
+ * What: the label of the default option: "console default (scripted)",
+ * "console default (claude-cli/claude-sonnet)", or "router (no pin)".
+ * Test: Launch.test console-default case.
+ */
+export function consoleDefaultLabel(d: ConsoleDefault): string {
+  const pin = [d.runtime, d.model].filter(Boolean).join("/");
+  return pin ? `console default (${pin})` : "router (no pin)";
 }
 
 /**

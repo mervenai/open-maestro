@@ -1,0 +1,391 @@
+"""Console runs: launch, single flight, cancel, dry run, records, catalogue
+(MAE-123, MAE-124, MAE-126, MAE-129; design §7.8, §7.9, §7.11)."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("sse_starlette")
+
+from ui_console_support import (  # noqa: E402
+    ASK_TURN,
+    RULINGS_TURN,
+    console_client,
+    design_turn,
+    init_project,
+    slow_turn,
+    wait_for,
+    wait_run_done,
+    write_script,
+)
+
+from open_maestro.events.bus import EventBus  # noqa: E402
+from open_maestro.turns.lock import RunLock  # noqa: E402
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    """Why/What: the initialised fixture project (cwd). Test: fixture."""
+    init_project(tmp_path)
+    return tmp_path
+
+
+@pytest.fixture
+def fast_script(project: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Why/What: the 3-turn script (design-001, rulings, ask) with delays zeroed."""
+    path = write_script(project, [design_turn(), RULINGS_TURN, ASK_TURN])
+    monkeypatch.setenv("OPEN_MAESTRO_SCRIPT", str(path))
+    monkeypatch.setenv("OPEN_MAESTRO_SCRIPT_FAST", "1")
+    return path
+
+
+@pytest.fixture
+def slow_script(project: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Why/What: a script whose turns sleep 30 s (FAST off) so a run stays active."""
+    path = write_script(project, [slow_turn("ask"), slow_turn("design-001")])
+    monkeypatch.setenv("OPEN_MAESTRO_SCRIPT", str(path))
+    monkeypatch.delenv("OPEN_MAESTRO_SCRIPT_FAST", raising=False)
+    return path
+
+
+def _captured(events: list[tuple[str, dict[str, Any]]]):
+    def handler(event: str, payload: dict[str, Any]) -> None:
+        events.append((event, payload))
+
+    return handler
+
+
+async def test_launch_prompt_returns_202_and_records_ui_run(
+    project: Path, fast_script: Path
+) -> None:
+    """Why: POST /api/runs answers at once and the turn runs through TurnService.
+    What: 202 with a 26-char ULID; run.started then run.completed on the bus;
+    the record is surface "ui", prompt design-001, with the input answers applied.
+    Test: this test."""
+    seen: list[tuple[str, dict[str, Any]]] = []
+    handler = _captured(seen)
+    EventBus().on("*", handler)
+    try:
+        async with console_client(project) as (client, app):
+            resp = await client.post(
+                "/api/runs",
+                json={
+                    "prompt_id": "design-001",
+                    "input_answers": {"focus": "claims"},
+                    "chain": False,
+                },
+            )
+            assert resp.status_code == 202, resp.text
+            run_id = resp.json()["run_id"]
+            assert len(run_id) == 26
+            record = await wait_run_done(client, app, run_id)
+    finally:
+        EventBus().off("*", handler)
+
+    assert record["surface"] == "ui"
+    assert record["prompt_id"] == "design-001"
+    assert record["status"] == "awaiting_input" and record["awaiting"] == 2
+    assert record["runtime"] == "scripted" and record["cost"] == 0.0116
+    assert record["result_text"].startswith("Contract drafted; 2 questions for the lead.")
+    assert "focusing on claims (REST)" in record["prompt"]  # answer + template default
+    names = [event for event, payload in seen if payload.get("run_id") == run_id]
+    assert names[0] == "run.started" and names[-1] == "run.completed"
+    assert names.index("tool.call") < names.index("run.completed")
+    completed = [p for e, p in seen if e == "run.completed"][-1]
+    assert completed["status"] == "awaiting_input" and completed["awaiting"] == 2
+    assert completed["tokens"] == {"input": 1200, "output": 340}
+    # Answers are remembered for the next launch (R-2 merge).
+    stored = (project / ".open-maestro" / "prompt_inputs.yaml").read_text()
+    assert "claims" in stored
+
+
+async def test_run_sidecar_has_lifecycle_events_and_is_redacted(
+    project: Path, fast_script: Path
+) -> None:
+    """Why: run.started/run.completed must reach the .ndjson sidecar too, and
+    secrets in tool payloads never do (MAE-167 redactor, design §7.7).
+    What: GET /api/runs/{id}/events lists run.started first and run.completed
+    last; the raw secret appears nowhere under .open-maestro/runs/.
+    Test: this test."""
+    async with console_client(project) as (client, app):
+        body = {"prompt_id": "design-001", "input_answers": {"focus": "claims"}, "chain": False}
+        run_id = (await client.post("/api/runs", json=body)).json()["run_id"]
+        await wait_run_done(client, app, run_id)
+        events = (await client.get(f"/api/runs/{run_id}/events")).json()["events"]
+    names = [e["event"] for e in events]
+    assert names[0] == "run.started" and names[-1] == "run.completed"
+    assert "tool.call" in names
+    assert [e["seq"] for e in events] == list(range(1, len(events) + 1))
+    from ui_console_support import SECRET
+
+    for path in (project / ".open-maestro" / "runs").iterdir():
+        assert SECRET not in path.read_text(encoding="utf-8"), path.name
+
+
+@pytest.mark.parametrize("extra", [{}, {"chain": True, "swarm": True}])
+async def test_scripted_console_never_plans_a_chain(
+    project: Path, fast_script: Path, extra: dict[str, Any]
+) -> None:
+    """Why: the SPA's Launch body omits ``chain`` (the API default is True) and
+    Ask sends ``chain: true``. On a ``--runtime scripted`` console the chain
+    planner then consumed the scripted turn and ran each chain step on a
+    cost-selected real runtime (claude-cli), escaping the pin: real tokens on a
+    demo console, and a failed run instead of the scripted outcome.
+    What: a launch exactly as the SPA sends it runs the scripted turn itself:
+    no ``chain.*``/``swarm.*`` events, and the turn's tool calls are recorded.
+    Test: this test (both the omitted and the explicit ``chain: true`` body)."""
+    async with console_client(project) as (client, app):
+        body = {"prompt_id": "design-001", "input_answers": {"focus": "claims"}, **extra}
+        run_id = (await client.post("/api/runs", json=body)).json()["run_id"]
+        await wait_run_done(client, app, run_id)
+        events = (await client.get(f"/api/runs/{run_id}/events")).json()["events"]
+        record = (await client.get(f"/api/runs/{run_id}")).json()
+    names = [e["event"] for e in events]
+    assert not [n for n in names if n.startswith(("chain.step", "swarm."))], names
+    assert "tool.call" in names
+    assert record["runtime"] == "scripted"
+
+
+async def test_live_frames_carry_the_persisted_per_run_seq(
+    project: Path, fast_script: Path
+) -> None:
+    """Why: Run detail merges the persisted log (``GET /api/runs/{id}/events``,
+    ``seq`` = 1..N per run) with live SSE frames (``seq`` = the console-wide
+    feed counter). With no shared key the two copies never de-duplicated: on a
+    second run every line showed twice, and overlapping numbers on a first run
+    could collide and hide lines (Slice B integration QA).
+    What: every live frame tagged with a run id carries ``run_seq``, equal to
+    the ``seq`` the same event has in that run's persisted log, for two runs
+    in a row (where the feed seq and the per-run seq diverge).
+    Test: this test."""
+    async with console_client(project) as (client, app):
+        for _ in range(2):
+            body = {"text": "hello", "chain": False}
+            run_id = (await client.post("/api/runs", json=body)).json()["run_id"]
+            await wait_run_done(client, app, run_id)
+            persisted = (await client.get(f"/api/runs/{run_id}/events")).json()["events"]
+            live = [f for f in app.state.feed.replay(0) if f.get("run_id") == run_id]
+            assert [(f["run_seq"], f["event"]) for f in live] == [
+                (e["seq"], e["event"]) for e in persisted
+            ]
+        assert live[0]["seq"] != live[0]["run_seq"]  # the second run: namespaces differ
+
+
+async def test_second_launch_while_running_is_409_with_holder(
+    project: Path, slow_script: Path
+) -> None:
+    """Why: one run per project (design §7.8).
+    What: a second POST while the first runs -> 409 run_in_progress with the
+    run id and holder {pid, surface "ui", started}; cancel ends the first.
+    Test: this test."""
+    async with console_client(project) as (client, app):
+        first = (await client.post("/api/runs", json={"text": "slow", "chain": False})).json()[
+            "run_id"
+        ]
+        await wait_for(lambda: RunLock(project).path.exists())
+        resp = await client.post("/api/runs", json={"text": "again", "chain": False})
+        assert resp.status_code == 409
+        body = resp.json()
+        assert body["error"] == "run_in_progress" and body["run_id"] == first
+        assert body["holder"]["pid"] == os.getpid() and body["holder"]["surface"] == "ui"
+        assert body["holder"]["started"]
+        assert (await client.post(f"/api/runs/{first}/cancel")).status_code == 202
+        await app.state.runs.wait_idle(timeout=10)
+
+
+async def test_cancel_marks_cancelled_and_releases_lock(project: Path, slow_script: Path) -> None:
+    """Why: Cancel is Esc Esc (MAE-126): the record ends cancelled, the lock goes.
+    What: cancel mid-run -> 202; record status cancelled; run.lock removed;
+    a second cancel -> 409 not_running; a new launch is accepted again.
+    Test: this test."""
+    async with console_client(project) as (client, app):
+        run_id = (await client.post("/api/runs", json={"text": "slow", "chain": False})).json()[
+            "run_id"
+        ]
+        await wait_for(lambda: RunLock(project).path.exists())
+        resp = await client.post(f"/api/runs/{run_id}/cancel")
+        assert resp.status_code == 202 and resp.json()["status"] == "cancelling"
+        record = await wait_run_done(client, app, run_id)
+        assert record["status"] == "cancelled"
+        assert not RunLock(project).path.exists()
+        assert (await client.post(f"/api/runs/{run_id}/cancel")).status_code == 409
+        again = await client.post("/api/runs", json={"text": "slow", "chain": False})
+        assert again.status_code == 202
+        await client.post(f"/api/runs/{again.json()['run_id']}/cancel")
+        await app.state.runs.wait_idle(timeout=10)
+
+
+async def test_foreign_live_lock_is_409_and_writes_nothing(
+    project: Path, fast_script: Path
+) -> None:
+    """Why: the REPL in another terminal holds the slot (MAE-116 lock).
+    What: a live run.lock (this pid, surface repl) -> 409 with that holder and
+    no run record is written. Test: this test."""
+    with RunLock(project).acquire("repl", "01REPLRUN0000000000000000A"):
+        async with console_client(project) as (client, _app):
+            resp = await client.post("/api/runs", json={"text": "hi"})
+            assert resp.status_code == 409
+            assert resp.json()["holder"]["surface"] == "repl"
+            assert resp.json()["run_id"] == "01REPLRUN0000000000000000A"
+            assert (await client.get("/api/runs")).json() == {"runs": []}
+
+
+async def test_dry_run_is_recorded_as_dry_run(project: Path, fast_script: Path) -> None:
+    """Why: DN-12: dry runs keep a record with no session or model call (MAE-124).
+    What: dry_run true -> record dry_run true, no session id, no prompt history.
+    Test: this test."""
+    async with console_client(project) as (client, app):
+        run_id = (
+            await client.post(
+                "/api/runs", json={"text": "plan it", "dry_run": True, "chain": False}
+            )
+        ).json()["run_id"]
+        record = await wait_run_done(client, app, run_id)
+    assert record["dry_run"] is True
+    assert record["session_id"] is None
+    assert not (project / ".open-maestro" / "prompt_history.yaml").exists()
+
+
+async def test_ask_pins_reach_the_turn(project: Path, fast_script: Path) -> None:
+    """Why: the Ask screen's agent/model/runtime pins and toggles (MAE-124).
+    What: agent_id and runtime appear on the record; read_only and swarm are
+    accepted; free text replays the script's ``ask`` turn. Test: this test."""
+    async with console_client(project) as (client, app):
+        run_id = (
+            await client.post(
+                "/api/runs",
+                json={
+                    "text": "What is in x?",
+                    "agent_id": "analyst",
+                    "runtime": "scripted",
+                    "read_only": True,
+                    "swarm": False,
+                    "chain": False,
+                },
+            )
+        ).json()["run_id"]
+        record = await wait_run_done(client, app, run_id)
+    assert record["agent"] == "analyst"
+    assert record["runtime"] == "scripted"
+    assert record["result_text"].startswith("Answered.")
+
+
+@pytest.mark.parametrize(
+    ("body", "status"),
+    [
+        ({}, 422),
+        ({"text": "   "}, 422),
+        ({"text": "x", "permission_mode": "yolo"}, 422),
+        ({"text": "x", "chain": "maybe"}, 422),
+        ({"prompt_id": "nope"}, 404),
+    ],
+)
+async def test_bad_launch_bodies(project: Path, fast_script: Path, body: dict, status: int) -> None:
+    """Why/What: 422 for a body without a task or with invalid fields (D-6:
+    permission_mode only "auto"); 404 unknown_prompt. Test: this test."""
+    async with console_client(project) as (client, _app):
+        resp = await client.post("/api/runs", json=body)
+        assert resp.status_code == status, resp.text
+        if status == 404:
+            assert resp.json()["error"] == "unknown_prompt"
+
+
+async def test_uninitialised_project_cannot_launch(tmp_path: Path) -> None:
+    """Why/What: no plan -> 404 not_initialized, and nothing is created.
+    Test: this test."""
+    async with console_client(tmp_path) as (client, _app):
+        resp = await client.post("/api/runs", json={"text": "hi"})
+        assert resp.status_code == 404 and resp.json()["error"] == "not_initialized"
+    assert not (tmp_path / ".open-maestro").exists()
+
+
+async def test_runs_list_and_detail_errors(project: Path, fast_script: Path) -> None:
+    """Why: the Runs screen lists every surface's runs, newest first (MAE-129).
+    What: two runs -> listed newest first; unknown or invalid ids -> 404 unknown_run.
+    Test: this test."""
+    async with console_client(project) as (client, app):
+        ids = []
+        for text in ("first", "second"):
+            run_id = (await client.post("/api/runs", json={"text": text, "chain": False})).json()[
+                "run_id"
+            ]
+            await wait_run_done(client, app, run_id)
+            ids.append(run_id)
+        runs = (await client.get("/api/runs?limit=10")).json()["runs"]
+        assert [r["id"] for r in runs] == list(reversed(ids))
+        assert (await client.get("/api/runs?limit=0")).status_code == 422
+        for bad in ("01NOPE", "..", "%2E%2E%2Fsecrets"):
+            resp = await client.get(f"/api/runs/{bad}")
+            assert resp.status_code == 404, bad
+        assert (await client.get("/api/runs/01NOPE/events")).status_code == 404
+
+
+async def test_models_and_agents_catalogues(project: Path) -> None:
+    """Why: the Ask pickers (MAE-124).
+    What: models non-empty with id/name/runtime/tier/cost_level/available;
+    agents list the console registry. Test: this test."""
+    async with console_client(project) as (client, _app):
+        models = (await client.get("/api/models")).json()["models"]
+        agents = (await client.get("/api/agents")).json()["agents"]
+    assert models and set(models[0]) == {"id", "name", "runtime", "tier", "cost_level", "available"}
+    assert {"id": "analyst", "name": "Analyst", "role": "research"} in agents
+
+
+async def test_models_reports_the_console_default(project: Path) -> None:
+    """Why: a console started with ``--runtime scripted`` (or ``--model``) must
+    not be overridden by the first catalogue entry the browser happens to pick;
+    the pickers need the console's pin to offer it as the default.
+    What: GET /api/models carries ``default: {runtime, model}`` from the
+    ConsoleContext (``scripted`` / None in the test console).
+    Test: this test."""
+    async with console_client(project) as (client, _app):
+        body = (await client.get("/api/models")).json()
+    assert body["default"] == {"runtime": "scripted", "model": None}
+
+
+async def test_shutdown_cancels_active_run(project: Path, slow_script: Path) -> None:
+    """Why: Ctrl+C must not leave a running record or a held lock (§7.8).
+    What: close the console mid-run -> record cancelled, lock released.
+    Test: this test."""
+    from open_maestro.turns.records import RunRecordStore
+
+    async with console_client(project) as (client, _app):
+        run_id = (await client.post("/api/runs", json={"text": "slow", "chain": False})).json()[
+            "run_id"
+        ]
+        await wait_for(lambda: RunLock(project).path.exists())
+    record = RunRecordStore(project).get(run_id)
+    assert record is not None and record.status == "cancelled"
+    assert not RunLock(project).path.exists()
+
+
+async def test_cancel_while_finishing_is_409_and_run_completed_is_logged(
+    project: Path, fast_script: Path
+) -> None:
+    """Why: a cancel racing the end of a run must not cut off run.completed
+    (code review finding 5).
+    What: cancel() from a run.completed handler returns False; the sidecar
+    still ends with run.completed. Test: this test."""
+    answers: list[bool] = []
+    async with console_client(project) as (client, app):
+        manager = app.state.runs
+
+        def on_completed(event: str, payload: dict[str, Any]) -> None:
+            answers.append(manager.cancel(payload["run_id"]))
+
+        EventBus().on("run.completed", on_completed)
+        try:
+            resp = await client.post("/api/runs", json={"text": "hello", "chain": False})
+            run_id = resp.json()["run_id"]
+            record = await wait_run_done(client, app, run_id)
+        finally:
+            EventBus().off("run.completed", on_completed)
+        events = (await client.get(f"/api/runs/{run_id}/events")).json()["events"]
+    assert answers == [False]
+    assert record["status"] == "completed"
+    assert events[-1]["event"] == "run.completed"

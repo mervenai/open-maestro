@@ -41,6 +41,7 @@ describe("Ask", () => {
     await screen.findByRole("option", { name: "claude-opus-5-5" });
     await user.click(screen.getByRole("button", { name: "Preview routing" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Lock held by 01JE1C4M7P2Q… · ui · pid 7 (run_in_progress)");
-    expect(sentBodies(spy, "POST /api/runs")).toEqual([{ text: "hello", chain: true, swarm: false, dry_run: true, model: "claude-opus-5-5", runtime: "claude-cli" }]);
+    // The model select starts on the console default, so no model/runtime is sent.
+    expect(sentBodies(spy, "POST /api/runs")).toEqual([{ text: "hello", chain: true, swarm: false, dry_run: true }]);
   });
 });

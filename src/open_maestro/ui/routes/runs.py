@@ -1,0 +1,281 @@
+"""Runs and the live event feed (MAE-123, MAE-124, MAE-125, MAE-126, MAE-129).
+
+- ``POST /api/runs``: launch a playbook prompt or free text -> 202 ``{run_id}``.
+- ``GET /api/runs?limit=``: ``{runs: [RunRecord...]}``, newest first.
+- ``GET /api/runs/{id}``: the record plus ``result_text`` (from ``<id>.md``).
+- ``GET /api/runs/{id}/events``: ``{events: [...]}`` from the ``<id>.ndjson`` sidecar.
+- ``POST /api/runs/{id}/cancel``: 202, or 409 when that run is not running.
+- ``GET /api/events?since=``: the SSE feed (``ui/sse.py``).
+
+Run records are read for REPL, CLI and UI runs alike (they share
+``.open-maestro/runs/``). Ids go through ``RunRecordStore.path``, which rejects
+anything that is not a single file name (404 here).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, model_validator
+
+from open_maestro.milestones.playbook import apply_input_answers
+from open_maestro.milestones.store import MilestoneStore
+from open_maestro.runtime.scripted import RUNTIME_NAME as SCRIPTED_RUNTIME
+from open_maestro.turns.flows import remember_prompt_inputs
+from open_maestro.turns.models import TurnRequest
+from open_maestro.turns.records import RunRecordStore
+from open_maestro.ui.auth import error_response
+from open_maestro.ui.routes.milestones import NOT_INITIALIZED
+from open_maestro.ui.routes.prompts import PromptNotFound, find_prompt
+from open_maestro.ui.runs import RunInProgress, RunManager
+from open_maestro.ui.sse import EventFeed, event_stream_response, parse_since
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api")
+
+RUN_IN_PROGRESS = "run_in_progress"
+UNKNOWN_RUN = "unknown_run"
+UNKNOWN_PROMPT = "unknown_prompt"
+NOT_RUNNING = "not_running"
+CONSOLE_UNAVAILABLE = "console_unavailable"
+DEFAULT_LIMIT = 50
+MAX_LIMIT = 200
+
+
+class RunBody(BaseModel):
+    """Why: the Launch and Ask screens describe one turn (design Appendix C).
+    What: ``text`` or ``prompt_id`` (at least one); per-turn pins and toggles.
+    ``permission_mode`` may only be ``auto`` (D-6). Unknown keys are ignored.
+    Test: {} -> 422; {"text": "x", "permission_mode": "yolo"} -> 422.
+    """
+
+    model_config = ConfigDict(extra="ignore", protected_namespaces=())
+
+    text: str | None = None
+    prompt_id: str | None = None
+    input_answers: dict[str, str] | None = None
+    agent_id: str | None = None
+    model: str | None = None
+    runtime: str | None = None
+    chain: bool = True
+    swarm: bool = False
+    dry_run: bool = False
+    read_only: bool | None = None
+    prefer_local: bool = False
+    edited: bool = False
+    permission_mode: Literal["auto"] | None = None
+
+    @model_validator(mode="after")
+    def _needs_a_task(self) -> RunBody:
+        if not (self.text or "").strip() and not (self.prompt_id or "").strip():
+            raise ValueError("give 'text' or 'prompt_id'")
+        return self
+
+
+def console_unavailable() -> JSONResponse:
+    """Why/What: 503 for run routes on an app built without a ConsoleContext.
+    Test: create_app(root, token=..., port=...) -> POST /api/runs is 503."""
+    return error_response(
+        503, CONSOLE_UNAVAILABLE, "This console was started without turn support."
+    )
+
+
+def _manager(request: Request) -> RunManager | None:
+    return getattr(request.app.state, "runs", None)
+
+
+def in_progress_response(exc: RunInProgress) -> JSONResponse:
+    """Why: runs and rulings refuse the same way (design §7.8).
+    What: 409 ``{error: "run_in_progress", detail, run_id, holder}``.
+    Test: second POST /api/runs while running -> holder.surface == "ui"."""
+    return error_response(409, RUN_IN_PROGRESS, str(exc), run_id=exc.run_id, holder=exc.holder)
+
+
+def _request_for(
+    body: RunBody, manager: RunManager, root: Path
+) -> tuple[TurnRequest, str | None, str | None] | JSONResponse:
+    """Why: a playbook launch needs the rendered prompt and its milestone.
+    What: the ``TurnRequest`` (surface "ui"; CLI ``--runtime/--model/--agent``
+    fill unset pins; chain and swarm are off on the scripted runtime) plus
+    (epic_id, milestone_id); a 404 response for an
+    unknown prompt. Remembered playbook answers fill unanswered inputs, and new
+    non-blank answers are saved for next time (R-2: re-read and merge).
+    Test: prompt "design-001" -> text is the rendered template, from_playbook True.
+    """
+    ctx = manager.ctx
+    pins = {
+        "agent_id": body.agent_id or ctx.default_agent,
+        "model": body.model or ctx.default_model,
+        "runtime": body.runtime or ctx.default_runtime,
+    }
+    # A scripted turn replays a whole turn; chain/swarm planning would consume
+    # it as the plan and then run each step on a cost-selected *real* runtime
+    # (chain steps ignore the pin), so a demo console must never plan.
+    scripted = pins["runtime"] == SCRIPTED_RUNTIME
+    common = {
+        "chain": body.chain and not scripted,
+        "swarm": body.swarm and not scripted,
+        "dry_run": body.dry_run,
+        "prefer_local": body.prefer_local,
+        "edited": body.edited,
+        "permission_mode": body.permission_mode,
+        "surface": "ui",
+        **pins,
+    }
+    if not body.prompt_id:
+        return (
+            TurnRequest(text=body.text or "", read_only=bool(body.read_only), **common),
+            None,
+            None,
+        )
+    try:
+        found = find_prompt(root, body.prompt_id)
+    except PromptNotFound as exc:
+        return error_response(404, UNKNOWN_PROMPT, str(exc), prompt_id=body.prompt_id)
+    inputs = found.template.inputs or []
+    answers = remember_prompt_inputs(root, body.prompt_id, inputs, body.input_answers or {})
+    base = body.text if body.edited and body.text else found.rendered
+    req = TurnRequest(
+        # Substituted here so the run record shows the prompt as sent;
+        # TurnService's own substitution then finds no tokens left.
+        text=apply_input_answers(base, inputs, answers),
+        prompt_id=body.prompt_id,
+        prompt_title=found.template.title,
+        read_only=found.template.read_only if body.read_only is None else body.read_only,
+        input_answers=answers,
+        from_playbook=True,
+        **common,
+    )
+    return req, found.epic_id, found.milestone_id
+
+
+@router.post("/runs", status_code=202, response_model=None)
+async def launch_run(body: RunBody, request: Request) -> dict[str, str] | JSONResponse:
+    """Why: the Launch and Ask screens start a turn and follow it over SSE.
+    What: 202 ``{run_id}``; 409 ``run_in_progress`` (with ``holder``) while
+    this console or another process holds the run slot; 404
+    ``not_initialized`` / ``unknown_prompt``; 422 for a bad body; 503 without
+    turn support. Test: tests/test_ui_runs.py.
+    """
+    manager = _manager(request)
+    if manager is None:
+        return console_unavailable()
+    root: Path = request.app.state.project_root
+    store = MilestoneStore(root)
+    if not store.exists():
+        return error_response(
+            404,
+            NOT_INITIALIZED,
+            "Initialise the project before launching runs.",
+            code=NOT_INITIALIZED,
+            path=str(store.file_path),
+        )
+    taken = manager.holder()
+    if taken is not None:  # before saving inputs: a refused launch changes nothing
+        return in_progress_response(RunInProgress(*taken))
+    built = _request_for(body, manager, root)
+    if isinstance(built, JSONResponse):
+        return built
+    req, epic_id, milestone_id = built
+    try:
+        run_id = manager.start(req, epic_id=epic_id, milestone_id=milestone_id)
+    except RunInProgress as exc:
+        return in_progress_response(exc)
+    return {"run_id": run_id}
+
+
+@router.get("/runs")
+def list_runs(
+    request: Request, limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT)
+) -> dict[str, Any]:
+    """Why: the Runs screen and the Dashboard cost roll-up (MAE-129, MAE-121).
+    What: ``{runs: [RunRecord...]}`` newest first, REPL/CLI/UI runs alike.
+    Test: two runs -> the later one first."""
+    store = RunRecordStore(request.app.state.project_root)
+    return {"runs": [r.model_dump(mode="json") for r in store.list_recent(limit=limit)]}
+
+
+def _store_and_id(request: Request, run_id: str) -> tuple[RunRecordStore, Path] | JSONResponse:
+    store = RunRecordStore(request.app.state.project_root)
+    try:
+        path = store.path(run_id)
+    except ValueError:
+        return error_response(404, UNKNOWN_RUN, f"No run {run_id!r}.")
+    if not path.exists():
+        return error_response(404, UNKNOWN_RUN, f"No run {run_id!r}.")
+    return store, path
+
+
+@router.get("/runs/{run_id}", response_model=None)
+def get_run(run_id: str, request: Request) -> dict[str, Any] | JSONResponse:
+    """Why: Run detail shows the record and the full result (MAE-129).
+    What: the RunRecord plus ``result_text`` (``<id>.md``, null when absent);
+    404 ``unknown_run`` for a missing or invalid id.
+    Test: GET /api/runs/..%2Fx -> 404."""
+    found = _store_and_id(request, run_id)
+    if isinstance(found, JSONResponse):
+        return found
+    store, _ = found
+    record = store.get(run_id)
+    if record is None:
+        return error_response(404, UNKNOWN_RUN, f"Run {run_id!r} is unreadable.")
+    try:
+        result_text: str | None = store.path(run_id, ".md").read_text(encoding="utf-8")
+    except OSError:
+        result_text = None
+    return {**record.model_dump(mode="json"), "result_text": result_text}
+
+
+@router.get("/runs/{run_id}/events", response_model=None)
+def run_events(run_id: str, request: Request) -> dict[str, Any] | JSONResponse:
+    """Why: a finished run's log, without needing the SSE buffer (MAE-129).
+    What: ``{events: [...]}``: each ``<id>.ndjson`` line (already redacted)
+    with a 1-based ``seq``; unparsable lines are skipped. 404 ``unknown_run``.
+    Test: a scripted run's events include run.started and tool.call in order."""
+    found = _store_and_id(request, run_id)
+    if isinstance(found, JSONResponse):
+        return found
+    store, _ = found
+    events: list[dict[str, Any]] = []
+    try:
+        lines = store.path(run_id, ".ndjson").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(item, dict):
+            events.append({"seq": len(events) + 1, **item})
+    return {"events": events}
+
+
+@router.post("/runs/{run_id}/cancel", status_code=202, response_model=None)
+async def cancel_run(run_id: str, request: Request) -> dict[str, str] | JSONResponse:
+    """Why: Cancel on Run detail (Esc Esc in the REPL, MAE-126).
+    What: 202 ``{run_id, status: "cancelling"}``; 409 ``not_running`` when this
+    console is not running that id. Test: cancel twice -> the second is 409."""
+    manager = _manager(request)
+    if manager is None:
+        return console_unavailable()
+    if not manager.cancel(run_id):
+        return error_response(409, NOT_RUNNING, f"Run {run_id!r} is not running.")
+    return {"run_id": run_id, "status": "cancelling"}
+
+
+@router.get("/events", response_model=None)
+async def events(request: Request, since: str | None = None) -> Any:
+    """Why: the live log, the Inbox badge and query invalidation (MAE-125).
+    What: SSE frames from the EventFeed; ``Last-Event-ID`` wins over ``since``.
+    Test: tests/test_ui_sse.py."""
+    feed: EventFeed | None = getattr(request.app.state, "feed", None)
+    if feed is None:
+        return console_unavailable()
+    return event_stream_response(feed, parse_since(since, request.headers.get("last-event-id")))

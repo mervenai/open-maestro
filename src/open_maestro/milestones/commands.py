@@ -80,6 +80,57 @@ def _prerequisite_prompt_ran(
     )
 
 
+def next_milestone_target(plan: MilestonePlan) -> tuple[str, Milestone] | None:
+    """Why: ``/next`` and the console's Launch screen (MAE-123) must focus on the
+    same milestone, and the console must not create a plan to find it.
+    What: (epic_id, milestone) of the first in-progress milestone by ``order``,
+    else the first not-started one in epic then milestone order; None when
+    every milestone is past. Pure: takes an already loaded plan.
+    Test: a plan with one in-progress milestone returns it; all completed -> None.
+    """
+    current = [
+        (epic.id, milestone)
+        for epic in plan.epics
+        for milestone in epic.milestones
+        if milestone.status == MilestoneStatus.IN_PROGRESS
+    ]
+    if current:
+        # If multiple milestones are in progress, use the first ordered one.
+        return sorted(current, key=lambda x: x[1].order)[0]
+    for epic in sorted(plan.epics, key=lambda e: e.order):
+        for milestone in sorted(epic.milestones, key=lambda m: m.order):
+            if milestone.status == MilestoneStatus.NOT_STARTED:
+                return epic.id, milestone
+    return None
+
+
+def list_milestone_prompts(
+    project_root: Path,
+    plan: MilestonePlan,
+    epic_id: str,
+    milestone_id: str,
+    prompt_history: PromptHistoryStore | None = None,
+) -> list[tuple[Any, str, bool]]:
+    """Why: the Launch screen shows gated prompts too, with what unlocks them
+    (``/next`` hides them); it must read an already loaded plan, never create one.
+    What: every (template, rendered text, after_satisfied) for the milestone,
+    in playbook order, using the same ``after`` rule as ``/next``.
+    Test: a prompt whose ``after`` never ran is listed with False.
+    """
+    prompts = get_prompts_for_milestone(project_root, milestone_id, plan=plan, epic_id=epic_id)
+    playbook = load_playbook(project_root, plan=plan)
+    return [
+        (
+            template,
+            rendered,
+            _prerequisite_prompt_ran(
+                template, playbook, milestone_id, epic_id, project_root, prompt_history
+            ),
+        )
+        for template, rendered in prompts
+    ]
+
+
 def get_current_or_next_milestone_prompts(
     project_path: Path,
     project_root: Path | None = None,
@@ -101,25 +152,7 @@ def get_current_or_next_milestone_prompts(
     store = MilestoneStore(project_path)
     plan = store.load()
 
-    target: tuple[str, Milestone] | None = None
-    current: list[tuple[str, Milestone]] = []
-    for epic in plan.epics:
-        for milestone in epic.milestones:
-            if milestone.status == MilestoneStatus.IN_PROGRESS:
-                current.append((epic.id, milestone))
-
-    if current:
-        # If multiple milestones are in progress, use the first ordered one.
-        target = sorted(current, key=lambda x: x[1].order)[0]
-    else:
-        for epic in sorted(plan.epics, key=lambda e: e.order):
-            for milestone in sorted(epic.milestones, key=lambda m: m.order):
-                if milestone.status == MilestoneStatus.NOT_STARTED:
-                    target = (epic.id, milestone)
-                    break
-            if target is not None:
-                break
-
+    target = next_milestone_target(plan)
     if target is None:
         return [], None, None
 
@@ -148,6 +181,10 @@ def _resolve_milestone(plan: MilestonePlan, ref: str) -> tuple[str, Milestone] |
     if found is not None:
         return found[0].id, found[1]
     return None
+
+
+#: Public name for the console's ``GET /api/prompts?milestone=`` (MAE-123).
+resolve_milestone_ref = _resolve_milestone
 
 
 def _format_missing(milestone: Milestone, suggestion: Any) -> str:

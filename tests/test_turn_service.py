@@ -587,3 +587,55 @@ async def test_declared_surface_is_recorded(project: Path, surface: str) -> None
 def test_invalid_surface_is_rejected(bad: str) -> None:
     with pytest.raises(ValueError, match="surface"):
         TurnRequest(text="x", surface=bad)  # type: ignore[arg-type]
+
+
+async def test_given_run_id_and_on_started_hook(project: Path) -> None:
+    """Why: the console answers 202 with the run id before the turn runs, and
+    emits run.started once the record is open (build plan B2, MAE-126).
+    What: run(..., run_id=X, on_started=hook) uses X for the outcome, the
+    contextvar and the record; the hook sees X with the record already written.
+    Test: this test."""
+    given = "01GIVENRUNID0000000000000A"
+    seen: list[tuple[str, str | None, bool]] = []
+
+    async def started(rid: str) -> None:
+        opened = (project / ".open-maestro" / "runs" / f"{rid}.yaml").exists()
+        seen.append((rid, run_id.get(), opened))
+
+    req = TurnRequest(text="hello", runtime="fake", chain=False, surface="ui")
+    outcome = await _service(project, []).run(
+        req, ConversationState(), run_id=given, on_started=started
+    )
+    assert outcome.run_id == given
+    assert seen == [(given, given, True)]
+    assert _record_of(project, given)["surface"] == "ui"
+
+
+def test_remember_prompt_inputs_merges_and_keeps_stored_answers(project: Path) -> None:
+    """Why: R-2: the console's Launch form and the REPL both write
+    prompt_inputs.yaml; neither may lose the other's answers.
+    What: blank answers fall back to stored ones without a write; a new answer
+    is merged into the store as re-read (another prompt's answers survive).
+    Test: this test."""
+    from open_maestro.turns.flows import load_prompt_inputs, remember_prompt_inputs
+
+    inputs = [{"name": "client"}, {"name": "region"}]
+    store_file = project / ".open-maestro" / "prompt_inputs.yaml"
+    store_file.write_text(
+        yaml.safe_dump({"golden-001": {"client": "Acme"}, "other": {"x": "1"}}), encoding="utf-8"
+    )
+    before = store_file.stat().st_mtime_ns
+    assert remember_prompt_inputs(project, "golden-001", inputs, {}) == {
+        "client": "Acme",
+        "region": "",
+    }
+    assert store_file.stat().st_mtime_ns == before  # nothing new: no write
+    effective = remember_prompt_inputs(
+        project, "golden-001", inputs, {"region": "EU", "bogus": "y"}
+    )
+    assert effective == {"client": "Acme", "region": "EU"}
+    assert load_prompt_inputs(project) == {
+        "golden-001": {"client": "Acme", "region": "EU"},
+        "other": {"x": "1"},
+    }
+    assert not list(store_file.parent.glob(".prompt_inputs.*"))

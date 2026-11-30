@@ -8,14 +8,21 @@ export type Json = Record<string, unknown>;
 export const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 
 export interface EventFrame {
+  /** Console-wide feed counter (SSE `id:`); used for `?since=` resume. */
   seq: number | null;
+  /**
+   * The event's 1-based position within its run: SSE `run_seq`, or the `seq`
+   * of `GET /api/runs/{id}/events`. Keys run log lines so a persisted copy
+   * and a live copy of one event collapse. Null when unknown.
+   */
+  runSeq?: number | null;
   runId: string | null;
   ts: string;
   name: string;
   payload: Json;
 }
 
-const ENVELOPE = new Set(["seq", "run_id", "ts", "event", "type", "payload"]);
+const ENVELOPE = new Set(["seq", "run_seq", "run_id", "ts", "event", "type", "payload"]);
 
 /**
  * Why: the backend brief sends `{seq, run_id, ts, event, ...payload}` (flat,
@@ -41,8 +48,9 @@ export function parseFrame(raw: unknown, fallbackName?: string, fallbackSeq?: nu
   }
   const runId = typeof raw.run_id === "string" ? raw.run_id : typeof payload.run_id === "string" ? payload.run_id : null;
   const seq = typeof raw.seq === "number" ? raw.seq : fallbackSeq ?? null;
+  const runSeq = typeof raw.run_seq === "number" ? raw.run_seq : null;
   const ts = typeof raw.ts === "string" ? raw.ts : new Date().toISOString();
-  return { seq, runId, ts, name, payload };
+  return { seq, runSeq, runId, ts, name, payload };
 }
 
 /**
@@ -161,7 +169,7 @@ export function formatEvent(f: EventFrame): { kind: LogKind; msg: string; findin
     case "run.started":
       msg = joinDot(p.prompt_id ? `prompt_id=${str(p.prompt_id)}` : "free-form", p.agent, p.runtime, p.model);
       break;
-    case "run.notice": {
+    case "notice": {
       const level = str(p.level);
       kind = level === "error" ? "crit" : level === "warning" || level === "warn" ? "warn" : "";
       break;
@@ -179,10 +187,19 @@ export function formatEvent(f: EventFrame): { kind: LogKind; msg: string; findin
   return { kind, msg, findings };
 }
 
-/** Why/What: EventFrame → LogLine with a stable id (`s<seq>`, else ts+name+index). Test: logs.test. */
+/**
+ * Why: a run's log merges its persisted events with live SSE frames; only the
+ * per-run number is shared by both copies of an event (the feed seq is
+ * console-wide, the timestamps differ by a few ms).
+ * What: EventFrame → LogLine keyed and ordered by `runSeq` (`r<n>`), else by
+ * the feed seq (`s<seq>`, frames from an older server), else ts+name+index.
+ * Test: store.test "ingest + seedRunEvents"; logs.test.
+ */
 export function toLogLine(f: EventFrame, index = 0): LogLine {
   const { kind, msg, findings } = formatEvent(f);
-  return { id: f.seq != null ? `s${f.seq}` : `t${f.ts}|${f.name}|${index}`, seq: f.seq, ts: f.ts, name: f.name, kind, msg, findings };
+  const runSeq = f.runSeq ?? null;
+  const id = runSeq != null ? `r${runSeq}` : f.seq != null ? `s${f.seq}` : `t${f.ts}|${f.name}|${index}`;
+  return { id, seq: runSeq ?? f.seq, ts: f.ts, name: f.name, kind, msg, findings };
 }
 
 export interface UsageSnapshot {

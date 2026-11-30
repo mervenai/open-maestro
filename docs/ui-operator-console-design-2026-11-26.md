@@ -1,7 +1,7 @@
 # Operator Console UI Wrapper Design for Open Maestro
 
-- **Date:** 2026-11-26 (v0.1); revised 2026-11-27 (v0.2), 2026-11-28 (v0.3, v0.3.1), 2026-11-29 (v0.3.2, v0.3.3, v0.3.4), 2026-11-30 (v0.4)
-- **Status:** Draft v0.4 (decisions locked; open items listed in §13.1)
+- **Date:** 2026-11-26 (v0.1); revised 2026-11-27 (v0.2), 2026-11-28 (v0.3, v0.3.1), 2026-11-29 (v0.3.2, v0.3.3, v0.3.4), 2026-11-30 (v0.4, v0.4.1)
+- **Status:** Draft v0.4.1 (decisions locked; open items listed in §13.1)
 - **Related:** `docs/milestone-guided-experience-design.md`, `docs/DASHBOARD.md`, `docs/code-critic-gate-plan.md`, `docs/requirements/Merven platform prototype.html` and `docs/requirements/AutonomyAI.png` (both tracked since PR #12)
 
 > The two `docs/requirements/` inputs are directional material. They are now tracked in the repository (PR #12).
@@ -158,6 +158,8 @@ The 80 `Path.cwd()` call sites and the singleton bus mean each process serves on
 
 `TurnService` holds the logic now at `interactive.py:2592-2943`, in the same order. It **does not ask** the awaiting-input questions; it returns the batch and the caller collects rulings. The REPL shrinks to: read input, handle commands, build a request, run it, print the outcome. `run()` sets a `contextvars.ContextVar("run_id")`, so every event in the turn, including chain and swarm steps, can be tagged with the run id without changing any emitter.
 
+**Implemented for the console (Slice B).** `TurnService.run(req, state, *, run_id=None, on_started=None)`: the console passes the run id it already answered `202` with, and `on_started` emits `run.started` once the lock is held and the record is open; the REPL passes neither. `ui/bootstrap.py` (`ConsoleContext`, `build_console_context`) builds the turn collaborators for `--ui`; the REPL keeps its own start-up (only `_resolve_agent_tiers` is shared), so the golden is unchanged.
+
 ### 7.5 OperatorIO
 
 **Implemented (MAE-111).** The `OperatorIO` protocol (`turns/io.py`) has `confirm`, `select`, `checkbox`, `text`, `rulings` and `notify`. Each interaction has a stable `key`. Returning `None` or raising `OperatorCancelled` means Esc. Esc cancels the turn (`TurnOutcome.cancelled`, nothing saved), except at `repo.clarify*`, where it skips the clarification as the REPL always did, and at `awaiting.rulings`, where it postpones (the marker stays). The playbook-input loop (`turns/flows.py`), the repo-clarification dialogue (`turns/repo_clarify.py`) and the rulings handshake are written against the primitives, so `WebIO` implements only the six methods. `pm.handle` under a progress UI and result display are not interactions: they go through a separate `TurnRenderer` (`interactive.TerminalRenderer` in the REPL, `HeadlessRenderer` by default). `TurnService` offers the awaiting-input batch once through `io.rulings` after the result is shown (§7.4's "does not ask" holds for headless callers: `HeadlessIO` returns `None` and the batch comes back on `TurnOutcome.awaiting`).
@@ -183,6 +185,8 @@ The 80 `Path.cwd()` call sites and the singleton bus mean each process serves on
 
 The web Launch screen collects playbook inputs before the run starts, so `WebIO` only handles mid-turn surprises. `gh` repo cloning is disabled in the web flow for v1.
 
+**`WebIO` implemented (MAE-128, `ui/webio.py`).** A pending interaction is `{id, run_id, key, kind, message, choices?: [{value, label}], default, created}`; `GET /api/interactions` lists them, `POST /api/interactions/{id} {value}` answers (`204`; `404`; `409 already_resolved`; `422 invalid_value`). A timeout, `null` or a cancelled run answer `None` (Esc), so the escalation decline ends the turn as `cancelled`. `rulings` returns `None` (the Inbox answers from the marker); `notify` emits `notice {level, message}`; `repo.clarify` drops the clone and org choices.
+
 ### 7.6 Stream bridge
 
 `pump_stream` gains an `on_event=` callback. `StreamPrinter._try_claude_stream_json` (`stream_printer.py:135`) becomes a pure `parse_claude_stream_line(line) -> list[ParsedEvent]`, whose events go on the bus as `tool.call` and `tool.result` (existing names), a new `runtime.text {delta}`, and a new `runtime.permission_denied`. The kimi parser (`_try_kimi_stream_json`, :92) gets the same treatment. Terminal printers stay quiet in UI mode.
@@ -192,6 +196,8 @@ The web Launch screen collects playbook inputs before the run starts, so `WebIO`
 SSE fits because traffic is one-way push, browsers reconnect automatically with `Last-Event-ID`, it is easy to contract-test, and it works with cookie auth (`EventSource` cannot set headers).
 
 `GET /api/events?since=<seq>` replays from a ring buffer of about 2,000 events; each carries `seq`, `run_id`, `ts`, `type` and `payload`. An `on("*")` bus subscriber feeds the buffer and appends to the per-run NDJSON log. It redacts `api_key` and token fields, truncates tool inputs to 100 characters (matching `_summarize_tool_input`, `stream_printer.py:58`), and sends a heartbeat every 15 seconds.
+
+**Implemented (MAE-125, `ui/sse.py`).** Frames are flat, `{seq, run_id, ts, event, ...payload}`, rather than `{type, payload}`. `seq` is a per-process counter. A run-tagged frame also carries `run_seq`, the event's 1-based position in its run, which equals the event's `seq` in `GET /api/runs/{id}/events`; Run detail keys log lines on it so a persisted and a live copy of one event collapse (the feed `seq` and the per-run `seq` are different numberings). Redaction uses `events.redact.redact_payload`, the same redactor as the run-record sidecar. A `tool_input` is replaced by a 100-character `input_summary`. `Last-Event-ID` wins over `since`, and a client older than the buffer gets a `reset {oldest}` frame first (its own `id:` is `oldest - 1`). A client whose seq is newer than any this process has issued (a console restart) gets `reset` followed by the whole buffer.
 
 ### 7.8 RunManager and the run lock
 
@@ -205,9 +211,13 @@ A **cross-process lock**, `.open-maestro/run.lock`, stores `{pid, surface, run_i
 
 **Status (2026-11-30): the lock is implemented (MAE-116).** `src/open_maestro/turns/lock.py` (`RunLock.acquire(surface, run_id)` → `LockHandle`, `RunLockHeld`). `TurnService.run` takes it before the run record opens and releases it on every exit (`CancelledError` included), so the REPL and the future UI share it; the one-shot CLI (`cli.py`, surface `cli`) takes it around `ProjectManager.handle`. A live holder means immediate refusal (no waiting): TurnService notifies a warning and returns `executed=False` with the message as `error` and writes no run record; the CLI exits 2. Reclaimed: a dead pid (`os.kill(pid, 0)` → `ESRCH`; `EPERM` counts as alive) or an unparsable file. Creation is exclusive and complete: the JSON goes to a temp file that is hard-linked to `run.lock`, so a reader never sees a half-written lock. A pid reused by an unrelated process reads as alive; the refusal tells the operator to remove the file. `RunManager` (409, queue, cancel) is still Phase 1.
 
+**`RunManager` implemented (MAE-126, `ui/runs.py`).** Before saving anything, `POST /api/runs` checks this console's task and `RunLock.holder()`, which reads the lock without taking it. A refusal is `409 {error: "run_in_progress", run_id, holder: {pid, surface, started}}`: one code instead of `run_active`/`run_locked`. `run.completed` is emitted after the record is final and carries `{run_id, status, tokens, cost, awaiting, critic_verdict, session_id, dry_run, error}`. Both lifecycle events also go to the run's `.ndjson`. For the Inbox badge, a run that leaves questions is followed by `awaiting.updated {count, source_run_id}`, and the rulings POST emits `awaiting.cleared {batch_id}`. A cancel that arrives before the task first runs is applied once the record is open, so the run still ends `cancelled`. Shutdown waits up to 5 s.
+
 ### 7.9 Run records
 
 Each run writes `.open-maestro/runs/<id>.yaml`, `<id>.ndjson` and `<id>.md` (full result); the schema is in Appendix B. `TurnService` writes them, so REPL turns also appear in the UI. Run records are pruned to the newest 200. This is a separate policy for runs: it reuses the shape of `SessionStore.prune` (whose own default, `keep=50`, applies to sessions and has no production caller today) but not its number. Sessions and `prompt_history.yaml` are written as today.
+
+**Console reads (MAE-129).** `GET /api/runs?limit=` returns `{runs: [...]}` with REPL, CLI and UI runs alike. `GET /api/runs/{id}` adds `result_text` from `<id>.md`. `GET /api/runs/{id}/events` returns `{events: [{seq, ...}]}` from `<id>.ndjson`, with `seq` as the 1-based line number. Console runs record `surface: ui`.
 
 ### 7.10 Local auth
 
@@ -455,3 +465,4 @@ The server formats the answers with `format_answers_message`, clears the marker,
 | 2026-11-29 | v0.3.3 | requirements inputs now tracked (PR #12); backlog MAE-142–146 referenced |
 | 2026-11-29 | v0.3.4 | Appendix B marked implemented (MAE-113) with field drift corrected (ULID `id`, `cli` surface, `awaiting`, `agent`); Appendix A notes run_id tagging implemented (MAE-114) |
 | 2026-11-30 | v0.4 | Phase 1 decisions: React 19 (was 18); `headless` run-record surface added; dry runs recorded; REPL/CLI register projects; sse-starlette confirmed |
+| 2026-11-30 | v0.4.1 | Slice B backend implemented: §7.4, §7.5, §7.7, §7.8 and §7.9 gain implemented notes. Build plan §4.3 drift resolved as planned, except: SSE frames are flat `{seq, run_id, ts, event, …payload}` (not `{type, payload}`); a refused run is `409 run_in_progress` with `holder` (not `run_active`/`run_locked`); list endpoints are wrapped (`{runs}`, `{events}`, `{pending}`, `{models}`, `{agents}`); the notify event is `notice` (not `run.notice`). |

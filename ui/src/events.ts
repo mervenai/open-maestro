@@ -42,16 +42,15 @@ export const LOG_EVENTS = [
 export const LIFECYCLE_EVENTS = [
   "run.started",
   "run.completed",
-  "run.notice",
+  "notice",
   "interaction.requested",
   "interaction.resolved",
   "awaiting.updated",
   "awaiting.written",
   "awaiting.cleared",
   "milestone.updated",
-  "milestone.status_changed",
-  "milestone.blocker_added",
-  "milestone.blocker_resolved",
+  "blocker.added",
+  "blocker.resolved",
   "reset",
 ] as const;
 
@@ -61,7 +60,8 @@ export const SUBSCRIBED_EVENTS: readonly string[] = [...LOG_EVENTS, ...LIFECYCLE
  * Why: REST caches must follow the live state without polling (design §8).
  * What: the query keys to invalidate for an event name: `run.started` →
  * runs + project; `run.completed` → runs, project, milestones, prompts,
- * awaiting-input; `milestone.*` → milestones, project, prompts;
+ * awaiting-input; `milestone.*` and `blocker.*` (#50's names) →
+ * milestones, project, prompts;
  * `interaction.*` → interactions; `awaiting.*` → awaiting-input; `reset`
  * (the client fell behind the server's buffer) → every live query. Anything
  * else invalidates nothing.
@@ -70,7 +70,7 @@ export const SUBSCRIBED_EVENTS: readonly string[] = [...LOG_EVENTS, ...LIFECYCLE
 export function invalidationsFor(name: string): QueryKey[] {
   if (name === "run.started") return [runKeys.runs, queryKeys.project];
   if (name === "run.completed") return [runKeys.runs, queryKeys.project, queryKeys.milestones, runKeys.prompts, runKeys.awaiting];
-  if (name.startsWith("milestone.")) return [queryKeys.milestones, queryKeys.project, runKeys.prompts];
+  if (name.startsWith("milestone.") || name.startsWith("blocker.")) return [queryKeys.milestones, queryKeys.project, runKeys.prompts];
   if (name.startsWith("interaction.")) return [runKeys.interactions];
   if (name.startsWith("awaiting.")) return [runKeys.awaiting];
   if (name === "reset") return LIVE_QUERIES;

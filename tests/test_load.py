@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
+
+import pytest
 
 from open_maestro.config.capabilities import ReasoningLevel, TaskProfile
 from open_maestro.config.models import ModelResolver
@@ -159,3 +162,47 @@ def test_gpt4o_mini_excluded_under_high_load() -> None:
     high = apply_source_load(_profile(), SourceLoad(artifacts=6, level=LoadLevel.HIGH))
     assert high.reasoning_depth == ReasoningLevel.DEEP
     assert _score_model(mini, high) is None
+
+
+_OLD_ARTIFACT_PATH_RE = re.compile(
+    r"[\w./-]+\.(?:md|markdown|ya?ml|json|jsonl|pdf|html?|txt|docx?|csv|"
+    r"py|pyi|ts|tsx|js|jsx|vb|cs|sql|sh)",
+    re.IGNORECASE,
+)
+
+
+def test_prompt_artifact_paths_is_linear_on_a_huge_paste() -> None:
+    """Why: the regex was quadratic on long tokens (8k chars ~74 ms, 1 MB ~20
+    min) and runs on the console's event loop, so one large paste froze every
+    console route, the SSE stream and Cancel (Slice B integration QA).
+    What: a 1 MB unbroken token and 1 MB of words with a path at the end are
+    scanned in well under a second, and the path is still found.
+    Test: this test."""
+    import time
+
+    from open_maestro.orchestrator.load import _prompt_artifact_paths
+
+    started = time.perf_counter()
+    assert _prompt_artifact_paths("x" * 1_048_576) == set()
+    assert _prompt_artifact_paths("word " * 200_000 + "docs/brief.md") == {"docs/brief.md"}
+    assert time.perf_counter() - started < 1.0
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "Read docs/brief.md and src/api/claims.py, then write docs/blueprint-x.md.",
+        "a.mdx b.json.zz c.JSON ./x/y.yaml ../up.yml path/to/file.tsx.bak",
+        "foo.md.txt bar/baz.md, (see notes.txt) `cfg.yaml` x.md/y.json end.sh",
+        "no paths here, just prose. And a trailing dot.",
+        "README.MD_old weird-name.v2.md under_score.py -dash.ts .hidden.md",
+    ],
+)
+def test_prompt_artifact_paths_matches_the_previous_pattern(prompt: str) -> None:
+    """Why: the linear pattern must find exactly what the old one found.
+    What: same set of matches as the pre-fix regex on mixed samples.
+    Test: this test."""
+    from open_maestro.orchestrator.load import _prompt_artifact_paths
+
+    expected = {m.group(0) for m in _OLD_ARTIFACT_PATH_RE.finditer(prompt)}
+    assert _prompt_artifact_paths(prompt) == expected

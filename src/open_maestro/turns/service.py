@@ -22,7 +22,7 @@ import asyncio
 import logging
 import re
 import time
-from collections.abc import Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -180,14 +180,26 @@ class TurnService:
         self.renderer: TurnRenderer = renderer or HeadlessRenderer()
         self.runtime_factory = runtime_factory
 
-    async def run(self, req: TurnRequest, state: ConversationState) -> TurnOutcome:
+    async def run(
+        self,
+        req: TurnRequest,
+        state: ConversationState,
+        *,
+        run_id: str | None = None,
+        on_started: Callable[[str], Awaitable[None]] | None = None,
+    ) -> TurnOutcome:
         """Why: one entry point per turn, with a run id later stories can tag.
-        What: sets the ``run_id`` contextvar for the duration, takes the project
-        run lock (a held lock: warning notify + ``executed=False`` error outcome,
-        no run record) and runs the turn.
-        Test: the fake runtime sees run_id.get() == outcome.run_id; None after.
+        What: sets the ``run_id`` contextvar for the duration (``run_id`` given,
+        else a new ULID: the console answers 202 with it before the turn runs),
+        takes the project run lock (a held lock: warning notify +
+        ``executed=False`` error outcome, no run record) and runs the turn.
+        ``on_started(run_id)`` is awaited once the lock is held and the run
+        record is open (so its events reach the ``.ndjson`` sidecar), before
+        the turn body; the REPL passes neither argument.
+        Test: the fake runtime sees run_id.get() == outcome.run_id; None after;
+        run(..., run_id="X") records X.
         """
-        rid = new_run_id()
+        rid = run_id or new_run_id()
         with bound_run_id(rid):
             # MAE-116: one run per project across surfaces; refuse, never wait.
             try:
@@ -201,6 +213,8 @@ class TurnService:
                 self.project_root, self.bus, rid, req, state, dry_run=self._dry_run(req)
             )
             with lock, recorder as record:
+                if on_started is not None:
+                    await on_started(rid)
                 record.outcome = await self._run(req, state, rid)
                 return record.outcome
 

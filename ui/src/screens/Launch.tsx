@@ -7,7 +7,7 @@ import { LaunchConfirm } from "../components/LaunchConfirm";
 import { PromptCard } from "../components/PromptCard";
 import { CodeChip } from "../ds/CodeChip";
 import { PageHeader } from "../ds/PageHeader";
-import { defaultModel, launchBody } from "../lib/runs";
+import { CONSOLE_DEFAULT, launchBody } from "../lib/runs";
 import { useConsoleStore } from "../state/store";
 
 function InputsCard({ prompt, answers, onChange }: { prompt: Prompt; answers: Record<string, string>; onChange: (key: string, value: string) => void }) {
@@ -70,8 +70,9 @@ export function Launch() {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [modelChoice, setModelChoice] = useState<string | null>(null);
 
-  const modelList = models.data ?? [];
-  const modelId = modelChoice ?? defaultModel(modelList);
+  const modelList = models.data?.models ?? [];
+  const consoleDefault = models.data?.consoleDefault ?? { runtime: null, model: null };
+  const modelId = modelChoice ?? CONSOLE_DEFAULT;
   const model = modelList.find((m) => m.id === modelId) ?? null;
   const list = prompts.data?.prompts ?? [];
   const selected = list.find((p) => p.id === selectedId) ?? null;
@@ -152,6 +153,7 @@ export function Launch() {
           <LaunchConfirm
             prompt={selected}
             models={modelList}
+            consoleDefault={consoleDefault}
             modelId={modelId}
             onModelChange={setModelChoice}
             onLaunch={launch}

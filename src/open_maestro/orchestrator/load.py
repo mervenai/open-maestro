@@ -49,8 +49,13 @@ DEFAULT_THRESHOLDS: dict[str, int] = {
     "high_memories": 25,
 }
 
+# The lookbehind starts a match only at a token boundary. Without it the scan
+# restarted at every character of a long token (quadratic: a 1 MB paste took
+# ~20 minutes on the console's event loop). The matches are unchanged: the
+# leftmost match always starts at the token start, and the greedy class
+# already takes the rest of the token.
 _ARTIFACT_PATH_RE = re.compile(
-    r"[\w./-]+\.(?:md|markdown|ya?ml|json|jsonl|pdf|html?|txt|docx?|csv|"
+    r"(?<![\w./-])[\w./-]+\.(?:md|markdown|ya?ml|json|jsonl|pdf|html?|txt|docx?|csv|"
     r"py|pyi|ts|tsx|js|jsx|vb|cs|sql|sh)",
     re.IGNORECASE,
 )
