@@ -151,6 +151,31 @@ async def test_scripted_console_never_plans_a_chain(
     assert record["runtime"] == "scripted"
 
 
+async def test_live_frames_carry_the_persisted_per_run_seq(
+    project: Path, fast_script: Path
+) -> None:
+    """Why: Run detail merges the persisted log (``GET /api/runs/{id}/events``,
+    ``seq`` = 1..N per run) with live SSE frames (``seq`` = the console-wide
+    feed counter). With no shared key the two copies never de-duplicated: on a
+    second run every line showed twice, and overlapping numbers on a first run
+    could collide and hide lines (Slice B integration QA).
+    What: every live frame tagged with a run id carries ``run_seq``, equal to
+    the ``seq`` the same event has in that run's persisted log, for two runs
+    in a row (where the feed seq and the per-run seq diverge).
+    Test: this test."""
+    async with console_client(project) as (client, app):
+        for _ in range(2):
+            body = {"text": "hello", "chain": False}
+            run_id = (await client.post("/api/runs", json=body)).json()["run_id"]
+            await wait_run_done(client, app, run_id)
+            persisted = (await client.get(f"/api/runs/{run_id}/events")).json()["events"]
+            live = [f for f in app.state.feed.replay(0) if f.get("run_id") == run_id]
+            assert [(f["run_seq"], f["event"]) for f in live] == [
+                (e["seq"], e["event"]) for e in persisted
+            ]
+        assert live[0]["seq"] != live[0]["run_seq"]  # the second run: namespaces differ
+
+
 async def test_second_launch_while_running_is_409_with_holder(
     project: Path, slow_script: Path
 ) -> None:

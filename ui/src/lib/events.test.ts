@@ -4,10 +4,17 @@ import { formatEvent, parseFrame, parseSseData, toLogLine, usageOf, type EventFr
 const f = (name: string, payload: Record<string, unknown>): EventFrame => ({ seq: 1, runId: "R", ts: "2026-11-30T10:00:00Z", name, payload });
 
 describe("parseFrame", () => {
+  it("reads run_seq into the envelope, not the payload", () => {
+    const fr = parseFrame({ seq: 90, run_seq: 3, run_id: "R", ts: "t", event: "tool.call", tool_name: "Read" });
+    expect(fr).toMatchObject({ seq: 90, runSeq: 3 });
+    expect(fr?.payload).not.toHaveProperty("run_seq");
+    expect(parseFrame({ seq: 4, run_id: "R", ts: "t", event: "x" })?.runSeq).toBeNull();
+  });
+
   it("reads the brief's flat frame and the design's wrapped frame alike", () => {
     const flat = parseFrame({ seq: 4, run_id: "R", ts: "t", event: "tool.call", tool_name: "Read" });
     const wrapped = parseFrame({ seq: 4, run_id: "R", ts: "t", type: "tool.call", payload: { tool_name: "Read" } });
-    expect(flat).toEqual({ seq: 4, runId: "R", ts: "t", name: "tool.call", payload: { tool_name: "Read" } });
+    expect(flat).toEqual({ seq: 4, runSeq: null, runId: "R", ts: "t", name: "tool.call", payload: { tool_name: "Read" } });
     expect(wrapped).toEqual(flat);
   });
 

@@ -28,8 +28,9 @@ describe("RunDetail", () => {
     await within(log).findByText("prompt_id=design-blueprint/design-001 surface=ui");
     const es = FakeEventSource.latest();
     act(() => {
-      es.emit("tool.call", { seq: 1, run_id: RUN_LIVE, event: "task.received", msg: "duplicate of seq 1" });
-      es.emit("tool.call", { seq: 2, run_id: RUN_LIVE, ts: "2026-11-30T10:00:02Z", event: "tool.call", tool_name: "Read", input_summary: "docs/plan.md", tokens: { input: 14600, output: 0 }, cost: 0.06 });
+      // Live frames: console-wide feed seq (41, 42) plus the per-run run_seq the persisted log uses.
+      es.emit("tool.call", { seq: 41, run_seq: 1, run_id: RUN_LIVE, event: "task.received", msg: "duplicate of persisted seq 1" });
+      es.emit("tool.call", { seq: 42, run_seq: 2, run_id: RUN_LIVE, ts: "2026-11-30T10:00:02Z", event: "tool.call", tool_name: "Read", input_summary: "docs/plan.md", tokens: { input: 14600, output: 0 }, cost: 0.06 });
     });
     expect(log.querySelectorAll(".log-line")).toHaveLength(2);
     expect(within(log).getByText("Read · docs/plan.md")).toBeInTheDocument();

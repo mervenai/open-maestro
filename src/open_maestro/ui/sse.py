@@ -5,7 +5,9 @@ One :class:`EventFeed` per console process subscribes to every bus event
 turns each into a redacted frame and keeps the newest 2,000 in a ring buffer.
 
 A frame is ``{seq, run_id, ts, event, ...payload}``: ``seq`` is a per-process
-counter starting at 1, ``run_id`` is null outside a turn, and the payload goes
+counter starting at 1, ``run_id`` is null outside a turn (a run-tagged frame
+also carries ``run_seq``, the event's 1-based position in that run, equal to
+its ``seq`` in ``GET /api/runs/{id}/events``), and the payload goes
 through ``events.redact.redact_payload`` (the redactor the run-record sidecar
 uses). Tool inputs never travel raw: a payload carrying ``tool_input`` gets an
 ``input_summary`` (``stream_parse.summarize_tool_input``) instead, and every
@@ -46,7 +48,7 @@ _SUMMARY_SOURCE_CHARS = 4096
 #: reconnects with ``Last-Event-ID`` and replays from the buffer).
 CLIENT_QUEUE_SIZE = 1000
 RESET_EVENT = "reset"
-_FRAME_KEYS = frozenset({"seq", "run_id", "ts", "event"})
+_FRAME_KEYS = frozenset({"seq", "run_id", "run_seq", "ts", "event"})
 
 Frame = dict[str, Any]
 
@@ -91,7 +93,8 @@ def build_frame(seq: int, event: str, payload: dict[str, Any]) -> Frame:
 
 class EventFeed:
     """Why: every browser tab needs the same ordered, replayable view of the bus.
-    What: a sync ``*`` subscriber that frames events into a 2,000-frame ring
+    What: a sync ``*`` subscriber that frames events (run-tagged frames also get
+    ``run_seq``, the event's seq in that run's persisted log) into a 2,000-frame ring
     buffer and fans them out to per-client queues; ``subscribe(since)`` yields
     the replay then live frames; ``close()`` unsubscribes and ends every stream.
     Test: tests/test_ui_sse.py (ordering, replay, reset, redaction, heartbeat).
@@ -102,6 +105,10 @@ class EventFeed:
         self._buffer: deque[Frame] = deque(maxlen=buffer_size)
         self._clients: set[asyncio.Queue[Frame | None]] = set()
         self._seq = 0
+        # Per-run frame counters: ``run_seq`` matches the 1..N ``seq`` of the
+        # run's persisted log (``GET /api/runs/{id}/events``), which records
+        # the same run-tagged events in the same bus order. One int per run.
+        self._run_seqs: dict[str, int] = {}
         self._closed = False
         bus.on("*", self._on_event)
 
@@ -123,6 +130,9 @@ class EventFeed:
             logger.warning("Could not frame event %s for SSE: %s", event, exc)
             return
         self._seq = frame["seq"]
+        run_id = frame.get("run_id")
+        if isinstance(run_id, str) and run_id:
+            frame["run_seq"] = self._run_seqs[run_id] = self._run_seqs.get(run_id, 0) + 1
         self._buffer.append(frame)
         for queue in list(self._clients):
             try:

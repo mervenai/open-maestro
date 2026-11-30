@@ -40,7 +40,31 @@ describe("appendLine", () => {
   });
 });
 
-describe("ingest", () => {
+describe("ingest + seedRunEvents", () => {
+  const events = ["run.started", "tool.call", "run.completed"];
+  const persisted = events.map((name, i) => ({ seq: i + 1, runId: "R2", ts: `2026-11-30T10:00:0${i}.001Z`, name, payload: { n: i } }));
+
+  it("shows each event once when the persisted log and live frames number it differently (second run)", () => {
+    const { ingest, seedRunEvents } = useConsoleStore.getState();
+    // Live: console-wide seq 90.. with the per-run run_seq 1..; the copies' ts differ by 1 ms.
+    events.forEach((name, i) => {
+      ingest({ seq: 90 + i, runSeq: i + 1, runId: "R2", ts: `2026-11-30T10:00:0${i}.002Z`, name, payload: { n: i } });
+    });
+    seedRunEvents("R2", persisted);
+    expect(useConsoleStore.getState().runs.R2?.lines.map((l) => l.name)).toEqual(events);
+  });
+
+  it("does not let overlapping console-wide and per-run numbers hide lines (first run)", () => {
+    const { ingest, seedRunEvents } = useConsoleStore.getState();
+    // The feed's seq 1 was a run-less event, so live seq 2..4 vs persisted seq 1..3.
+    events.forEach((name, i) => {
+      ingest({ seq: 2 + i, runSeq: i + 1, runId: "R2", ts: `2026-11-30T10:00:0${i}.002Z`, name, payload: { n: i } });
+    });
+    seedRunEvents("R2", persisted);
+    ingest({ seq: 5, runSeq: 4, runId: "R2", ts: "2026-11-30T10:00:04Z", name: "session.saved", payload: {} });
+    expect(useConsoleStore.getState().runs.R2?.lines.map((l) => l.name)).toEqual([...events, "session.saved"]);
+  });
+
   it("keeps at most RUN_BUFFERS_KEPT run buffers and never evicts the active run", () => {
     const { ingest } = useConsoleStore.getState();
     ingest({ seq: 1, runId: "ACTIVE", ts: "2026-11-30T10:00:00Z", name: "run.started", payload: { prompt_id: "design-001" } });

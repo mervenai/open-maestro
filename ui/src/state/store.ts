@@ -240,7 +240,8 @@ export const useConsoleStore = create<ConsoleState>()((set) => ({
   seedRunEvents: (runId, frames) => {
     set((s) => {
       const live = liveOf(s.runs, runId);
-      const lines = frames.map((f, i) => toLogLine(f, i));
+      // GET /api/runs/{id}/events numbers events within the run: that is the runSeq.
+      const lines = frames.map((f, i) => toLogLine({ ...f, runSeq: f.runSeq ?? f.seq }, i));
       const usage = frames.reduce((u, f) => mergeUsage(u, usageOf(isObject(f.payload) ? f.payload : {})), live.usage);
       return { runs: { ...s.runs, [runId]: { ...live, lines: mergeLines(lines, live.lines), usage } } };
     });
