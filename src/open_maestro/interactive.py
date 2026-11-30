@@ -1198,6 +1198,19 @@ def _format_milestone_status(plan: Any) -> str:
     return "\n".join(lines)
 
 
+def _register_project() -> None:
+    """Why: the console's project picker should list projects used from the REPL (DN-15).
+    What: best-effort registry upsert of the cwd, only if it has a milestone plan; silent.
+    Test: tests/test_project_registry.py drives run_interactive and reads the registry.
+    """
+    try:
+        from open_maestro.ui.registry import register_cwd_if_initialized
+
+        register_cwd_if_initialized(Path.cwd())
+    except Exception:
+        logger.debug("project registration skipped", exc_info=True)
+
+
 async def _discover_milestones_interactive(project_path: Path) -> str:
     """Detect milestones on first launch and ask for confirmation.
 
@@ -1440,6 +1453,7 @@ async def run_interactive(args: Any) -> int:
     milestone_msg = await _discover_milestones_interactive(Path.cwd())
     if milestone_msg:
         print("\n" + milestone_msg)
+    _register_project()
 
     while True:
         pending_prompt_id: str | None = None

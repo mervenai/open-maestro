@@ -128,6 +128,8 @@ Tags: **R** = real today (wrap only), **B** = backend work required, **A** = asp
 
 New package `src/open_maestro/ui/`: `app.py` (`create_app(project_root, settings)`), `routes/`, `sse.py`, `interactions.py` (`WebIO`), `runs.py` (`RunManager`), `registry.py`, `auth.py`, `demo/`, and `static/` (built SPA, git-ignored). A new `bootstrap.py` takes over the startup sequence at `interactive.py:2412-2512`, so the REPL and the UI build the registry, session store, memory, bus and state the same way.
 
+**Implemented (MAE-119, MAE-120):** `registry.py` holds the project registry at `~/.open-maestro/projects.yaml`, schema `{projects: [{id, name, path, last_opened, pinned}]}` (`id` is the directory slug plus 8 hex characters of the path's SHA-256; `last_opened` is ISO UTC; `initialized`, `missing` and `summary` are computed on read and never stored; writes are atomic; a corrupt file is moved to `.bak`). `init.py` holds `initialize_project()`. The REPL and the one-shot CLI also register an initialised working directory (DN-15). Routes, `LiveServers` and `spawn_console` are not built yet.
+
 ### 7.2 CLI flags and dependencies
 
 New flags in `src/open_maestro/cli.py`:
