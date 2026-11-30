@@ -439,6 +439,42 @@ class TestSwarmExecutor:
         # Metrics aggregate across workers.
         assert result.tokens_used == 300
 
+    async def test_pinned_swarm_runs_every_worker_on_the_pin(self, swarm_registry):
+        """MAE-191: swarm workers honour the turn's pinned runtime/model too."""
+        from open_maestro.orchestrator.chain import RuntimePin
+
+        plan = self._plan(
+            [
+                SwarmWorker("researcher", "check assumptions"),
+                SwarmWorker("engineer", "assess code impact"),
+                SwarmWorker("documentation", "update synthesis"),
+            ]
+        )
+        executor = SwarmExecutor(
+            registry=swarm_registry,
+            critic_gate=False,
+            pin=RuntimePin("claude-cli", "claude-haiku"),
+        )
+        with (
+            patch(
+                "open_maestro.runtime.factory.select_runtime_for_task",
+                return_value=("kimi-cli", "kimi-k2"),
+            ) as select,
+            patch(
+                "open_maestro.runtime.factory.create_runtime",
+                return_value=EchoRuntime(marker="swarm"),
+            ) as create,
+        ):
+            result = await executor.execute(
+                plan, original_prompt="propagate findings into analysis docs"
+            )
+
+        select.assert_not_called()
+        assert {call.args[0] for call in create.call_args_list} == {"claude-cli"}
+        workers = result.metadata["workers"]
+        assert [(w["runtime"], w["model"]) for w in workers] == [("claude-cli", "claude-haiku")] * 3
+        assert result.metadata["steps"] == workers
+
     async def test_worker_failure_isolated(self, swarm_registry):
         plan = self._plan(
             [

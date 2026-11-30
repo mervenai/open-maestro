@@ -457,6 +457,8 @@ class ChainExecutor:
         self.prefer_local = prefer_local
         self.critic_gate = critic_gate
         self.pin = pin
+        # Pinned-runtime availability, checked once per executor (a turn).
+        self._pin_status: tuple[str | None] | None = None
 
     async def execute(
         self,
@@ -739,7 +741,9 @@ class ChainExecutor:
         pin = self.pin
         override: str | None = None
         if pin is not None:
-            override = self._pin_unusable(pin.runtime)
+            if self._pin_status is None:
+                self._pin_status = (self._pin_unusable(pin.runtime),)
+            override = self._pin_status[0]
             if override is None:
                 model = pin.model or self._model_on(pin.runtime, agent, profile)
                 return _Selection(pin.runtime, model)
