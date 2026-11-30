@@ -140,6 +140,10 @@ class Summary(BaseModel):
     """Computed rollup of milestone plan state."""
 
     overall_completion: int = Field(0, ge=0, le=100)
+    # Weight of completed / all non-skipped milestones, over the same set as
+    # overall_completion, so "N of M weight done" agrees with it (MAE-205).
+    completed_weight: int = 0
+    total_weight: int = 0
     current_milestone_ids: list[str] = Field(default_factory=list)
     next_milestone_ids: list[str] = Field(default_factory=list)
     active_blockers: list[Blocker] = Field(default_factory=list)
@@ -204,6 +208,10 @@ class MilestonePlan(BaseModel):
 
         return Summary(
             overall_completion=overall,
+            completed_weight=sum(
+                m.weight for _, m in active if m.status == MilestoneStatus.COMPLETED
+            ),
+            total_weight=sum(m.weight for _, m in active),
             current_milestone_ids=current,
             next_milestone_ids=next_ids,
             active_blockers=active_blockers,

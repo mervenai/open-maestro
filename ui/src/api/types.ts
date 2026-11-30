@@ -108,6 +108,9 @@ export interface Summary {
   current_milestone?: string | null;
   next_milestone?: string | null;
   overall_completion?: number;
+  /** Completed / all non-skipped milestone weight, over the same set as the overall % (MAE-205). */
+  completed_weight?: number;
+  total_weight?: number;
   current_milestone_ids?: string[];
   next_milestone_ids?: string[];
   active_blockers: Blocker[];

@@ -204,9 +204,12 @@ def _milestone(session: MutationSession, epic_id: str, milestone_id: str) -> Mil
 
 
 def _commit(session: MutationSession) -> str:
-    """What: save or 409 ``drift`` (file left untouched); returns the new etag."""
+    """What: save or 409 ``drift`` (file left untouched); returns the new etag.
+    No auto-population: work epics, ``docs/intake/epics.md`` and
+    ``dashboard.html`` are explicit operator actions, never a side effect of a
+    board change (MAE-205)."""
     try:
-        commit(session)
+        commit(session, auto_populate=False)
     except DriftError as exc:
         raise RefusalError(409, DRIFT, str(exc)) from exc
     return plan_etag(session.baseline_mtime)

@@ -24,7 +24,7 @@ from open_maestro.awaiting_input import AwaitingInputBatch, marker_path
 from open_maestro.cli import _build_parser
 from open_maestro.context.budget import ContextBudget
 from open_maestro.events.bus import EventBus
-from open_maestro.milestones import MilestoneStore
+from open_maestro.milestones import MilestoneStatus, MilestoneStore
 from open_maestro.runtime.base import SESSION_NOT_FOUND, AgentConfig, AgentResult, AgentRuntime
 from open_maestro.session.store import SessionStore
 from open_maestro.turns import (
@@ -767,3 +767,38 @@ async def test_other_resume_errors_are_not_retried(project: Path) -> None:
     assert [c["method"] for c in calls] == ["resume"]
     assert outcome.result is not None and outcome.result.is_error
     assert not any("could not be resumed" in m for _lvl, m in io.notices)
+
+
+# -- MAE-205: console turns never auto-populate work epics ---------------------
+
+
+@pytest.mark.parametrize(("surface", "populated"), [("ui", False), ("repl", True)])
+async def test_milestone_advance_auto_populates_only_outside_the_console(
+    project: Path, surface: str, populated: bool
+) -> None:
+    """Why: a console Launch advances its milestone through store.update, which
+    generated epics from the synthesis once Intake was complete (D-5).
+    What: with Intake completed and a synthesis listing epics, a "ui" playbook
+    turn advances Execution Planning without touching the epics; the REPL keeps
+    its auto-population. Test: this test.
+    """
+    store = MilestoneStore(project)
+    plan = store.load()
+    plan.epics[0].milestones[0].status = MilestoneStatus.COMPLETED
+    plan._recompute_summary()
+    store.save(plan)
+    intake = project / "docs" / "intake"
+    intake.mkdir(parents=True)
+    (intake / "synthesis-2026-12-01.md").write_text(
+        "## Epics\n\n### Export engine\n", encoding="utf-8"
+    )
+    state = ConversationState(current_epic_id="default", current_milestone_id="execution-planning")
+
+    outcome = await _service(project, []).run(
+        _playbook_request(input_answers={"client": "x"}, surface=surface), state
+    )
+
+    assert outcome.milestone_update and "in_progress" in outcome.milestone_update
+    epics = MilestoneStore(project).load().epics
+    assert (len(epics) > 1) is populated
+    assert (intake / "epics.md").exists() is populated

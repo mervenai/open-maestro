@@ -565,7 +565,11 @@ class TurnService:
                 logger.warning("Failed to record prompt run history: %s", exc)
             try:
                 outcome.milestone_update = advance_milestone_on_prompt(
-                    self.project_root, state.current_epic_id, state.current_milestone_id
+                    self.project_root,
+                    state.current_epic_id,
+                    state.current_milestone_id,
+                    # MAE-205: the console never generates epics as a side effect.
+                    auto_populate=req.surface != "ui",
                 )
             except Exception as exc:
                 logger.debug("Failed to advance milestone status: %s", exc)

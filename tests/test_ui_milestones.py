@@ -294,3 +294,72 @@ async def test_mutations_without_cookie_are_401(project: Path, tmp_path: Path) -
         assert (await c.post(f"{INTAKE}/blockers", json={"description": "x"})).status_code == 401
         assert (await c.delete(f"{INTAKE}/blockers/x")).status_code == 401
     assert _plan(project).epics[0].milestones[0].status.value == "not_started"
+
+
+# -- MAE-205: Mark complete has no discovery side effects ---------------------
+
+SYNTHESIS_WITH_SCOPE = """# Intake synthesis: Ledgerly CSV export
+
+## Summary
+
+Finance wants expense reports exported to CSV.
+
+## Scope IN / OUT
+
+**Constraints**
+
+Exports must run inside the existing Ledgerly deployment.
+
+**Not mentioned \u2260 excluded**
+
+Anything the brief does not mention is still open.
+"""
+
+
+async def test_mark_intake_complete_creates_no_epics_or_dashboard(
+    authed: httpx.AsyncClient, project: Path
+) -> None:
+    """Why: UAT qa-003 D-5; Mark complete on Intake generated
+    docs/intake/epics.md from the synthesis scope section, added junk work
+    epics ("Constraints", "Not mentioned != excluded") and wrote dashboard.html.
+    What: PATCH complete -> 200; the plan keeps its one epic, no epics doc, no
+    dashboard.html; overall moves by exactly Intake's weight (0 -> 10) and the
+    summary's weights agree with it.
+    Test: this test.
+    """
+    (project / "requirements").mkdir()
+    (project / "requirements" / "brief.md").write_text("Export expense reports to CSV.")
+    intake_dir = project / "docs" / "intake"
+    intake_dir.mkdir(parents=True)
+    (intake_dir / "synthesis-2026-12-01.md").write_text(SYNTHESIS_WITH_SCOPE, encoding="utf-8")
+    before = _plan(project).summary.overall_completion
+
+    resp = await authed.patch(INTAKE, json={"status": "completed"})
+
+    assert resp.status_code == 200, resp.text
+    plan = _plan(project)
+    assert [e.id for e in plan.epics] == [EPIC]
+    assert not (intake_dir / "epics.md").exists()
+    assert not (project / "dashboard.html").exists()
+    assert before == 0
+    summary = resp.json()["summary"]
+    assert summary["overall_completion"] == plan.summary.overall_completion == 10
+    assert (summary["completed_weight"], summary["total_weight"]) == (10, 100)
+
+
+async def test_mark_complete_ignores_an_existing_epics_doc(
+    authed: httpx.AsyncClient, project: Path
+) -> None:
+    """Why/What: even a real epic breakdown is not expanded into work epics by
+    the console's Mark complete; that stays an explicit operator action.
+    Test: this test."""
+    (project / "requirements").mkdir()
+    (project / "requirements" / "brief.md").write_text("x")
+    (project / "docs" / "intake").mkdir(parents=True)
+    (project / "docs" / "intake" / "epics.md").write_text("### E1 \u2014 Audit Capture\n")
+
+    resp = await authed.patch(INTAKE, json={"status": "completed"})
+
+    assert resp.status_code == 200, resp.text
+    assert [e.id for e in _plan(project).epics] == [EPIC]
+    assert not (project / "dashboard.html").exists()

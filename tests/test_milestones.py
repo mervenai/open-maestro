@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import date
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 from threading import Thread
 
 import pytest
@@ -945,3 +946,73 @@ class TestParseEpics:
         planning = next(m for m in epic.milestones if m.id == "execution-planning")
         planning.status = MilestoneStatus.IN_PROGRESS
         assert epic.completion() == 10 * 50 // 90  # planning (w10) at 50 of 90 active weight
+
+
+class TestIntakeEpicSideEffects:
+    """MAE-205: epic generation reads only an explicit Epics/Workstreams section,
+    and only callers that opt in (the REPL) run it on a status change."""
+
+    SCOPE_ONLY = (
+        "# Synthesis\n\n## Scope IN / OUT\n\n**Constraints**\n\nRuns on prem.\n\n"
+        "**Not mentioned \u2260 excluded**\n\n### IN (Phase 1)\n\n- **CSV export** of reports\n"
+    )
+    WITH_EPICS = (
+        "# Synthesis\n\n## Scope\n\n### Constraints\n\n- Runs on prem\n\n"
+        "## Proposed epics\n\n### Export engine\n\n- **Audit log** \u2014 who exported what\n"
+        "- Admin settings: column picker\n\n## Risks\n\n- **Constraints** again\n"
+    )
+
+    def test_scope_and_constraints_never_become_epics(self) -> None:
+        from open_maestro.milestones.auto_populate import _extract_section_epics
+
+        assert _extract_section_epics(self.SCOPE_ONLY) == []
+
+    def test_epics_section_headings_and_bullets(self) -> None:
+        from open_maestro.milestones.auto_populate import _extract_section_epics
+
+        assert _extract_section_epics(self.WITH_EPICS) == [
+            "Export engine",
+            "Audit log",
+            "Admin settings",
+        ]
+
+    def test_workstreams_heading_counts_as_epics(self) -> None:
+        from open_maestro.milestones.auto_populate import _extract_section_epics
+
+        text = "## Workstreams\n\n- Data import\n- Reporting\n"
+        assert _extract_section_epics(text) == ["Data import", "Reporting"]
+
+    def _completed_intake(self, tmp_path: Path) -> MilestoneStore:
+        store = MilestoneStore(tmp_path)
+        plan = store.load()
+        plan.epics[0].milestones[0].status = MilestoneStatus.COMPLETED
+        plan._recompute_summary()
+        store.save(plan)
+        intake = tmp_path / "docs" / "intake"
+        intake.mkdir(parents=True)
+        (intake / "synthesis-2026-12-01.md").write_text(self.WITH_EPICS, encoding="utf-8")
+        return store
+
+    def test_update_without_auto_populate_has_no_side_effects(self, tmp_path: Path) -> None:
+        store = self._completed_intake(tmp_path)
+        plan = store.load()
+        store.update(plan, auto_populate=False)
+        assert len(store.load().epics) == 1
+        assert not (tmp_path / "docs" / "intake" / "epics.md").exists()
+        assert not (tmp_path / "dashboard.html").exists()
+
+    def test_repl_update_still_populates_from_the_epics_section(self, tmp_path: Path) -> None:
+        store = self._completed_intake(tmp_path)
+        plan = store.load()
+        store.update(plan)
+        names = [e.name for e in store.load().epics[1:]]
+        assert names == ["Export engine", "Audit log", "Admin settings"]
+
+    def test_summary_weights_match_overall(self, tmp_path: Path) -> None:
+        plan = MilestoneStore(tmp_path).load()
+        plan.epics[0].milestones[0].status = MilestoneStatus.COMPLETED
+        plan.epics[0].milestones[1].status = MilestoneStatus.SKIPPED
+        plan._recompute_summary()
+        s = plan.summary
+        assert (s.completed_weight, s.total_weight) == (10, 90)
+        assert s.overall_completion == 100 * s.completed_weight // s.total_weight

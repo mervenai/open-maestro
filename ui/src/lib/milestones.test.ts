@@ -11,6 +11,7 @@ import {
   isArtifactDetected,
   missingRequiredArtifacts,
   normalizeSummary,
+  planWeight,
   requiredMissing,
   resolveCurrent,
   resolveNext,
@@ -108,6 +109,12 @@ describe("artifacts and weights", () => {
     const epic = focusEpic(fixtureMilestones);
     expect(epic?.id).toBe("claims-intake");
     expect(doneWeight(epic?.milestones ?? [])).toEqual({ done: 20, total: 100 });
+  });
+
+  it("planWeight prefers the summary's weights, else spans every epic (MAE-205)", () => {
+    const withSummary = { ...fixtureMilestones, summary: { ...fixtureMilestones.summary, completed_weight: 10, total_weight: 340 } };
+    expect(planWeight(withSummary)).toEqual({ done: 10, total: 340 });
+    expect(planWeight(fixtureMilestones)).toEqual(doneWeight(fixtureMilestones.epics.flatMap((e) => e.milestones)));
   });
 });
 

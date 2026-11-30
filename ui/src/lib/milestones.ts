@@ -177,6 +177,20 @@ export function doneWeight(milestones: Milestone[]): { done: number; total: numb
   };
 }
 
+/**
+ * Why: the Dashboard's "N of M weight done" must agree with the overall %,
+ * which the server computes over every epic (UAT qa-003 D-5 showed "3%"
+ * beside "10 of 100 weight done", the weight taken from the focus epic only).
+ * What: the summary's `completed_weight`/`total_weight`; for an older server
+ * without them, `doneWeight` over every epic's milestones (the same set).
+ * Test: Dashboard.test MAE-205 cases; milestones.test planWeight case.
+ */
+export function planWeight(plan: MilestonePlan): { done: number; total: number } {
+  const { completed_weight: done, total_weight: total } = plan.summary;
+  if (typeof done === "number" && typeof total === "number") return { done, total };
+  return doneWeight(plan.epics.flatMap((e) => e.milestones));
+}
+
 export interface AwaitingItem {
   kind: "blocker" | "artifact";
   key: string;

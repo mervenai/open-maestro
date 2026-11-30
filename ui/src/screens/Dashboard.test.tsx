@@ -38,6 +38,33 @@ describe("Dashboard", () => {
     expect(kpis.textContent).not.toContain("Design Blueprint at");
   });
 
+  it("Overall % and 'N of M weight done' come from the same summary numbers (MAE-205)", async () => {
+    // UAT qa-003 D-5: with work epics added, the tile read "3%" beside "10 of 100
+    // weight done" (the % spanned every epic, the weight only the focus epic).
+    const plan = structuredClone(fixtureMilestones);
+    plan.summary = { ...plan.summary, overall_pct: 3, completed_weight: 10, total_weight: 340 };
+    mockFetch({ ...ok, "GET /api/milestones": { status: 200, body: plan } });
+    renderApp("/");
+
+    const kpis = await screen.findByRole("group", { name: "Key figures" });
+    expect(kpis.textContent).toContain("3%");
+    expect(kpis.textContent).toContain("10 of 340 weight done");
+  });
+
+  it("without summary weights, counts every epic as the % does", async () => {
+    const plan = structuredClone(fixtureMilestones);
+    const [first] = plan.epics;
+    if (!first) throw new Error("fixture has no epic");
+    const extra = { ...structuredClone(first), id: "e1-export", order: 99 };
+    for (const m of extra.milestones) m.status = "not_started";
+    plan.epics.push(extra);
+    mockFetch({ ...ok, "GET /api/milestones": { status: 200, body: plan } });
+    renderApp("/");
+
+    const kpis = await screen.findByRole("group", { name: "Key figures" });
+    expect(kpis.textContent).toMatch(/\d+ of 200 weight done/);
+  });
+
   it("lists active blockers and missing required artifacts under Awaiting action", async () => {
     mockFetch(ok);
     renderApp("/");
