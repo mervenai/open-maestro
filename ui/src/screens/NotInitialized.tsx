@@ -14,6 +14,8 @@ import { PageHeader } from "../ds/PageHeader";
  * Test: NotInitialized.test.tsx (init → Dashboard + refetch, error detail).
  */
 export function NotInitialized({ path }: { path: string | null }) {
+  // The 404 body carries the plan-file path; show the project directory once.
+  const dir = path ? path.replace(/[\\/]\.open-maestro[\\/]milestones\.yaml$/, "") : null;
   const init = useInitProject();
   const navigate = useNavigate();
 
@@ -31,7 +33,7 @@ export function NotInitialized({ path }: { path: string | null }) {
         <div className="stack">
           <p className="ink-2">
             No <CodeChip>.open-maestro/milestones.yaml</CodeChip> in{" "}
-            {path ? <MonoText>{path}</MonoText> : "the project directory"}. Initializing creates the eight lifecycle
+            {dir ? <MonoText>{dir}</MonoText> : "the project directory"}. Initializing creates the eight lifecycle
             milestones and adds the project to the registry.
           </p>
           <div className="row">

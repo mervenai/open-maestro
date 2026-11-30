@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { fixtureMilestones, fixtureProject } from "../test/fixtures";
 import { mockFetch, renderApp } from "../test/render";
 
-const notInit = { status: 404, body: { code: "not_initialized", path: "/work/new" } };
+const notInit = { status: 404, body: { code: "not_initialized", path: "/work/new/.open-maestro/milestones.yaml" } };
 
 describe("NotInitialized", () => {
   it("initializes, refetches the plan and lands on the Dashboard", async () => {
@@ -27,6 +27,9 @@ describe("NotInitialized", () => {
 
     const button = await screen.findByRole("button", { name: "Initialize project" });
     expect(button).toBeEnabled();
+    const copy = screen.getByText(/No/, { selector: "p" });
+    expect(copy.textContent).toContain("in /work/new.");
+    expect(copy.textContent.match(/milestones\.yaml/g)).toHaveLength(1);
     await user.click(button);
 
     expect(await screen.findByRole("heading", { name: "Dashboard", level: 1 })).toBeInTheDocument();
