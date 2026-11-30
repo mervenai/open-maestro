@@ -1,0 +1,26 @@
+=== argv ===
+['Reply OK', '--no-memory', '--no-llm-route', '--skip-sync']
+=== exit code ===
+1
+=== stdout ===
+
+=== stderr ===
+Runtime 'fake' is not available
+
+=== runtime selection ===
+- latency_tolerance: '1.2'
+  max_cost_level: None
+  min_cost_level: medium
+  prefer_local: 'False'
+  profile:
+    coding_strength: low
+    context_tokens_estimate: '8000'
+    cost_preference: medium
+    latency_preference: medium
+    needs_tools: 'True'
+    needs_vision: 'False'
+    reasoning_depth: light
+=== runtime calls ===
+[]
+=== project files ===
+{}

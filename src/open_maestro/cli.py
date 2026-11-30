@@ -52,8 +52,10 @@ from open_maestro.search.vector_client import VectorSearchClient
 from open_maestro.session.store import SessionStore
 from open_maestro.sources.config import SourceRegistry, default_source_name
 from open_maestro.sources.sync import GitSource, sync_source
-from open_maestro.turns.context import new_run_id
+from open_maestro.turns.context import bound_run_id, new_run_id
 from open_maestro.turns.lock import RunLock, RunLockHeld
+from open_maestro.turns.models import TurnOutcome
+from open_maestro.turns.records import RunRecord, RunRecorder, RunRecordStore
 from open_maestro.ui.launch import LOOPBACK_HOSTS  # no FastAPI import (MAE-131)
 
 logger = logging.getLogger(__name__)
@@ -1009,18 +1011,38 @@ async def main_async() -> int:
         runtime_config=runtime_config,
     )
     _register_project(Path.cwd())  # DN-15
+    # MAE-162 (option A): not routed through TurnService, so output and exit
+    # codes stay as they were, but recorded like a turn: runs/<rid>.yaml with
+    # surface cli and this run's events (tagged via the run_id contextvar) in
+    # runs/<rid>.ndjson. Built before the lock so nothing can fail while it is held
+    # outside the ``with``; the lock is released on any exit, cancellation included.
+    rid = new_run_id()
+    record = RunRecord(
+        id=rid,
+        surface="cli",
+        dry_run=dry_run,
+        prompt=prompt,
+        agent=args.agent,
+        runtime=args.runtime,
+        model=args.model,
+        session_id=session_id or fork_session_id,
+    )
+    recorder = RunRecorder(RunRecordStore(Path.cwd()), event_bus, record)
     # MAE-116: the one-shot path shares the project's run lock with the REPL/UI.
     try:
-        lock = RunLock(Path.cwd()).acquire("cli", new_run_id())
+        lock = RunLock(Path.cwd()).acquire("cli", rid)
     except RunLockHeld as held:
         print(held.message, file=sys.stderr)
         return 2
-    with lock:
+    with bound_run_id(rid), lock, recorder:
         if args.monitor:
             async with Monitor(event_bus):
                 result = await handle()
         else:
             result = await handle()
+        recorder.outcome = TurnOutcome(
+            run_id=rid, result=result, runtime=args.runtime, model=args.model, executed=True
+        )
     print(result.text)
     if not dry_run and result.session_id:
         print(f"\nSession: {result.session_id}")

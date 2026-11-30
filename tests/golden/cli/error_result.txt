@@ -1,0 +1,96 @@
+=== argv ===
+['Reply OK', '--no-memory', '--no-llm-route', '--skip-sync']
+=== exit code ===
+1
+=== stdout ===
+Fake one-shot reply #1.
+
+Session: golden-cli-session-1
+
+=== stderr ===
+INFO: Delegating to agent 'analyst' via runtime 'fake' with guardrails
+
+=== runtime selection ===
+- latency_tolerance: '1.2'
+  max_cost_level: None
+  min_cost_level: medium
+  prefer_local: 'False'
+  profile:
+    coding_strength: low
+    context_tokens_estimate: '8000'
+    cost_preference: medium
+    latency_preference: medium
+    needs_tools: 'True'
+    needs_vision: 'False'
+    reasoning_depth: light
+=== runtime calls ===
+- method: run_with_hooks
+  model: fake-model
+  prompt: 'Task: Reply OK
+
+
+    Project root: <PROJECT>
+
+    Place generated artifacts inside this project. Use existing subfolders when they
+    exist and make sense: docs/ for documentation and PRDs, requirements/ for requirements
+    documents, scripts/ for tooling, tests/ for test files, src/ for source code.
+    Create a new folder only when the artifact clearly belongs there and no relevant
+    folder exists.
+
+
+    You are the ''Analyst'' specialist. Use your assigned role and tools to complete
+    the task.
+
+
+    # Output formatting rules
+
+    - Use clear Markdown hierarchy: a single top-level `#` title, then `##` sections,
+    `###` subsections.
+
+    - Format tables with proper Markdown syntax: a header row, a separator line `|---|---|`,
+    and aligned cells.
+
+    - Keep table rows concise; wrap or split cells that would exceed ~60 characters.
+
+    - Prefer bullet lists over dense paragraphs for sets of items, findings, or options.
+
+    - Use inline code for file paths, identifiers, command names, and short code snippets.
+
+    - Use fenced code blocks only for multi-line code or configuration.
+
+    - Avoid emoji unless the user uses them first.
+
+    - End with a brief ''Bottom line'' or ''Next steps'' section when appropriate.
+
+
+    ---
+
+    Sole-agent directive: you are the only agent executing this task. There is no
+
+    lead agent and no merge step in this run. Do not role-play a read-only worker
+
+    and do not hand off writes to another agent — complete the task yourself,
+
+    including writing every artifact the task asks for. If you produce content that
+
+    belongs in a file, write the file in this turn.
+
+    '
+  session_id: null
+=== project files ===
+.open-maestro/sessions/golden-cli-session-1.yaml:
+  agent_id: analyst
+  cost_usd: 0.0125
+  forked_from: null
+  input_tokens: 100
+  last_output: 'Fake one-shot reply #1.'
+  metadata:
+    is_error: true
+  model: fake-model
+  num_turns: 1
+  output_tokens: 40
+  prompt_summary: Reply OK
+  resumed_from: null
+  runtime_name: fake
+  session_id: golden-cli-session-1
+  tokens_used: 140
