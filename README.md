@@ -327,6 +327,18 @@ Runtime support:
 - **openai-sdk** — spawns each MCP server over stdio, lists its tools, and makes them available to the model through the built-in tool loop (requires the ``mcp`` package).
 - **kimi-cli** — MCP servers must be configured in Kimi Code settings; Open Maestro warns if a config is present.
 
+## Local console (`maestro --ui`)
+
+A browser console for the current project, served from your own machine. It needs the optional `[ui]` extra:
+
+```bash
+pip install 'open-maestro[ui]'
+maestro --ui                 # prints and opens http://127.0.0.1:<port>/#t=<token>
+maestro --ui --no-browser --ui-port 8765
+```
+
+The server binds to loopback only (`--ui-host` accepts `127.0.0.1` or `localhost`). The token in the URL fragment is single-use: the page exchanges it once for an HttpOnly session cookie, reloading the page keeps the session, and a new tab or another browser needs that cookie (otherwise relaunch `maestro --ui` for a new URL); API calls without it get 401, and requests with a foreign `Host` or a cross-site `Origin` get 403. Ctrl+C stops it. Without the extra, `maestro --ui` prints the install hint and exits 1. Until the web app is built into `src/open_maestro/ui/static/` (needs Node; source checkouts only), `/` shows a fallback page with the API links.
+
 ## Memory and search
 
 Open Maestro integrates with the same MCP tools already available in your environment:

@@ -38,10 +38,28 @@ anthropic = ["anthropic>=0.30"]
 claude-sdk = ["claude-agent-sdk>=0.2"]
 kimi-acp = ["agent-client-protocol>=0.8,<0.11.0"]  # 0.11.0 removed session/set_model
 mcp = ["mcp>=1.2,<2"]  # mcp.server.fastmcp needs >=1.2; mcp 2.x removed it (renamed MCPServer)
-dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "ruff>=0.5", "mcp>=1.2,<2"]
+# Local Operator Console (`maestro --ui`, MAE-117/MAE-131). sse-starlette feeds the
+# live event stream (DN-6). Nothing on the CLI import path imports these.
+ui = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1", "sse-starlette>=2.1,<3"]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "ruff>=0.5",
+    "mcp>=1.2,<2",
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.30,<1",
+    "sse-starlette>=2.1,<3",
+]
 
 [project.scripts]
 maestro = "open_maestro.cli:main"
+
+# The built console SPA (src/open_maestro/ui/static/) is ignored by version
+# control, so hatch would skip it. `artifacts` re-includes it in the sdist and
+# the wheel when it exists and is a no-op when it does not (force-include would
+# fail the build). Without it the server renders a Python fallback page (DN-3).
+[tool.hatch.build]
+artifacts = ["src/open_maestro/ui/static/"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/open_maestro"]
