@@ -85,7 +85,7 @@ function invalidate(qc: QueryClient, keys: QueryKey[]): void {
 }
 
 /** First and maximum delay before reopening a stream the server closed (non-2xx, proxy 502 while the backend restarts). */
-export const RETRY_BASE_MS = 2_000;
+export const RETRY_BASE_MS = 5_000; // 404 before Slice B: at most 3 opens in 20 s (0, 5, 15 s)
 export const RETRY_MAX_MS = 30_000;
 
 /**
@@ -99,7 +99,7 @@ export const RETRY_MAX_MS = 30_000;
  * runs, awaiting-input, interactions, project and milestones. When the server
  * closes the stream outright (readyState CLOSED: a 404 before the backend has
  * SSE, a proxy 502 during a restart) the browser gives up, so we mark it
- * "unavailable" and reopen it ourselves with backoff (2 s doubling to 30 s),
+ * "unavailable" and reopen it ourselves with backoff (5 s doubling to 30 s),
  * resuming with `?since=<last seq>` because a new EventSource carries no
  * Last-Event-ID. No-op where EventSource does not exist.
  * Test: `events.test.tsx` with a fake EventSource and fake timers.
