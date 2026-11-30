@@ -323,3 +323,11 @@ def test_cli_refuses_with_exit_2_while_lock_held(tmp_path: Path) -> None:
     free = _run_cli(project, home)
     assert free.returncode == 0, free.stderr
     assert not _lock_path(project).exists()
+
+
+@pytest.mark.parametrize("bad", ["web", "", "REPL"])
+def test_acquire_rejects_an_unknown_surface(tmp_path: Path, bad: str) -> None:
+    """MAE-164: the lock records the same surface vocabulary as run records."""
+    with pytest.raises(ValueError, match="surface"):
+        RunLock(tmp_path).acquire(bad, "run-1")  # type: ignore[arg-type]
+    assert not _lock_path(tmp_path).exists()

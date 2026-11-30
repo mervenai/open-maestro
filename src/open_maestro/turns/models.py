@@ -6,11 +6,27 @@ Dataclasses, matching ``InteractiveState`` and ``AgentConfig``.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from open_maestro.awaiting_input import AwaitingInputBatch
 from open_maestro.runtime.base import AgentResult
 from open_maestro.turns.io import OperatorCancelled
+
+# Which surface started a turn (MAE-164, DN-13; design Appendix B). The REPL,
+# the one-shot CLI and the web UI declare themselves; anything else that drives
+# TurnService (scripts, tests, future APIs) is ``headless``.
+Surface = Literal["repl", "cli", "ui", "headless"]
+SURFACES: frozenset[str] = frozenset(get_args(Surface))
+
+
+def check_surface(surface: str) -> str:
+    """Why: a typo'd surface would silently mislabel every run record and lock.
+    What: returns ``surface`` when it is one of ``SURFACES``, else raises ValueError.
+    Test: check_surface("ui") == "ui"; check_surface("web") raises ValueError.
+    """
+    if surface not in SURFACES:
+        raise ValueError(f"Unknown surface {surface!r}: expected one of {sorted(SURFACES)}")
+    return surface
 
 
 class TUICancelled(OperatorCancelled):
@@ -53,8 +69,10 @@ class TurnRequest:
     through ``run_interactive``.
     What: the task text plus per-turn pins and toggles. ``input_answers`` set
     means playbook inputs are pre-supplied and not asked; ``permission_mode``
-    overrides ``TurnSettings.permission_mode`` for this turn only.
-    Test: ``TurnRequest(text="x")`` is a free-form turn with every toggle at its default.
+    overrides ``TurnSettings.permission_mode`` for this turn only. ``surface``
+    defaults to ``headless``; the REPL, CLI and UI pass their own (MAE-164).
+    Test: ``TurnRequest(text="x")`` is a free-form turn with every toggle at its
+    default; ``TurnRequest(text="x", surface="web")`` raises ValueError.
     """
 
     text: str
@@ -76,8 +94,12 @@ class TurnRequest:
     input_answers: dict[str, str] | None = None
     synthesized: bool = False
     from_playbook: bool = False
-    # Which surface started the turn; recorded on the run record (MAE-113).
-    surface: Literal["repl", "ui", "cli"] = "repl"
+    # Which surface started the turn; recorded on the run record and the run
+    # lock (MAE-113, MAE-116). Headless unless the caller says otherwise (MAE-164).
+    surface: Surface = "headless"
+
+    def __post_init__(self) -> None:
+        check_surface(self.surface)
 
 
 @dataclass

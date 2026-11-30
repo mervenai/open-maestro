@@ -33,6 +33,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import TracebackType
 
+from open_maestro.turns.models import Surface, check_surface
+
 logger = logging.getLogger(__name__)
 
 LOCK_FILENAME = "run.lock"
@@ -173,13 +175,14 @@ class RunLock:
     def __init__(self, project_root: Path) -> None:
         self.path = Path(project_root) / ".open-maestro" / LOCK_FILENAME
 
-    def acquire(self, surface: str, run_id: str) -> LockHandle:
-        """Why/What: take the lock now or fail now (never waits).
+    def acquire(self, surface: Surface, run_id: str) -> LockHandle:
+        """Why/What: take the lock now or fail now (never waits). ``surface``
+        must be one of ``turns.models.SURFACES`` (ValueError otherwise, MAE-164).
         Test: acquire twice -> RunLockHeld; dead-pid lock -> reclaimed + handle.
         """
         holder = LockHolder(
             pid=os.getpid(),
-            surface=surface,
+            surface=check_surface(surface),
             run_id=run_id,
             started=datetime.now(UTC).isoformat(timespec="seconds"),
         )
