@@ -167,7 +167,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 @media (max-width: 720px) {
   .shell { grid-template-columns: minmax(0, 1fr); gap: 12px; padding-block: 8px 32px; }
-  .sidebar { position: static; height: auto; flex-direction: row; align-items: center; overflow-x: auto; overflow-y: hidden; padding: 6px; gap: 4px; border-radius: var(--r-lg); }
+  /* relative, not static: the strip scrolls sideways, and its .visually-hidden
+     (position: absolute) text must stay inside it instead of widening the page. */
+  .sidebar { position: relative; height: auto; flex-direction: row; align-items: center; overflow-x: auto; overflow-y: hidden; padding: 6px; gap: 4px; border-radius: var(--r-lg); }
   .brand { padding: 0 8px 0 4px; }
   .brand small { display: none; }
   .nav-item { width: auto; flex: none; }
