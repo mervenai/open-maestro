@@ -1,0 +1,23 @@
+id: 01JE1A9R6K2TX5HB8N3VD0QZ7K
+surface: repl
+status: completed
+started: '2026-11-30T09:41:00Z'
+ended: '2026-11-30T09:44:56Z'
+prompt: Generate Jira stories with BDD acceptance criteria
+prompt_id: design-004
+epic_id: default
+milestone_id: design-blueprint
+agent: documentation
+runtime: claude-cli
+model: claude-opus-5-5
+session_id: null
+tokens:
+  input: 40750
+  output: 8960
+cost: 0.3422
+critic_verdict: PASS
+permission_denials: []
+artifact_warning: null
+awaiting: 0
+error: null
+result_excerpt: 'Generate Jira stories with BDD acceptance criteria: wrote docs/jira-stories.csv.'

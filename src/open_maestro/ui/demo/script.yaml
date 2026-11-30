@@ -1,0 +1,283 @@
+# Demo script for `maestro --ui --demo` (MAE-130, design doc §9).
+# Schema: see the docstring of src/open_maestro/runtime/scripted.py.
+#
+# Turns are picked by id, never by order (build plan DN-11): the console builds
+# a fresh runtime for every turn and asks for [prompt_id], else ["rulings"] for
+# a synthesized follow-up, else ["ask"] for free-form text
+# (ui/runs.py scripted_turn_candidates). When no id matches, the runtime falls
+# back to sequential replay, which for a fresh runtime is turn 0, so the
+# catch-all "default" turn comes first:
+#   default     any other playbook prompt
+#   design-001  design-blueprint/design-001, the guided-demo launch (step 4-6)
+#   rulings     the follow-up that answers the kickoff questions (step 7)
+#   ask         a free-form Ask turn
+# Delays follow docs/prototypes/operator-console-preview.html (design-001 is
+# about 15 s of runtime events); OPEN_MAESTRO_SCRIPT_FAST=1 zeroes them.
+# Everything here is fictional; no model is called and no tokens are spent.
+turns:
+  - id: default
+    events:
+      - delay_ms: 1200
+        type: runtime.text
+        payload:
+          delta: "Demo mode replays a fixed script; this request has no scripted turn of its own."
+    result:
+      text: "Demo mode: this prompt has no scripted turn, so nothing was changed. Try design-blueprint/design-001 from the guided demo."
+      tokens_in: 0
+      tokens_out: 0
+      cost: 0.0
+
+  - id: design-001
+    events:
+      - delay_ms: 2600
+        type: tool.call
+        payload:
+          tool_name: Read
+          tool_input: {file_path: docs/execution-plan-claims-intake.md}
+          input_summary: file_path=docs/execution-plan-claims-intake.md
+      - delay_ms: 600
+        type: tool.result
+        payload: {tool_name: Read, is_error: false, summary: ok · 412 lines}
+      - delay_ms: 700
+        type: tool.call
+        payload:
+          tool_name: Grep
+          tool_input: {pattern: ClaimSubmission|IntakeController, path: acme-claims-api/src}
+          input_summary: pattern=ClaimSubmission|IntakeController
+      - delay_ms: 700
+        type: tool.result
+        payload: {tool_name: Grep, is_error: false, summary: ok · 9 matches in 4 files}
+      - delay_ms: 800
+        type: runtime.text
+        payload:
+          delta: "Existing intake posts ClaimSubmissionDto to IntakeController; reusing that shape for the v1 contract…"
+      - delay_ms: 1000
+        type: tool.call
+        payload:
+          tool_name: Read
+          tool_input: {file_path: acme-claims-api/src/Claims/IntakeController.cs}
+          input_summary: file_path=acme-claims-api/src/Claims/IntakeController.cs
+      - delay_ms: 600
+        type: tool.result
+        payload: {tool_name: Read, is_error: false, summary: ok · 188 lines}
+      - delay_ms: 1000
+        type: runtime.text
+        payload:
+          delta: "Status lookup already exists in ClaimStatusController; document upload is net-new."
+      - delay_ms: 1000
+        type: tool.call
+        payload:
+          tool_name: Grep
+          tool_input: {pattern: Idempotency-Key, path: acme-claims-api/src}
+          input_summary: pattern=Idempotency-Key
+      - delay_ms: 600
+        type: tool.result
+        payload: {tool_name: Grep, is_error: false, summary: ok · 2 matches in 1 file}
+      - delay_ms: 1000
+        type: runtime.text
+        payload:
+          delta: "Drafting DTOs, idempotency rules and the open design tasks table (OQ-3, OQ-4)…"
+      - delay_ms: 1200
+        type: tool.call
+        payload:
+          tool_name: Write
+          tool_input: {file_path: docs/blueprint-claims-intake.md}
+          input_summary: file_path=docs/blueprint-claims-intake.md
+      - delay_ms: 800
+        type: tool.result
+        payload: {tool_name: Write, is_error: false, summary: ok · 40 lines}
+      - delay_ms: 2000
+        type: runtime.text
+        payload:
+          delta: "Contract drafted as v1.0-draft; two blocking questions need a ruling before design-005."
+      - delay_ms: 1200
+        type: chain.critic_gate
+        payload:
+          verdict: WARN
+          critic: artifact-critic
+          mode: advisory
+          step_agent: research
+          files: [docs/blueprint-claims-intake.md]
+          findings:
+            - loc: docs/blueprint-claims-intake.md:12
+              text: "POST /api/claims/intake is anchored [existing] to IntakeController.cs:112, but that controller handles idempotency in an action filter, not the middleware this contract assumes. Flag the mechanism mismatch."
+            - loc: docs/blueprint-claims-intake.md:20
+              text: "lossType values come from the PRD; the ratified prototype also shows travel. Take UI-facing enums from the highest-authority source and note the discrepancy."
+    write_files:
+      - path: docs/blueprint-claims-intake.md
+        content: |
+          # Claims Intake Blueprint: Data and API Contract (v1.0-draft)
+
+          Epic: Claims intake modernisation · Milestone: design-blueprint · Prompt: design-001
+
+          ## 1. Scope
+          - IN: first notice of loss (FNOL) web intake, document upload, status lookup
+          - OUT: adjuster assignment and payments (execution plan, section 3)
+
+          ## 2. Endpoints
+          | Method | URL | Anchor |
+          |---|---|---|
+          | POST | /api/claims/intake | [existing] IntakeController.cs:112 |
+          | POST | /api/claims/{id}/documents | [net-new] |
+          | GET | /api/claims/{id}/status | [existing] ClaimStatusController.cs:40 |
+
+          ## 3. DTOs
+          ClaimSubmissionDto
+          - policyNumber: string, required, ^[A-Z]{3}-\d{7}$
+          - lossDate: date, required, not in the future
+          - lossType: enum {auto, property, liability}
+          - contact: ContactDto, required (email or phone)
+          - description: string, max 4000
+
+          ## 4. Idempotency, auth and errors
+          - Idempotency-Key header required on POST; a replay returns the original 201
+          - Auth: policyholder JWT via the existing ClaimsAuthPolicy [existing]
+          - Errors: RFC 7807 problem+json; 409 on a reused key with a different body
+
+          ## 5. Integration events
+          - claims.intake.submitted {claimId, policyNumber, lossType, submittedAt}
+          - claims.document.quarantined {claimId, documentId, sha256}
+
+          ## 6. Open design tasks
+          | ID | Item | Owner | Blocking |
+          |---|---|---|---|
+          | OQ-3 | REST + OpenAPI 3.1 vs GraphQL gateway | Acme architecture | yes |
+          | OQ-4 | Document store before virus scan | Acme IT | yes |
+          | RR-2 | Staging DB access not confirmed | Acme IT | build-planning |
+
+          Sources checked: acme-claims-api @ 4e1a9c2 (2026-11-27)
+    awaiting_input:
+      source: design-blueprint/design-001
+      questions:
+        - id: OQ-3
+          audience: client
+          question: "Should the claims intake API be REST with OpenAPI 3.1, or is the GraphQL gateway in scope for v1?"
+          recommendation: "REST with OpenAPI 3.1. Every acme-claims-api controller is REST today and the gateway has no claims schema yet."
+          blocks: "Freezing endpoint URLs in the contract, and design-005 sign-off."
+          options: [REST + OpenAPI 3.1, GraphQL gateway]
+        - id: OQ-4
+          audience: client
+          question: "Where should uploaded claim documents sit until virus scanning completes: the existing S3 quarantine bucket or a new Azure Blob container?"
+          recommendation: "Reuse the S3 quarantine bucket (acme-docs-quarantine); it already emits the scan-complete event."
+          blocks: "The upload DTO and the claims.document.quarantined event in section 5 of the contract."
+          options: [S3 quarantine bucket, New Azure Blob container]
+    result:
+      text: "Wrote docs/blueprint-claims-intake.md (40 lines, v1.0-draft): 3 endpoints (2 [existing], 1 [net-new]), ClaimSubmissionDto with validation rules, Idempotency-Key and RFC 7807 error handling, 2 integration events, and an open design tasks table. Two kickoff questions (OQ-3, OQ-4) are waiting in the Inbox."
+      tokens_in: 41210
+      tokens_out: 6893
+      cost: 0.30
+      metadata:
+        critic_verdict: WARN
+
+  - id: rulings
+    events:
+      - delay_ms: 1600
+        type: tool.call
+        payload:
+          tool_name: Read
+          tool_input: {file_path: docs/blueprint-claims-intake.md}
+          input_summary: file_path=docs/blueprint-claims-intake.md
+      - delay_ms: 700
+        type: tool.result
+        payload: {tool_name: Read, is_error: false, summary: ok · 40 lines}
+      - delay_ms: 900
+        type: runtime.text
+        payload:
+          delta: "Recording the ruling on OQ-3 as D-7; OQ-4 stays open and deferred."
+      - delay_ms: 1100
+        type: tool.call
+        payload:
+          tool_name: Edit
+          tool_input: {file_path: docs/blueprint-claims-intake.md}
+          input_summary: file_path=docs/blueprint-claims-intake.md
+      - delay_ms: 900
+        type: tool.result
+        payload: {tool_name: Edit, is_error: false, summary: ok}
+      - delay_ms: 1000
+        type: runtime.text
+        payload:
+          delta: "Endpoints are now REST + OpenAPI 3.1; OQ-4 remains a design-blueprint blocker."
+    write_files:
+      - path: docs/blueprint-claims-intake.md
+        content: |
+          # Claims Intake Blueprint: Data and API Contract (v1.0-draft)
+
+          Epic: Claims intake modernisation · Milestone: design-blueprint · Prompt: design-001
+
+          ## 1. Scope
+          - IN: first notice of loss (FNOL) web intake, document upload, status lookup
+          - OUT: adjuster assignment and payments (execution plan, section 3)
+
+          ## 2. Endpoints (REST + OpenAPI 3.1, D-7)
+          | Method | URL | Anchor |
+          |---|---|---|
+          | POST | /api/claims/intake | [existing] IntakeController.cs:112 |
+          | POST | /api/claims/{id}/documents | [net-new] |
+          | GET | /api/claims/{id}/status | [existing] ClaimStatusController.cs:40 |
+
+          ## 3. DTOs
+          ClaimSubmissionDto
+          - policyNumber: string, required, ^[A-Z]{3}-\d{7}$
+          - lossDate: date, required, not in the future
+          - lossType: enum {auto, property, liability}
+          - contact: ContactDto, required (email or phone)
+          - description: string, max 4000
+
+          ## 4. Idempotency, auth and errors
+          - Idempotency-Key header required on POST; a replay returns the original 201
+          - Auth: policyholder JWT via the existing ClaimsAuthPolicy [existing]
+          - Errors: RFC 7807 problem+json; 409 on a reused key with a different body
+
+          ## 5. Integration events
+          - claims.intake.submitted {claimId, policyNumber, lossType, submittedAt}
+          - claims.document.quarantined {claimId, documentId, sha256}
+
+          ## 6. Open design tasks
+          | ID | Item | Owner | Blocking |
+          |---|---|---|---|
+          | OQ-3 | Closed: REST + OpenAPI 3.1 (D-7) | Acme architecture | no |
+          | OQ-4 | Document store before virus scan (deferred) | Acme IT | yes |
+          | RR-2 | Staging DB access not confirmed | Acme IT | build-planning |
+
+          Sources checked: acme-claims-api @ 4e1a9c2 (2026-11-27)
+      - path: docs/design-decisions.md
+        content: |
+          # Design decisions (ratified, plan-002)
+
+          | ID | Decision | Date |
+          |---|---|---|
+          | D-1 | Build on `acme-claims-api`; no new backend service | 2026-11-21 |
+          | D-2 | Policyholder auth reuses `ClaimsAuthPolicy` (JWT) | 2026-11-21 |
+          | D-3 | Errors use RFC 7807 problem+json | 2026-11-21 |
+          | D-4 | Submissions are idempotent via an `Idempotency-Key` header | 2026-11-21 |
+          | D-5 | Loss types for v1: auto, property, liability | 2026-11-21 |
+          | D-6 | The contract is drafted in design-001 and frozen only at design-005 sign-off | 2026-11-21 |
+          | D-7 | The claims intake API is REST with OpenAPI 3.1; GraphQL is out of scope for v1 (OQ-3) | 2026-11-30 |
+    result:
+      text: "Recorded the OQ-3 ruling as D-7 (REST + OpenAPI 3.1) in docs/design-decisions.md and updated section 2 of the blueprint. OQ-4 is deferred and still blocks design-005."
+      tokens_in: 9840
+      tokens_out: 1420
+      cost: 0.07
+      metadata:
+        critic_verdict: PASS
+
+  - id: ask
+    events:
+      - delay_ms: 2200
+        type: tool.call
+        payload:
+          tool_name: Grep
+          tool_input: {pattern: claim, path: docs}
+          input_summary: pattern=claim
+      - delay_ms: 700
+        type: tool.result
+        payload: {tool_name: Grep, is_error: false, summary: ok · 31 matches in 9 files}
+      - delay_ms: 1100
+        type: runtime.text
+        payload:
+          delta: "Answer drafted from 9 project docs."
+    result:
+      text: "Answer drafted from 9 project documents (demo replay). Dry runs and free-form turns appear in Runs like any other turn."
+      tokens_in: 6520
+      tokens_out: 850
+      cost: 0.04

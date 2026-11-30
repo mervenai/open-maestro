@@ -354,6 +354,14 @@ def _build_parser() -> argparse.ArgumentParser:
         help="With --ui: print the console URL but do not open a browser",
     )
     parser.add_argument(
+        "--demo",
+        action="store_true",
+        help=(
+            "With --ui: serve a temporary copy of the Acme Claims Portal demo project "
+            "on the scripted runtime (no network, no tokens; removed on exit)"
+        ),
+    )
+    parser.add_argument(
         "--add-agent-source",
         metavar="URL",
         help="Add a Git source for agents and exit",
@@ -565,6 +573,8 @@ async def main_async() -> int:
     args = parser.parse_args()
     if not args.ui and (args.no_browser or args.ui_port is not None or args.ui_host is not None):
         parser.error("--no-browser, --ui-port and --ui-host require --ui")
+    if args.demo and not args.ui:
+        parser.error("--demo requires --ui")
     if args.ui:
         clashing = [
             flag

@@ -351,6 +351,17 @@ From the console you can run turns in that project, with the same agents, memory
 
 One run at a time per project: while a REPL, CLI or console run holds `.open-maestro/run.lock`, a launch answers 409 and names the holder. `--runtime`, `--model` and `--agent` given with `--ui` are defaults for runs that do not choose their own; `--skip-sync` and `--no-memory` apply as in the REPL. A restarted console starts a fresh conversation.
 
+### Demo mode (`maestro --ui --demo`)
+
+```bash
+maestro --ui --demo                      # opens the console on a demo project
+maestro --ui --demo --no-browser --ui-port 0
+```
+
+`--demo` (valid only with `--ui`) serves a throw-away copy of the packaged **Acme Claims Portal (demo)** project: one epic, "Claims intake modernisation", at 26% (intake and execution planning complete, the design blueprint in progress at 40%), blocker RR-2 on build planning, and ten past runs. Every turn runs on the scripted runtime (`src/open_maestro/ui/demo/script.yaml`), whatever runtime, model, chain or swarm setting the request asks for: no model is called, no tokens are spent and nothing leaves the machine. Launching **design-001** streams a scripted tool log for about 16 seconds, writes `docs/blueprint-claims-intake.md`, ends with a critic WARN (two findings; 41,210 input / 6,893 output tokens, $0.30) and leaves two kickoff questions (OQ-3, OQ-4) in the Inbox. Ruling on them runs the scripted follow-up, and the design blueprint's artifact check is then satisfied, so it can be marked complete. Other prompts and Ask turns get short scripted answers. `OPEN_MAESTRO_SCRIPT_FAST=1` removes the delays.
+
+The project is copied to a temporary directory, with its timestamps moved so that the newest past run ended ten minutes ago. While the demo runs, `HOME` points into that directory, so the Projects picker, the console record and sessions never touch your real `~/.open-maestro`. Source sync, memory and LLM routing are off. Ctrl+C deletes the directory. `GET /api/project` reports `demo: true`, which shows the Demo banner.
+
 ## Memory and search
 
 Open Maestro integrates with the same MCP tools already available in your environment:

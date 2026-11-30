@@ -201,16 +201,29 @@ async def serve_ui(args: argparse.Namespace) -> int:
     an initialised project in ``projects.yaml`` (best effort), opens the
     browser unless ``--no-browser``, and serves until Ctrl+C. Returns 0, or 1
     when uvicorn fails to start (e.g. a lifespan error).
-    Raises :class:`UINotInstalledError` without the extra.
-    Test: tests/test_cli_ui.py (subprocess end to end; patched browser).
+    Raises :class:`UINotInstalledError` without the extra. With ``--demo``
+    (MAE-130) it serves a temporary copy of the demo fixture instead of the
+    current directory (``ui.demo.prepare_demo_project``) and deletes it on exit.
+    Test: tests/test_cli_ui.py (subprocess end to end; patched browser);
+    tests/test_demo_mode.py for --demo.
     """
     ensure_ui_extra()
+    if not getattr(args, "demo", False):
+        return await _serve(args, Path.cwd().resolve())
+    from open_maestro.ui.demo import prepare_demo_project
+
+    with prepare_demo_project(args) as demo:
+        return await _serve(args, demo.root)
+
+
+async def _serve(args: argparse.Namespace, project_root: Path) -> int:
+    """Why/What: the body of :func:`serve_ui` for one project root.
+    Test: see serve_ui."""
     from open_maestro.ui.app import create_app
     from open_maestro.ui.bootstrap import NoAgentsError, build_console_context
     from open_maestro.ui.registry import register_cwd_if_initialized
 
     host = args.ui_host or DEFAULT_HOST
-    project_root = Path.cwd().resolve()
     token = os.environ.pop(TOKEN_ENV, None) or secrets.token_urlsafe(32)
     # Source sync and memory set-up block, so they run before serving (DN-7).
     try:

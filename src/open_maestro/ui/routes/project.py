@@ -19,6 +19,7 @@ import open_maestro
 from open_maestro.milestones.store import MilestoneStore
 from open_maestro.turns.lock import LockHolder, RunLock, pid_alive
 from open_maestro.ui.auth import error_response
+from open_maestro.ui.demo import DEMO_PROJECT_NAME
 from open_maestro.ui.init import initialize_project
 from open_maestro.ui.registry import project_id_for
 from open_maestro.ui.routes.milestones import PLAN_UNREADABLE
@@ -67,18 +68,23 @@ def health() -> dict[str, str]:
 @router.get("/project")
 def project(request: Request) -> dict[str, Any]:
     """Why: the shell header and the Initialize prompt need the project identity.
-    What: ``{name, path, registry_id, initialized, version, lock}`` for the served
-    project; ``registry_id`` is its id in the project registry (MAE-119).
-    Test: empty project -> initialized False, lock None, and no files created.
+    What: ``{name, path, registry_id, initialized, version, lock, demo}`` for the
+    served project; ``registry_id`` is its id in the project registry (MAE-119);
+    ``demo`` is true under ``--ui --demo`` (MAE-130: Demo banner), and then
+    ``name`` is the fixture's display name.
+    Test: empty project -> initialized False, lock None, demo False, no files created.
     """
     root: Path = request.app.state.project_root
+    console = getattr(request.app.state, "console", None)
+    demo = bool(console is not None and console.demo)
     return {
-        "name": root.name,
+        "name": DEMO_PROJECT_NAME if demo else root.name,
         "path": str(root),
         "registry_id": project_id_for(root),
         "initialized": MilestoneStore(root).exists(),
         "version": open_maestro.__version__,
         "lock": read_lock_status(root),
+        "demo": demo,
     }
 
 

@@ -1,0 +1,23 @@
+id: 01JDEF0G9B3XL6YT2W8KJ5RCSF
+surface: repl
+status: completed
+started: '2026-11-21T11:40:00Z'
+ended: '2026-11-21T11:42:47Z'
+prompt: Define ratified design decisions
+prompt_id: plan-002
+epic_id: default
+milestone_id: execution-planning
+agent: research
+runtime: claude-cli
+model: claude-opus-5-5
+session_id: null
+tokens:
+  input: 33900
+  output: 4410
+cost: 0.2238
+critic_verdict: null
+permission_denials: []
+artifact_warning: null
+awaiting: 0
+error: null
+result_excerpt: 'Define ratified design decisions: wrote docs/design-decisions.md.'
