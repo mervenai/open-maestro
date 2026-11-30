@@ -1,0 +1,222 @@
+"""``maestro --ui``: run the console server on Maestro's own event loop (MAE-117).
+
+Design §7.2 and build plan DN-7/DN-8:
+
+- loopback only (``127.0.0.1`` / ``localhost``; argparse refuses anything else);
+- the socket is bound here, so the real port (``--ui-port 0`` = any free port)
+  is known before the URL is printed, the browser opens, or
+  ``~/.open-maestro/ui-servers.yaml`` is written;
+- ``uvicorn.Server.serve(sockets=[sock])`` is awaited inside
+  ``asyncio.run(main_async())`` (never ``uvicorn.run``, which starts a second
+  loop), exactly like ``--mcp-serve`` awaits its stdio server;
+- Ctrl+C / SIGTERM shut down gracefully (lifespan shutdown) and exit 0; the
+  ``ui-servers.yaml`` entry is removed on the way out.
+
+FastAPI and uvicorn are imported only inside :func:`serve_ui`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import logging
+import os
+import secrets
+import signal
+import socket
+import sys
+import tempfile
+import threading
+import webbrowser
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+logger = logging.getLogger(__name__)
+
+#: Message for a missing ``[ui]`` extra; the CLI prints it as ``Error: <hint>``.
+UI_INSTALL_HINT = (
+    "the console needs the optional 'ui' extra. Install it with: pip install 'open-maestro[ui]'"
+)
+#: Loopback hosts ``--ui-host`` accepts; v1 has no remote binding (design §7.2, D-2).
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost")
+DEFAULT_HOST = "127.0.0.1"
+#: A spawning parent (the Projects picker) passes the token here, never in argv.
+TOKEN_ENV = "OPEN_MAESTRO_UI_TOKEN"
+SERVERS_FILENAME = "ui-servers.yaml"
+
+
+class UINotInstalledError(ImportError):
+    """Why: ``maestro --ui`` without the extra must print a hint, not a traceback.
+    What: ImportError whose message is :data:`UI_INSTALL_HINT`.
+    Test: with fastapi masked in sys.modules, ensure_ui_extra() raises it.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(UI_INSTALL_HINT)
+
+
+def ensure_ui_extra() -> None:
+    """Why: fail before binding a port when the server cannot run.
+    What: imports fastapi and uvicorn; raises :class:`UINotInstalledError` if either is missing.
+    Test: tests/test_cli_ui.py::test_ui_without_extra_prints_hint_and_exits_1.
+    """
+    try:
+        import fastapi  # noqa: F401
+        import uvicorn  # noqa: F401
+    except ImportError as exc:
+        raise UINotInstalledError() from exc
+
+
+def servers_file() -> Path:
+    """Why/What: ``~/.open-maestro/ui-servers.yaml`` (resolved per call; tests move HOME).
+    Test: servers_file().name == "ui-servers.yaml"."""
+    return Path.home() / ".open-maestro" / SERVERS_FILENAME
+
+
+def _read_servers(path: Path) -> list[dict[str, Any]]:
+    """Why: a corrupt registry must not stop the console from starting.
+    What: the ``servers`` list, or [] when absent or unreadable.
+    Test: garbage file -> []."""
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return []
+    servers = data.get("servers") if isinstance(data, dict) else None
+    return [s for s in servers if isinstance(s, dict)] if isinstance(servers, list) else []
+
+
+def _write_servers(path: Path, servers: list[dict[str, Any]]) -> None:
+    """Why: readers (the Projects picker) must never see a half-written file.
+    What: atomic replace of ``{"servers": [...]}``, mode 0600.
+    Test: after write, yaml.safe_load(path) == {"servers": servers}."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=f".{SERVERS_FILENAME}.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            yaml.safe_dump({"servers": servers}, handle, sort_keys=False)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
+
+
+def record_server(port: int, project_root: Path) -> dict[str, Any]:
+    """Why: the Projects picker reuses a live console instead of spawning one (§7.3).
+    What: upserts ``{pid, port, path, started}`` for this process; no token is stored
+    (OQ-e1-2 is open). Dead-pid pruning belongs to the registry (MAE-119).
+    Test: entry present while serving; see tests/test_cli_ui.py.
+    """
+    entry = {
+        "pid": os.getpid(),
+        "port": port,
+        "path": str(project_root),
+        "started": datetime.now(UTC).isoformat(timespec="seconds"),
+    }
+    path = servers_file()
+    try:
+        servers = [s for s in _read_servers(path) if s.get("pid") != entry["pid"]]
+        _write_servers(path, [*servers, entry])
+    except OSError as exc:
+        logger.warning("Could not record the console in %s: %s", path, exc)
+    return entry
+
+
+def remove_server(entry: dict[str, Any]) -> None:
+    """Why/What: drops this process's entry on exit; best effort, never raises.
+    Test: after SIGINT the file lists no servers."""
+    path = servers_file()
+    try:
+        servers = _read_servers(path)
+        kept = [
+            s for s in servers if (s.get("pid"), s.get("port")) != (entry["pid"], entry["port"])
+        ]
+        _write_servers(path, kept)
+    except OSError as exc:
+        logger.warning("Could not remove the console from %s: %s", path, exc)
+
+
+def bind_loopback(host: str, port: int) -> socket.socket:
+    """Why: the real port must be known before the URL is printed (DN-7).
+    What: a listening IPv4 socket on 127.0.0.1 (``localhost`` binds the same
+    address so it never lands on a non-loopback interface); ``port`` 0 = free port.
+    Test: bind_loopback("127.0.0.1", 0).getsockname()[1] > 0.
+    """
+    if host not in LOOPBACK_HOSTS:
+        raise ValueError(f"--ui-host must be one of {', '.join(LOOPBACK_HOSTS)}")
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("127.0.0.1", port))
+        sock.listen(128)
+    except OSError:
+        sock.close()
+        raise
+    return sock
+
+
+def _build_server(app: Any) -> Any:
+    """Why: uvicorn re-raises a captured SIGINT after a graceful shutdown, which
+    would turn Ctrl+C into a KeyboardInterrupt traceback and exit 130 under
+    ``asyncio.run``. What: a ``uvicorn.Server`` whose signal capture only sets
+    ``should_exit`` (a second Ctrl+C still forces exit) and restores the previous
+    handlers. Test: SIGINT to the subprocess -> exit 0, no traceback.
+    """
+    import uvicorn
+
+    class _ConsoleServer(uvicorn.Server):
+        @contextlib.contextmanager
+        def capture_signals(self) -> Iterator[None]:
+            if threading.current_thread() is not threading.main_thread():
+                yield
+                return
+            handled = (signal.SIGINT, signal.SIGTERM)
+            originals = {sig: signal.signal(sig, self.handle_exit) for sig in handled}
+            try:
+                yield
+            finally:
+                for sig, handler in originals.items():
+                    signal.signal(sig, handler)
+
+    config = uvicorn.Config(
+        app,
+        log_level="warning",
+        access_log=False,
+        lifespan="on",
+        timeout_graceful_shutdown=3,
+    )
+    return _ConsoleServer(config)
+
+
+async def serve_ui(args: argparse.Namespace) -> int:
+    """Why: the single entry point behind ``maestro --ui`` (MAE-117).
+    What: checks the extra, binds the loopback socket, prints
+    ``Maestro console: <url>#t=<token>`` to stderr, records the server, opens the
+    browser unless ``--no-browser``, and serves until Ctrl+C. Returns 0, or 1
+    when uvicorn fails to start (e.g. a lifespan error).
+    Raises :class:`UINotInstalledError` without the extra.
+    Test: tests/test_cli_ui.py (subprocess end to end; patched browser).
+    """
+    ensure_ui_extra()
+    from open_maestro.ui.app import create_app
+
+    host = args.ui_host or DEFAULT_HOST
+    project_root = Path.cwd().resolve()
+    token = os.environ.pop(TOKEN_ENV, None) or secrets.token_urlsafe(32)
+    with bind_loopback(host, args.ui_port or 0) as sock:
+        port = int(sock.getsockname()[1])
+        url = f"http://{host}:{port}/#t={token}"
+        server = _build_server(create_app(project_root, token=token, port=port))
+        print(f"Maestro console: {url}", file=sys.stderr, flush=True)
+        entry = record_server(port, project_root)
+        try:
+            if not args.no_browser:
+                webbrowser.open(url)
+            await server.serve(sockets=[sock])
+        finally:
+            remove_server(entry)
+    return 0 if server.started else 1

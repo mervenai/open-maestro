@@ -145,6 +145,17 @@ You should see:
 - Available runtimes (at least the ones matching installed CLIs/API keys)
 - The interactive prompt with no "No agent definitions found" error
 
+## Local Operator Console (optional)
+
+The browser console (`maestro --ui`) ships behind the `[ui]` extra (FastAPI, uvicorn, sse-starlette); CLI-only installs do not need it:
+
+```bash
+pip install '/path/to/open_maestro-<version>-py3-none-any.whl[ui]'
+cd /path/to/project && maestro --ui    # or --no-browser to only print the URL
+```
+
+The URL printed to stderr (`Maestro console: http://127.0.0.1:<port>/#t=<token>`) carries a token generated at each launch (it can sign in more than one browser tab until the server stops, so treat the URL as a secret); open it on the same machine. The server listens on loopback only, there is no remote-binding option, and running consoles are listed in `~/.open-maestro/ui-servers.yaml` (pid, port, path; no tokens) until they exit. Without the extra, `maestro --ui` prints an install hint and exits 1.
+
 ## Backend setup
 
 ### Claude Code

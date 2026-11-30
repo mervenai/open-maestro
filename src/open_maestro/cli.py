@@ -54,6 +54,7 @@ from open_maestro.sources.config import SourceRegistry, default_source_name
 from open_maestro.sources.sync import GitSource, sync_source
 from open_maestro.turns.context import new_run_id
 from open_maestro.turns.lock import RunLock, RunLockHeld
+from open_maestro.ui.launch import LOOPBACK_HOSTS  # no FastAPI import (MAE-131)
 
 logger = logging.getLogger(__name__)
 
@@ -325,6 +326,32 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Add the maestro stdio server to the project's .mcp.json and exit",
     )
     parser.add_argument(
+        "--ui",
+        action="store_true",
+        help=(
+            "Start the local Operator Console (needs the [ui] extra) and open it "
+            "in the browser; loopback only"
+        ),
+    )
+    parser.add_argument(
+        "--ui-port",
+        type=int,
+        default=None,
+        metavar="PORT",
+        help="Port for --ui (default 0: any free port)",
+    )
+    parser.add_argument(
+        "--ui-host",
+        choices=LOOPBACK_HOSTS,
+        default=None,
+        help="Loopback host for --ui (default 127.0.0.1); no remote binding",
+    )
+    parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="With --ui: print the console URL but do not open a browser",
+    )
+    parser.add_argument(
         "--add-agent-source",
         metavar="URL",
         help="Add a Git source for agents and exit",
@@ -534,6 +561,8 @@ async def _run_review_command(args: argparse.Namespace) -> int:
 async def main_async() -> int:
     parser = _build_parser()
     args = parser.parse_args()
+    if not args.ui and (args.no_browser or args.ui_port is not None or args.ui_host is not None):
+        parser.error("--no-browser, --ui-port and --ui-host require --ui")
 
     if args.verbose:
         log_level = logging.DEBUG
@@ -684,6 +713,19 @@ async def main_async() -> int:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
         return 0
+
+    if args.ui:
+        # Console server on this event loop (DN-7); FastAPI is imported lazily.
+        from open_maestro.ui.launch import UINotInstalledError, serve_ui
+
+        try:
+            return await serve_ui(args)
+        except UINotInstalledError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        except OSError as exc:  # e.g. the requested --ui-port is in use
+            print(f"Error: could not start the console: {exc}", file=sys.stderr)
+            return 1
 
     if args.interactive:
         return await run_interactive(args)
