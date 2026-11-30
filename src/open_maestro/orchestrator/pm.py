@@ -72,6 +72,18 @@ _RUNTIME_VENDOR_LABELS: dict[str, str] = {
 }
 
 
+def _orchestration_kind(result: AgentResult) -> str | None:
+    """Why: chain/swarm results stitch several runtime sessions together; their
+    session id is not resumable as the turn runtime's conversation (MAE-203).
+    What: "chain" or "swarm" from the executor's metadata flag, else None.
+    Test: AgentResult("x", metadata={"swarm": True}) -> "swarm".
+    """
+    for kind in ("chain", "swarm"):
+        if result.metadata.get(kind):
+            return kind
+    return None
+
+
 def _vendor_label(runtime_name: str) -> str:
     return _RUNTIME_VENDOR_LABELS.get(runtime_name, runtime_name)
 
@@ -930,9 +942,24 @@ class ProjectManager:
         elif fork and session_id:
             forked_from = session_id
 
+        # MAE-203: a chain/swarm result carries its last step's session id,
+        # which that step's runtime owns; record that runtime and mark the
+        # record so it is never restored as this conversation's session.
+        runtime_name = self.runtime.runtime_name
+        metadata: dict[str, Any] = {
+            "is_error": result.is_error,
+            "duration_ms": result.duration_ms,
+        }
+        orchestration = _orchestration_kind(result)
+        if orchestration is not None:
+            metadata["orchestration"] = orchestration
+            steps = result.metadata.get("steps") or result.metadata.get("workers") or []
+            last_runtime = steps[-1].get("runtime") if steps else None
+            runtime_name = str(last_runtime or runtime_name)
+
         record = SessionRecord(
             session_id=effective_id,
-            runtime_name=self.runtime.runtime_name,
+            runtime_name=runtime_name,
             agent_id=agent.id,
             model=config.model,
             prompt_summary=prompt[:240],
@@ -948,10 +975,7 @@ class ProjectManager:
             # MSTRO-113: keep the tail of the turn's final text so the next
             # turn can be handed off explicitly on execution-style follow-ups.
             last_output=(result.text[-_LAST_OUTPUT_CAP:] if result.text else None),
-            metadata={
-                "is_error": result.is_error,
-                "duration_ms": result.duration_ms,
-            },
+            metadata=metadata,
         )
         try:
             self.session_store.save(record)

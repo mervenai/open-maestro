@@ -6,6 +6,7 @@ import type { RunDetailRecord, RunStatus } from "../api/runTypes";
 import { LogStream } from "../components/LogStream";
 import { MetricStrip } from "../components/MetricStrip";
 import { PendingInteractionCard } from "../components/PendingInteractionCard";
+import { ResetSessionAction } from "../components/ResetSession";
 import { buttonClass } from "../ds/buttonClass";
 import { Button } from "../ds/Button";
 import { CodeChip } from "../ds/CodeChip";
@@ -110,6 +111,7 @@ function RunRecordPanel({ rec, status }: { rec: RunDetailRecord; status: RunStat
           <>
             <dt>Error</dt>
             <dd className="err-line">{rec.error}</dd>
+            {status === "failed" && rec.surface === "ui" && <dd><ResetSessionAction /></dd>}
           </>
         )}
       </dl>

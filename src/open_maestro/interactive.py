@@ -207,9 +207,13 @@ def _restore_latest_session(state: InteractiveState, store: SessionStore) -> Ses
     if not recent:
         return None
     record = recent[0]
+    state.prior_turn_output = record.last_output
+    if record.metadata.get("orchestration"):
+        # MAE-203: a chain/swarm record holds a step's session, not the
+        # conversation's; resuming it fails ("No conversation found").
+        return record
     state.session_id = record.session_id
     state.session_runtime = record.runtime_name
-    state.prior_turn_output = record.last_output
     return record
 
 

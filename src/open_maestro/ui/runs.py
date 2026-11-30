@@ -9,6 +9,9 @@
   ``run.completed {status: "refused"}`` with no run record.
 - **Session continuity.** One ``ConversationState`` for the process, as in the
   REPL: each turn resumes the previous backend session when the runtime matches.
+  A chain/swarm turn leaves no session to resume, a resume the runtime rejects
+  is retried once fresh (``TurnService``), and ``reset_session`` (``POST
+  /api/session/reset``) starts over (MAE-203).
 - **Events.** ``run.started {run_id, prompt_id, agent, model, runtime, surface}``
   is emitted inside the turn (after the run record opens), so the run's
   ``.ndjson`` sidecar and SSE both get it. ``run.completed {run_id, status,
@@ -252,6 +255,22 @@ class RunManager:
         if active.begun:
             active.task.cancel()
         return True
+
+    async def reset_session(self) -> str | None:
+        """Why: a poisoned backend session must be recoverable from the browser,
+        not only by restarting the console (MAE-203, REPL ``/reset``).
+        What: refuses (:class:`RunInProgress`) while this console runs a turn,
+        which owns the state; otherwise starts a fresh ``ConversationState``
+        (no session, transcript or handoff tail), emits an info ``notice`` and
+        returns the dropped session id (None when there was none).
+        Test: tests/test_ui_session.py.
+        """
+        if self._active is not None or self._queued is not None:
+            raise RunInProgress(*self.holder())  # type: ignore[misc]
+        previous = self.state.session_id
+        self.state = ConversationState()
+        await self.io.notify("info", "Session reset; the next turn starts a new session.")
+        return previous
 
     async def wait_idle(self, timeout: float | None = None) -> None:
         """Why/What: tests and shutdown wait for the active (and queued) run to end.
