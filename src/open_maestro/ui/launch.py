@@ -195,7 +195,8 @@ def _build_server(app: Any) -> Any:
 async def serve_ui(args: argparse.Namespace) -> int:
     """Why: the single entry point behind ``maestro --ui`` (MAE-117).
     What: checks the extra, binds the loopback socket, prints
-    ``Maestro console: <url>#t=<token>`` to stderr, records the server, opens the
+    ``Maestro console: <url>#t=<token>`` to stderr, records the server, registers
+    an initialised project in ``projects.yaml`` (best effort), opens the
     browser unless ``--no-browser``, and serves until Ctrl+C. Returns 0, or 1
     when uvicorn fails to start (e.g. a lifespan error).
     Raises :class:`UINotInstalledError` without the extra.
@@ -203,6 +204,7 @@ async def serve_ui(args: argparse.Namespace) -> int:
     """
     ensure_ui_extra()
     from open_maestro.ui.app import create_app
+    from open_maestro.ui.registry import register_cwd_if_initialized
 
     host = args.ui_host or DEFAULT_HOST
     project_root = Path.cwd().resolve()
@@ -213,6 +215,7 @@ async def serve_ui(args: argparse.Namespace) -> int:
         server = _build_server(create_app(project_root, token=token, port=port))
         print(f"Maestro console: {url}", file=sys.stderr, flush=True)
         entry = record_server(port, project_root)
+        register_cwd_if_initialized(project_root)  # feeds the Projects picker (MAE-119)
         try:
             if not args.no_browser:
                 webbrowser.open(url)

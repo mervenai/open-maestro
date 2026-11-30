@@ -339,6 +339,8 @@ maestro --ui --no-browser --ui-port 8765
 
 The server binds to loopback only (`--ui-host` accepts `127.0.0.1` or `localhost`). The token in the URL fragment is single-use: the page exchanges it once for an HttpOnly session cookie, reloading the page keeps the session, and a new tab or another browser needs that cookie (otherwise relaunch `maestro --ui` for a new URL); API calls without it get 401, and requests with a foreign `Host` or a cross-site `Origin` get 403. Ctrl+C stops it. Without the extra, `maestro --ui` prints the install hint and exits 1. Until the web app is built into `src/open_maestro/ui/static/` (needs Node; source checkouts only), `/` shows a fallback page with the API links.
 
+Each console serves one project. The Projects picker (`/api/projects`) lists every project you have used with Maestro (`~/.open-maestro/projects.yaml`); opening one reuses its running console or starts `maestro --ui --no-browser` in that directory (log in `~/.open-maestro/ui-logs/<id>.log`), so you get one server per project.
+
 ## Memory and search
 
 Open Maestro integrates with the same MCP tools already available in your environment:

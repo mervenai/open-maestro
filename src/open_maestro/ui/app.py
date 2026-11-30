@@ -7,6 +7,7 @@ works without the ``[ui]`` extra.
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -23,7 +24,7 @@ def create_app(
 ) -> FastAPI:
     """Why: one factory for the launcher and the tests, serving one project per process.
     What: a FastAPI app with the Host/Origin/cookie guard, ``POST /api/auth``,
-    the read routers (health, project, milestones), a JSON error shape for
+    the routers (health, project + init, milestones, projects), a JSON error shape for
     HTTP errors, and the SPA/fallback catch-all. ``port`` is the real bound port
     (it defines the allowed Host and Origin values and the cookie name);
     ``static_dir`` defaults to the packaged SPA build directory.
@@ -36,7 +37,7 @@ def create_app(
 
     import open_maestro
     from open_maestro.ui.auth import AUTH_PATH, AuthState, GuardMiddleware, exchange_token
-    from open_maestro.ui.routes import milestones, project
+    from open_maestro.ui.routes import milestones, project, projects
     from open_maestro.ui.static import DEFAULT_STATIC_DIR, mount_static
 
     app = FastAPI(
@@ -48,6 +49,7 @@ def create_app(
     )
     app.state.project_root = Path(project_root).resolve()
     app.state.auth = AuthState(token=token, port=port)
+    app.state.projects_open_lock = asyncio.Lock()  # one spawn at a time (routes.projects)
 
     @app.exception_handler(StarletteHTTPException)
     async def _http_error(_request: Request, exc: StarletteHTTPException) -> JSONResponse:
@@ -61,6 +63,7 @@ def create_app(
     app.add_api_route(AUTH_PATH, exchange_token, methods=["POST"], status_code=204)
     app.include_router(project.router)
     app.include_router(milestones.router)
+    app.include_router(projects.router)
     mount_static(app, static_dir if static_dir is not None else DEFAULT_STATIC_DIR)
     app.add_middleware(GuardMiddleware, auth=app.state.auth)
     return app

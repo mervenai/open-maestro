@@ -1,6 +1,9 @@
-"""``GET /api/health`` and ``GET /api/project`` (MAE-117/MAE-120 reads; design §7.11).
+"""``GET /api/health``, ``GET /api/project`` and ``POST /api/project/init``
+(MAE-117, MAE-120; design §7.11).
 
-Read-only: nothing here creates ``.open-maestro/`` or touches ``run.lock``.
+The GETs are read-only: they never create ``.open-maestro/`` or touch ``run.lock``.
+``POST /api/project/init`` is the console's first write into a project (it creates
+the plan and the self-ignoring ``.open-maestro/.gitignore``, MAE-168).
 """
 
 from __future__ import annotations
@@ -9,12 +12,20 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 
 import open_maestro
 from open_maestro.milestones.store import MilestoneStore
 from open_maestro.turns.lock import LockHolder, RunLock, pid_alive
+from open_maestro.ui.auth import error_response
+from open_maestro.ui.init import initialize_project
+from open_maestro.ui.registry import project_id_for
+from open_maestro.ui.routes.milestones import PLAN_UNREADABLE
 
 router = APIRouter(prefix="/api")
+
+PROJECT_MISSING = "project_missing"
 
 
 def read_lock_status(project_root: Path) -> dict[str, Any] | None:
@@ -56,14 +67,48 @@ def health() -> dict[str, str]:
 @router.get("/project")
 def project(request: Request) -> dict[str, Any]:
     """Why: the shell header and the Initialize prompt need the project identity.
-    What: ``{name, path, initialized, version, lock}`` for the served project.
+    What: ``{name, path, registry_id, initialized, version, lock}`` for the served
+    project; ``registry_id`` is its id in the project registry (MAE-119).
     Test: empty project -> initialized False, lock None, and no files created.
     """
     root: Path = request.app.state.project_root
     return {
         "name": root.name,
         "path": str(root),
+        "registry_id": project_id_for(root),
         "initialized": MilestoneStore(root).exists(),
         "version": open_maestro.__version__,
         "lock": read_lock_status(root),
     }
+
+
+@router.post("/project/init", status_code=201, response_model=None)
+def init_project(request: Request) -> JSONResponse:
+    """Why: the Initialize project button starts the milestone lifecycle (MAE-120).
+    What: :func:`initialize_project` on the served project (default 8-milestone plan,
+    ``.open-maestro/.gitignore``, registry entry), then ``{initialized: true,
+    already_initialized, project_id, epics, milestones, overall_completion,
+    suggestions}`` where ``epics``/``milestones`` are counts: 201 when created, 200
+    when a plan already existed (nothing written). 409 ``project_missing`` if the
+    directory is gone; 500 ``plan_unreadable`` for a corrupt existing plan.
+    Test: empty project -> 201 and GET /api/milestones 200; again -> 200.
+    """
+    root: Path = request.app.state.project_root
+    try:
+        result = initialize_project(root)
+        plan = MilestoneStore(root).load(create_if_missing=False)
+    except NotADirectoryError:
+        return error_response(409, PROJECT_MISSING, f"{root} no longer exists.", path=str(root))
+    except (RuntimeError, ValidationError) as exc:
+        path = str(MilestoneStore(root).file_path)
+        return error_response(500, PLAN_UNREADABLE, str(exc), path=path)
+    body = {
+        "initialized": True,
+        "already_initialized": result.already_initialized,
+        "project_id": result.project_id,
+        "epics": len(plan.epics),
+        "milestones": sum(len(epic.milestones) for epic in plan.epics),
+        "overall_completion": result.overall_completion,
+        "suggestions": result.suggestions,
+    }
+    return JSONResponse(body, status_code=200 if result.already_initialized else 201)
