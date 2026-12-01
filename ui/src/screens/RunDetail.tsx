@@ -52,6 +52,20 @@ const STEP_COLUMNS: Column<RunStep>[] = [
   { key: "verdict", header: "Verdict", cell: (s) => s.verdict ?? (s.is_error ? "error" : "—") },
 ];
 
+/**
+ * Why: records written before MAE-227 have no `chained` field, so a real chain
+ * would be captioned "Calls" (review follow-up).
+ * What: `chained` when the record says; otherwise true when it has more than one
+ * step, none a handoff analysis call (MAE-225) and none an auto deep-review
+ * persona row (`review.<persona>`, which follows a single agent's row).
+ * Test: RunDetail.test "an older record without `chained` reads as a chain".
+ */
+function isChained(rec: Pick<RunDetailRecord, "chained" | "steps">): boolean {
+  if (rec.chained !== undefined) return rec.chained;
+  const steps = rec.steps ?? [];
+  return steps.length > 1 && !steps.some((s) => s.handoff || s.agent?.startsWith("review."));
+}
+
 function StepsTable({ steps, chained }: { steps: RunStep[]; chained: boolean }) {
   return <DataTable caption={chained ? "Chain steps" : "Calls"} columns={STEP_COLUMNS} rows={steps} rowKey={(s) => String(s.index)} />;
 }
@@ -102,9 +116,9 @@ function RunRecordPanel({ rec, status }: { rec: RunDetailRecord; status: RunStat
         )}
         {(rec.steps?.length ?? 0) > 0 && (
           <>
-            <dt>{rec.chained ? "Steps" : "Calls"}</dt>
+            <dt>{isChained(rec) ? "Steps" : "Calls"}</dt>
             <dd>
-              <StepsTable steps={rec.steps ?? []} chained={rec.chained ?? false} />
+              <StepsTable steps={rec.steps ?? []} chained={isChained(rec)} />
             </dd>
           </>
         )}
