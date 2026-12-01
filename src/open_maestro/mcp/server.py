@@ -43,6 +43,7 @@ except ImportError as exc:
 
 from open_maestro.memory import create_memory_client
 from open_maestro.milestones import mutations
+from open_maestro.milestones.store import PlanUnreadableError
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +51,9 @@ mcp = FastMCP("maestro")
 
 #: Leading token of every tool's reply when the project has no plan (MAE-115, MAE-149).
 NOT_INITIALIZED = "not_initialized:"
+
+#: Leading token of a tool's reply when the plan file cannot be read (MAE-228).
+PLAN_UNREADABLE = "plan_unreadable:"
 
 
 def _project_root() -> Path:
@@ -87,6 +91,21 @@ def _not_initialized(exc: mutations.NoPlanError) -> str:
     return f"{NOT_INITIALIZED} {exc}"
 
 
+def _plan_unreadable(exc: PlanUnreadableError) -> str:
+    """Why: MAE-228 review: an unreadable plan raised out of the edit tools
+    (and out of the read tools without a backup) as an MCP error; like a
+    missing plan it is a normal, parseable reply.
+    What: ``"plan_unreadable: <detail>"`` plus the restore hint; nothing is
+    written.
+    Test: add_blocker on a plan whose blocker lacks ``description`` -> a reply
+    starting with PLAN_UNREADABLE that names ``description``.
+    """
+    return (
+        f"{PLAN_UNREADABLE} {exc.detail} ({exc.path}). Nothing was changed; fix the file "
+        "or restore the last good plan (console: Restore last good plan)."
+    )
+
+
 @mcp.tool()
 async def get_state() -> str:
     """Compact project summary: per-epic milestone statuses, current/next
@@ -97,6 +116,8 @@ async def get_state() -> str:
         session = mutations.open_session(_project_root(), fallback=True)
     except mutations.NoPlanError as exc:
         return _not_initialized(exc)
+    except PlanUnreadableError as exc:
+        return _plan_unreadable(exc)
     return mutations.compact_state(session)
 
 
@@ -110,6 +131,8 @@ async def list_blockers(active_only: bool = True) -> str:
         session = mutations.open_session(_project_root(), fallback=True)
     except mutations.NoPlanError as exc:
         return _not_initialized(exc)
+    except PlanUnreadableError as exc:
+        return _plan_unreadable(exc)
     rows: list[str] = []
     for epic in session.plan.epics:
         for milestone in epic.milestones:
@@ -141,6 +164,8 @@ async def add_blocker(epic_id: str, milestone_id: str, description: str) -> str:
         session = mutations.open_session(root)
     except mutations.NoPlanError as exc:
         return _not_initialized(exc)
+    except PlanUnreadableError as exc:
+        return _plan_unreadable(exc)
     result = mutations.add_blocker(session, epic_id, milestone_id, description)
     mutations.commit(session)
     await _record_memory(root, result["memory"])
@@ -167,6 +192,8 @@ async def resolve_blocker(
         session = mutations.open_session(root)
     except mutations.NoPlanError as exc:
         return _not_initialized(exc)
+    except PlanUnreadableError as exc:
+        return _plan_unreadable(exc)
     result = mutations.resolve_blocker(session, blocker_id, resolution, date)
     mutations.commit(session)
     await _record_memory(root, result["memory"])
@@ -191,6 +218,8 @@ async def set_milestone_status(
         session = mutations.open_session(root)
     except mutations.NoPlanError as exc:
         return _not_initialized(exc)
+    except PlanUnreadableError as exc:
+        return _plan_unreadable(exc)
     result = mutations.set_milestone_status(session, epic_id, milestone_id, status, note)
     mutations.commit(session)
     await _record_memory(root, result["memory"])
@@ -220,6 +249,8 @@ async def add_epic(
         session = mutations.open_session(root)
     except mutations.NoPlanError as exc:
         return _not_initialized(exc)
+    except PlanUnreadableError as exc:
+        return _plan_unreadable(exc)
     result = mutations.add_epic(session, epic_id, name, order=order, skip_intake=skip_intake)
     mutations.commit(session)
     await _record_memory(root, result["memory"])

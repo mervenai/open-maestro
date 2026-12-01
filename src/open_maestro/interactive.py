@@ -48,6 +48,9 @@ from open_maestro.milestones import (
     handle_prompts_command,
     handle_track_command,
 )
+from open_maestro.milestones.commands import format_load_warnings, plan_unreadable_message
+from open_maestro.milestones.models import MilestonePlan
+from open_maestro.milestones.store import PlanUnreadableError
 from open_maestro.monitor.live import Monitor
 from open_maestro.runtime.base import AgentResult
 from open_maestro.runtime.factory import (
@@ -1255,10 +1258,18 @@ async def _discover_milestones_interactive(project_path: Path) -> str:
 
 
 def _handle_milestones_command(project_path: Path) -> str:
-    """Handle the /milestones slash command."""
+    """Handle the /milestones slash command.
+
+    MAE-228: the store's load warnings (a plan served from, or restored
+    from, its backup) come first, only when there are any; an unreadable plan
+    with no usable backup is a message, not a traceback.
+    """
     store = MilestoneStore(project_path)
-    plan = store.load()
-    return _format_milestone_status(plan)
+    try:
+        plan = store.load()
+    except PlanUnreadableError as exc:
+        return plan_unreadable_message(exc)
+    return format_load_warnings(store) + _format_milestone_status(plan)
 
 
 def _handle_status_command(project_path: Path) -> str:
@@ -1270,8 +1281,15 @@ def _handle_status_command(project_path: Path) -> str:
     lines: list[str] = ["# Where you left off", ""]
 
     store = MilestoneStore(project_path)
+    plan: MilestonePlan | None = None
     if store.exists():
-        plan = store.load()
+        try:
+            plan = store.load()
+        except PlanUnreadableError as exc:  # MAE-228: say why, not a traceback
+            lines.extend([plan_unreadable_message(exc), ""])
+    if plan is not None:
+        # MAE-228: only when the plan came from (or back from) its backup.
+        lines.extend(f"Warning: {warning}" for warning in store.load_warnings)
         lines.append(f"Progress: {plan.summary.overall_completion}% complete")
         if plan.summary.current_milestone_ids:
             lines.append("Current: " + ", ".join(plan.summary.current_milestone_ids))
@@ -1285,7 +1303,7 @@ def _handle_status_command(project_path: Path) -> str:
             )
             lines.append(f"Blocker [{scope}]: {blocker.description}")
         lines.append("")
-    else:
+    elif not store.exists():
         lines.append("No milestone plan found (milestones.yaml missing).")
         lines.append("")
 
