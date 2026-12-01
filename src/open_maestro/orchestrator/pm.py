@@ -476,13 +476,13 @@ class ProjectManager:
                     config=config,
                     result=result,
                 )
-            await self.event_bus.emit(
-                "session.saved",
-                {
-                    "session_id": result.session_id or session_id,
-                    "agent_id": ctx.selected_agent.id,
-                },
-            )
+                await self.event_bus.emit(
+                    "session.saved",
+                    {
+                        "session_id": result.session_id or session_id,
+                        "agent_id": ctx.selected_agent.id,
+                    },
+                )
 
             if threshold == "critical":
                 # Never discard the user's answer: the resume log is a

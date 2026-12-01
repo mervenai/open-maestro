@@ -7,7 +7,9 @@ streaming event observation.
 
 from __future__ import annotations
 
+import dataclasses
 import logging
+import sys
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -15,6 +17,7 @@ from open_maestro.config.capabilities import TaskProfile
 from open_maestro.config.models import ModelResolver
 from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import AgentResult, AgentRuntime
+from open_maestro.runtime.claude_cli import _flag_session_not_found
 from open_maestro.runtime.permissions import to_claude_cli_mode
 
 if TYPE_CHECKING:
@@ -196,6 +199,10 @@ class ClaudeSDKRuntime(AgentRuntime):
         if tool_guard is not None:
             options = self._attach_tool_guard(options, tool_guard)
 
+        stderr_lines: list[str] = []
+        if resume_session:
+            options = self._capture_stderr(options, stderr_lines)
+
         start = time.monotonic()
         events: list[Any] = []
         event_bus = EventBus()
@@ -205,19 +212,73 @@ class ClaudeSDKRuntime(AgentRuntime):
                 await self._emit_tool_event(event_bus, event)
         except Exception as exc:
             logger.exception("Claude SDK query failed")
-            return AgentResult(
-                text=f"Claude SDK error: {exc}",
+            # The SDK's ProcessError carries only "Command failed with exit
+            # code N"; claude's reason is on stderr, captured above.
+            detail = "\n".join([f"Claude SDK error: {exc}", *stderr_lines])
+            error = AgentResult(
+                text=detail,
                 is_error=True,
                 duration_ms=int((time.monotonic() - start) * 1000),
             )
+            return _flag_session_not_found(error, resume_session)
 
         duration_ms = int((time.monotonic() - start) * 1000)
-        return AgentResult(
-            text=self._extract_text(events),
+        final = self._extract_result_message(events)
+        is_error = bool(final is not None and final.is_error)
+        text = self._extract_text(events)
+        if is_error and final is not None:
+            text = "\n".join([text, *self._result_error_lines(final), *stderr_lines]).strip()
+        result = AgentResult(
+            text=text,
             session_id=self._extract_session_id(events),
+            is_error=is_error,
+            num_turns=final.num_turns if final is not None else None,
             duration_ms=duration_ms,
             metadata={"event_count": len(events)},
         )
+        return _flag_session_not_found(result, resume_session)
+
+    @staticmethod
+    def _capture_stderr(options: Any, sink: list[str]) -> Any:
+        """Why: on a rejected resume claude prints its reason to stderr and
+        exits non-zero; the SDK raises a ProcessError without that text, so
+        SESSION_NOT_FOUND could never be classified (MAE-203).
+        What: returns options whose stderr callback appends each line to
+        ``sink`` and still echoes it to our stderr; unchanged when the caller
+        set its own callback or the options type has no ``stderr`` field.
+        Test: resume with a fake SDK that calls options.stderr("No conversation
+        found ...") then raises -> the result is flagged SESSION_NOT_FOUND.
+        """
+        fields = getattr(options, "__dataclass_fields__", {})
+        if "stderr" not in fields or getattr(options, "stderr", None) is not None:
+            return options
+
+        def on_stderr(line: str) -> None:
+            sink.append(line.rstrip("\n"))
+            sys.stderr.write(line if line.endswith("\n") else line + "\n")
+
+        return dataclasses.replace(options, stderr=on_stderr)
+
+    @staticmethod
+    def _extract_result_message(events: list[Any]) -> Any | None:
+        """Why/What: the SDK's final ResultMessage carries is_error and
+        num_turns; duck-typed so test fakes need not import the SDK.
+        Test: [text event, obj(is_error=True, num_turns=0)] -> that obj; [] -> None.
+        """
+        for event in reversed(events):
+            if hasattr(event, "is_error") and hasattr(event, "num_turns"):
+                return event
+        return None
+
+    @staticmethod
+    def _result_error_lines(final: Any) -> list[str]:
+        """Why/What: an error ResultMessage keeps its reason in ``result`` /
+        ``errors`` rather than assistant text; surface both as lines.
+        Test: obj(result=None, errors=["boom"]) -> ["boom"].
+        """
+        lines = [str(final.result)] if getattr(final, "result", None) else []
+        lines.extend(str(e) for e in getattr(final, "errors", None) or [])
+        return lines
 
     @staticmethod
     def _attach_tool_guard(

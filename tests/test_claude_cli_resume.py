@@ -105,3 +105,17 @@ async def test_error_after_model_turns_is_never_flagged(monkeypatch: pytest.Monk
     monkeypatch.setattr(ClaudeCLIRuntime, "_invoke", invoke)
     result = await ClaudeCLIRuntime().resume(DEAD, "hello")
     assert SESSION_NOT_FOUND not in result.metadata
+
+
+async def test_dash_prefixed_session_id_never_reaches_argv(monkeypatch: pytest.MonkeyPatch) -> None:
+    """argv safety: claude would parse "--x" as an option, not a session."""
+
+    async def invoke(self, prompt, **kwargs):  # type: ignore[no-untyped-def]
+        raise AssertionError("claude must not be invoked")
+
+    monkeypatch.setattr(ClaudeCLIRuntime, "_invoke", invoke)
+    bad = "--dangerously-skip-permissions"
+    result = await ClaudeCLIRuntime().resume(bad, "hello")
+    assert result.is_error
+    assert result.metadata[SESSION_NOT_FOUND] == bad
+    assert (await ClaudeCLIRuntime().fork(bad, "hello")).metadata[SESSION_NOT_FOUND] == bad

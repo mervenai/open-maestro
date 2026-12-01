@@ -757,6 +757,27 @@ async def test_failed_resume_retries_once_as_fresh_session(project: Path) -> Non
     assert saved == ["session_123e4567-e89b-12d3-a456-426614174000"]
 
 
+async def test_rejected_resume_emits_no_session_saved(project: Path) -> None:
+    """Why/What: the dead session is not persisted, so no ``session.saved``
+    may name it either; only the fresh retry's session is announced (MAE-203).
+    Test: this test."""
+    saved: list[Any] = []
+
+    async def on_saved(_event: str, payload: dict[str, Any]) -> None:
+        saved.append(payload.get("session_id"))
+
+    dead = AgentResult(text="gone", is_error=True, metadata={SESSION_NOT_FOUND: DEAD_SESSION})
+    state = ConversationState(session_id=DEAD_SESSION, session_runtime="fake")
+    service = _scripted_service(project, [], {"resume": dead}, StubIO())
+    service.bus.on("session.saved", on_saved)
+    try:
+        await service.run(TurnRequest(text="hello", runtime="fake", chain=False), state)
+    finally:
+        service.bus.off("session.saved", on_saved)
+    assert DEAD_SESSION not in saved
+    assert saved == ["session_123e4567-e89b-12d3-a456-426614174000"]
+
+
 async def test_other_resume_errors_are_not_retried(project: Path) -> None:
     """Why/What: only an unknown-session error is recoverable by starting
     fresh; any other error is reported once, the session kept. Test: this test."""

@@ -106,14 +106,22 @@ def _clean_epic_name(raw: str) -> str:
 
 
 # A section that explicitly lists epics: "## Epics", "## Proposed epics",
-# "## Workstreams" ... Scope, constraints and risks sections never qualify
-# (MAE-205: "Scope IN / OUT" bold paragraphs became the epics "Constraints"
-# and "Not mentioned != excluded").
+# "## Workstreams", "## Epics (in scope)", "## In-scope epics" ... A section
+# that *leads* with scope, constraints or risks, or names out-of-scope work /
+# non-goals, never qualifies (MAE-205: "Scope IN / OUT" bold paragraphs became
+# the epics "Constraints" and "Not mentioned != excluded").
 _EPIC_SECTION_RE = re.compile(
     r"^(?:\d+[.)]?\s*)?(?:[\w-]+\s+){0,3}(?:epics?|workstreams?)\b", re.IGNORECASE
 )
 _NOT_EPIC_SECTION_RE = re.compile(
-    r"\b(?:scope|constraints?|risks?|non-goals?|out of)\b", re.IGNORECASE
+    r"^(?:\d+[.)]?\s*)?(?:scope|constraints?|risks?|non-goals?)\b"
+    r"|\bout[\s-]+of[\s-]+scope\b|\bnon-goals?\b",
+    re.IGNORECASE,
+)
+# A sub-heading inside an epics section naming any of these is not an epic.
+_NOT_EPIC_HEADING_RE = re.compile(
+    r"\b(?:scope|constraints?|risks?|non-goals?|out of|assumptions?|open questions?)\b",
+    re.IGNORECASE,
 )
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _TOP_BULLET_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
@@ -133,10 +141,12 @@ def _extract_section_epics(text: str) -> list[str]:
     Why: the old scope-section scrape turned "Scope IN / OUT" paragraphs into
     work epics (UAT qa-003, D-5); only a section that names epics may.
     What: under a heading such as ``## Epics``, ``## 4. Proposed epics``,
-    ``## Epic breakdown`` or ``## Workstreams`` (not one naming scope,
-    constraints or risks; until the next heading of the same or a higher
-    level), each sub-heading is a candidate; top-level bullets count only
-    before the first sub-heading (after it they are that epic's details).
+    ``## Epic breakdown``, ``## Epics (in scope)`` or ``## Workstreams`` (not
+    one leading with scope, constraints or risks, nor one naming out-of-scope
+    work; until the next heading of the same or a higher level), each
+    sub-heading exactly one level down that does not name scope, constraints,
+    risks, assumptions or open questions is a candidate; top-level bullets
+    count only before the first sub-heading (after it they are details).
     Prose, bold paragraphs and tables never count. Returns [] when there is
     no such section.
     Test: a synthesis with only "## Scope IN / OUT" -> []; "## Workstreams"
@@ -158,6 +168,8 @@ def _extract_section_epics(text: str) -> list[str]:
                     in_section, section_level, seen_sub_heading = True, level, False
                 continue
             seen_sub_heading = True
+            if level != section_level + 1 or _NOT_EPIC_HEADING_RE.search(title):
+                continue  # a deeper detail heading, or "### Constraints"
             name = _heading_title(title)
         elif in_section and not seen_sub_heading and _TOP_BULLET_RE.match(line):
             name = _clean_epic_name(_TOP_BULLET_RE.sub("", line))

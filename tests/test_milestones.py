@@ -1003,6 +1003,28 @@ class TestIntakeEpicSideEffects:
         text = "## Workstreams\n\n- Data import\n- Reporting\n"
         assert _extract_section_epics(text) == ["Data import", "Reporting"]
 
+    @pytest.mark.parametrize("sub", ["### Constraints", "#### Risks", "### Key risks"])
+    def test_denylisted_sub_heading_inside_epics_is_not_an_epic(self, sub: str) -> None:
+        from open_maestro.milestones.auto_populate import _extract_section_epics
+
+        text = f"## Epics\n\n### Data import\n\n{sub}\n\n- Runs on prem\n\n### Reporting\n"
+        assert _extract_section_epics(text) == ["Data import", "Reporting"]
+
+    def test_only_sub_headings_one_level_down_are_epics(self) -> None:
+        from open_maestro.milestones.auto_populate import _extract_section_epics
+
+        text = "## Epics\n\n### Data import\n\n#### Acceptance\n\n### Reporting\n"
+        assert _extract_section_epics(text) == ["Data import", "Reporting"]
+
+    @pytest.mark.parametrize(
+        "heading", ["## Epics in scope", "## Epics (in scope)", "## In-scope epics"]
+    )
+    def test_in_scope_epic_headings_count(self, heading: str) -> None:
+        from open_maestro.milestones.auto_populate import _extract_section_epics
+
+        text = f"{heading}\n\n- Data import\n- Reporting\n"
+        assert _extract_section_epics(text) == ["Data import", "Reporting"]
+
     def _completed_intake(self, tmp_path: Path) -> MilestoneStore:
         store = MilestoneStore(tmp_path)
         plan = store.load()

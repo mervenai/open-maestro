@@ -100,15 +100,30 @@ def _flag_session_not_found(result: AgentResult, session_id: str | None) -> Agen
     return result
 
 
+def _rejected_session_id(session_id: str, exc: ValueError) -> AgentResult:
+    """Why: an id claude would read as an option can never be resumed; treat it
+    like an unknown session so the turn layer starts fresh instead of failing.
+    What: an is_error result flagged ``SESSION_NOT_FOUND``; claude never runs.
+    Test: resume("--help", ...) -> is_error with metadata[SESSION_NOT_FOUND]."""
+    return AgentResult(
+        text=str(exc), is_error=True, num_turns=0, metadata={SESSION_NOT_FOUND: session_id}
+    )
+
+
 def _normalize_claude_session_id(session_id: str | None) -> str | None:
     """Return a bare UUID/session title suitable for ``claude --resume``.
 
     Claude's ``--resume`` flag expects a UUID or a session title.  Some
     runtimes/versions return IDs prefixed with ``session_``; strip that prefix
-    when the remainder is a UUID so the CLI can validate it.
+    when the remainder is a UUID so the CLI can validate it.  An id starting
+    with ``-`` would be parsed by claude as an option, so it raises
+    ``ValueError`` instead of reaching argv.
+    Test: "session_<uuid>" -> "<uuid>"; "--dangerously-skip-permissions" raises.
     """
     if not session_id:
         return session_id
+    if session_id.startswith("-"):
+        raise ValueError(f"invalid session id {session_id!r}: must not start with '-'")
     if session_id.startswith("session_") and _UUID_RE.match(session_id[8:]):
         return session_id[8:]
     return session_id
@@ -597,7 +612,10 @@ class ClaudeCLIRuntime(AgentRuntime):
         prompt: str,
         config: AgentConfig | None = None,
     ) -> AgentResult:
-        sid = _normalize_claude_session_id(session_id)
+        try:
+            sid = _normalize_claude_session_id(session_id)
+        except ValueError as exc:
+            return _rejected_session_id(session_id, exc)
         result = await self._invoke(prompt, resume_session=sid, config=config)
         return _flag_session_not_found(result, sid)
 
@@ -607,7 +625,10 @@ class ClaudeCLIRuntime(AgentRuntime):
         prompt: str,
         config: AgentConfig | None = None,
     ) -> AgentResult:
-        sid = _normalize_claude_session_id(session_id)
+        try:
+            sid = _normalize_claude_session_id(session_id)
+        except ValueError as exc:
+            return _rejected_session_id(session_id, exc)
         result = await self._invoke(prompt, resume_session=sid, fork=True, config=config)
         return _flag_session_not_found(result, sid)
 
