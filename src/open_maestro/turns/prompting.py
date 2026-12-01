@@ -174,6 +174,20 @@ def _handoff_excerpt(prior_output: str) -> str:
     return prior_output[-_HANDOFF_EXCERPT_CAP:]
 
 
+def _chain_transcript(history: list[dict[str, str]], turns: int) -> list[dict[str, str]]:
+    """Why: MAE-227 review: a console turn with chain on starts fresh and
+    injects the conversation; a long console session would otherwise put
+    every earlier output (often several thousand words each) into the chain
+    planner and every step.
+    What: the last ``turns`` exchanges (``2 * turns`` messages), each
+    message's content cut to ``_handoff_excerpt`` (a Recommendations/Next
+    steps section, else the last ``_HANDOFF_EXCERPT_CAP`` characters).
+    Test: tests/test_chain_on_resume.py test_console_chain_transcript_is_capped.
+    """
+    recent = history[-2 * turns :] if turns > 0 else []
+    return [{**msg, "content": _handoff_excerpt(msg["content"])} for msg in recent]
+
+
 # Result phrasings that indicate the agent finished without writing and
 # expected someone else to persist its output ("read-only worker" role-play).
 _NO_WRITE_HANDOFF_PATTERN = re.compile(

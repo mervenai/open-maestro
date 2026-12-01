@@ -531,14 +531,16 @@ async def test_dry_run_skips_side_effects(project: Path) -> None:
 def test_turn_settings_fields_exist_on_cli_args() -> None:
     """Why: from_args silently skips missing attributes; a renamed CLI flag
     would quietly fall back to a default.
-    What: every TurnSettings field except mcp_servers is a parsed CLI attribute.
+    What: every TurnSettings field except mcp_servers and the non-flag
+    chain_transcript_turns (MAE-227 review cap) is a parsed CLI attribute.
     Test: this test.
     """
     args = _build_parser().parse_args(["--interactive"])
+    not_flags = {"mcp_servers", "chain_transcript_turns"}
     missing = [
         name
         for name in TurnSettings.__dataclass_fields__
-        if name != "mcp_servers" and not hasattr(args, name)
+        if name not in not_flags and not hasattr(args, name)
     ]
     assert missing == []
     assert TurnSettings.from_args(args, max_turns=7).max_turns == 7

@@ -4,10 +4,12 @@ Round 3: after intake-001 the console resumed its session on every Launch, and
 ``ProjectManager._execute_once`` chains only when ``not resume and not fork``,
 so plan-001 and design-001 ran as one agent although the confirm sheet said
 "Chain on". Nothing in the design (§7.4) needs the resumed session for a
-chain: its steps run in fresh sessions anyway. With chain on, ``TurnService``
-now starts the turn fresh and passes the conversation in as the transcript.
-A direct ``pm.handle(chain=True, resume=True)`` caller (``maestro --resume
-<id> --chain``) still resumes, and is told so in a notice.
+chain: its steps run in fresh sessions anyway. With chain on, a console
+(``surface="ui"``) turn now starts fresh and passes the last
+``TurnSettings.chain_transcript_turns`` exchanges in as the transcript, each
+message cut to a ``_handoff_excerpt``. The REPL and the one-shot CLI keep
+native resume (review decision): ``pm.handle`` records the "chain skipped"
+notice (record-only, so their output is unchanged).
 """
 
 from __future__ import annotations
@@ -58,7 +60,7 @@ async def test_chain_on_with_a_session_runs_fresh_with_the_transcript(
 ) -> None:
     state = _resumable_state()
     await _service(project, []).run(
-        TurnRequest(text="Plan the export.", runtime="fake", chain=True), state
+        TurnRequest(text="Plan the export.", runtime="fake", chain=True, surface="ui"), state
     )
     ((prompt, kwargs),) = handle_calls
     assert kwargs["chain"] is True
@@ -89,12 +91,59 @@ async def test_restored_session_without_a_transcript_still_resumes(
     pm.handle's "chain skipped" notice says why."""
     state = ConversationState(session_id=SESSION, session_runtime="fake")
     await _service(project, []).run(
-        TurnRequest(text="Plan the export.", runtime="fake", chain=True), state
+        TurnRequest(text="Plan the export.", runtime="fake", chain=True, surface="ui"), state
     )
     ((prompt, kwargs),) = handle_calls
     assert kwargs["chain"] is True
     assert kwargs["resume"] is True and kwargs["session_id"] == SESSION
     assert prompt == "Current task: Plan the export."
+
+
+@pytest.mark.parametrize("surface", ["repl", "cli", "headless"])
+async def test_chain_on_outside_the_console_keeps_native_resume(
+    project: Path,  # noqa: F811
+    handle_calls: list[tuple[str, dict[str, Any]]],
+    surface: str,
+) -> None:
+    """Review decision: only the console starts a fresh chained turn; the REPL
+    and the CLI resume, and pm.handle records the "chain skipped" notice."""
+    await _service(project, []).run(
+        TurnRequest(text="Plan the export.", runtime="fake", chain=True, surface=surface),
+        _resumable_state(),
+    )
+    ((prompt, kwargs),) = handle_calls
+    assert kwargs["chain"] is True
+    assert kwargs["resume"] is True and kwargs["session_id"] == SESSION
+    assert prompt == "Current task: Plan the export."
+
+
+async def test_console_chain_transcript_is_capped(
+    project: Path,  # noqa: F811
+    handle_calls: list[tuple[str, dict[str, Any]]],
+) -> None:
+    """The injected transcript keeps the last ``chain_transcript_turns``
+    exchanges, each message cut to a handoff excerpt (4000 characters)."""
+    from open_maestro.turns.models import TurnSettings
+    from open_maestro.turns.prompting import _HANDOFF_EXCERPT_CAP
+
+    assert TurnSettings().chain_transcript_turns == 6
+    state = ConversationState(session_id=SESSION, session_runtime="fake")
+    for i in range(10):
+        state.history += [
+            {"role": "user", "content": f"question {i}"},
+            {"role": "assistant", "content": f"answer {i} " + "x" * 9000 + f" tail {i}"},
+        ]
+    await _service(project, []).run(
+        TurnRequest(text="Plan the export.", runtime="fake", chain=True, surface="ui"), state
+    )
+    ((prompt, kwargs),) = handle_calls
+    assert kwargs["resume"] is False
+    assert "question 3" not in prompt and "question 4" in prompt and "question 9" in prompt
+    assert "tail 9" in prompt and "answer 9" not in prompt  # tail excerpt of a long answer
+    assert prompt.count(" tail ") == 6
+    assert "x" * _HANDOFF_EXCERPT_CAP not in prompt
+    assert len(prompt) < 6 * (_HANDOFF_EXCERPT_CAP + 200)
+    assert prompt.endswith("Current task: Plan the export.")
 
 
 class _Runtime(AgentRuntime):
