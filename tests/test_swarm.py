@@ -1175,3 +1175,167 @@ class TestArtifactWritability:
         assert _artifact_exists("docs/nope.md") is False
         (tmp_path / "x.md").write_text("y")
         assert _artifact_exists("x.md") is True
+
+
+class _AccountingRuntime(AgentRuntime):
+    """Reports usage per call; the leader reports none (a kimi-style None)."""
+
+    def __init__(self) -> None:
+        self.failed_once = False
+        self.models: list[str | None] = []
+
+    @property
+    def runtime_name(self) -> str:
+        return "claude-cli"
+
+    async def run(self, prompt: str, config: AgentConfig | None = None) -> AgentResult:
+        self.models.append(config.model if config else None)
+        if prompt.startswith("Condense the task"):
+            return AgentResult(text="digest")  # usage unknown
+        if "Review the combined changes" in prompt:
+            return AgentResult(
+                text="## Verdict: WARN\n\n## Findings\n- naming drift",
+                input_tokens=4,
+                output_tokens=2,
+                cost_usd=0.004,
+            )
+        if "cross-references" in prompt:
+            return AgentResult(text="consistent", input_tokens=3, output_tokens=1, cost_usd=0.003)
+        if "assess code impact" in prompt and not self.failed_once:
+            self.failed_once = True
+            return AgentResult(
+                text="boom", is_error=True, input_tokens=5, output_tokens=0, cost_usd=0.005
+            )
+        return AgentResult(text="worker ok", input_tokens=10, output_tokens=5, cost_usd=0.01)
+
+    async def run_with_hooks(
+        self, prompt: str, tool_guard=None, blocked_tools=None, config=None
+    ) -> AgentResult:
+        return await self.run(prompt, config)
+
+    async def resume(self, session_id: str, prompt: str, config=None) -> AgentResult:
+        return await self.run(prompt, config)
+
+
+class TestSwarmAccounting:
+    """MAE-200 review (HIGH-2): every paid swarm call is a counted row."""
+
+    async def test_passes_and_failed_attempts_are_counted(self, swarm_registry):
+        from open_maestro.orchestrator.chain import RuntimePin
+
+        registry = AgentRegistry(
+            {
+                **{a.id: a for a in swarm_registry.list()},
+                "code-critic": AgentDefinition(
+                    id="code-critic", name="Code Critic", role="critic", instructions="Review."
+                ),
+            }
+        )
+        plan = SwarmPlan(
+            workers=[
+                SwarmWorker("researcher", "check assumptions", target_file="docs/a.md"),
+                SwarmWorker("engineer", "assess code impact", target_file="docs/b.md"),
+                SwarmWorker("documentation", "update synthesis", target_file="docs/c.md"),
+            ],
+            original_prompt="propagate findings",
+            use_leader=True,
+            consistency_check=True,
+        )
+        runtime = _AccountingRuntime()
+        executor = SwarmExecutor(registry=registry, pin=RuntimePin("claude-cli", "claude-haiku"))
+        with (
+            patch("open_maestro.runtime.factory.create_runtime", return_value=runtime),
+            patch(
+                "open_maestro.runtime.factory.select_runtime_for_task",
+                return_value=("kimi-cli", "kimi-k2"),
+            ) as select,
+            patch("open_maestro.orchestrator.swarm._artifact_exists", return_value=True),
+            patch("open_maestro.orchestrator.swarm.critic_mod.snapshot_head", return_value="x"),
+            patch(
+                "open_maestro.orchestrator.swarm.critic_mod.detect_source_changes",
+                side_effect=[[], [("src/app.py", 80)]],
+            ),
+        ):
+            result = await executor.execute(plan, original_prompt="propagate findings")
+
+        select.assert_not_called()
+        assert set(runtime.models) == {"claude-haiku"}
+        steps = result.metadata["steps"]
+        agents = [s["agent"] for s in steps]
+        assert agents[:3] == ["researcher", "engineer", "documentation"]
+        assert sorted(agents[3:]) == sorted(
+            ["engineer", "swarm.leader", "swarm.aggregate-critic", "swarm.consistency"]
+        )
+        assert [s["index"] for s in steps] == list(range(1, 8))
+        failed = [s for s in steps[3:] if s["agent"] == "engineer"]
+        assert failed[0]["is_error"] and failed[0]["cost"] == pytest.approx(0.005)
+        assert len(result.metadata["workers"]) == 3
+        assert all(s["runtime"] == "claude-cli" for s in steps)
+        # Workers 3 x 0.01 + failed attempt 0.005 + critic 0.004 + consistency 0.003.
+        assert result.cost_usd == pytest.approx(0.042)
+        assert result.input_tokens == 30 + 5 + 4 + 3
+        # The aggregate critic's verdict reaches the record-level verdict.
+        assert result.metadata["critic_verdict"] == "WARN"
+        # The leader reported no usage: the totals are a lower bound.
+        assert result.metadata["usage_partial"] is True
+
+    async def test_worker_events_carry_runtime_and_model(self, swarm_registry):
+        from open_maestro.events.bus import EventBus
+        from open_maestro.orchestrator.chain import RuntimePin
+
+        bus = EventBus()
+        events: list[tuple[str, dict]] = []
+        bus.on("*", lambda name, payload: events.append((name, payload)))
+        plan = SwarmPlan(
+            workers=[
+                SwarmWorker("researcher", "a"),
+                SwarmWorker("engineer", "b"),
+                SwarmWorker("documentation", "c"),
+            ],
+            original_prompt="p",
+        )
+        executor = SwarmExecutor(
+            registry=swarm_registry,
+            event_bus=bus,
+            critic_gate=False,
+            pin=RuntimePin("claude-cli", "claude-haiku"),
+        )
+        with patch(
+            "open_maestro.runtime.factory.create_runtime", return_value=_AccountingRuntime()
+        ):
+            await executor.execute(plan, original_prompt="p")
+
+        for name in ("swarm.worker_started", "swarm.worker_completed"):
+            payloads = [p for n, p in events if n == name]
+            assert len(payloads) == 3
+            assert {(p["runtime"], p["model"]) for p in payloads} == {
+                ("claude-cli", "claude-haiku")
+            }
+
+    async def test_unavailable_pin_fails_workers_without_another_provider(self, swarm_registry):
+        from test_chain import PinRecordingRuntime
+
+        from open_maestro.orchestrator.chain import RuntimePin
+
+        runtime = PinRecordingRuntime("claude-cli", available=False)
+        plan = SwarmPlan(
+            workers=[
+                SwarmWorker("researcher", "a"),
+                SwarmWorker("engineer", "b"),
+                SwarmWorker("documentation", "c"),
+            ],
+            original_prompt="p",
+        )
+        executor = SwarmExecutor(
+            registry=swarm_registry, critic_gate=False, pin=RuntimePin("claude-cli")
+        )
+        with (
+            patch("open_maestro.runtime.factory.create_runtime", return_value=runtime),
+            patch("open_maestro.runtime.factory.select_runtime_for_task") as select,
+        ):
+            result = await executor.execute(plan, original_prompt="p")
+
+        select.assert_not_called()
+        assert runtime.models == []
+        assert result.is_error
+        assert all(w["is_error"] for w in result.metadata["workers"])

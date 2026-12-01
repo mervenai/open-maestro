@@ -448,6 +448,9 @@ class RunManager:
             "runtime": record.runtime,
             "model": record.model,
             "runtime_mismatch": record.runtime_mismatch,
+            "mixed_runtimes": record.mixed_runtimes,
+            "model_swapped": record.model_swapped,
+            "usage_partial": record.usage_partial,
             "step_count": len(record.steps),
         }
 

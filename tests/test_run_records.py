@@ -518,9 +518,21 @@ def _step(index: int, agent: str, runtime: str, model: str, **extra: Any) -> dic
 
 
 def _finalize_chain(
-    tmp_path: Path, steps: list[dict[str, Any]], *, runtime: str | None, model: str | None
+    tmp_path: Path,
+    steps: list[dict[str, Any]],
+    *,
+    runtime: str | None,
+    model: str | None,
+    outcome_runtime: str | None = None,
+    outcome_model: str | None = None,
+    is_error: bool = False,
+    **meta: Any,
 ) -> dict[str, Any]:
-    """Finalize a record whose turn result is a chain with ``steps``; return the YAML."""
+    """Finalize a record whose turn result is a chain with ``steps``; return the YAML.
+
+    ``runtime``/``model`` are the request's pins; ``outcome_*`` (default: the
+    pins) are what TurnService reported; ``meta`` adds result metadata.
+    """
     from open_maestro.turns.records import RunRecorder
 
     record = RunRecord(id="CHAIN1", runtime=runtime, model=model)
@@ -529,12 +541,17 @@ def _finalize_chain(
         text="# Chain result",
         input_tokens=sum(s["tokens"]["input"] for s in steps),
         output_tokens=sum(s["tokens"]["output"] for s in steps),
-        cost_usd=sum(s["cost"] for s in steps),
-        metadata={"chain": True, "steps": steps, "critic_verdict": "BLOCK"},
+        cost_usd=sum(s["cost"] or 0 for s in steps),
+        is_error=is_error,
+        metadata={"chain": True, "steps": steps, "critic_verdict": "BLOCK", **meta},
     )
     with RunRecorder(store, EventBus(), record) as recorder:
         recorder.outcome = TurnOutcome(
-            run_id="CHAIN1", result=result, runtime=runtime, model=model, executed=True
+            run_id="CHAIN1",
+            result=result,
+            runtime=outcome_runtime or runtime,
+            model=outcome_model or model,
+            executed=True,
         )
     return yaml.safe_load(store.path("CHAIN1").read_text(encoding="utf-8"))
 
@@ -595,14 +612,84 @@ def test_unpinned_uniform_chain_reports_what_ran(tmp_path: Path) -> None:
     )
 
 
-def test_unpinned_mixed_chain_is_flagged(tmp_path: Path) -> None:
+def test_unpinned_mixed_chain_is_informational_not_a_mismatch(tmp_path: Path) -> None:
+    """LOW: cost-selected steps on several runtimes are expected when unpinned."""
     data = _finalize_chain(
         tmp_path,
         [_step(1, "research", "kimi-cli", "kimi-k2"), _step(2, "qa", "claude-cli", "claude-haiku")],
         runtime=None,
         model=None,
     )
-    assert data["runtime_mismatch"] is True
+    assert (data["mixed_runtimes"], data["runtime_mismatch"]) == (True, False)
+
+
+def test_model_swap_on_pinned_runtime_is_recorded(tmp_path: Path) -> None:
+    """HIGH-1: a quota swap on the pinned runtime shows the replacement model."""
+    data = _finalize_chain(
+        tmp_path,
+        [_step(1, "research", "claude-cli", "claude-sonnet")],
+        runtime="claude-cli",
+        model="claude-haiku",
+        outcome_model="claude-sonnet",
+        model_fallback={"from": "claude-haiku", "runtime": "claude-cli", "model": "claude-sonnet"},
+    )
+    assert (data["runtime"], data["model"]) == ("claude-cli", "claude-sonnet")
+    assert (data["model_swapped"], data["runtime_mismatch"]) == (True, False)
+
+
+def test_single_agent_swap_reports_the_replacement(tmp_path: Path) -> None:
+    """HIGH-1: no steps, so the outcome's runtime/model are the record's."""
+    data = _finalize_chain(
+        tmp_path,
+        [],
+        runtime=None,
+        model=None,
+        outcome_runtime="openai-sdk",
+        outcome_model="kimi-k3",
+        model_fallback={"from": "deepseek-flash", "runtime": "openai-sdk", "model": "kimi-k3"},
+    )
+    assert (data["runtime"], data["model"], data["model_swapped"]) == (
+        "openai-sdk",
+        "kimi-k3",
+        True,
+    )
+
+
+def test_pinned_runtime_without_a_model_fails_with_the_reason(tmp_path: Path) -> None:
+    reason = "pinned runtime 'kimi-cli' has no usable model: kimi-k2 quota exhausted (402)"
+    data = _finalize_chain(
+        tmp_path, [], runtime="kimi-cli", model=None, is_error=True, error=reason
+    )
+    assert (data["status"], data["error"]) == ("failed", reason)
+
+
+def test_usage_partial_is_recorded(tmp_path: Path) -> None:
+    """HIGH-2 / D-7: kimi reported nothing, claude 0.01: the total is a lower bound."""
+    data = _finalize_chain(
+        tmp_path,
+        [
+            _step(1, "research", "kimi-cli", "kimi-k2", cost=None),
+            _step(2, "qa", "claude-cli", "claude-haiku"),
+        ],
+        runtime=None,
+        model=None,
+        usage_partial=True,
+    )
+    assert data["usage_partial"] is True
+    assert data["cost"] == pytest.approx(0.02)
+
+
+async def test_notices_are_copied_into_the_record(tmp_path: Path) -> None:
+    from open_maestro.turns.records import RunRecorder
+
+    bus = EventBus()
+    store = RunRecordStore(tmp_path)
+    with RunRecorder(store, bus, RunRecord(id="N1")) as recorder:
+        await bus.emit("notice", {"run_id": "N1", "level": "warning", "message": "pin swapped"})
+        await bus.emit("notice", {"run_id": "OTHER", "level": "warning", "message": "not mine"})
+        recorder.outcome = TurnOutcome(run_id="N1", result=AgentResult(text="ok"), executed=True)
+    data = yaml.safe_load(store.path("N1").read_text(encoding="utf-8"))
+    assert data["notices"] == ["pin swapped"]
 
 
 def test_runtime_only_pin_with_per_step_models_is_not_a_mismatch(tmp_path: Path) -> None:
@@ -636,4 +723,5 @@ def test_records_without_steps_still_load(tmp_path: Path) -> None:
     loaded = store.get("OLD1")
     assert loaded is not None
     assert loaded.steps == [] and loaded.runtime_mismatch is False
+    assert loaded.notices == [] and not loaded.usage_partial and not loaded.mixed_runtimes
     assert [r.id for r in store.list_recent()] == ["OLD1"]

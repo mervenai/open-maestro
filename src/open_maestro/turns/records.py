@@ -80,10 +80,13 @@ class RunStep(BaseModel):
     """Why: MAE-200: a chained or swarm run must say what each step ran on and
     spent, so a Launch on kimi-cli does not read ``claude-cli / claude-haiku,
     cost: null`` (qa-003 D-1, D-7).
-    What: one chain step or swarm worker: 1-based ``index``, ``agent``, the
-    ``runtime``/``model`` it actually ran on, its ``tokens``/``cost`` (its critic
-    pass included), the critic ``verdict`` if any, and ``pin_override`` when the
-    turn's pin could not be honoured. Unknown keys are ignored.
+    What: one chain step, swarm worker (a re-seated worker's failed attempt
+    is its own ``is_error`` row) or orchestration pass (``agent`` is
+    ``planner``, ``swarm.leader``, ``swarm.aggregate-critic`` or
+    ``swarm.consistency``): 1-based ``index``, ``agent``, the
+    ``runtime``/``model`` it actually ran on, its ``tokens``/``cost`` (a chain
+    step's critic pass included) and the critic ``verdict`` if any. Unknown
+    keys (``pin_override`` in early MAE-200 records) are ignored.
     Test: RunStep.model_validate({"index": 1, "agent": "qa"}).runtime is None.
     """
 
@@ -96,7 +99,6 @@ class RunStep(BaseModel):
     tokens: TokenUsage | None = None
     cost: float | None = None
     verdict: str | None = None
-    pin_override: str | None = None
     is_error: bool = False
 
 
@@ -150,9 +152,20 @@ class RunRecord(BaseModel):
     # MAE-200 (additive: records written before it load with the defaults).
     # Per-step runtime/model/usage of a chained or swarm run; empty otherwise.
     steps: list[RunStep] = Field(default_factory=list)
-    # True when some step ran on a runtime (or, with a pinned model, a model)
-    # other than the record's top-level runtime/model.
+    # Pinned turn only: some step ran on a runtime (or, with a pinned model,
+    # a model) other than the pin. Should not happen since a pin is enforced
+    # (MAE-191); kept as the loud alarm if it ever does.
     runtime_mismatch: bool = False
+    # Unpinned turn whose steps ran on more than one runtime (cost selection):
+    # expected, informational; the top level keeps the turn's runtime.
+    mixed_runtimes: bool = False
+    # A quota fallback replaced the turn's model mid-turn (for a pinned turn,
+    # always on the pinned runtime); runtime/model are the replacement's.
+    model_swapped: bool = False
+    # Some counted call reported no usage, so tokens/cost are a lower bound.
+    usage_partial: bool = False
+    # Text of every ``notice`` event the turn emitted, oldest first.
+    notices: list[str] = Field(default_factory=list)
 
     @field_validator("prompt")
     @classmethod
@@ -375,6 +388,8 @@ class RunRecorder:
             return
         if event_type == "agent.selected" and payload.get("agent_id"):
             self._agent = str(payload["agent_id"])
+        elif event_type == "notice" and payload.get("message"):
+            self.record.notices.append(str(payload["message"]))
         elif event_type == "runtime.permission_denied":
             self._denials.append(
                 PermissionDenial(
@@ -431,6 +446,8 @@ class RunRecorder:
                 rec.tokens = TokenUsage(input=result.input_tokens, output=result.output_tokens)
             rec.cost = result.cost_usd
             rec.critic_verdict = meta.get("critic_verdict")
+            rec.usage_partial = bool(meta.get("usage_partial"))
+            self._apply_fallback(meta.get("model_fallback"))
             rec.permission_denials = _denials(meta.get("permission_denials")) or self._denials
             self._apply_steps(meta.get("steps") or meta.get("workers"))
             # Redact the whole text before cutting, so no partial key survives.
@@ -439,13 +456,27 @@ class RunRecorder:
         rec.status = self._status(outcome)
         return result.text if result is not None else None
 
+    def _apply_fallback(self, fallback: Any) -> None:
+        """Why: a quota fallback swapped the model; the record must say so and
+        judge the steps against the replacement, not the dead model.
+        What: sets ``model_swapped`` and moves a pinned model to the replacement
+        (a pinned runtime never changes, MAE-191).
+        Test: test_run_records.py test_model_swap_on_pinned_runtime_is_recorded.
+        """
+        if not isinstance(fallback, dict):
+            return
+        self.record.model_swapped = True
+        if self._pin_model is not None and fallback.get("model"):
+            self._pin_model = str(fallback["model"])
+
     def _apply_steps(self, raw: Any) -> None:
         """Why: MAE-200: the top-level runtime/model must reflect what ran.
         What: fills ``steps`` from the result's step entries. When every step
         ran on one runtime/model that agrees with the pins, the top level takes
-        those values; otherwise it keeps the pinned (else the turn's) values and
-        ``runtime_mismatch`` is set. Steps that never started ("unknown") are
-        ignored for the comparison.
+        those values; otherwise it keeps the pinned (else the turn's) values.
+        A pinned turn whose steps left the pin sets ``runtime_mismatch``; an
+        unpinned turn whose steps used several runtimes sets ``mixed_runtimes``.
+        Steps that never started ("unknown") are ignored for the comparison.
         Test: tests/test_run_records.py chained-run cases.
         """
         steps: list[RunStep] = []
@@ -473,6 +504,9 @@ class RunRecorder:
             return
         rec.runtime = pin_rt or rec.runtime
         rec.model = pin_model or rec.model
+        if pin_rt is None and pin_model is None:
+            rec.mixed_runtimes = len(runtimes) > 1
+            return
         rec.runtime_mismatch = any(s.runtime != rec.runtime for s in ran) or (
             pin_model is not None and any(s.model != pin_model for s in ran)
         )
@@ -484,7 +518,12 @@ class RunRecorder:
             self.record.error = outcome.error
             return RunStatus.FAILED
         if outcome.result is not None and outcome.result.is_error:
-            self.record.error = self.record.result_excerpt or "runtime reported an error"
+            # A specific reason (e.g. a pinned runtime with no usable model)
+            # beats the excerpt.
+            reason = outcome.result.metadata.get("error")
+            self.record.error = (
+                str(reason) if reason else self.record.result_excerpt or "runtime reported an error"
+            )
             return RunStatus.FAILED
         if self.record.awaiting:
             return RunStatus.AWAITING_INPUT
