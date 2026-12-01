@@ -227,7 +227,9 @@ class MilestoneStore:
         ``create_if_missing=False`` nothing is written and
         :class:`MilestoneNotInitialized` is raised instead (MAE-115).
 
-        MAE-228: when the file cannot be read or does not validate, the last
+        MAE-228: a missing plan with a readable backup is restored from the
+        backup (with a ``plan_restored`` warning), not replaced by the
+        template. When the file cannot be read or does not validate, the last
         good plan from the backup is returned and ``load_warnings`` /
         ``read_failed`` say so; with ``fallback=False``, or without a readable
         backup, :class:`PlanUnreadableError` is raised.
@@ -235,6 +237,9 @@ class MilestoneStore:
         if not self.exists():
             if not create_if_missing:
                 raise MilestoneNotInitialized(f"No milestone plan at {self.file_path}")
+            restored = self._restore_missing_from_backup()
+            if restored is not None:
+                return restored
             logger.info("No milestone plan found; creating default template at %s", self.file_path)
             plan = default_software_template(
                 project_id=_normalize_project_id(self.project_path.name),
@@ -253,6 +258,35 @@ class MilestoneStore:
                 raise
             return self._load_backup(exc)
         self._refresh_backup(text, only_if_missing=True)
+        return plan
+
+    def _restore_missing_from_backup(self) -> MilestonePlan | None:
+        """Why: MAE-228 review: a deleted ``milestones.yaml`` made
+        ``load(create_if_missing=True)`` write the default template (and then
+        its backup) over the last good plan.
+        What: when the plan file is missing and the backup validates, writes
+        the backup back as the plan, records a ``plan_restored`` warning and
+        returns the plan; None (nothing written) without a readable backup.
+        Test: save a plan, delete the file, load -> the saved plan, the file
+        equals the backup, one ``plan_restored:`` warning.
+        """
+        self.load_warnings = []
+        self.read_failed = False
+        if not self.backup_path.exists():
+            return None
+        try:
+            plan, text = _read_plan_file(self.backup_path)
+        except PlanUnreadableError as exc:
+            logger.warning("Milestone plan backup %s is unreadable: %s", self.backup_path, exc)
+            return None
+        _atomic_write_text(self.file_path, text)
+        self.load_warnings = [
+            f"plan_restored: {self.FILENAME} was missing; restored the last good plan "
+            f"from {self.backup_path.name}"
+        ]
+        logger.warning(
+            "Milestone plan %s was missing; restored it from %s", self.file_path, self.backup_path
+        )
         return plan
 
     def _load_backup(self, error: PlanUnreadableError) -> MilestonePlan:

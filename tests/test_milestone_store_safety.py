@@ -215,3 +215,43 @@ def test_edit_sessions_refuse_an_unreadable_plan(store: MilestoneStore) -> None:
         mutations.open_session(store.project_path)
     session = mutations.open_session(store.project_path, fallback=True)
     assert session.store.read_failed
+
+
+def test_a_missing_plan_is_restored_from_its_backup(store: MilestoneStore) -> None:
+    """Review item 4: a deleted plan comes back from ``.bak`` instead of the
+    default template being written over the last good plan."""
+    plan = store.load()
+    plan.epics[0].milestones[0].progress = 40
+    store.save(plan)
+    good = store.backup_path.read_bytes()
+    store.file_path.unlink()
+    fresh = MilestoneStore(store.project_path)
+    restored = fresh.load()
+    assert restored.epics[0].milestones[0].progress == 40
+    assert fresh.file_path.read_bytes() == good
+    assert fresh.backup_path.read_bytes() == good
+    (warning,) = fresh.load_warnings
+    assert warning.startswith("plan_restored:")
+    assert "milestones.yaml.bak" in warning
+    assert not fresh.read_failed  # the restored plan is a normal, savable plan
+    fresh.save(restored)
+
+
+def test_a_missing_plan_with_an_unreadable_backup_gets_the_template(
+    store: MilestoneStore,
+) -> None:
+    store.file_path.unlink()
+    store.backup_path.write_text("epics: [", encoding="utf-8")
+    fresh = MilestoneStore(store.project_path)
+    plan = fresh.load()
+    assert plan.epics  # the default template
+    assert fresh.load_warnings == []
+
+
+def test_a_missing_plan_without_create_is_still_not_initialized(store: MilestoneStore) -> None:
+    from open_maestro.milestones.store import MilestoneNotInitialized
+
+    store.file_path.unlink()
+    with pytest.raises(MilestoneNotInitialized):
+        MilestoneStore(store.project_path).load(create_if_missing=False)
+    assert not store.file_path.exists()
