@@ -28,6 +28,7 @@ function columns(now: number): Column<RunRecord>[] {
       cell: (r) => (r.prompt_id ? <CodeChip>{r.prompt_id}</CodeChip> : <span className="muted">{r.dry_run ? "free-form · dry run" : "free-form"}</span>),
     },
     { key: "agent", header: "Agent", cell: (r) => r.agent ?? "—" },
+    { key: "runtime", header: "Runtime", cell: (r) => <span className="mono-text">{r.runtime ?? "—"}</span> },
     { key: "model", header: "Model", cell: (r) => <span className="mono-text">{r.model ?? "—"}</span> },
     { key: "tin", header: "Tokens in", numeric: true, cell: (r) => fmtInt(r.tokens?.input) },
     { key: "tout", header: "Tokens out", numeric: true, cell: (r) => fmtInt(r.tokens?.output) },

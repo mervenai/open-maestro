@@ -51,7 +51,7 @@ from open_maestro.orchestrator.chain import (
     step_record,
 )
 from open_maestro.runtime.base import AgentConfig, AgentResult
-from open_maestro.security.policy import _MUTATING_TOOLS
+from open_maestro.security.policy import _MUTATING_TOOLS, SUBAGENT_TOOLS
 
 if TYPE_CHECKING:
     from open_maestro.agents.definition import AgentDefinition
@@ -419,6 +419,8 @@ class SwarmPlanner:
             system_prompt=_SWARM_PLANNER_SYSTEM_PROMPT,
             model=self.model,
             max_turns=1,
+            # MAE-217: planning never delegates to a subagent (D-17).
+            blocked_tools=set(SUBAGENT_TOOLS),
             task_profile=profile,
         )
         try:

@@ -23,7 +23,8 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from open_maestro.config.capabilities import CapabilityRegistry
+from open_maestro.config.capabilities import CapabilityRegistry, TaskProfiler
+from open_maestro.config.models import ModelResolver
 from open_maestro.milestones.playbook import apply_input_answers
 from open_maestro.milestones.store import MilestoneStore
 from open_maestro.runtime.factory import list_runtimes, runtime_for_model
@@ -170,6 +171,21 @@ def _request_for(
             found = find_prompt(root, body.prompt_id)
         except PromptNotFound as exc:
             return error_response(404, UNKNOWN_PROMPT, str(exc), prompt_id=body.prompt_id)
+    if (
+        body.runtime
+        and not body.model
+        and ctx.default_model is not None
+        and body.runtime != ctx.default_runtime
+    ):
+        # MAE-220 (qa-003 D-16): the console's default model belongs to its
+        # default runtime; a request pinning only another runtime gets that
+        # runtime's best model for the prompt, so the record is coherent.
+        # Without a console model a runtime-only pin stays one (each step
+        # picks its model on that runtime).
+        prompt_text = found.rendered if found is not None else body.text or ""
+        pins["model"] = ModelResolver().select_for_task(
+            body.runtime, TaskProfiler.from_prompt(prompt_text)
+        )
     read_only = (
         bool(body.read_only)
         if body.read_only is not None or found is None

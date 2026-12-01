@@ -424,6 +424,60 @@ def test_scripted_pin_still_forces_chain_off(project: Path) -> None:
     assert built[0].chain is False and built[0].swarm is False
 
 
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        # qa-003 D-16: kimi-cli was recorded with the console's claude-haiku.
+        ({"text": "pin probe: reply OK", "runtime": "kimi-cli"}, ("kimi-cli", "kimi")),
+        # Same runtime as the console: its default model still applies.
+        ({"text": "hi", "runtime": "claude-cli"}, ("claude-cli", "claude-haiku")),
+        # An explicit model always wins.
+        ({"text": "hi", "runtime": "kimi-cli", "model": "kimi-k3"}, ("kimi-cli", "kimi-k3")),
+        ({"text": "hi"}, ("claude-cli", "claude-haiku")),
+    ],
+)
+def test_runtime_only_pin_never_borrows_another_runtimes_model(
+    project: Path, body: dict[str, Any], expected: tuple[str, str]
+) -> None:
+    """Why: MAE-220 (qa-003 D-16): ``{"runtime": "kimi-cli"}`` on a
+    claude-cli/claude-haiku console ran (and recorded) kimi-cli with
+    claude-haiku. What: a runtime-only pin on another runtime takes that
+    runtime's best model for the prompt (``ModelResolver.select_for_task``).
+    Test: this test."""
+    from types import SimpleNamespace
+
+    from open_maestro.ui.routes.runs import RunBody, _request_for
+
+    ctx = SimpleNamespace(
+        default_agent=None,
+        default_model="claude-haiku",
+        default_runtime="claude-cli",
+        default_chain=False,
+    )
+    built = _request_for(RunBody(**body), SimpleNamespace(ctx=ctx), project)
+    assert not isinstance(built, JSONResponse)
+    req = built[0]
+    assert req.runtime == expected[0]
+    assert req.model is not None and expected[1] in req.model
+    assert "claude" not in req.model or expected[0] == "claude-cli"
+
+
+def test_runtime_only_pin_without_a_console_model_stays_runtime_only(project: Path) -> None:
+    """Why/What: MAE-220: with no console model there is nothing to borrow, so
+    a runtime-only pin keeps model None (each step picks its model on that
+    runtime, MAE-191) instead of becoming a runtime+model pin. Test: this."""
+    from types import SimpleNamespace
+
+    from open_maestro.ui.routes.runs import RunBody, _request_for
+
+    ctx = SimpleNamespace(
+        default_agent=None, default_model=None, default_runtime="claude-cli", default_chain=False
+    )
+    built = _request_for(RunBody(text="hi", runtime="kimi-cli"), SimpleNamespace(ctx=ctx), project)
+    assert not isinstance(built, JSONResponse)
+    assert (built[0].runtime, built[0].model) == ("kimi-cli", None)
+
+
 async def test_shutdown_cancels_active_run(project: Path, slow_script: Path) -> None:
     """Why: Ctrl+C must not leave a running record or a held lock (§7.8).
     What: close the console mid-run -> record cancelled, lock released.

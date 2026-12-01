@@ -35,10 +35,14 @@ from open_maestro.events.bus import EventBus
 from open_maestro.events.context import RUN_ID_KEY
 from open_maestro.events.redact import redact, redact_text
 from open_maestro.events.stream import ndjson_line
+from open_maestro.runtime.base import RUNTIME_INTERRUPTED
 from open_maestro.runtime.stream_parse import summarize_tool_input
 from open_maestro.turns.models import ConversationState, Surface, TurnOutcome, TurnRequest
 
 logger = logging.getLogger(__name__)
+
+#: Events whose payload carries one runtime call's usage (MAE-219).
+_USAGE_EVENTS = frozenset({"runtime.completed", RUNTIME_INTERRUPTED})
 
 RUNS_DIRNAME = "runs"
 DEFAULT_KEEP = 200
@@ -100,6 +104,8 @@ class RunStep(BaseModel):
     cost: float | None = None
     verdict: str | None = None
     is_error: bool = False
+    # MAE-217: every model this step spent on (Claude Code subagents included).
+    models_seen: list[str] = Field(default_factory=list)
 
 
 def _now() -> datetime:
@@ -166,6 +172,13 @@ class RunRecord(BaseModel):
     usage_partial: bool = False
     # Text of every ``notice`` event the turn emitted, oldest first.
     notices: list[str] = Field(default_factory=list)
+    # MAE-217: every model the turn spent on, as the runtime reported it
+    # (claude-cli: the result's ``modelUsage``, assistant messages and
+    # subagent results). Empty when the runtime does not report models.
+    models_seen: list[str] = Field(default_factory=list)
+    # "unknown" when a Claude Code subagent ran but its model could not be
+    # told from the stream (usage_partial is then also set); else None.
+    subagent_models: str | None = None
 
     @field_validator("prompt")
     @classmethod
@@ -341,6 +354,9 @@ class RunRecorder:
         self.outcome: TurnOutcome | None = None
         self._agent: str | None = None
         self._denials: list[PermissionDenial] = []
+        # MAE-219: usage of every runtime call this turn finished or had
+        # interrupted, in order; totals a run that ends without a result.
+        self._calls: list[dict[str, Any]] = []
         # The turn's pins as opened (``for_turn``: the request's runtime/model).
         self._pin_runtime = record.runtime
         self._pin_model = record.model
@@ -390,6 +406,8 @@ class RunRecorder:
             self._agent = str(payload["agent_id"])
         elif event_type == "notice" and payload.get("message"):
             self.record.notices.append(str(payload["message"]))
+        elif event_type in _USAGE_EVENTS and ("cost" in payload or "input_tokens" in payload):
+            self._calls.append(dict(payload, interrupted=event_type == RUNTIME_INTERRUPTED))
         elif event_type == "runtime.permission_denied":
             self._denials.append(
                 PermissionDenial(
@@ -415,6 +433,7 @@ class RunRecorder:
                 self._apply_exception(exc)
             elif self.outcome is not None:
                 result_text = self._apply_outcome(self.outcome)
+            self._apply_observed_usage()
             self.store.finalize(self.record, result_text)
         except Exception as write_exc:
             logger.warning("Failed to finalize run record %s: %s", self.record.id, write_exc)
@@ -450,6 +469,7 @@ class RunRecorder:
             self._apply_fallback(meta.get("model_fallback"))
             rec.permission_denials = _denials(meta.get("permission_denials")) or self._denials
             self._apply_steps(meta.get("steps") or meta.get("workers"))
+            self._apply_model_report(meta)
             # Redact the whole text before cutting, so no partial key survives.
             excerpt = redact_text(result.text, max_bytes=None)[:RESULT_EXCERPT_CHARS]
             rec.result_excerpt = excerpt or None
@@ -510,6 +530,104 @@ class RunRecorder:
         rec.runtime_mismatch = any(s.runtime != rec.runtime for s in ran) or (
             pin_model is not None and any(s.model != pin_model for s in ran)
         )
+
+    def _apply_observed_usage(self) -> None:
+        """Why: MAE-219 (qa-003 D-15): a cancelled plan-001 spent about $1.46
+        and recorded ``tokens: null, cost: null, steps: []``; cancel is the
+        operator's way to stop runaway spend and must not hide it.
+        What: for a ``cancelled`` or ``failed`` run with no usage of its own,
+        fills ``steps`` with one row per runtime call observed this turn
+        (``runtime.completed`` rows, then any ``runtime.interrupted`` row for
+        the call in flight, labelled ``<agent> (interrupted)``), sums their
+        tokens and known costs, and sets ``usage_partial`` (an interrupted
+        call's cost is never reported). The model report (MAE-217) is applied
+        to the rows too.
+        Test: tests/test_cancelled_usage.py.
+        """
+        rec = self.record
+        if rec.status not in (RunStatus.CANCELLED, RunStatus.FAILED) or not self._calls:
+            return
+        if rec.cost is not None or rec.tokens is not None or rec.steps:
+            return
+        rows: list[dict[str, Any]] = []
+        for index, call in enumerate(self._calls, start=1):
+            agent = call.get("agent_id") or self._agent or "runtime"
+            tin, tout = call.get("input_tokens"), call.get("output_tokens")
+            rows.append(
+                {
+                    **call,
+                    "index": index,
+                    "agent": f"{agent} (interrupted)" if call.get("interrupted") else agent,
+                    "tokens": None
+                    if tin is None and tout is None
+                    else {"input": tin, "output": tout},
+                }
+            )
+        steps: list[RunStep] = []
+        for row in rows:
+            try:
+                steps.append(RunStep.model_validate(row))
+            except Exception as exc:  # never break the record on a bad event
+                logger.debug("Skipping malformed usage row %r: %s", row, exc)
+        rec.steps = steps
+        tin = [s.tokens.input for s in rec.steps if s.tokens and s.tokens.input is not None]
+        tout = [s.tokens.output for s in rec.steps if s.tokens and s.tokens.output is not None]
+        if tin or tout:
+            rec.tokens = TokenUsage(
+                input=sum(tin) if tin else None, output=sum(tout) if tout else None
+            )
+        costs = [s.cost for s in rec.steps if s.cost is not None]
+        rec.cost = sum(costs) if costs else None
+        rec.usage_partial = True
+        self._apply_model_report({"steps": rows})
+
+    def _apply_model_report(self, meta: dict[str, Any]) -> None:
+        """Why: MAE-217 (qa-003 D-13): a Haiku-pinned run spent 51% on Opus and
+        Sonnet through Claude Code subagents while the record said haiku.
+        Policy: the record never hides spend.
+        What: reads the runtime's model report (``models_seen``,
+        ``off_pin_models``, ``subagent_models_unknown``) from the step rows
+        when there are any (each row is one runtime call), else from ``meta``
+        (a single-agent turn). Sets ``models_seen``; ``subagent_models:
+        unknown`` plus ``usage_partial`` when a subagent's model could not be
+        told; for spend on other models, a notice naming each model and its
+        cost, and ``runtime_mismatch`` when the turn was pinned.
+        Test: tests/test_run_records.py TestSubagentModelReport.
+        """
+        raw = meta.get("steps") or meta.get("workers")
+        sources = [s for s in raw if isinstance(s, dict)] if isinstance(raw, list) else []
+        sources = sources or [meta]
+        rec = self.record
+        seen: dict[str, None] = {}
+        off: dict[str, float | None] = {}
+        for src in sources:
+            for model in src.get("models_seen") or []:
+                seen.setdefault(str(model), None)
+            for model, cost in (src.get("off_pin_models") or {}).items():
+                prior = off.get(model)
+                known = [c for c in (prior, cost) if isinstance(c, int | float)]
+                off[str(model)] = sum(known) if known else None
+            if src.get("subagent_models_unknown"):
+                rec.subagent_models = "unknown"
+                rec.usage_partial = True
+        rec.models_seen = list(seen)
+        if not off:
+            return
+        pinned = self._pin_runtime is not None or self._pin_model is not None
+        if pinned:
+            rec.runtime_mismatch = True
+        spent = ", ".join(
+            f"{model} {'cost unknown' if cost is None else f'${cost:.4f}'}"
+            for model, cost in off.items()
+        )
+        target = (
+            f"the pinned model {self._pin_model}"
+            if self._pin_model
+            else f"the model each step was given ({rec.model})"
+        )
+        notice = f"Spend outside {target}: {spent} (nested agents, e.g. Claude Code subagents)."
+        if notice not in rec.notices:
+            rec.notices.append(notice)
 
     def _status(self, outcome: TurnOutcome) -> RunStatus:
         if outcome.cancelled:

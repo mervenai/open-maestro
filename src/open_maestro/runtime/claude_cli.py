@@ -18,12 +18,21 @@ from open_maestro.config.capabilities import TaskProfile
 from open_maestro.config.models import ModelResolver
 from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import (
+    RUNTIME_INTERRUPTED,
     SESSION_NOT_FOUND,
     AgentConfig,
     AgentResult,
     AgentRuntime,
+    turn_is_pinned,
 )
+from open_maestro.runtime.claude_version import warn_if_claude_predates_pin
 from open_maestro.runtime.permissions import to_claude_cli_mode
+from open_maestro.runtime.stream_parse import (
+    claude_model_usage,
+    claude_partial_usage,
+    model_key,
+    off_pin_report,
+)
 from open_maestro.runtime.stream_printer import bus_event_forwarder, create_printer, pump_stream
 
 if TYPE_CHECKING:
@@ -53,7 +62,10 @@ _KNOWN_CLAUDE_TOOLS: set[str] = {
     "TodoRead",
     "TodoWrite",
     "WebSearch",
+    # MAE-217: the subagent tool and its legacy name, so blocking delegation
+    # sends ``--disallowedTools Agent,Task`` (an unknown name there is ignored).
     "Agent",
+    "Task",
     "CreateTerminal",
     "WriteFile",
     "exit_plan_mode",
@@ -71,6 +83,96 @@ _SESSION_NOT_FOUND_RE = re.compile(
     r"no conversation found with session id|requires a valid session id",
     re.IGNORECASE,
 )
+
+
+# MAE-217: Claude Code picks a subagent's model from (1) the Agent tool's
+# ``model`` argument, (2) the agent file's ``model:``, (3)
+# CLAUDE_CODE_SUBAGENT_MODEL, (4) the parent's model. With
+# CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1 it ignores (1) and (2) (the Agent tool
+# loses its ``model`` parameter), so subagents run on (3). Both are read by
+# claude 2.1.292 (verified in the binary and live, see the MAE-217 PR) and
+# documented at https://code.claude.com/docs/en/sub-agents.
+SUBAGENT_MODEL_ENV = "CLAUDE_CODE_SUBAGENT_MODEL"
+SUBAGENT_MODEL_FORCE_ENV = "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"
+# Claude Code's own background calls (its "small fast" model, Haiku by
+# default) use this model when it is set (claude 2.1.292 ``h_()``). None was
+# seen on a Sonnet-pinned ``-p`` turn running Bash; it is set only for a
+# Haiku-class pin (see ``subagent_pin_env``).
+SMALL_FAST_MODEL_ENV = "ANTHROPIC_SMALL_FAST_MODEL"
+
+
+def subagent_pin_env(model: str | None) -> dict[str, str]:
+    """Why: MAE-217 (qa-003 D-13): on a Haiku-pinned turn the operator's own
+    ``~/.claude/agents`` ran on Opus and Sonnet (51% of the spend), because
+    ``--model`` only sets the main loop's model.
+    What: the env overrides that keep every subagent on ``model`` when the
+    current turn is pinned (``turn_is_pinned``) and a model is passed; else {}.
+    Claude Code's background "small fast" model is moved onto the pin only
+    when the pin is Haiku-class: it is Haiku already, and pointing it at a
+    larger pin would raise the cost of every background call.
+    Test: inside ``pinned_turn(True)``, subagent_pin_env("claude-haiku-4-5") ==
+    {SUBAGENT_MODEL_ENV: ..., SUBAGENT_MODEL_FORCE_ENV: "1",
+    SMALL_FAST_MODEL_ENV: ...}; a Sonnet pin has no SMALL_FAST_MODEL_ENV;
+    outside it, {}.
+    """
+    if not model or not turn_is_pinned():
+        return {}
+    env = {SUBAGENT_MODEL_ENV: model, SUBAGENT_MODEL_FORCE_ENV: "1"}
+    if "haiku" in model_key(model):
+        env[SMALL_FAST_MODEL_ENV] = model
+    return env
+
+
+def _with_model_report(
+    result: AgentResult, stream: str, requested_model: str | None
+) -> AgentResult:
+    """Why: MAE-217: the record must name every model the turn spent on.
+    What: merges ``off_pin_report(claude_model_usage(stream), requested_model)``
+    (``models_seen``, ``off_pin_models``, ``subagent_models_unknown``) into
+    ``result.metadata``; returns ``result``.
+    Test: a stream whose result ``modelUsage`` lists haiku and sonnet, requested
+    haiku -> metadata["off_pin_models"] == {"claude-sonnet-5-5": cost}.
+    """
+    result.metadata.update(off_pin_report(claude_model_usage(stream), requested_model))
+    return result
+
+
+# Interrupted-usage emits still running after a second cancel (kept referenced).
+_PENDING_EMITS: set[asyncio.Task[None]] = set()
+
+
+async def _emit_interrupted_usage(stream: str, model: str | None) -> None:
+    """Why: MAE-219 (qa-003 D-15): a cancelled plan-001 spent about $1.46 and
+    its record said ``tokens: null, cost: null``; MAE-217 review: a killed run
+    must still name the off-pin model it spent on.
+    What: emits ``runtime.interrupted`` with the tokens the partial stream
+    reported (``claude_partial_usage``) and its model report (``models_seen``,
+    ``off_pin_models``, ...); the cost is unknown until claude's result event,
+    which never came. The emit is shielded, so a second cancellation while it
+    is delivered does not drop it. Never raises: it runs while a cancellation
+    or error is propagating, and the caller re-raises that.
+    Test: tests/test_cancelled_usage.py test_killed_claude_call_reports_streamed_tokens,
+    test_killed_call_names_an_off_pin_model, test_interrupted_usage_survives_a_second_cancel.
+    """
+    try:
+        usage = claude_partial_usage(stream)
+        payload = {
+            "runtime": "claude-cli",
+            "model": model,
+            "input_tokens": usage["input"],
+            "output_tokens": usage["output"],
+            "cost": None,
+            "partial": True,
+            **off_pin_report(claude_model_usage(stream), model),
+        }
+        task = asyncio.ensure_future(EventBus().emit(RUNTIME_INTERRUPTED, payload))
+        _PENDING_EMITS.add(task)
+        task.add_done_callback(_PENDING_EMITS.discard)
+        await asyncio.shield(task)
+    except asyncio.CancelledError:
+        pass  # cancelled again mid-delivery; the shielded emit still completes
+    except Exception as exc:  # never mask the cancellation being propagated
+        logger.debug("Could not report interrupted claude usage: %s", exc)
 
 
 def is_session_not_found(text: str) -> bool:
@@ -194,6 +296,17 @@ class ClaudeCLIRuntime(AgentRuntime):
     def _resolve_model(self, model: str | None, profile: TaskProfile | None = None) -> str | None:
         return self._resolver.resolve(model, self.runtime_name, profile=profile)
 
+    def _model_for(self, config: AgentConfig | None) -> str | None:
+        """Why/What: the model id passed as ``--model`` for ``config`` (its
+        model, else the runtime's, resolved with its task profile); None = none.
+        Test: ClaudeCLIRuntime()._model_for(AgentConfig(model="claude-haiku"))
+        == "claude-haiku-4-5-20251001"."""
+        model = self._model
+        if config is not None and config.model is not None:
+            model = config.model
+        profile = config.task_profile if config is not None else None
+        return self._resolve_model(model, profile=profile)
+
     def _build_args(
         self,
         prompt: str,
@@ -217,11 +330,7 @@ class ClaudeCLIRuntime(AgentRuntime):
             # ``json`` format returns.
             args.extend(["--output-format", "stream-json", "--verbose"])
 
-        model = self._model
-        if config is not None and config.model is not None:
-            model = config.model
-        profile = config.task_profile if config is not None else None
-        resolved = self._resolve_model(model, profile=profile)
+        resolved = self._model_for(config)
         if resolved:
             args.extend(["--model", resolved])
 
@@ -345,6 +454,13 @@ class ClaudeCLIRuntime(AgentRuntime):
             temp_files=temp_files,
         )
 
+        requested_model = self._model_for(config)
+        pin_env = subagent_pin_env(requested_model)
+        if pin_env:
+            await asyncio.to_thread(warn_if_claude_predates_pin)
+        # None inherits the parent environment unchanged (unpinned turns).
+        env = {**os.environ, **pin_env} if pin_env else None
+
         start = time.monotonic()
         heartbeat = asyncio.create_task(self._working_heartbeat(start))
 
@@ -357,6 +473,7 @@ class ClaudeCLIRuntime(AgentRuntime):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=self._cwd if config is None or config.cwd is None else config.cwd,
+                env=env,
             )
 
             # stdout carries stream-json: forward tool activity to the EventBus
@@ -373,11 +490,19 @@ class ClaudeCLIRuntime(AgentRuntime):
                 )
             except TimeoutError:
                 process.kill()
-                return AgentResult(
+                # MAE-219: the call never reached its result event; keep the
+                # tokens it streamed (its cost is unknown, so usage is partial).
+                partial = stdout_printer.get_buffer()
+                streamed = claude_partial_usage(partial)
+                timed_out = AgentResult(
                     text="Claude CLI subprocess timed out",
                     is_error=True,
                     duration_ms=int((time.monotonic() - start) * 1000),
+                    input_tokens=streamed["input"],
+                    output_tokens=streamed["output"],
+                    metadata={"usage_partial": True},
                 )
+                return _with_model_report(timed_out, partial, requested_model)
             except BaseException:
                 # A reader task or process.wait() failed (stream error,
                 # cancellation, ...). Kill the child and let the pumps drain
@@ -399,6 +524,9 @@ class ClaudeCLIRuntime(AgentRuntime):
                     )
                 except BaseException:
                     pass
+                # MAE-219: the call never reached its result event; report the
+                # tokens it streamed so a cancelled run still shows its spend.
+                await _emit_interrupted_usage(stdout_printer.get_buffer(), requested_model)
                 raise
 
         finally:
@@ -423,7 +551,7 @@ class ClaudeCLIRuntime(AgentRuntime):
             if stdout.strip():
                 parsed = self._parse_stream_output(stdout, duration_ms=duration_ms)
                 if parsed.is_error or parsed.text:
-                    return parsed
+                    return _with_model_report(parsed, stdout, requested_model)
             logger.error("Claude CLI failed (rc=%s): %s", process.returncode, stderr)
             return AgentResult(
                 text=stderr or f"claude exited with code {process.returncode}",
@@ -431,7 +559,8 @@ class ClaudeCLIRuntime(AgentRuntime):
                 duration_ms=duration_ms,
             )
 
-        return self._parse_stream_output(stdout, duration_ms=duration_ms)
+        parsed = self._parse_stream_output(stdout, duration_ms=duration_ms)
+        return _with_model_report(parsed, stdout, requested_model)
 
     @staticmethod
     def _result_from_dict(data: dict[str, Any], *, duration_ms: int | None = None) -> AgentResult:

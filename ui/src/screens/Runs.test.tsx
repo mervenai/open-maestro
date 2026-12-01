@@ -24,6 +24,17 @@ describe("Runs", () => {
     expect(rows[1]).toHaveTextContent("free-form");
   });
 
+  it("shows each run's runtime beside its model (MAE-220)", async () => {
+    mockFetch(baseRoutes());
+    renderApp("/runs");
+
+    const table = await screen.findByRole("table", { name: "Run records, newest first" });
+    const headers = within(table).getAllByRole("columnheader").map((h) => h.textContent);
+    expect(headers.indexOf("Runtime")).toBe(headers.indexOf("Model") - 1);
+    const first = within(table).getAllByRole("row")[1] as HTMLElement;
+    expect(first).toHaveTextContent(/claude-cli\s*claude-opus-5-5/);
+  });
+
   it("highlights the running row", async () => {
     const routes = baseRoutes();
     routes["GET /api/runs"] = { status: 200, body: [...fixtureRuns, record({ id: RUN_LIVE, status: "running", started: new Date().toISOString(), ended: null })] };

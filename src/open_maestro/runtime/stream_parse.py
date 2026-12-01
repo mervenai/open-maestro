@@ -35,6 +35,7 @@ Bus payloads (all keys always present unless marked optional):
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -295,3 +296,158 @@ def parse_kimi_stream_line(line: str) -> list[ParsedEvent]:
     if role == "meta":
         return [ParsedEvent(META, {"type": msg.get("type"), "command": msg.get("command")})]
     return [ParsedEvent(UNKNOWN, {"event": msg})]
+
+
+# --- MAE-217: per-model usage of a claude turn, subagents included ---------
+
+#: Claude Code's subagent tool. ``tool_use`` blocks name it ``Agent``; ``Task``
+#: is its legacy name (2.1.x still lists ``Task`` in the ``system/init`` tools).
+SUBAGENT_TOOL_NAMES = frozenset({"Agent", "Task"})
+
+_DATE_SUFFIX = re.compile(r"-\d{8}$")
+
+
+def model_key(model: str) -> str:
+    """Why: one model shows up as ``claude-haiku-4-5-20251001`` on assistant
+    messages, ``claude-haiku-4-5`` in ``modelUsage`` and maybe with ``[1m]``.
+    What: the lowercased id without a ``[...]`` suffix or a trailing ``-YYYYMMDD``.
+    Test: model_key("claude-haiku-4-5-20251001") == model_key("Claude-Haiku-4-5[1m]").
+    """
+    base = model.strip().lower().split("[", 1)[0]
+    return _DATE_SUFFIX.sub("", base)
+
+
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value)
+
+
+def _count(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def model_usage_rows(usage: Any) -> dict[str, dict[str, Any]]:
+    """Why: claude-cli's ``modelUsage`` and the Agent SDK's
+    ``ResultMessage.model_usage`` (the same dict, verbatim) feed one report.
+    What: that mapping as ``{model: {cost, input, output}}``; {} when absent.
+    Test: {"m": {"costUSD": 0.1, "inputTokens": 1, "outputTokens": 2}} ->
+    {"m": {"cost": 0.1, "input": 1, "output": 2}}; None -> {}.
+    """
+    if not isinstance(usage, dict):
+        return {}
+    return {
+        str(name): {
+            "cost": _number(row.get("costUSD")),
+            "input": _count(row.get("inputTokens")),
+            "output": _count(row.get("outputTokens")),
+        }
+        for name, row in usage.items()
+        if isinstance(row, dict)
+    }
+
+
+def claude_model_usage(raw: str) -> dict[str, Any]:
+    """Why: MAE-217 (qa-003 D-13): a turn run with ``--model`` X can spend on
+    other models through Claude Code subagents, while the run record named X.
+    What: scans a whole ``stream-json`` capture and returns ``{"model_usage":
+    {model: {"cost", "input", "output"}}, "models_seen": [...],
+    "subagent_calls": int}``. ``model_usage`` is the last ``result`` event's
+    ``modelUsage`` (Claude Code 2.1.x: one entry per model, subagents
+    included, its ``costUSD`` values summing to ``total_cost_usd``); empty when
+    the CLI does not report it. ``models_seen`` (sorted, one name per
+    ``model_key``, ``modelUsage`` names preferred) also takes every assistant
+    message's ``model`` (nested subagent messages carry ``parent_tool_use_id``)
+    and each subagent result's ``tool_use_result.resolvedModel``.
+    ``subagent_calls`` counts ``Agent``/``Task`` ``tool_use`` blocks.
+    Test: tests/fixtures/stream/claude_subagent_off_pin.ndjson -> models_seen
+    ["claude-haiku-4-5", "claude-sonnet-5-5"], subagent_calls 1.
+    """
+    seen: dict[str, str] = {}
+    model_usage: dict[str, dict[str, Any]] = {}
+    calls = 0
+
+    def note(model: Any) -> None:
+        if isinstance(model, str) and model.strip() and model != "<synthetic>":
+            seen.setdefault(model_key(model), model.strip())
+
+    for line in raw.splitlines():
+        event = _load_object(line) if line.strip() else None
+        if event is None:
+            continue
+        etype = event.get("type")
+        if etype == "assistant":
+            message = event.get("message")
+            note(message.get("model") if isinstance(message, dict) else None)
+            calls += sum(
+                1
+                for block in _message_content(event)
+                if block.get("type") == "tool_use" and block.get("name") in SUBAGENT_TOOL_NAMES
+            )
+        elif etype == "user" and isinstance(event.get("tool_use_result"), dict):
+            note(event["tool_use_result"].get("resolvedModel"))
+        elif etype == "result":
+            model_usage = model_usage_rows(event.get("modelUsage")) or model_usage
+    for name in model_usage:
+        seen[model_key(name)] = name
+    return {
+        "model_usage": model_usage,
+        "models_seen": sorted(seen.values()),
+        "subagent_calls": calls,
+    }
+
+
+def claude_partial_usage(raw: str) -> dict[str, int | None]:
+    """Why: MAE-219 (qa-003 D-15): a cancelled claude call never reaches its
+    ``result`` event, so its spend was dropped from the record entirely.
+    What: ``{"input": int | None, "output": int | None}`` summed over the
+    assistant messages seen so far (subagent messages included), each message
+    id counted once with its last reported ``usage`` (a message streams one
+    event per content block). ``input`` is uncached input tokens, as in the
+    result event. None when no message reported usage.
+    Test: two events of one message id with output 5 then 8, plus another
+    message with output 2 -> output 10.
+    """
+    per_message: dict[str, dict[str, Any]] = {}
+    for n, line in enumerate(raw.splitlines()):
+        event = _load_object(line) if line.strip() else None
+        if event is None or event.get("type") != "assistant":
+            continue
+        message = event.get("message")
+        if not isinstance(message, dict) or not isinstance(message.get("usage"), dict):
+            continue
+        per_message[str(message.get("id") or f"line-{n}")] = message["usage"]
+    if not per_message:
+        return {"input": None, "output": None}
+    return {
+        "input": sum(_count(u.get("input_tokens")) or 0 for u in per_message.values()),
+        "output": sum(_count(u.get("output_tokens")) or 0 for u in per_message.values()),
+    }
+
+
+def off_pin_report(usage: dict[str, Any], requested_model: str | None) -> dict[str, Any]:
+    """Why: MAE-217: the record must say when a turn spent outside the model
+    Maestro asked for, and say so when it cannot tell.
+    What: AgentResult metadata from ``claude_model_usage`` output:
+    ``models_seen`` (when any); ``off_pin_models`` ``{model: cost | None}`` for
+    each seen model other than ``requested_model`` (never when no model was
+    requested); ``subagent_models_unknown`` True when a subagent was started
+    but the stream reported no per-model usage and named no model besides one
+    (so its spend may be on any model).
+    Test: seen [haiku, sonnet], requested haiku -> off_pin_models
+    {"claude-sonnet-5-5": 0.05}; no subagent and one model -> only models_seen.
+    """
+    out: dict[str, Any] = {}
+    seen: list[str] = usage.get("models_seen") or []
+    by_model: dict[str, dict[str, Any]] = usage.get("model_usage") or {}
+    if seen:
+        out["models_seen"] = list(seen)
+    if requested_model:
+        want = model_key(requested_model)
+        costs = {model_key(name): row.get("cost") for name, row in by_model.items()}
+        off = {m: costs.get(model_key(m)) for m in seen if model_key(m) != want}
+        if off:
+            out["off_pin_models"] = off
+    if usage.get("subagent_calls") and not by_model and len(seen) <= 1:
+        out["subagent_models_unknown"] = True
+    return out

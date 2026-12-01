@@ -8,6 +8,9 @@ can remain independent of the underlying model provider.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -22,6 +25,39 @@ if TYPE_CHECKING:
 #: claude's "No conversation found with session ID" (MAE-203). The turn layer
 #: then drops the session and retries once as a fresh session.
 SESSION_NOT_FOUND = "session_not_found"
+
+#: MAE-219: bus event for a runtime call killed before it reported its usage
+#: (a cancel, a stream failure). Payload: ``{runtime, model, input_tokens,
+#: output_tokens, cost: None, partial: True}``.
+RUNTIME_INTERRUPTED = "runtime.interrupted"
+
+# MAE-217: True while a turn whose runtime/model the caller pinned is running.
+# A context variable rather than an ``AgentConfig`` field because a pinned turn
+# builds runtime configs in a dozen places (single agent, chain planner and
+# steps, critic passes, swarm workers, review personas); every one of them runs
+# inside ``ProjectManager.handle``, which sets this for the turn.
+_PINNED_TURN: ContextVar[bool] = ContextVar("maestro_pinned_turn", default=False)
+
+
+@contextmanager
+def pinned_turn(pinned: bool) -> Iterator[None]:
+    """Why: MAE-217: a runtime must know the turn is pinned to keep nested
+    model calls it cannot see from Maestro (Claude Code subagents) on the pin.
+    What: sets the turn-pinned flag for the ``with`` block (and the asyncio
+    tasks created inside it), restoring the previous value on exit.
+    Test: inside ``pinned_turn(True)`` ``turn_is_pinned()`` is True; after, False.
+    """
+    token = _PINNED_TURN.set(pinned)
+    try:
+        yield
+    finally:
+        _PINNED_TURN.reset(token)
+
+
+def turn_is_pinned() -> bool:
+    """Why/What: whether the current turn pinned its runtime/model (MAE-217).
+    Test: False by default; True inside ``pinned_turn(True)``."""
+    return _PINNED_TURN.get()
 
 
 @dataclass

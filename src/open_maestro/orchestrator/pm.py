@@ -7,13 +7,15 @@ through a vendor-neutral ``AgentRuntime``.
 
 from __future__ import annotations
 
+import functools
 import logging
 import os
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar
 
 from open_maestro.agents.definition import AgentDefinition
 from open_maestro.agents.registry import (
@@ -41,6 +43,7 @@ from open_maestro.orchestrator.chain import (
     ChainPlanner,
     RuntimePin,
     apply_step_totals,
+    call_usage,
     fold_passes,
     is_direct_action,
     pass_result,
@@ -55,11 +58,23 @@ from open_maestro.orchestrator.load import (
 from open_maestro.orchestrator.swarm import SwarmExecutor, SwarmPlanner
 from open_maestro.runtime import quota as quota_mod
 from open_maestro.runtime.availability import is_model_available
-from open_maestro.runtime.base import SESSION_NOT_FOUND, AgentConfig, AgentResult, AgentRuntime
+from open_maestro.runtime.base import (
+    SESSION_NOT_FOUND,
+    AgentConfig,
+    AgentResult,
+    AgentRuntime,
+    pinned_turn,
+)
 from open_maestro.runtime.factory import create_runtime, select_runtime_for_task
 from open_maestro.runtime.latency import record_result
 from open_maestro.security import clones as clone_guard_mod
-from open_maestro.security.policy import _MUTATING_TOOLS, PermissionPolicy, evaluate
+from open_maestro.security.policy import (
+    _MUTATING_TOOLS,
+    SUBAGENT_TOOLS,
+    PermissionPolicy,
+    evaluate,
+    subagent_block,
+)
 from open_maestro.session.store import SessionRecord, SessionStore
 from open_maestro.todos.store import TodoStore
 
@@ -89,6 +104,28 @@ def _orchestration_kind(result: AgentResult) -> str | None:
         if result.metadata.get(kind):
             return kind
     return None
+
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+
+
+def _scoped_to_pin(fn: Callable[_P, Awaitable[_R]]) -> Callable[_P, Awaitable[_R]]:
+    """Why: MAE-217: runtimes must know a turn is pinned (``pin_runtime``) to
+    keep nested calls Maestro cannot see (Claude Code subagents) on the pin.
+    What: runs ``fn`` inside ``pinned_turn(pin_runtime)``.
+    Test: a runtime called from ``pm.handle(..., pin_runtime=True)`` sees
+    ``turn_is_pinned()`` True; with ``pin_runtime=False`` it sees False.
+    """
+
+    @functools.wraps(fn)
+    async def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+        # Reads ``pin_runtime`` from kwargs only: a positional pin_runtime
+        # would be missed, so the wrapped methods must keep it keyword-only.
+        with pinned_turn(bool(kwargs.get("pin_runtime", False))):
+            return await fn(*args, **kwargs)
+
+    return wrapper
 
 
 def _vendor_label(runtime_name: str) -> str:
@@ -196,6 +233,7 @@ class ProjectManager:
         env_flag = os.environ.get("MAESTRO_CRITIC_GATE", "").strip().lower()
         self.critic_gate = critic_gate and env_flag not in {"off", "0", "false", "no"}
 
+    @_scoped_to_pin
     async def handle(
         self,
         prompt: str,
@@ -328,6 +366,8 @@ class ProjectManager:
         if read_only:
             merged_blocked = set(blocked_tools or ())
             merged_blocked.update(_MUTATING_TOOLS)
+            # MAE-217: nor may it delegate to a (writing) subagent.
+            merged_blocked.update(SUBAGENT_TOOLS)
             blocked_tools = sorted(merged_blocked)
 
         # MSTRO-109: during pre-implementation milestones, snapshot nested
@@ -660,6 +700,7 @@ class ProjectManager:
                     profile=profile,
                 )
                 planner_results.append(swarm_planner.last_result)
+                await self._emit_planner_usage(swarm_planner.last_result, planner_model)
             if swarm_plan is not None:
                 if dry_run:
                     return (
@@ -708,6 +749,7 @@ class ProjectManager:
                     profile=profile,
                 )
                 planner_results.append(planner.last_result)
+                await self._emit_planner_usage(planner.last_result, planner_model)
                 if dry_run:
                     return (
                         AgentResult(
@@ -1238,6 +1280,9 @@ class ProjectManager:
         blocked = set(agent_config.get("blocked_tools") or set())
         if blocked_tools:
             blocked.update(blocked_tools)
+        # MAE-217: a read-only role must not delegate to a writing subagent.
+        blocked.update(subagent_block(agent))
+        if blocked:
             agent_config["blocked_tools"] = blocked
 
         allowed = set(agent_config.get("allowed_tools") or set())
@@ -1351,6 +1396,8 @@ class ProjectManager:
                 "session_id": result.session_id,
                 "is_error": result.is_error,
                 "duration_ms": result.duration_ms,
+                # MAE-219: a cancelled turn's record sums these per-call rows.
+                **call_usage(config.model, result),
             },
         )
 
@@ -1682,6 +1729,25 @@ class ProjectManager:
                 len(review.errors),
             )
         return self._fold_review_usage(ctx, result, usage_rows, main_model)
+
+    async def _emit_planner_usage(self, result: AgentResult | None, model: str | None) -> None:
+        """Why: MAE-219: a chain cancelled after planning must still count the
+        planner call (it is a full agent turn, qa-003 D-17).
+        What: emits ``runtime.completed`` for the planner pass (``agent_id``
+        ``planner``) with its usage; no-op when planning made no call.
+        Test: tests/test_cancelled_usage.py test_planner_usage_is_reported.
+        """
+        if result is None:
+            return
+        await self.event_bus.emit(
+            "runtime.completed",
+            {
+                "runtime": self.runtime.runtime_name,
+                "agent_id": PLANNER_ROW,
+                "is_error": result.is_error,
+                **call_usage(model, result),
+            },
+        )
 
     def _fold_review_usage(
         self,

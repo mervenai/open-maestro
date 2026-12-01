@@ -62,6 +62,10 @@ export interface RunRecord {
   usage_partial?: boolean;
   /** Text of every `notice` event the turn emitted, oldest first. */
   notices?: string[];
+  /** MAE-217: every model the turn spent on (Claude Code subagents included). */
+  models_seen?: string[];
+  /** MAE-217: "unknown" when a subagent ran but its model could not be told. */
+  subagent_models?: string | null;
 }
 
 /**
