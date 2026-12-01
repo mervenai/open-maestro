@@ -390,8 +390,9 @@ def _persona_config(model: str | None, max_turns: int) -> AgentConfig:
     write or delegate.
     What: the persona's ``AgentConfig``: *model*, *max_turns*,
     ``PERSONA_BLOCKED_TOOLS`` and ``permission_mode="read-only"``.
-    Test: claude-cli argv for it has ``--permission-mode plan`` and
-    ``--disallowedTools`` with Agent, Edit, Task and Write.
+    Test: claude-cli argv for it has ``--permission-mode dontAsk``, no bare
+    ``Bash`` in ``--allowedTools`` and ``--disallowedTools`` with Agent,
+    Edit, Task and Write.
     """
     return AgentConfig(
         model=model,

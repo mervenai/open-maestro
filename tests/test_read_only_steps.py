@@ -5,9 +5,11 @@ Agent,Edit,Task,Write`` but ``--allowedTools Bash,Grep,Read,...``, wrote four
 files through Bash heredocs and overwrote ``.open-maestro/milestones.yaml``.
 
 Enforcement: a read-only step's config carries ``permission_mode="read-only"``.
-claude-cli and claude-sdk turn that into ``--permission-mode plan`` (read-only
-shell commands still run; writes are refused), drop the blanket ``Bash``
-pre-approval and disallow the edit, delegation and plan-exit tools.
+claude-cli and claude-sdk enforce it in the permission layer, not with plan
+mode (which only made the model decline, and refuse even ``ls``): ``dontAsk``,
+no bare ``Bash`` in the allowlist but scoped read-only ``Bash(...)`` rules,
+and deny rules for the edit and delegation tools, interpreters and in-place
+writers.
 openai-sdk drops every mutating tool. kimi-cli has no equivalent and records a
 notice saying so.
 """
@@ -39,6 +41,8 @@ from open_maestro.runtime.kimi_acp import _refuse_all_tools
 from open_maestro.runtime.kimi_cli import KimiCLIRuntime
 from open_maestro.runtime.openai_sdk import OpenAISDKRuntime
 from open_maestro.runtime.permissions import (
+    CLAUDE_READ_ONLY_BASH,
+    CLAUDE_READ_ONLY_DENY,
     CLAUDE_READ_ONLY_DISALLOWED,
     is_read_only,
     read_only_allowed_tools,
@@ -79,6 +83,12 @@ def _flag(args: list[str], name: str) -> list[str]:
         ("research", "allow", False, "read-only"),  # D-22: the research step
         ("research", "yolo", False, "read-only"),  # read-only wins over yolo
         ("code-critic", None, False, "read-only"),
+        # The QA family runs tests (pytest, npm test, curl): not read-only.
+        ("qa", "allow", False, "allow"),
+        ("api-qa", "allow", False, "allow"),
+        ("web-qa", None, False, None),
+        ("real-user", "allow", False, "allow"),
+        ("qa", "allow", True, "read-only"),  # ... unless the turn is read-only
         ("engineer", "allow", False, "allow"),
         ("engineer", None, False, None),
         ("engineer", "allow", True, "read-only"),  # a read-only playbook prompt
@@ -98,8 +108,15 @@ def test_step_permission_mode(
     assert step_permission_mode(agent, mode, read_only_turn=read_only_turn) == expected
 
 
-def test_read_only_allowlist_keeps_scoped_bash_patterns() -> None:
-    assert read_only_allowed_tools(["Bash", "Read", "Bash(ls:*)"]) == ["Read", "Bash(ls:*)"]
+def test_read_only_allowlist_swaps_caller_bash_for_scoped_read_only_rules() -> None:
+    assert read_only_allowed_tools(["Bash", "Read", "Bash(rm:*)"]) == [
+        "Read",
+        *CLAUDE_READ_ONLY_BASH,
+    ]
+
+
+def test_read_only_allowlist_adds_no_bash_to_an_agent_without_it() -> None:
+    assert read_only_allowed_tools(["Read", "Grep"]) == ["Read", "Grep"]
 
 
 # -- claude-cli argv -----------------------------------------------------------
@@ -109,17 +126,56 @@ def test_read_only_allowlist_keeps_scoped_bash_patterns() -> None:
 def test_claude_cli_read_only_argv(resume: str | None) -> None:
     """D-22 ran on the resume path: a fresh call and a resumed one get the same flags."""
     args = ClaudeCLIRuntime()._build_args("x", resume_session=resume, config=READ_ONLY)
-    assert args[args.index("--permission-mode") + 1] == "plan"
+    assert args[args.index("--permission-mode") + 1] == "dontAsk"
     allowed = _flag(args, "--allowedTools")
     assert "Bash" not in allowed  # no blanket pre-approval of shell writes
     assert allowed[:3] == ["Grep", "Read", "mcp__mcp-vector-search__search_code"]
+    assert set(CLAUDE_READ_ONLY_BASH) <= set(allowed)  # research keeps git log, ls, ...
     assert "mcp__mcp-vector-search__*" not in allowed  # no wildcard over mutating MCP tools
     # ... but the vetted read-only MCP tools stay (chain steps get them here too).
     assert set(readonly_mcp_tool_names(READ_ONLY.mcp_servers)) <= set(allowed)
     assert not any(name.endswith(("index_project", "save_report")) for name in allowed)
     disallowed = _flag(args, "--disallowedTools")
     assert set(CLAUDE_READ_ONLY_DISALLOWED) <= set(disallowed)
+    assert set(CLAUDE_READ_ONLY_DENY) <= set(disallowed)
     assert disallowed == sorted(disallowed)
+
+
+_CALLER_BASH = [
+    ["Bash"],
+    [" Bash "],
+    ["Bash(*)"],
+    ["Bash(rm:*)", "Read"],
+    ["Read", "Bash", "Bash(:*)"],
+    [],
+    None,
+]
+
+
+@pytest.mark.parametrize("allowed", _CALLER_BASH)
+def test_no_read_only_claude_cli_argv_has_bare_bash(allowed: list[str] | None) -> None:
+    """Review: whatever the caller passes, no read-only argv pre-approves all of Bash."""
+    config = AgentConfig(allowed_tools=allowed, permission_mode="read-only")
+    args = ClaudeCLIRuntime()._build_args("x", config=config)
+    rules = [r.strip() for r in _flag(args, "--allowedTools")]
+    assert "Bash" not in rules
+    assert [r for r in rules if r.startswith("Bash")] == list(CLAUDE_READ_ONLY_BASH)
+    assert "ExitPlanMode" not in args and "ExitPlanMode" not in ",".join(args)
+    assert args[args.index("--permission-mode") + 1] != "plan"
+    assert "plan" not in args
+
+
+@pytest.mark.parametrize("allowed", _CALLER_BASH)
+def test_no_read_only_claude_sdk_options_have_bare_bash(
+    sdk: types.ModuleType, allowed: list[str] | None
+) -> None:
+    config = AgentConfig(allowed_tools=allowed, permission_mode="read-only")
+    options = ClaudeSDKRuntime()._build_options("x", config)
+    rules = [r.strip() for r in options.allowed_tools or ()]
+    assert "Bash" not in rules
+    assert [r for r in rules if r.startswith("Bash")] == list(CLAUDE_READ_ONLY_BASH)
+    assert "ExitPlanMode" not in (options.disallowed_tools or ())
+    assert options.permission_mode == "dontAsk"
 
 
 def test_claude_cli_writer_argv_is_unchanged() -> None:
@@ -141,10 +197,10 @@ def test_claude_cli_writer_argv_is_unchanged() -> None:
     assert "--disallowedTools" not in args
 
 
-def test_read_only_step_without_allowlist_still_gets_plan_and_blocks() -> None:
+def test_read_only_step_without_allowlist_gets_read_only_bash_and_denies() -> None:
     args = ClaudeCLIRuntime()._build_args("x", config=AgentConfig(permission_mode="read-only"))
-    assert "--allowedTools" not in args
-    assert args[args.index("--permission-mode") + 1] == "plan"
+    assert _flag(args, "--allowedTools") == list(CLAUDE_READ_ONLY_BASH)
+    assert args[args.index("--permission-mode") + 1] == "dontAsk"
     assert set(CLAUDE_READ_ONLY_DISALLOWED) <= set(_flag(args, "--disallowedTools"))
 
 
@@ -175,11 +231,12 @@ def sdk() -> Iterator[types.ModuleType]:
 
 def test_claude_sdk_read_only_options(sdk: types.ModuleType) -> None:
     options = ClaudeSDKRuntime()._build_options("x", READ_ONLY)
-    assert options.permission_mode == "plan"
+    assert options.permission_mode == "dontAsk"
     assert options.allowed_tools[:3] == ["Grep", "Read", "mcp__mcp-vector-search__search_code"]
     assert "Bash" not in options.allowed_tools
     assert set(readonly_mcp_tool_names(READ_ONLY.mcp_servers)) <= set(options.allowed_tools)
     assert set(CLAUDE_READ_ONLY_DISALLOWED) <= set(options.disallowed_tools or ())
+    assert set(CLAUDE_READ_ONLY_DENY) <= set(options.disallowed_tools or ())
 
 
 def test_claude_sdk_writer_options_keep_bash(sdk: types.ModuleType) -> None:
@@ -278,7 +335,7 @@ async def test_kimi_cli_writer_step_has_no_notice(tmp_path: Path) -> None:
 
 
 async def test_attempted_bash_write_is_recorded_as_permission_denied(tmp_path: Path) -> None:
-    """A plan-mode research step tried the D-22 heredoc; the stream's refusal
+    """A read-only research step tried the D-22 heredoc; the stream's refusal
     becomes a ``runtime.permission_denied`` event and a record denial."""
     store = RunRecordStore(tmp_path)
     record = RunRecord(id="RO1", runtime="claude-cli", model="claude-haiku")
@@ -330,8 +387,26 @@ async def test_pm_runs_the_bundled_research_agent_read_only() -> None:
     (config,) = runtime.configs
     assert is_read_only(config)
     args = ClaudeCLIRuntime()._build_args("x", config=config)
-    assert args[args.index("--permission-mode") + 1] == "plan"
+    assert args[args.index("--permission-mode") + 1] == "dontAsk"
     assert "Bash" not in _flag(args, "--allowedTools")
+
+
+@pytest.mark.parametrize(
+    ("agent_id", "bare_bash"),
+    [("qa", True), ("web-qa", True), ("research", False), ("code-critic", False)],
+)
+async def test_pm_argv_bare_bash_only_for_the_qa_family(agent_id: str, bare_bash: bool) -> None:
+    """Review: qa keeps Bash (pytest, npm test); research and code-critic do not."""
+    runtime = _Probe()
+    agent = AgentDefinition.from_markdown(BUNDLED_AGENTS / f"{agent_id}.md")
+    pm = ProjectManager(runtime=runtime, registry=AgentRegistry({agent_id: agent}))
+    await pm.handle("check the change", agent_id=agent_id, permission_mode="allow")
+    config = runtime.configs[-1]
+    assert config is not None
+    args = ClaudeCLIRuntime()._build_args("x", config=config)
+    assert ("Bash" in _flag(args, "--allowedTools")) is bare_bash
+    # Either way the step may not delegate (MAE-217).
+    assert {"Agent", "Task"} <= set(_flag(args, "--disallowedTools"))
 
 
 async def test_pm_resumed_research_step_is_read_only_too() -> None:
@@ -389,3 +464,26 @@ async def test_pm_writer_keeps_its_mode() -> None:
     await pm.handle("write the file", agent_id="engineer", permission_mode="allow")
     assert runtime.configs[-1] is not None
     assert runtime.configs[-1].permission_mode == "allow"
+
+
+# -- planner, swarm planner and router calls are read-only -------------------------
+
+
+async def test_planner_swarm_planner_and_router_calls_are_read_only() -> None:
+    """Review item 3: the LLM planning and routing calls only read."""
+    from open_maestro.orchestrator.chain import ChainPlanner
+    from open_maestro.orchestrator.router import LLMTaskRouter
+    from open_maestro.orchestrator.swarm import SwarmPlanner
+
+    research = AgentDefinition.from_markdown(BUNDLED_AGENTS / "research.md")
+    registry = AgentRegistry({"research": research})
+    probe = _Probe()
+    await ChainPlanner(registry=registry, runtime=probe)._llm_plan("plan it")
+    await SwarmPlanner(registry=registry, runtime=probe)._llm_plan("split it")
+    await LLMTaskRouter(runtime=probe)._llm_select("route it", [research])
+    assert len(probe.configs) >= 3
+    for config in probe.configs:
+        assert is_read_only(config)
+        args = ClaudeCLIRuntime()._build_args("x", config=config)
+        assert "Bash" not in _flag(args, "--allowedTools")
+        assert {"Agent", "Task", "Write", "Edit"} <= set(_flag(args, "--disallowedTools"))

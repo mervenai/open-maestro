@@ -257,6 +257,8 @@ class LLMTaskRouter:
             model=self.model,
             max_turns=1,
             task_profile=task_profile,
+            # MAE-228: routing only reads; it runs as a read-only step.
+            permission_mode="read-only",
         )
         result = await self._run_router(prompt, config)
         decision = _parse_routing_response(result) if result is not None else None

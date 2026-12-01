@@ -92,7 +92,8 @@ async def test_persona_calls_are_read_only_without_delegation(
     assert {"Agent", "Task", "Write", "Edit"} <= set(config.blocked_tools or ())
     args = ClaudeCLIRuntime()._build_args("x", config=config)
     assert args[args.index("--max-turns") + 1] == str(review_blueprint.PERSONA_MAX_TURNS)
-    assert args[args.index("--permission-mode") + 1] == "plan"
+    assert args[args.index("--permission-mode") + 1] == "dontAsk"
+    assert "Bash" not in args[args.index("--allowedTools") + 1].split(",")
     disallowed = args[args.index("--disallowedTools") + 1].split(",")
     assert {"Agent", "Edit", "Task", "Write"} <= set(disallowed)
 

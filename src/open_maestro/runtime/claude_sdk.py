@@ -20,9 +20,7 @@ from open_maestro.runtime.base import AgentResult, AgentRuntime
 from open_maestro.runtime.claude_cli import _flag_session_not_found, subagent_pin_env
 from open_maestro.runtime.permissions import (
     is_read_only,
-    read_only_allowed_tools,
-    read_only_disallowed_tools,
-    read_only_mcp_allowed,
+    read_only_tool_flags,
     to_claude_cli_mode,
 )
 from open_maestro.runtime.session_cost import CallReduction, reduce_to_call
@@ -201,22 +199,20 @@ class ClaudeSDKRuntime(AgentRuntime):
             options_kwargs["env"] = pin_env
         if max_turns is not None:
             options_kwargs["max_turns"] = max_turns
-        # MAE-228: a read-only step runs in plan mode (below) with no blanket
-        # Bash pre-approval and no edit, delegation or plan-exit tools.
-        read_only = is_read_only(config)
-        if config is not None and config.allowed_tools:
-            allowed = list(config.allowed_tools)
-            if read_only:
-                allowed = read_only_mcp_allowed(
-                    read_only_allowed_tools(allowed), config.mcp_servers
-                )
-            if allowed:
-                options_kwargs["allowed_tools"] = allowed
-        blocked = set(config.blocked_tools or ()) if config is not None else set()
-        if read_only:
-            blocked = read_only_disallowed_tools(blocked)
-        if blocked:
-            options_kwargs["disallowed_tools"] = sorted(blocked)
+        if config is not None and is_read_only(config):
+            # MAE-228: allowlist + deny rules enforce read-only (see
+            # runtime.permissions): no bare Bash, scoped read-only Bash, the
+            # edit and delegation tools denied.
+            allowed, disallowed = read_only_tool_flags(
+                config.allowed_tools, config.blocked_tools, config.mcp_servers
+            )
+            options_kwargs["allowed_tools"] = allowed
+            options_kwargs["disallowed_tools"] = disallowed
+        else:
+            if config is not None and config.allowed_tools:
+                options_kwargs["allowed_tools"] = list(config.allowed_tools)
+            if config is not None and config.blocked_tools:
+                options_kwargs["disallowed_tools"] = list(config.blocked_tools)
         if config is not None and config.permission_mode:
             # MAE-141: the SDK forwards this verbatim to `claude --permission-mode`.
             options_kwargs["permission_mode"] = to_claude_cli_mode(config.permission_mode)

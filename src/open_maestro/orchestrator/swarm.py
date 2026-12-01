@@ -422,6 +422,8 @@ class SwarmPlanner:
             # MAE-217: planning never delegates to a subagent (D-17).
             blocked_tools=set(SUBAGENT_TOOLS),
             task_profile=profile,
+            # MAE-228: planning only reads; it runs as a read-only step.
+            permission_mode="read-only",
         )
         try:
             result = await self.runtime.run("\n".join(lines), config=config)
