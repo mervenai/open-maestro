@@ -141,6 +141,8 @@ flowchart LR
 
 **Round 2 result (2026-12-01).** qa-003 round 2 on the pinned runtime (`docs/qa/e1-console-mvp-uat-playbook.md` §7): all six e1.1 defects (MAE-191, MAE-200, MAE-201 partial, MAE-202, MAE-203, MAE-205) PASS. The exit criterion below FAILS, because of D-13 (MAE-217: Claude Code subagents escaped the model pin) and D-14 (MAE-218: plan-001 and the audit prompt are `read_only` yet must write their artifact). Decision (product owner, 2026-12-01): one more hardening PR (MAE-217, MAE-218, MAE-219), then qa-003 round 3; release v4.0.1 on PASS. The other round-2 findings (MAE-216, MAE-220..223) stay in the backlog.
 
+**Round 3 result (2026-12-01): PASS — exit criterion met; release v4.0.1 may proceed.** See `docs/qa/e1-console-mvp-uat-playbook.md` §8 ($1.96, all Haiku; new defects D-19..D-23, with D-19 and D-22 High).
+
 **Exit criterion.** A repeat of qa-003 (`docs/qa/e1-console-mvp-uat-playbook.md`) reaches design-001 on the pinned runtime, with cost visible for chained runs, for a total spend ≤ $5.
 
 Delivery follows §3: one story per branch and PR; planning detail for e1.1 is outside this plan.
