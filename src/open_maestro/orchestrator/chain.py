@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from open_maestro.agents.registry import _agent_can_mutate
+from open_maestro.agents.registry import _agent_can_mutate, _current_task
 from open_maestro.config.capabilities import (
     CostLevel,
     TaskProfile,
@@ -68,11 +68,16 @@ def is_direct_action(prompt: str) -> bool:
     execute the action.  A prompt qualifies when it names an explicit MCP
     tool, or combines an imperative mutation verb with an external system
     name.  Conservative by design: a false positive merely means a single
-    agent handles the task instead of a chain.
+    agent handles the task instead of a chain.  Only the current task counts
+    (``_current_task``): an earlier turn in an injected transcript that
+    posted to Linear does not make this turn's question a direct action.
+
+    Test: tests/test_chain.py TestIsDirectAction.
     """
-    if _DIRECT_ACTION_TOOL_RE.search(prompt):
+    task = _current_task(prompt)
+    if _DIRECT_ACTION_TOOL_RE.search(task):
         return True
-    return bool(_DIRECT_ACTION_VERB_RE.search(prompt) and _DIRECT_ACTION_SYSTEM_RE.search(prompt))
+    return bool(_DIRECT_ACTION_VERB_RE.search(task) and _DIRECT_ACTION_SYSTEM_RE.search(task))
 
 
 _PLANNER_SYSTEM_PROMPT = """You are a multi-agent workflow planner.

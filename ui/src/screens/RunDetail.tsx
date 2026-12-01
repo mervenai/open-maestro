@@ -36,22 +36,38 @@ function displayStatus(rec: RunDetailRecord, live: RunLive | undefined, cancelli
 
 /**
  * Why: MAE-200: a chained run must show what every step ran on and spent,
- * not just the record's top-level runtime (qa-003 D-1, D-7).
- * What: a table of steps and counted passes (agent, runtime/model, tokens,
- * cost, verdict); nothing for single-agent runs.
- * Test: RunDetail.test "chained run lists its steps".
+ * not just the record's top-level runtime (qa-003 D-1, D-7); MAE-225/227: a
+ * handoff or reviewed run lists its calls too, and must not read as a chain.
+ * What: a table of steps and counted passes (agent, with "(handoff)" on a
+ * read-only analysis call, runtime/model, tokens, cost, verdict), captioned
+ * "Chain steps" for a chained run and "Calls" otherwise; nothing without rows.
+ * Test: RunDetail.test "chained run lists its steps", "a handoff run lists its calls".
  */
 const STEP_COLUMNS: Column<RunStep>[] = [
   { key: "index", header: "#", numeric: true, cell: (s) => s.index },
-  { key: "agent", header: "Agent", cell: (s) => s.agent ?? "—" },
+  { key: "agent", header: "Agent", cell: (s) => (s.agent ? `${s.agent}${s.handoff ? " (handoff)" : ""}` : "—") },
   { key: "where", header: "Runtime / model", cell: (s) => <MonoText>{[s.runtime, s.model].filter(Boolean).join("/") || "—"}</MonoText> },
   { key: "tokens", header: "Tokens in / out", numeric: true, cell: (s) => `${fmtInt(s.tokens?.input ?? null)} / ${fmtInt(s.tokens?.output ?? null)}` },
   { key: "cost", header: "Cost", numeric: true, cell: (s) => fmtCost(s.cost) },
   { key: "verdict", header: "Verdict", cell: (s) => s.verdict ?? (s.is_error ? "error" : "—") },
 ];
 
-function StepsTable({ steps }: { steps: RunStep[] }) {
-  return <DataTable caption="Chain steps" columns={STEP_COLUMNS} rows={steps} rowKey={(s) => String(s.index)} />;
+/**
+ * Why: records written before MAE-227 have no `chained` field, so a real chain
+ * would be captioned "Calls" (review follow-up).
+ * What: `chained` when the record says; otherwise true when it has more than one
+ * step, none a handoff analysis call (MAE-225) and none an auto deep-review
+ * persona row (`review.<persona>`, which follows a single agent's row).
+ * Test: RunDetail.test "an older record without `chained` reads as a chain".
+ */
+function isChained(rec: Pick<RunDetailRecord, "chained" | "steps">): boolean {
+  if (rec.chained !== undefined) return rec.chained;
+  const steps = rec.steps ?? [];
+  return steps.length > 1 && !steps.some((s) => s.handoff || s.agent?.startsWith("review."));
+}
+
+function StepsTable({ steps, chained }: { steps: RunStep[]; chained: boolean }) {
+  return <DataTable caption={chained ? "Chain steps" : "Calls"} columns={STEP_COLUMNS} rows={steps} rowKey={(s) => String(s.index)} />;
 }
 
 function RunRecordPanel({ rec, status }: { rec: RunDetailRecord; status: RunStatus }) {
@@ -100,9 +116,9 @@ function RunRecordPanel({ rec, status }: { rec: RunDetailRecord; status: RunStat
         )}
         {(rec.steps?.length ?? 0) > 0 && (
           <>
-            <dt>Steps</dt>
+            <dt>{isChained(rec) ? "Steps" : "Calls"}</dt>
             <dd>
-              <StepsTable steps={rec.steps ?? []} />
+              <StepsTable steps={rec.steps ?? []} chained={isChained(rec)} />
             </dd>
           </>
         )}

@@ -132,6 +132,10 @@ class TurnSettings:
     api_key: str | None = None
     base_url: str | None = None
     mcp_servers: dict[str, Any] | None = None
+    #: MAE-227 review: a console turn with chain on starts fresh and carries
+    #: at most this many recent exchanges (user + assistant) as its
+    #: transcript, each message cut to a ``_handoff_excerpt``.
+    chain_transcript_turns: int = 6
 
     @classmethod
     def from_args(cls, args: Any, **overrides: Any) -> TurnSettings:

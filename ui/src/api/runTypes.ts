@@ -50,8 +50,10 @@ export interface RunRecord {
   error: string | null;
   result_excerpt: string | null;
   dry_run?: boolean;
-  /** MAE-200: one entry per chain step / swarm worker (absent on older records). */
+  /** MAE-200: one entry per chain step / swarm worker, or per call of a handoff or reviewed run (MAE-225); absent on older records. */
   steps?: RunStep[];
+  /** MAE-227: the turn ran as a chain or swarm (steps table "Chain steps", else "Calls"). */
+  chained?: boolean;
   /** MAE-200: a pinned turn's step ran off the pin (should never happen; MAE-191 enforces the pin). */
   runtime_mismatch?: boolean;
   /** Unpinned turn whose steps were cost-selected onto several runtimes (informational). */
@@ -82,6 +84,8 @@ export interface RunStep {
   cost: number | null;
   verdict?: string | null;
   is_error?: boolean;
+  /** MAE-225: the read-only analysis call that handed off to the writer (the next row). */
+  handoff?: boolean;
 }
 
 export interface RunDetailRecord extends RunRecord {

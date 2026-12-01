@@ -261,13 +261,171 @@ _MUTATING_TOOLS: set[str] = {
 }
 
 
-def _task_requires_writing(text: str) -> bool:
-    """Return True if the task likely requires mutating files."""
+#: MAE-225: verbs that ask for a file to change when used as an instruction.
+_WRITE_VERBS: frozenset[str] = frozenset(
+    {
+        "write",
+        "rewrite",
+        "overwrite",
+        "save",
+        "create",
+        "produce",
+        "generate",
+        "persist",
+        "export",
+        "edit",
+        "update",
+        "modify",
+        "append",
+        "add",
+        "fix",
+        "delete",
+        "remove",
+        "refactor",
+        "implement",
+        "build",
+        "draft",
+        "document",
+        "record",
+        "output",
+        "store",
+        "put",
+        "copy",
+        "move",
+        "rename",
+        "insert",
+        "change",
+        "make",
+    }
+)
+#: Review follow-up: leads that also ask for a write when they name a known
+#: artifact rather than a path ("Update the changelog").
+_ARTIFACT_VERBS: frozenset[str] = frozenset({"make", "edit", "update", "modify", "fix", "add"})
+#: Artifacts named without a path that are files in a project.
+_ARTIFACT_NOUNS: frozenset[str] = frozenset(
+    {"changelog", "readme", "notes", "matrix", "todo", "roadmap", "runbook"}
+)
+#: Words after which a verb reads as an instruction ("then write", "can you
+#: update", "you must save"); a verb at the start of a sentence always does.
+_IMPERATIVE_LEADS: frozenset[str] = frozenset(
+    {
+        "please",
+        "then",
+        "and",
+        "also",
+        "now",
+        "you",
+        "to",
+        "must",
+        "should",
+        "first",
+        "next",
+        "finally",
+        "just",
+        "so",
+        "let's",
+        "lets",
+        ",",
+        ";",
+        ":",
+    }
+)
+_FILE_EXTENSIONS = (
+    "md|markdown|mdx|txt|rst|adoc|csv|tsv|json|jsonl|ya?ml|toml|ini|cfg|conf|env|xml|html?|css|"
+    "scss|sql|sh|bash|py|ipynb|jsx?|tsx?|mjs|cjs|go|rs|java|kt|rb|php|cs|c|h|cpp|hpp|swift|"
+    "docx|xlsx|pptx|pdf|svg|png"
+)
+#: A path with a directory (``docs/x``, ``tests/fixtures/``, ``~/x``; not a
+#: URL) or a file name with a known extension (``analysis.md``).
+_PATH_RE = re.compile(
+    rf"(?<![\w:/.])~?/?(?:[\w.-]+/)+[\w.-]*"  # docs/x, ~/a/b, /tmp/x/
+    r"|(?<![\w:/.])~/[\w.-]+"  # ~/notes.md
+    rf"|(?<![\w/.-])[\w-][\w.-]*\.(?:{_FILE_EXTENSIONS})\b",  # analysis.md
+    re.IGNORECASE,
+)
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
+#: Abbreviations whose dots do not end a sentence.
+_ABBREVIATION_RE = re.compile(r"\b(e\.g|i\.e|etc|vs)\.", re.IGNORECASE)
+_TOKEN_RE = re.compile(r"[a-z][a-z0-9_'-]*|[,;:]")
+_CURRENT_TASK = "current task:"
+
+
+def _current_task(text: str) -> str:
+    """Why: a fresh-session prompt carries the transcript ("Conversation so
+    far: ... Current task: ..."); an earlier turn's request is not this one's.
+    What: the text after the last "Current task:" marker, else ``text``.
+    Test: "Conversation so far:\\nUser: write a.md\\n\\nCurrent task: hi" -> " hi".
+    """
+    at = text.lower().rfind(_CURRENT_TASK)
+    return text if at < 0 else text[at + len(_CURRENT_TASK) :]
+
+
+def _task_requests_write(text: str) -> bool:
+    """Why: MAE-225 (qa-003 round 3, D-19): a read-only agent hands off to a
+    writer only when the turn asks for a file to be written. The old test
+    (``_task_requires_writing``: any write word, or ".md" anywhere) sent the
+    question "what is the title of docs/intake/synthesis-….md?" to two agents.
+    What: True when one sentence of the current task (``_current_task``) has a
+    write verb (``_WRITE_VERBS``) used as an instruction (sentence start or
+    after ``_IMPERATIVE_LEADS``) and names a file path (``~/notes.md``
+    included), or an ``_ARTIFACT_VERBS`` lead names a known artifact
+    ("Update the changelog", "update the traceability matrix"). Playbook
+    prompts with an ``artifact_target`` end with "Write the output to
+    <target>.", so they qualify.
+    Test: tests/test_handoff_cost.py test_write_requests_hand_off,
+    test_questions_and_mentions_do_not_hand_off.
+    """
+    task = _ABBREVIATION_RE.sub(lambda m: m.group(1).replace(".", ""), _current_task(text))
+    for sentence in _SENTENCE_SPLIT_RE.split(task):
+        if _sentence_requests_write(sentence):
+            return True
+    return False
+
+
+def _is_instruction(tokens: list[str], i: int) -> bool:
+    """Why/What: ``tokens[i]`` (a write verb) reads as an instruction: it starts
+    the sentence or follows an ``_IMPERATIVE_LEADS`` word, and is not part of
+    "how to <verb>" or "make sure".
+    Test: ["show", "me", "how", "to", "update"], 4 -> False; ["update"], 0 -> True.
+    """
+    if i > 0 and tokens[i - 1] not in _IMPERATIVE_LEADS:
+        return False
+    if i > 1 and tokens[i - 2 : i] == ["how", "to"]:
+        return False
+    return not (tokens[i] == "make" and tokens[i + 1 : i + 2] == ["sure"])
+
+
+def _sentence_requests_write(sentence: str) -> bool:
+    """Why: one sentence of ``_task_requests_write``.
+    What: True for an instruction write verb in a sentence that names a path,
+    or for an ``_ARTIFACT_VERBS`` lead followed by an ``_ARTIFACT_NOUNS`` word.
+    Test: "Update the changelog" -> True; "summarise README.md" -> False.
+    """
+    has_path = bool(_PATH_RE.search(sentence))
+    tokens = [t.group() for t in _TOKEN_RE.finditer(sentence.lower())]
+    for i, token in enumerate(tokens):
+        if token not in _WRITE_VERBS or not _is_instruction(tokens, i):
+            continue
+        if has_path:
+            return True
+        if token in _ARTIFACT_VERBS and _ARTIFACT_NOUNS & set(tokens[i + 1 :]):
+            return True
+    return False
+
+
+def _task_requires_writing(text: str, *, file_mentions: bool = True) -> bool:
+    """Return True if the task likely requires mutating files.
+
+    A routing hint for ``AgentRegistry.select``; the read-only -> writer
+    handoff uses the stricter ``_task_requests_write`` (MAE-225), with this
+    as a safety net for pinned agents (``file_mentions=False`` there: a file
+    name alone, as in a question about a ``.md`` file, is not a write; D-19).
+    """
     lowered = text.lower()
     words = set(re.findall(r"[a-z][a-z0-9_]*", lowered))
     if bool(_WRITE_KEYWORDS & words):
         return True
-    return any(pat in lowered for pat in _WRITE_PATTERNS)
+    return file_mentions and any(pat in lowered for pat in _WRITE_PATTERNS)
 
 
 def _task_requires_coding(text: str) -> bool:

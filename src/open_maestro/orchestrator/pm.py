@@ -22,6 +22,8 @@ from open_maestro.agents.registry import (
     AgentRegistry,
     _agent_can_mutate,
     _agent_is_read_only,
+    _current_task,
+    _task_requests_write,
     _task_requires_writing,
 )
 from open_maestro.config.capabilities import (
@@ -67,6 +69,7 @@ from open_maestro.runtime.base import (
 )
 from open_maestro.runtime.factory import create_runtime, select_runtime_for_task
 from open_maestro.runtime.latency import record_result
+from open_maestro.runtime.session_cost import BASELINE_UNKNOWN_NOTICE, COST_BASELINE_UNKNOWN
 from open_maestro.security import clones as clone_guard_mod
 from open_maestro.security.policy import (
     _MUTATING_TOOLS,
@@ -104,6 +107,45 @@ def _orchestration_kind(result: AgentResult) -> str | None:
         if result.metadata.get(kind):
             return kind
     return None
+
+
+#: Metadata key: a handoff writer's own usage (MAE-225; see ``_session_view``).
+_SESSION_USAGE = "session_usage"
+
+
+def _session_view(result: AgentResult) -> AgentResult:
+    """Why: MAE-225: a handoff's totals now include the read-only agent's call,
+    which ran in another (resumed) session; the context budget tracks the
+    session the conversation continues in, the writer's.
+    What: ``result`` with tokens and cost replaced by ``metadata["session_usage"]``
+    when present; otherwise ``result`` itself.
+    Test: tests/test_interactive_golden.py (sessions.yaml unchanged by MAE-225).
+    """
+    own = result.metadata.get(_SESSION_USAGE)
+    if not isinstance(own, dict):
+        return result
+    return replace(
+        result,
+        input_tokens=own.get("input"),
+        output_tokens=own.get("output"),
+        cost_usd=own.get("cost"),
+    )
+
+
+def _handoff_wanted(prompt: str, *, agent_pinned: bool) -> bool:
+    """Why: MAE-225 narrowed the read-only -> writer handoff to explicit write
+    requests (``_task_requests_write``); a pinned read-only agent (a playbook
+    ``agent_hint``) that misses one would be back to D-2/D-14 (artifact never
+    written).
+    What: True for a write request; for a pinned agent, also when the older,
+    broader ``_task_requires_writing`` finds a write keyword in the current
+    task (safety net; a bare file name does not count, or D-19's question
+    about a ``.md`` file would run two agents again).
+    Test: tests/test_handoff_cost.py test_pinned_read_only_agent_keeps_the_safety_net.
+    """
+    if _task_requests_write(prompt):
+        return True
+    return agent_pinned and _task_requires_writing(_current_task(prompt), file_mentions=False)
 
 
 _P = ParamSpec("_P")
@@ -196,6 +238,8 @@ class OrchestrationContext:
     source_load: Any | None = None
     executed_as_chain: bool = False
     read_only: bool = False
+    #: The caller named the agent (``agent_id``), e.g. a playbook agent_hint.
+    agent_pinned: bool = False
 
 
 _MAX_QUOTA_FALLBACKS = 3
@@ -230,6 +274,8 @@ class ProjectManager:
         self.context_budget = context_budget or ContextBudget()
         self.context_monitor = ContextMonitor(budget=self.context_budget)
         self.event_bus = event_bus or EventBus()
+        #: Sessions this turn already noticed as "cost baseline unknown" (MAE-226).
+        self._baseline_notices: set[str] = set()
         env_flag = os.environ.get("MAESTRO_CRITIC_GATE", "").strip().lower()
         self.critic_gate = critic_gate and env_flag not in {"off", "0", "false", "no"}
 
@@ -269,10 +315,25 @@ class ProjectManager:
         """
         profile = task_profile or TaskProfiler.from_prompt(prompt)
         ctx = OrchestrationContext(original_prompt=prompt)
+        self._baseline_notices = set()
 
         # Seed context monitor from a previous session when resuming or forking.
         if session_id and (resume or fork):
             self._seed_context_from_session(session_id)
+            if chain:
+                # MAE-227: a resumed/forked turn runs one agent in that session
+                # (TurnService starts chained turns fresh); never silently.
+                verb = "resuming" if resume else "forking"
+                await self.event_bus.emit(
+                    "notice",
+                    {
+                        "level": "warning",
+                        "message": (
+                            f"chain skipped: {verb} session {session_id}; "
+                            "reset the session to chain"
+                        ),
+                    },
+                )
 
         await self.event_bus.emit(
             "task.received",
@@ -325,6 +386,7 @@ class ProjectManager:
         # 3. Select agent
         if agent_id:
             ctx.selected_agent = self.registry.get(agent_id)
+            ctx.agent_pinned = True
         elif self.router is not None:
             try:
                 ctx.selected_agent = await self.router.select(
@@ -332,10 +394,11 @@ class ProjectManager:
                 )
             except Exception as exc:
                 logger.warning("LLM routing failed: %s", exc)
-                candidates = self.registry.select(ctx.original_prompt)
+                candidates = self.registry.select(_current_task(ctx.original_prompt))
                 ctx.selected_agent = candidates[0] if candidates else None
         else:
-            candidates = self.registry.select(ctx.original_prompt)
+            # Score this turn's request, not an injected transcript.
+            candidates = self.registry.select(_current_task(ctx.original_prompt))
             ctx.selected_agent = candidates[0] if candidates else None
 
         if ctx.selected_agent is None:
@@ -536,7 +599,7 @@ class ProjectManager:
         # 10. Monitor context pressure and persist session state.
         threshold: str | None = None
         if not dry_run:
-            threshold = self.context_monitor.update(result)
+            threshold = self.context_monitor.update(_session_view(result))
             if threshold == "warning":
                 logger.warning(
                     "Context usage passed warning threshold: %s tokens",
@@ -833,8 +896,8 @@ class ProjectManager:
         if not ctx.executed_as_chain:
             needs_handoff = (
                 not dry_run
-                and _task_requires_writing(prompt)
                 and _agent_is_read_only(ctx.selected_agent)
+                and _handoff_wanted(prompt, agent_pinned=ctx.agent_pinned)
             )
             if needs_handoff:
                 result, config = await self._run_with_handoff(
@@ -1115,7 +1178,8 @@ class ProjectManager:
             updated_at=now,
             resumed_from=resumed_from,
             forked_from=forked_from,
-            cost_usd=result.cost_usd,
+            # MAE-225: the session's own cost (a handoff's writer), like its tokens.
+            cost_usd=_session_view(result).cost_usd,
             num_turns=result.num_turns,
             tokens_used=self.context_monitor.snapshot.tokens_used,
             input_tokens=self.context_monitor.snapshot.input_tokens,
@@ -1387,6 +1451,18 @@ class ProjectManager:
             result = await self.runtime.run(prompt, config=config)
 
         result.metadata["selected_agent"] = agent.id
+        unknown_baseline = result.metadata.get(COST_BASELINE_UNKNOWN)
+        if unknown_baseline and unknown_baseline not in self._baseline_notices:
+            # MAE-226: the record shows usage_partial; say why (once per turn:
+            # a quota fallback may resume the same session again).
+            self._baseline_notices.add(unknown_baseline)
+            await self.event_bus.emit(
+                "notice",
+                {
+                    "level": "warning",
+                    "message": BASELINE_UNKNOWN_NOTICE.format(session_id=unknown_baseline),
+                },
+            )
 
         await self.event_bus.emit(
             "runtime.completed",
@@ -1497,7 +1573,26 @@ class ProjectManager:
         # Preserve the handoff trail in metadata.
         final_result.metadata["handoff_from"] = read_only_agent.id
         final_result.metadata["handoff_analysis"] = first_result.text
-        return final_result, writer_config
+        # MAE-225 (qa-003 D-19): both calls are paid; one steps[] row each.
+        runtime_name = self.runtime.runtime_name
+        analysis_row = step_record(
+            1,
+            pass_result(
+                read_only_agent.id, read_only_agent, runtime_name, first_config.model, first_result
+            ),
+        )
+        analysis_row["handoff"] = True
+        writer_row = step_record(
+            2, pass_result(writer.id, writer, runtime_name, writer_config.model, final_result)
+        )
+        # The conversation continues in the writer's session: context pressure
+        # (the monitor) counts its call only, the record counts both.
+        final_result.metadata[_SESSION_USAGE] = {
+            "input": final_result.input_tokens,
+            "output": final_result.output_tokens,
+            "cost": final_result.cost_usd,
+        }
+        return apply_step_totals(final_result, [analysis_row, writer_row]), writer_config
 
     async def _run_critic_pass(
         self,

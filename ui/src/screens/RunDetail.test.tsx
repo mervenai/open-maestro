@@ -99,6 +99,7 @@ describe("RunDetail", () => {
       body: {
         ...record({ id: RUN_DONE, status: "completed", runtime: "claude-cli", model: "claude-haiku" }),
         runtime_mismatch: true,
+        chained: true,
         steps: [
           { index: 1, agent: "research", runtime: "claude-cli", model: "claude-haiku", tokens: { input: 1200, output: 340 }, cost: 0.0116 },
           { index: 2, agent: "code-critic", runtime: "kimi-cli", model: "kimi-for-coding", tokens: null, cost: null, verdict: "BLOCK" },
@@ -116,6 +117,58 @@ describe("RunDetail", () => {
     expect(rows[1]).toHaveTextContent(/research.*claude-cli\/claude-haiku.*1,200 \/ 340/);
     expect(rows[2]).toHaveTextContent(/code-critic.*kimi-cli\/kimi-for-coding.*BLOCK/);
     expect(screen.getByText(/Some steps ran off the pinned runtime or model/)).toBeInTheDocument();
+  });
+
+  it("a handoff run lists its calls, the analysis marked handoff (MAE-225, MAE-227)", async () => {
+    const routes = baseRoutes();
+    routes[`GET /api/runs/${RUN_DONE}`] = {
+      status: 200,
+      body: {
+        ...record({ id: RUN_DONE, status: "completed", runtime: "claude-cli", model: "claude-haiku" }),
+        chained: false,
+        cost: 0.7277,
+        steps: [
+          { index: 1, agent: "research", runtime: "claude-cli", model: "claude-haiku", tokens: { input: 90, output: 20609 }, cost: 0.324, handoff: true },
+          { index: 2, agent: "javascript-engineer", runtime: "claude-cli", model: "claude-haiku", tokens: { input: 10, output: 773 }, cost: 0.4037, handoff: false },
+        ],
+        result_text: "done",
+      },
+    };
+    routes[`GET /api/runs/${RUN_DONE}/events`] = { status: 200, body: [] };
+    mockFetch(routes);
+    renderApp(`/runs/${RUN_DONE}`);
+
+    const table = await screen.findByRole("table", { name: "Calls" });
+    expect(screen.queryByRole("table", { name: "Chain steps" })).not.toBeInTheDocument();
+    const rows = within(table).getAllByRole("row");
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).toHaveTextContent(/research \(handoff\)/);
+    expect(rows[2]).toHaveTextContent(/javascript-engineer/);
+    expect(rows[2]).not.toHaveTextContent(/handoff/);
+  });
+
+  it("an older record without `chained` reads as a chain when it has several non-handoff steps (MAE-227 review)", async () => {
+    const steps = (handoff: boolean): Record<string, unknown>[] => [
+      { index: 1, agent: "research", runtime: "claude-cli", model: "claude-haiku", tokens: null, cost: 0.1, ...(handoff ? { handoff: true } : {}) },
+      { index: 2, agent: "engineer", runtime: "claude-cli", model: "claude-haiku", tokens: null, cost: 0.2 },
+    ];
+    const cases: [Record<string, unknown>[], string][] = [
+      [steps(false), "Chain steps"],
+      [steps(true), "Calls"],
+      [steps(false).slice(0, 1), "Calls"],
+      [[...steps(false).slice(0, 1), { index: 2, agent: "review.blind-reader", runtime: "claude-cli", model: "claude-haiku", tokens: null, cost: 0.05 }], "Calls"],
+    ];
+    for (const [rows, caption] of cases) {
+      const routes = baseRoutes();
+      const legacy: Record<string, unknown> = { ...record({ id: RUN_DONE, status: "completed" }) };
+      delete legacy.chained;
+      routes[`GET /api/runs/${RUN_DONE}`] = { status: 200, body: { ...legacy, steps: rows, result_text: "done" } };
+      routes[`GET /api/runs/${RUN_DONE}/events`] = { status: 200, body: [] };
+      mockFetch(routes);
+      const { unmount } = renderApp(`/runs/${RUN_DONE}`);
+      expect(await screen.findByRole("table", { name: caption })).toBeInTheDocument();
+      unmount();
+    }
   });
 
   it("lists the models seen and the subagent off-pin notice (MAE-217)", async () => {

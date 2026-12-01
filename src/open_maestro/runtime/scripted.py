@@ -56,8 +56,9 @@ the request: the playbook ``prompt_id``, else ``rulings`` for a synthesized
 follow-up, else ``ask`` (``ui/runs.py``). An id-selected turn has side
 effects (events, file writes, the awaiting-input marker) only on the first call
 of a runtime instance; later calls on the same instance return its result
-alone, because one console turn may call the runtime more than once (the PM's
-read-only analysis pass hands off to a writer pass, MAE-130). Within a turn the order is:
+alone, with zero usage (the record sums every call, MAE-225), because one
+console turn may call the runtime more than once (the PM's read-only analysis
+pass hands off to a writer pass, MAE-130). Within a turn the order is:
 events, then file writes, then the awaiting-input marker (last, as the
 playbook protocol requires), then the result. The project root is
 ``config.cwd`` when given, else the current directory.
@@ -148,6 +149,19 @@ class ScriptResult(_Strict):
     cost: float | None = None
     is_error: bool = False
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+def _no_usage(spec: ScriptResult) -> ScriptResult:
+    """Why/What: ``spec`` with every reported usage figure set to 0 (unreported
+    ones stay None), for a repeat call that replays nothing (MAE-225).
+    Test: ScriptResult(tokens_in=10, cost=0.3) -> tokens_in 0, cost 0.0."""
+    return spec.model_copy(
+        update={
+            "tokens_in": None if spec.tokens_in is None else 0,
+            "tokens_out": None if spec.tokens_out is None else 0,
+            "cost": None if spec.cost is None else 0.0,
+        }
+    )
 
 
 class ScriptTurn(_Strict):
@@ -339,7 +353,9 @@ class ScriptedRuntime(AgentRuntime):
             if e.type == TOOL_CALL
         ]
         if not replay_effects:
-            return self._result(index, turn.result, tool_calls, start)
+            # MAE-225: the record now sums every call; a repeat replays nothing
+            # and so spends nothing (the turn's usage counts once).
+            return self._result(index, _no_usage(turn.result), tool_calls, start)
 
         for event in turn.events:
             if event.delay_ms and not fast:

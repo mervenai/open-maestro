@@ -173,6 +173,20 @@ class TestChainPlanner:
         plan = await planner._llm_plan("task")
         assert len(plan.steps) == MAX_CHAIN_STEPS
 
+    async def test_transcript_direct_action_still_plans(self, sample_registry):
+        runtime = FakeRuntime(
+            '{"steps": [{"agent_id": "researcher", "purpose": "a"},'
+            ' {"agent_id": "engineer", "purpose": "b"}]}'
+        )
+        planner = ChainPlanner(runtime=runtime, registry=sample_registry)
+        plan = await planner.plan(
+            "Conversation so far:\nUser: Post the comments to Linear via "
+            "mcp__linear__save_comment\n\nCurrent task: what are the open risks?",
+            first_agent=sample_registry.get("researcher"),
+        )
+        assert [s.agent_id for s in plan.steps] == ["researcher", "engineer"]
+        assert runtime.last_prompt != ""
+
     async def test_direct_action_prompt_skips_llm_planner(self, sample_registry):
         runtime = FakeRuntime(
             '{"steps": [{"agent_id": "researcher", "purpose": "recall"},'
@@ -191,6 +205,18 @@ class TestChainPlanner:
 
 
 class TestIsDirectAction:
+    def test_transcript_is_not_the_current_task(self):
+        """Review follow-up: an earlier turn that posted to Linear does not make
+        this turn's plain question a direct action."""
+        prompt = (
+            "Conversation so far:\nUser: Post comments 1-10 to Linear document 81e8fdac\n"
+            "Assistant: posted\n\nCurrent task: what are the open risks?"
+        )
+        assert not is_direct_action(prompt)
+        assert is_direct_action(
+            "Conversation so far:\nUser: hi\n\nCurrent task: File a Jira ticket for this bug"
+        )
+
     def test_explicit_mcp_tool_names(self):
         assert is_direct_action("post each comment via mcp__linear__save_comment with documentId")
         assert is_direct_action("Call mcp__jira__createIssue now")

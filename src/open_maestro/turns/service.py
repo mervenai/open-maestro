@@ -74,6 +74,7 @@ from open_maestro.turns.prompting import (
     _HANDOFF_EXCERPT_CAP,
     _assemble_prompt,
     _build_task_profile,
+    _chain_transcript,
     _handoff_excerpt,
     _is_execution_follow_up,
     _playbook_agent_hint,
@@ -432,8 +433,22 @@ class TurnService:
         # a fresh session needs the transcript injected for continuity.
         # (`_turn_includes_history` is False exactly when a healthy same-
         # runtime session exists and will be resumed.)
-        include_history = _turn_includes_history(state, turn_runtime)
+        # MAE-227 (qa-003 D-21): a console turn with chain on plans a chain
+        # instead of resuming; its steps run in fresh sessions, so a capped
+        # transcript (``_chain_transcript``) carries the conversation
+        # (pm.handle only chains when not resuming). The REPL and the CLI keep
+        # native resume, as does a session with no transcript to carry; then
+        # pm.handle records that the chain was skipped.
+        chain_fresh = req.chain and req.surface == "ui" and bool(state.history)
+        include_history = chain_fresh or _turn_includes_history(state, turn_runtime)
         effective_session_id = None if include_history else state.session_id
+        history = (
+            _chain_transcript(state.history, s.chain_transcript_turns)
+            if chain_fresh
+            else state.history
+            if include_history
+            else []
+        )
         dry_run = self._dry_run(req)
 
         # MSTRO-113: execution-style follow-ups ("ok, proceed with the
@@ -448,11 +463,11 @@ class TurnService:
                 f"{_handoff_excerpt(state.prior_turn_output)}"
             )
 
-        prompt = _assemble_prompt(handoff_input, state.history if include_history else [])
+        prompt = _assemble_prompt(handoff_input, history)
         logger.debug(
             "Assembled prompt: %s bytes, history turns=%d, resume=%s",
             len(prompt.encode()),
-            len(state.history) if include_history else 0,
+            len(history),
             bool(effective_session_id),
         )
 
