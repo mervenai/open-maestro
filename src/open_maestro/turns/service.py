@@ -145,6 +145,26 @@ def _is_orchestrated(result: AgentResult) -> bool:
     return bool(result.metadata.get("chain") or result.metadata.get("swarm"))
 
 
+def _resumable_chain(result: AgentResult, runtime_name: str) -> bool:
+    """Why: MAE-191 + MAE-203: with the pin enforced, a chain that ran every
+    step on the turn's runtime returns a session that runtime can resume, so
+    discarding it would needlessly drop native continuity.
+    What: True for a chain (not a swarm: its last session is one parallel
+    worker's) with a session id whose every ``steps[]`` row ran on
+    ``runtime_name``.
+    Test: chain steps all on "fake" with runtime "fake" -> True; one on
+    "kimi-cli" -> False; a swarm -> False.
+    """
+    if not result.metadata.get("chain") or result.metadata.get("swarm"):
+        return False
+    steps = result.metadata.get("steps") or []
+    return (
+        bool(result.session_id)
+        and bool(steps)
+        and all(isinstance(s, dict) and s.get("runtime") == runtime_name for s in steps)
+    )
+
+
 def _unresumable_session(result: AgentResult, session_id: str | None) -> str | None:
     """Why: a resume the runtime rejected as an unknown session is recoverable
     by starting fresh; any other error is not (MAE-203).
@@ -541,7 +561,11 @@ class TurnService:
             outcome.model = fallback.get("model") or outcome.model
         outcome.artifact_warning = _warn_if_artifact_missing(prompt, result.text, self.project_root)
 
-        if not dry_run and _is_orchestrated(result):
+        if (
+            not dry_run
+            and _is_orchestrated(result)
+            and not _resumable_chain(result, pm.runtime.runtime_name)
+        ):
             # MAE-203: a chain/swarm result carries its last step's session id,
             # owned by that step's runtime and agent, not by this conversation;
             # resuming it later fails ("No conversation found"). The earlier

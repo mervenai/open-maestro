@@ -887,3 +887,70 @@ async def test_quota_swap_is_reported_in_outcome_and_record(
     (path,) = (project / ".open-maestro" / "runs").glob("*.yaml")
     record = yaml.safe_load(path.read_text(encoding="utf-8"))
     assert (record["runtime"], record["model"], record["model_swapped"]) == ("fake", "m2", True)
+
+
+async def test_retried_turn_keeps_the_pin(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Why: MAE-191 x MAE-203: the SESSION_NOT_FOUND retry is a second
+    pm.handle call; it must stay pinned like the first.
+    What: both attempts get pin_runtime=True; the retry does not resume.
+    Test: this test.
+    """
+    from open_maestro.orchestrator.pm import ProjectManager
+
+    attempts: list[tuple[bool, bool]] = []
+
+    async def fake_handle(self: ProjectManager, prompt: str, **kwargs: Any) -> AgentResult:
+        attempts.append((kwargs["pin_runtime"], kwargs["resume"]))
+        if kwargs["resume"]:
+            return AgentResult(
+                text="gone", is_error=True, metadata={SESSION_NOT_FOUND: DEAD_SESSION}
+            )
+        return AgentResult(text="ok")
+
+    monkeypatch.setattr(ProjectManager, "handle", fake_handle)
+    state = ConversationState(session_id=DEAD_SESSION, session_runtime="fake")
+    outcome = await _service(project, [], io=StubIO()).run(
+        TurnRequest(text="hello", runtime="fake", model="m", chain=False), state
+    )
+
+    assert attempts == [(True, True), (True, False)]
+    assert outcome.result is not None and not outcome.result.is_error
+
+
+SAME_RUNTIME_SESSION = "7d0c7a52-3b1e-4c55-9d7c-2f3c1a9e8b10"
+
+
+@pytest.mark.parametrize(
+    ("step_runtimes", "kept"),
+    [(["fake", "fake", "fake"], True), (["fake", "kimi-cli"], False)],
+)
+async def test_chain_entirely_on_the_turn_runtime_keeps_its_session(
+    project: Path, step_runtimes: list[str], kept: bool
+) -> None:
+    """Why: MAE-191 x MAE-203: with the pin enforced, a chain whose every step
+    ran on the turn's runtime returns a session that runtime can resume.
+    What: kept (state and outcome) when all steps ran on "fake"; discarded
+    as before when any step ran elsewhere.
+    Test: this test.
+    """
+    chained = AgentResult(
+        text="# Chain result",
+        session_id=SAME_RUNTIME_SESSION,
+        metadata={
+            "chain": True,
+            "steps": [
+                {"index": i, "agent": "a", "runtime": rt, "model": "m"}
+                for i, rt in enumerate(step_runtimes, start=1)
+            ],
+        },
+    )
+    state = ConversationState()
+    service = _scripted_service(project, [], {"run": chained, "run_with_hooks": chained}, StubIO())
+
+    outcome = await service.run(TurnRequest(text="hello", runtime="fake", chain=False), state)
+
+    if kept:
+        assert state.session_id == SAME_RUNTIME_SESSION and state.session_runtime == "fake"
+        assert outcome.session_id == SAME_RUNTIME_SESSION
+    else:
+        assert state.session_id is None and outcome.session_id is None
