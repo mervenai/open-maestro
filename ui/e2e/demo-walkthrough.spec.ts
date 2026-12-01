@@ -104,7 +104,8 @@ test.describe("demo walkthrough (design §9)", () => {
     await expect(confirm).toBeVisible();
     await expect(confirm).toContainText("Your approval before any code is written.");
     await expect(confirm).toContainText("design-001");
-    await expect(confirm.getByRole("definition").filter({ hasText: /^scripted$/ })).toBeVisible();
+    // MAE-191/201: the runtime row also states the pin every step is held to.
+    await expect(confirm.getByTestId("lc-runtime")).toHaveText(/^scripted\b/);
     await confirm.getByRole("button", { name: "Launch", exact: true }).click();
     await page.waitForURL(RUN_URL);
     designRun = page.url().split("/").pop() ?? "";
