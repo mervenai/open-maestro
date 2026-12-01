@@ -150,7 +150,11 @@ def _forget_session_cost(session_id: str | None) -> None:
     """Why/What: MAE-226: a resumed call that never reached its result spent
     on the session uncounted; forget the session's baseline so the next
     resume is flagged ``usage_partial`` rather than charged for both calls.
-    Test: tests/test_session_cost.py test_cancelled_resume_forgets_the_baseline.
+    Callers skip it for a fork: the fork spends on its own new session, so
+    the parent's baseline stays valid (whether a fork inherits the parent's
+    cumulative counter is unverified; see ``runtime/session_cost.py``).
+    Test: tests/test_session_cost.py test_cancelled_resume_forgets_the_baseline,
+    test_cancelled_fork_keeps_the_parent_baseline.
     """
     if session_id:
         SessionCostLedger().forget(session_id)
@@ -521,7 +525,8 @@ class ClaudeCLIRuntime(AgentRuntime):
                     output_tokens=streamed["output"],
                     metadata={"usage_partial": True},
                 )
-                _forget_session_cost(resume_session)
+                if not fork:  # a fork spends on its own session, not the parent's
+                    _forget_session_cost(resume_session)
                 return _with_model_report(timed_out, partial, requested_model)
             except BaseException:
                 # A reader task or process.wait() failed (stream error,
@@ -546,7 +551,8 @@ class ClaudeCLIRuntime(AgentRuntime):
                     pass
                 # MAE-219: the call never reached its result event; report the
                 # tokens it streamed so a cancelled run still shows its spend.
-                _forget_session_cost(resume_session)
+                if not fork:  # a fork spends on its own session, not the parent's
+                    _forget_session_cost(resume_session)
                 await _emit_interrupted_usage(stdout_printer.get_buffer(), requested_model)
                 raise
 

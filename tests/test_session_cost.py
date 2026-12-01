@@ -350,24 +350,52 @@ def test_notice_text_names_the_session() -> None:
 # -- review round: restarted counters, lost calls, the SDK, the lock ------------
 
 
-async def test_resume_whose_counter_restarted_keeps_the_reported_figure(
+#: Round 3, plan-001: the handoff writer's result (session 8b0e...): total and
+#: modelUsage. Its own ``usage`` was 10 / 773, against modelUsage 125 / 17053.
+_PLAN_WRITER_TOTALS = SessionTotals(
+    cost=0.40366920000000006,
+    model_usage={HAIKU: {"cost": 0.40366920000000006, "input": 125, "output": 17053}},
+)
+
+
+async def test_token_bearing_baseline_with_a_correct_delta_is_not_a_restart(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A total above the baseline that cannot be cumulative: the token increase
-    over the baseline (10) is below this call's own usage (60)."""
+    """design-001's research call resumed the plan-001 writer's session and
+    reported the cumulative $0.8580 (modelUsage 231 / 37755). Per-call
+    ``usage`` is unreliable (run 01M8R3QF7EHT: 10 / 773 vs 125 / 17053); here
+    it exceeds the modelUsage increase, which the dropped token heuristic took
+    for a restarted counter. The cost delta ($0.4543) is right."""
     _install_fake_claude(tmp_path, monkeypatch)
-    SessionCostLedger().put(
-        SID,
-        SessionTotals(cost=0.10, model_usage={HAIKU: {"cost": 0.10, "input": 50, "output": 500}}),
-    )
+    SessionCostLedger().put(SID, _PLAN_WRITER_TOTALS)
     _next_output(
         tmp_path,
         monkeypatch,
         "r",
-        _result_line(SID, 0.30, (10, 50), {HAIKU: (60, 500, 0.30)}),
+        _result_line(SID, 0.8579646000000003, (231, 37755), {HAIKU: (231, 37755, 0.8579646)}),
+    )
+    result = await ClaudeCLIRuntime().resume(SID, "design", AgentConfig(model="claude-haiku"))
+    assert result.cost_usd == pytest.approx(0.4543, abs=5e-5)
+
+
+async def test_total_below_the_baseline_is_a_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The session's counter was reset: the reported total is this call's."""
+    _install_fake_claude(tmp_path, monkeypatch)
+    SessionCostLedger().put(SID, _PLAN_WRITER_TOTALS)
+    _next_output(
+        tmp_path, monkeypatch, "r", _result_line(SID, 0.05, (10, 50), {HAIKU: (10, 50, 0.05)})
     )
     result = await ClaudeCLIRuntime().resume(SID, "x", AgentConfig(model="claude-haiku"))
-    assert result.cost_usd == pytest.approx(0.30)
+    assert result.cost_usd == pytest.approx(0.05)
+
+
+def test_restart_tolerance_ignores_float_noise() -> None:
+    from open_maestro.runtime.session_cost import _restarted
+
+    assert not _restarted(0.40366920000000006 - 1e-9, _PLAN_WRITER_TOTALS)
+    assert _restarted(0.40366920000000006 - 1e-3, _PLAN_WRITER_TOTALS)
 
 
 async def test_cancelled_resume_forgets_the_baseline(
@@ -390,6 +418,27 @@ async def test_cancelled_resume_forgets_the_baseline(
     with pytest.raises(asyncio.CancelledError):
         await call
     assert SessionCostLedger().get(SID) is None
+
+
+async def test_cancelled_fork_keeps_the_parent_baseline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fork spends on its own new session: cancelling it must not wipe the
+    parent's baseline (the parent's next resume would be flagged partial)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    script = bin_dir / "claude"
+    script.write_text("#!/bin/sh\nexec sleep 5\n", encoding="utf-8")
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    SessionCostLedger().put(SID, SessionTotals(cost=0.15, model_usage={}))
+
+    call = asyncio.create_task(ClaudeCLIRuntime().fork(SID, "x"))
+    await asyncio.sleep(0.3)
+    call.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await call
+    assert SessionCostLedger().get(SID) == SessionTotals(cost=0.15, model_usage={})
 
 
 def test_ledger_forget(tmp_path: Path) -> None:

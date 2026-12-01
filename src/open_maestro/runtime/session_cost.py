@@ -20,6 +20,14 @@ session total. A resumed call that never reached its result (timeout, cancel)
 ``forget``s its session, so the next resume is flagged instead of being
 charged for both calls.
 
+Known limits (LOW): a fork's result is reduced by its parent's baseline on
+the assumption that Claude Code carries the parent's cumulative counter into
+the fork; that inheritance is unverified (if the fork starts from zero its
+total falls below the baseline and is kept as is, see ``_restarted``). A
+session advanced outside Maestro (a manual ``claude --resume <id>``) leaves
+the ledger's baseline stale, so the next Maestro call on it overcounts: its
+delta includes the outside spend.
+
 Test: tests/test_session_cost.py.
 """
 
@@ -54,8 +62,9 @@ COST_BASELINE_UNKNOWN = "cost_baseline_unknown"
 BASELINE_UNKNOWN_NOTICE = (
     "cost baseline unknown for resumed session {session_id}; its cost is not counted"
 )
-#: A total this far below the baseline means the session's counter restarted.
-_EPSILON = 1e-9
+#: A total more than this below the baseline means the session's counter
+#: restarted (float noise in Claude Code's own sums stays under it).
+_RESTART_TOLERANCE = 1e-6
 
 
 def default_ledger_path() -> Path:
@@ -173,30 +182,18 @@ class CallReduction:
     drop_reported: bool = False
 
 
-def _tokens(rows: Mapping[str, Mapping[str, Any]]) -> int | None:
-    counts = [row.get(key) for row in rows.values() for key in ("input", "output") if key in row]
-    known = [c for c in counts if isinstance(c, int) and not isinstance(c, bool)]
-    return sum(known) if known else None
-
-
-def _restarted(
-    total: float,
-    reported: Mapping[str, Mapping[str, Any]],
-    baseline: SessionTotals,
-    result: AgentResult,
-) -> bool:
-    """Why: Claude Code may start a session's cost counter from zero (a fork,
-    or a resume whose cost state it did not restore); subtracting the
-    baseline then hides spend.
-    What: True when the reported figures cannot be cumulative: the total is
-    below the baseline, or the token increase over the baseline is smaller
-    than this call's own ``usage`` tokens (a subset of the call).
-    Test: baseline 100+100 tokens, reported 60+60, usage 10+10 -> True."""
-    if total + _EPSILON < baseline.cost:
-        return True
-    now, before = _tokens(reported), _tokens(baseline.model_usage)
-    own = (result.input_tokens or 0) + (result.output_tokens or 0)
-    return now is not None and before is not None and now - before < own
+def _restarted(total: float, baseline: SessionTotals) -> bool:
+    """Why: Claude Code may start a session's cost counter from zero (a
+    resume whose cost state it did not restore, a reset session); subtracting
+    the baseline then hides spend.
+    What: True when the reported total is below the baseline (beyond
+    ``_RESTART_TOLERANCE``). Tokens are deliberately not used: a result's
+    per-call ``usage`` is unreliable (run 01M8R3QF7EHT reported usage 10/773
+    against modelUsage 125/17053), so a token comparison classes correct
+    deltas as restarts.
+    Test: baseline 0.25, total 0.30 -> False; total 0.05 -> True.
+    """
+    return total + _RESTART_TOLERANCE < baseline.cost
 
 
 def reduce_to_call(
@@ -230,7 +227,7 @@ def reduce_to_call(
         result.metadata["usage_partial"] = True
         result.metadata[COST_BASELINE_UNKNOWN] = resumed_from
         return CallReduction(drop_reported=True)
-    if _restarted(float(total), reported, baseline, result):
+    if _restarted(float(total), baseline):
         return CallReduction()
     result.cost_usd = total - baseline.cost
     return CallReduction(baseline=baseline.model_usage)
