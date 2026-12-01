@@ -147,19 +147,18 @@ class ClaudeSDKRuntime(AgentRuntime):
     def _resolve_model(self, model: str | None, profile: TaskProfile | None = None) -> str | None:
         return self._resolver.resolve(model, self.runtime_name, profile=profile)
 
-    def _report_model(self, config: AgentConfig | None) -> str | None:
-        """Why: ``modelUsage`` names models by Claude Code id; this runtime may
-        pass an alias (``claude-haiku``) that ``model_key`` cannot match, which
-        would flag the pinned model itself as off-pin.
-        What: the turn's model resolved with the claude-cli mapping (the SDK
-        drives the same binary); None when no model is set.
+    def _model_for(self, config: AgentConfig | None) -> str | None:
+        """Why: MAE-224: ``--model``, the subagent pin and the off-pin check must
+        all use one id; ``ModelResolver`` gives claude-sdk claude-cli's full ids.
+        What: the turn's model (config's, else the runtime's) resolved for
+        claude-sdk; None when no model is set.
         Test: AgentConfig(model="claude-haiku") -> "claude-haiku-4-5-20251001".
         """
         model = self._model
         if config is not None and config.model is not None:
             model = config.model
         profile = config.task_profile if config is not None else None
-        return self._resolver.resolve(model, "claude-cli", profile=profile)
+        return self._resolve_model(model, profile=profile)
 
     def _build_options(
         self,
@@ -175,10 +174,7 @@ class ClaudeSDKRuntime(AgentRuntime):
         if config is not None and config.system_prompt is not None:
             system_prompt = config.system_prompt
 
-        model = self._model
-        if config is not None and config.model is not None:
-            model = config.model
-        resolved_model = self._resolve_model(model, profile=config.task_profile if config else None)
+        resolved_model = self._model_for(config)
 
         max_turns = self._max_turns
         if config is not None and config.max_turns is not None:
@@ -328,7 +324,7 @@ class ClaudeSDKRuntime(AgentRuntime):
             model_usage_rows(getattr(final, "model_usage", None)),
             resumed_from=resume_session or fork_session,
         )
-        result.metadata.update(sdk_model_report(events, final, self._report_model(config), how))
+        result.metadata.update(sdk_model_report(events, final, self._model_for(config), how))
         return _flag_session_not_found(result, resume_session)
 
     @staticmethod

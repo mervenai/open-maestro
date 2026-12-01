@@ -16,6 +16,13 @@ providers:
     provider: anthropic
     cli: claude
     api_base: https://api.anthropic.com/v1
+  claude-sdk:
+    provider: anthropic
+    cli: claude
+    api_base: https://api.anthropic.com/v1
+    # MAE-224: the Agent SDK drives the claude binary, so it takes claude-cli's
+    # model ids (`claude-haiku` -> `claude-haiku-4-5-20251001`), never the alias.
+    model_ids_from: claude-cli
   openai-sdk:
     provider: openai
     api_base: https://api.openai.com/v1
