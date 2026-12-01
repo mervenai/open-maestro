@@ -14,7 +14,7 @@ import { DataTable, type Column } from "../ds/DataTable";
 import { MonoText } from "../ds/MonoText";
 import { PageHeader } from "../ds/PageHeader";
 import { StatusBadge } from "../ds/StatusBadge";
-import { parseFrame, type EventFrame } from "../lib/events";
+import { parseFrame, type EventFrame, type LogLine } from "../lib/events";
 import { elapsedSeconds, fmtClock, fmtCost, fmtDur, fmtInt, fmtWhen, promptTitle, shortId } from "../lib/format";
 import { isLive, maxKnown } from "../lib/runs";
 import { useNow } from "../lib/useNow";
@@ -37,23 +37,14 @@ function displayStatus(rec: RunDetailRecord, live: RunLive | undefined, cancelli
 /**
  * Why: MAE-200: a chained run must show what every step ran on and spent,
  * not just the record's top-level runtime (qa-003 D-1, D-7).
- * What: a table of steps (agent, runtime/model, tokens, cost, verdict) with a
- * warning row when a step overrode the pin; nothing for single-agent runs.
+ * What: a table of steps and counted passes (agent, runtime/model, tokens,
+ * cost, verdict); nothing for single-agent runs.
  * Test: RunDetail.test "chained run lists its steps".
  */
 const STEP_COLUMNS: Column<RunStep>[] = [
   { key: "index", header: "#", numeric: true, cell: (s) => s.index },
   { key: "agent", header: "Agent", cell: (s) => s.agent ?? "—" },
-  {
-    key: "where",
-    header: "Runtime / model",
-    cell: (s) => (
-      <>
-        <MonoText>{[s.runtime, s.model].filter(Boolean).join("/") || "—"}</MonoText>
-        {s.pin_override && <div className="err-line small">pin not honoured: {s.pin_override}</div>}
-      </>
-    ),
-  },
+  { key: "where", header: "Runtime / model", cell: (s) => <MonoText>{[s.runtime, s.model].filter(Boolean).join("/") || "—"}</MonoText> },
   { key: "tokens", header: "Tokens in / out", numeric: true, cell: (s) => `${fmtInt(s.tokens?.input ?? null)} / ${fmtInt(s.tokens?.output ?? null)}` },
   { key: "cost", header: "Cost", numeric: true, cell: (s) => fmtCost(s.cost) },
   { key: "verdict", header: "Verdict", cell: (s) => s.verdict ?? (s.is_error ? "error" : "—") },
@@ -81,8 +72,22 @@ function RunRecordPanel({ rec, status }: { rec: RunDetailRecord; status: RunStat
           <>
             <dt>Runtime mismatch</dt>
             <dd className="err-line" role="alert">
-              Some steps ran on another runtime or model; see Steps.
+              Some steps ran off the pinned runtime or model; see Steps.
             </dd>
+          </>
+        )}
+        {rec.mixed_runtimes && !rec.runtime_mismatch && (
+          <>
+            <dt>Runtimes</dt>
+            <dd className="muted" data-testid="run-mixed-runtimes">
+              Unpinned: steps were cost-selected onto several runtimes; see Steps.
+            </dd>
+          </>
+        )}
+        {rec.model_swapped && (
+          <>
+            <dt>Model swapped</dt>
+            <dd>A quota fallback replaced the model mid-turn; Model shows the replacement.</dd>
           </>
         )}
         {(rec.steps?.length ?? 0) > 0 && (
@@ -166,6 +171,21 @@ function RunRecordPanel({ rec, status }: { rec: RunDetailRecord; status: RunStat
 }
 
 /**
+ * Why: MAE-191 review: a pin swap or a pinned-runtime failure was one warn
+ * line in a busy log; the operator must not miss it.
+ * What: the run's warning/error notices, deduplicated: the record's
+ * `notices` plus `notice` lines already in the (persisted + live) log.
+ * Test: RunDetail.test "a warning notice shows a persistent banner".
+ */
+function runNotices(rec: RunDetailRecord, lines: LogLine[]): string[] {
+  const live = lines.filter((l) => l.name === "notice" && (l.kind === "warn" || l.kind === "crit")).map((l) => l.msg);
+  return [...new Set([...(rec.notices ?? []), ...live])];
+}
+
+/** Why/What: "≥ " before a known total when some call reported no usage (HIGH-2). Test: RunDetail.test partial usage. */
+const atLeast = (partial: boolean | undefined, value: number | null, text: string): string => (partial && value !== null ? `≥ ${text}` : text);
+
+/**
  * Why: MAE-125/126/129: audit one run (prompt, result, event log, tokens,
  * cost, critic verdict, permission denials) and watch or cancel a live one.
  * What: header (mono run id, Cancel while running, All runs), status pill +
@@ -213,6 +233,8 @@ function RunDetailView({ id }: { id: string }) {
   const interactions = allInteractions.filter((i) => i.runId === id);
   const result = rec.result_text ?? rec.result_excerpt;
   const title = promptTitle(rec.prompt) || (rec.prompt_id ?? "Free-form request");
+  const notices = runNotices(rec, lines);
+  const partial = rec.usage_partial;
 
   return (
     <>
@@ -244,11 +266,18 @@ function RunDetailView({ id }: { id: string }) {
           Cancel refused: {cancel.error instanceof ApiError ? (cancel.error.code ?? `HTTP ${cancel.error.status}`) : "request failed"} (the run is no longer active).
         </p>
       )}
+      {notices.length > 0 && (
+        <div className="notice notice--warn" role="alert" aria-label="Run notices" style={{ marginBottom: 12 }}>
+          {notices.map((n) => (
+            <div key={n}>{n}</div>
+          ))}
+        </div>
+      )}
       <MetricStrip
         metrics={[
-          { label: "Tokens in", value: fmtInt(tokensIn) },
-          { label: "Tokens out", value: fmtInt(tokensOut) },
-          { label: "Cost", value: fmtCost(cost) },
+          { label: "Tokens in", value: atLeast(partial, tokensIn, fmtInt(tokensIn)) },
+          { label: "Tokens out", value: atLeast(partial, tokensOut, fmtInt(tokensOut)) },
+          { label: "Cost", value: atLeast(partial, cost, fmtCost(cost)) },
           { label: running ? "Elapsed" : "Duration", value: elapsed },
         ]}
       />
