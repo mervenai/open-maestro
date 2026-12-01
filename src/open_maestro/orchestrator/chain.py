@@ -241,6 +241,26 @@ def step_record(index: int, sr: StepResult) -> dict[str, Any]:
     return entry
 
 
+def call_usage(model: str | None, result: AgentResult) -> dict[str, Any]:
+    """Why: MAE-219 (qa-003 D-15): a cancelled run never gets a turn result,
+    so its record can only total the runtime calls that finished before the
+    cancel; each ``runtime.completed`` event carries that call's usage.
+    What: ``{model, input_tokens, output_tokens, cost}`` of one call, plus
+    ``models_seen``/``off_pin_models`` when the runtime reported them.
+    Test: call_usage("m", AgentResult(text="", cost_usd=0.5, input_tokens=3))
+    == {"model": "m", "input_tokens": 3, "output_tokens": None, "cost": 0.5}.
+    """
+    usage: dict[str, Any] = {
+        "model": model,
+        "input_tokens": result.input_tokens,
+        "output_tokens": result.output_tokens,
+        "cost": result.cost_usd,
+    }
+    _copy_model_report(result.metadata, usage)
+    usage.pop("partial", None)
+    return usage
+
+
 def _copy_model_report(meta: dict[str, Any], entry: dict[str, Any]) -> None:
     """Why: MAE-217: a step's Claude Code subagents may have run on other
     models; the run record judges that per step.
@@ -861,6 +881,8 @@ class ChainExecutor:
                 "runtime": runtime_name,
                 "agent_id": agent.id,
                 "is_error": result.is_error,
+                # MAE-219: a cancelled turn's record sums these per-call rows.
+                **call_usage(config.model, result),
             },
         )
         return runtime_name, config, result

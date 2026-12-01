@@ -43,6 +43,7 @@ from open_maestro.orchestrator.chain import (
     ChainPlanner,
     RuntimePin,
     apply_step_totals,
+    call_usage,
     fold_passes,
     is_direct_action,
     pass_result,
@@ -697,6 +698,7 @@ class ProjectManager:
                     profile=profile,
                 )
                 planner_results.append(swarm_planner.last_result)
+                await self._emit_planner_usage(swarm_planner.last_result, planner_model)
             if swarm_plan is not None:
                 if dry_run:
                     return (
@@ -745,6 +747,7 @@ class ProjectManager:
                     profile=profile,
                 )
                 planner_results.append(planner.last_result)
+                await self._emit_planner_usage(planner.last_result, planner_model)
                 if dry_run:
                     return (
                         AgentResult(
@@ -1391,6 +1394,8 @@ class ProjectManager:
                 "session_id": result.session_id,
                 "is_error": result.is_error,
                 "duration_ms": result.duration_ms,
+                # MAE-219: a cancelled turn's record sums these per-call rows.
+                **call_usage(config.model, result),
             },
         )
 
@@ -1722,6 +1727,25 @@ class ProjectManager:
                 len(review.errors),
             )
         return self._fold_review_usage(ctx, result, usage_rows, main_model)
+
+    async def _emit_planner_usage(self, result: AgentResult | None, model: str | None) -> None:
+        """Why: MAE-219: a chain cancelled after planning must still count the
+        planner call (it is a full agent turn, qa-003 D-17).
+        What: emits ``runtime.completed`` for the planner pass (``agent_id``
+        ``planner``) with its usage; no-op when planning made no call.
+        Test: tests/test_cancelled_usage.py test_planner_usage_is_reported.
+        """
+        if result is None:
+            return
+        await self.event_bus.emit(
+            "runtime.completed",
+            {
+                "runtime": self.runtime.runtime_name,
+                "agent_id": PLANNER_ROW,
+                "is_error": result.is_error,
+                **call_usage(model, result),
+            },
+        )
 
     def _fold_review_usage(
         self,

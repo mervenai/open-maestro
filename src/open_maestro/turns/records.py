@@ -35,10 +35,14 @@ from open_maestro.events.bus import EventBus
 from open_maestro.events.context import RUN_ID_KEY
 from open_maestro.events.redact import redact, redact_text
 from open_maestro.events.stream import ndjson_line
+from open_maestro.runtime.base import RUNTIME_INTERRUPTED
 from open_maestro.runtime.stream_parse import summarize_tool_input
 from open_maestro.turns.models import ConversationState, Surface, TurnOutcome, TurnRequest
 
 logger = logging.getLogger(__name__)
+
+#: Events whose payload carries one runtime call's usage (MAE-219).
+_USAGE_EVENTS = frozenset({"runtime.completed", RUNTIME_INTERRUPTED})
 
 RUNS_DIRNAME = "runs"
 DEFAULT_KEEP = 200
@@ -350,6 +354,9 @@ class RunRecorder:
         self.outcome: TurnOutcome | None = None
         self._agent: str | None = None
         self._denials: list[PermissionDenial] = []
+        # MAE-219: usage of every runtime call this turn finished or had
+        # interrupted, in order; totals a run that ends without a result.
+        self._calls: list[dict[str, Any]] = []
         # The turn's pins as opened (``for_turn``: the request's runtime/model).
         self._pin_runtime = record.runtime
         self._pin_model = record.model
@@ -399,6 +406,8 @@ class RunRecorder:
             self._agent = str(payload["agent_id"])
         elif event_type == "notice" and payload.get("message"):
             self.record.notices.append(str(payload["message"]))
+        elif event_type in _USAGE_EVENTS and ("cost" in payload or "input_tokens" in payload):
+            self._calls.append(dict(payload, interrupted=event_type == RUNTIME_INTERRUPTED))
         elif event_type == "runtime.permission_denied":
             self._denials.append(
                 PermissionDenial(
@@ -424,6 +433,7 @@ class RunRecorder:
                 self._apply_exception(exc)
             elif self.outcome is not None:
                 result_text = self._apply_outcome(self.outcome)
+            self._apply_observed_usage()
             self.store.finalize(self.record, result_text)
         except Exception as write_exc:
             logger.warning("Failed to finalize run record %s: %s", self.record.id, write_exc)
@@ -520,6 +530,50 @@ class RunRecorder:
         rec.runtime_mismatch = any(s.runtime != rec.runtime for s in ran) or (
             pin_model is not None and any(s.model != pin_model for s in ran)
         )
+
+    def _apply_observed_usage(self) -> None:
+        """Why: MAE-219 (qa-003 D-15): a cancelled plan-001 spent about $1.46
+        and recorded ``tokens: null, cost: null, steps: []``; cancel is the
+        operator's way to stop runaway spend and must not hide it.
+        What: for a ``cancelled`` or ``failed`` run with no usage of its own,
+        fills ``steps`` with one row per runtime call observed this turn
+        (``runtime.completed`` rows, then any ``runtime.interrupted`` row for
+        the call in flight, labelled ``<agent> (interrupted)``), sums their
+        tokens and known costs, and sets ``usage_partial`` (an interrupted
+        call's cost is never reported). The model report (MAE-217) is applied
+        to the rows too.
+        Test: tests/test_cancelled_usage.py.
+        """
+        rec = self.record
+        if rec.status not in (RunStatus.CANCELLED, RunStatus.FAILED) or not self._calls:
+            return
+        if rec.cost is not None or rec.tokens is not None or rec.steps:
+            return
+        rows: list[dict[str, Any]] = []
+        for index, call in enumerate(self._calls, start=1):
+            agent = call.get("agent_id") or self._agent or "runtime"
+            tin, tout = call.get("input_tokens"), call.get("output_tokens")
+            rows.append(
+                {
+                    **call,
+                    "index": index,
+                    "agent": f"{agent} (interrupted)" if call.get("interrupted") else agent,
+                    "tokens": None
+                    if tin is None and tout is None
+                    else {"input": tin, "output": tout},
+                }
+            )
+        rec.steps = [RunStep.model_validate(row) for row in rows]
+        tin = [s.tokens.input for s in rec.steps if s.tokens and s.tokens.input is not None]
+        tout = [s.tokens.output for s in rec.steps if s.tokens and s.tokens.output is not None]
+        if tin or tout:
+            rec.tokens = TokenUsage(
+                input=sum(tin) if tin else None, output=sum(tout) if tout else None
+            )
+        costs = [s.cost for s in rec.steps if s.cost is not None]
+        rec.cost = sum(costs) if costs else None
+        rec.usage_partial = True
+        self._apply_model_report({"steps": rows})
 
     def _apply_model_report(self, meta: dict[str, Any]) -> None:
         """Why: MAE-217 (qa-003 D-13): a Haiku-pinned run spent 51% on Opus and

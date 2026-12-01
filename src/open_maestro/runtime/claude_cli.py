@@ -18,6 +18,7 @@ from open_maestro.config.capabilities import TaskProfile
 from open_maestro.config.models import ModelResolver
 from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import (
+    RUNTIME_INTERRUPTED,
     SESSION_NOT_FOUND,
     AgentConfig,
     AgentResult,
@@ -25,7 +26,11 @@ from open_maestro.runtime.base import (
     turn_is_pinned,
 )
 from open_maestro.runtime.permissions import to_claude_cli_mode
-from open_maestro.runtime.stream_parse import claude_model_usage, off_pin_report
+from open_maestro.runtime.stream_parse import (
+    claude_model_usage,
+    claude_partial_usage,
+    off_pin_report,
+)
 from open_maestro.runtime.stream_printer import bus_event_forwarder, create_printer, pump_stream
 
 if TYPE_CHECKING:
@@ -112,6 +117,32 @@ def _with_model_report(
     """
     result.metadata.update(off_pin_report(claude_model_usage(stream), requested_model))
     return result
+
+
+async def _emit_interrupted_usage(stream: str, model: str | None) -> None:
+    """Why: MAE-219 (qa-003 D-15): a cancelled plan-001 spent about $1.46 and
+    its record said ``tokens: null, cost: null``.
+    What: emits ``runtime.interrupted`` with the tokens the partial stream
+    reported (``claude_partial_usage``); the cost is unknown until claude's
+    result event, which never came. Never raises: it runs while a cancellation
+    or error is propagating.
+    Test: tests/test_cancelled_usage.py test_killed_claude_call_reports_streamed_tokens.
+    """
+    try:
+        usage = claude_partial_usage(stream)
+        await EventBus().emit(
+            RUNTIME_INTERRUPTED,
+            {
+                "runtime": "claude-cli",
+                "model": model,
+                "input_tokens": usage["input"],
+                "output_tokens": usage["output"],
+                "cost": None,
+                "partial": True,
+            },
+        )
+    except Exception as exc:  # never mask the cancellation being propagated
+        logger.debug("Could not report interrupted claude usage: %s", exc)
 
 
 def is_session_not_found(text: str) -> bool:
@@ -453,6 +484,9 @@ class ClaudeCLIRuntime(AgentRuntime):
                     )
                 except BaseException:
                     pass
+                # MAE-219: the call never reached its result event; report the
+                # tokens it streamed so a cancelled run still shows its spend.
+                await _emit_interrupted_usage(stdout_printer.get_buffer(), requested_model)
                 raise
 
         finally:

@@ -392,6 +392,34 @@ def claude_model_usage(raw: str) -> dict[str, Any]:
     }
 
 
+def claude_partial_usage(raw: str) -> dict[str, int | None]:
+    """Why: MAE-219 (qa-003 D-15): a cancelled claude call never reaches its
+    ``result`` event, so its spend was dropped from the record entirely.
+    What: ``{"input": int | None, "output": int | None}`` summed over the
+    assistant messages seen so far (subagent messages included), each message
+    id counted once with its last reported ``usage`` (a message streams one
+    event per content block). ``input`` is uncached input tokens, as in the
+    result event. None when no message reported usage.
+    Test: two events of one message id with output 5 then 8, plus another
+    message with output 2 -> output 10.
+    """
+    per_message: dict[str, dict[str, Any]] = {}
+    for n, line in enumerate(raw.splitlines()):
+        event = _load_object(line) if line.strip() else None
+        if event is None or event.get("type") != "assistant":
+            continue
+        message = event.get("message")
+        if not isinstance(message, dict) or not isinstance(message.get("usage"), dict):
+            continue
+        per_message[str(message.get("id") or f"line-{n}")] = message["usage"]
+    if not per_message:
+        return {"input": None, "output": None}
+    return {
+        "input": sum(_count(u.get("input_tokens")) or 0 for u in per_message.values()),
+        "output": sum(_count(u.get("output_tokens")) or 0 for u in per_message.values()),
+    }
+
+
 def off_pin_report(usage: dict[str, Any], requested_model: str | None) -> dict[str, Any]:
     """Why: MAE-217: the record must say when a turn spent outside the model
     Maestro asked for, and say so when it cannot tell.

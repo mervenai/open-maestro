@@ -26,6 +26,11 @@ if TYPE_CHECKING:
 #: then drops the session and retries once as a fresh session.
 SESSION_NOT_FOUND = "session_not_found"
 
+#: MAE-219: bus event for a runtime call killed before it reported its usage
+#: (a cancel, a stream failure). Payload: ``{runtime, model, input_tokens,
+#: output_tokens, cost: None, partial: True}``.
+RUNTIME_INTERRUPTED = "runtime.interrupted"
+
 # MAE-217: True while a turn whose runtime/model the caller pinned is running.
 # A context variable rather than an ``AgentConfig`` field because a pinned turn
 # builds runtime configs in a dozen places (single agent, chain planner and
