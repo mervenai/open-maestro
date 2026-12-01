@@ -123,8 +123,6 @@ class StepResult:
     runtime_name: str
     model: str | None
     result: AgentResult
-    #: Why the turn's runtime pin was not honoured for this step (None = honoured or no pin).
-    pin_override: str | None = None
 
 
 @dataclass(frozen=True)
@@ -144,11 +142,13 @@ class RuntimePin:
 
 @dataclass
 class _Selection:
-    """Runtime/model chosen for one agent run, and why a pin was overridden."""
+    """Runtime/model chosen for one agent run; ``error`` = it must not run."""
 
     runtime_name: str
     model: str | None
-    pin_override: str | None = None
+    #: Why no runtime call may be made (pinned runtime unavailable, selection
+    #: failed). ``_run_agent`` turns it into an ``is_error`` result.
+    error: str | None = None
 
 
 _VERDICT_RANK = {"APPROVE": 0, "PASS": 0, "WARN": 1, "BLOCK": 2}
@@ -187,17 +187,27 @@ def step_usage(result: AgentResult) -> dict[str, Any]:
     return {"tokens": tokens, "cost": _sum_known([result.cost_usd, critic.get("cost")])}
 
 
+#: ``agent`` labels of the orchestration passes counted as extra ``steps[]``
+#: rows (MAE-200 review): chain/swarm planning, the swarm leader digest, the
+#: swarm's aggregate critic and its consistency check.
+PLANNER_ROW = "planner"
+LEADER_ROW = "swarm.leader"
+AGGREGATE_CRITIC_ROW = "swarm.aggregate-critic"
+CONSISTENCY_ROW = "swarm.consistency"
+
+
 def step_record(index: int, sr: StepResult) -> dict[str, Any]:
     """Why: MAE-200: the run record and Run detail list what each step ran on.
     What: ``{index, agent, agent_id, runtime, model, tokens, cost, is_error,
-    verdict?, pin_override?}`` for one executed step (``agent_id`` kept for
-    older readers of ``metadata["steps"]``). A ``code-critic`` step's own
-    verdict is parsed from its text.
+    verdict?, skipped?}`` for one step or pass (``agent`` is ``sr.step.agent_id``,
+    a pass label for orchestration passes; ``agent_id`` kept for older readers
+    of ``metadata["steps"]``). A ``code-critic`` run's own verdict is parsed
+    from its text; ``skipped`` marks a step that never reached a runtime.
     Test: tests/test_chain.py TestChainRuntimePin.
     """
     usage = step_usage(sr.result)
     verdict = sr.result.metadata.get("critic_verdict")
-    if verdict is None and sr.agent.id == "code-critic":
+    if verdict is None and sr.agent.id == "code-critic" and not sr.result.is_error:
         verdict = critic_mod.parse_verdict(sr.result.text)
     entry: dict[str, Any] = {
         "index": index,
@@ -211,20 +221,86 @@ def step_record(index: int, sr: StepResult) -> dict[str, Any]:
     }
     if verdict:
         entry["verdict"] = verdict
-    if sr.pin_override:
-        entry["pin_override"] = sr.pin_override
+    if sr.result.metadata.get("not_run"):
+        entry["skipped"] = True
     return entry
 
 
 def aggregate_steps(entries: list[dict[str, Any]]) -> dict[str, Any]:
-    """Why/What: cumulative ``{"tokens": {...} | None, "cost": float | None}``
-    over ``step_record`` entries (None when no step reported usage).
-    Test: entries with cost 0.1 and None -> cost 0.1; no tokens -> tokens None.
+    """Why: MAE-200 review (HIGH-2): totals must say when they are a lower
+    bound rather than silently dropping unreported usage (qa-003 D-7).
+    What: cumulative ``{"tokens": {...} | None, "cost": float | None,
+    "usage_partial": bool}`` over ``step_record`` entries; ``usage_partial``
+    is True when any entry that reached a runtime reported no cost or no
+    tokens.
+    Test: entries with cost 0.1 and None -> cost 0.1, usage_partial True.
     """
     tin = _sum_known([(e.get("tokens") or {}).get("input") for e in entries])
     tout = _sum_known([(e.get("tokens") or {}).get("output") for e in entries])
     tokens = None if tin is None and tout is None else {"input": tin, "output": tout}
-    return {"tokens": tokens, "cost": _sum_known([e.get("cost") for e in entries])}
+    partial = any(
+        (e.get("cost") is None or e.get("tokens") is None)
+        for e in entries
+        if not e.get("skipped") and e.get("runtime") not in (None, "unknown")
+    )
+    return {
+        "tokens": tokens,
+        "cost": _sum_known([e.get("cost") for e in entries]),
+        "usage_partial": partial,
+    }
+
+
+def apply_step_totals(result: AgentResult, entries: list[dict[str, Any]]) -> AgentResult:
+    """Why: chain, swarm and the pm's planner rows must total usage the same way.
+    What: stores ``entries`` as ``metadata["steps"]`` and sets ``result``'s
+    cost/input/output tokens, ``critic_verdict`` (worst of the entries') and
+    ``usage_partial`` from them. Returns ``result``.
+    Test: tests/test_chain.py test_planner_usage_is_folded_into_the_totals.
+    """
+    totals = aggregate_steps(entries)
+    tokens = totals["tokens"] or {}
+    result.metadata["steps"] = entries
+    result.cost_usd = totals["cost"]
+    result.input_tokens = tokens.get("input")
+    result.output_tokens = tokens.get("output")
+    verdict = worst_verdict([e.get("verdict") for e in entries])
+    if verdict:
+        result.metadata["critic_verdict"] = verdict
+    if totals["usage_partial"]:
+        result.metadata["usage_partial"] = True
+    else:
+        result.metadata.pop("usage_partial", None)
+    return result
+
+
+def pass_result(
+    label: str, agent: AgentDefinition, runtime_name: str, model: str | None, result: AgentResult
+) -> StepResult:
+    """Why/What: a ``StepResult`` for an orchestration pass, so it becomes a
+    ``steps[]`` row whose ``agent`` is ``label`` (see ``PLANNER_ROW`` etc.).
+    Test: step_record(1, pass_result("planner", a, "rt", "m", r))["agent"] == "planner".
+    """
+    return StepResult(
+        step=HandoffStep(agent_id=label, purpose=label),
+        agent=agent,
+        runtime_name=runtime_name,
+        model=model,
+        result=result,
+    )
+
+
+def fold_passes(result: AgentResult, passes: list[StepResult]) -> AgentResult:
+    """Why: planner calls run before the executor; their cost is real too.
+    What: appends ``passes`` as rows after ``result``'s ``metadata["steps"]``
+    (indices continue) and recomputes the totals. No-op without passes.
+    Test: tests/test_chain.py test_planner_usage_is_folded_into_the_totals.
+    """
+    if not passes:
+        return result
+    entries = list(result.metadata.get("steps") or [])
+    for sr in passes:
+        entries.append(step_record(len(entries) + 1, sr))
+    return apply_step_totals(result, entries)
 
 
 class ChainPlanner:
@@ -239,6 +315,8 @@ class ChainPlanner:
         self.runtime = runtime
         self.registry = registry
         self.model = model
+        #: The planning call's result (usage counted as a ``planner`` row).
+        self.last_result: AgentResult | None = None
 
     async def plan(
         self,
@@ -322,6 +400,7 @@ class ChainPlanner:
         except Exception as exc:
             logger.warning("LLM chain planning failed: %s", exc)
             return None
+        self.last_result = result
 
         if result.is_error:
             logger.warning("LLM chain planning returned error: %s", result.text)
@@ -459,6 +538,8 @@ class ChainExecutor:
         self.pin = pin
         # Pinned-runtime availability, checked once per executor (a turn).
         self._pin_status: tuple[str | None] | None = None
+        # At most one pin ``notice`` per executor (a turn), not one per step.
+        self._pin_notice_sent = False
 
     async def execute(
         self,
@@ -567,7 +648,6 @@ class ChainExecutor:
                 runtime_name=runtime_name,
                 model=config.model,
                 result=result,
-                pin_override=selection.pin_override,
             )
             entry = step_record(idx, step_result)
             entries.append(entry)
@@ -625,6 +705,21 @@ class ChainExecutor:
             selection = await self._select(agent, profile, idx)
         runtime_name = selection.runtime_name
         resolved_model = selection.model
+        if selection.error is not None:
+            # MAE-191: never run elsewhere; the step fails here instead.
+            return (
+                runtime_name,
+                AgentConfig(model=resolved_model),
+                AgentResult(
+                    text=f"Step failed: {selection.error}",
+                    is_error=True,
+                    metadata={
+                        "selected_agent": agent.id,
+                        "error": selection.error,
+                        "not_run": True,
+                    },
+                ),
+            )
         runtime = self._make_runtime(runtime_name)
         # Forward chain-level events to runtimes that emit them (openai-sdk).
         if hasattr(runtime, "_event_bus"):
@@ -696,8 +791,6 @@ class ChainExecutor:
             result = await runtime.run(prompt, config=config)
 
         result.metadata["selected_agent"] = agent.id
-        if selection.pin_override:
-            result.metadata["pin_override"] = selection.pin_override
         # A quota failure here must be remembered for the rest of the
         # session: parallel workers that have not selected a model yet (and
         # the pm-level fallback loop) read this circuit.
@@ -731,42 +824,58 @@ class ChainExecutor:
         unpinned one keeps the cheapest-capable selection (and prefer-local).
         What: the pinned runtime with the pinned model, else the best model for
         ``profile`` on that runtime, else the agent's alias resolved there.
-        When the pinned runtime cannot be built or is unavailable, falls back
-        to cost-based selection, emits a ``notice`` (level warning) and sets
-        ``pin_override`` so the record says so: never silently.
+        A pinned runtime that cannot be used yields an ``error`` selection (the
+        step fails; no other provider is tried) and one ``notice`` per turn.
+        Never raises: a selection failure is an ``error`` selection too, so a
+        chain cannot abort after paid steps.
         Test: tests/test_chain.py TestChainRuntimePin.
         """
-        from open_maestro.config.models import ModelResolver
-
         pin = self.pin
-        override: str | None = None
         if pin is not None:
             if self._pin_status is None:
                 self._pin_status = (self._pin_unusable(pin.runtime),)
-            override = self._pin_status[0]
-            if override is None:
+            error = self._pin_status[0]
+            if error is not None:
+                await self._pin_notice(error)
+                return _Selection(pin.runtime, pin.model, error=error)
+        try:
+            if pin is not None:
                 model = pin.model or self._model_on(pin.runtime, agent, profile)
                 return _Selection(pin.runtime, model)
+            return self._unpinned_select(agent, profile, idx)
+        except Exception as exc:
+            logger.warning("Chain step %s runtime selection failed: %s", idx, exc)
+            fallback = pin.runtime if pin is not None else self._default_runtime()
+            return _Selection(fallback, None, error=f"runtime selection failed: {exc}")
+
+    def _unpinned_select(
+        self, agent: AgentDefinition, profile: TaskProfile, idx: int
+    ) -> _Selection:
+        from open_maestro.config.models import ModelResolver
+
         runtime_name, model_id = self._cost_select(profile, idx)
         if model_id is None:
             model_id = ModelResolver().resolve(agent.model, runtime_name, profile=profile)
-        if pin is not None and override is not None:
-            message = (
-                f"Pinned runtime {pin.runtime} could not run {agent.id} ({override}); "
-                f"using {runtime_name}/{model_id} instead."
-            )
-            logger.warning("%s", message)
-            await self._emit("notice", {"level": "warning", "message": message})
-        return _Selection(runtime_name, model_id, override)
+        return _Selection(runtime_name, model_id)
+
+    def _default_runtime(self) -> str:
+        return str(self.base_config.extra.get("runtime_name") or "unknown")
+
+    async def _pin_notice(self, error: str) -> None:
+        if self._pin_notice_sent:
+            return
+        self._pin_notice_sent = True
+        logger.warning("%s", error)
+        await self._emit("notice", {"level": "warning", "message": f"{error}; the run stops."})
 
     def _pin_unusable(self, runtime_name: str) -> str | None:
-        """Why/What: the reason the pinned runtime cannot be used, else None.
-        Test: an unknown runtime name -> "runtime unavailable: Unknown runtime ..."."""
+        """Why/What: the step error when the pinned runtime cannot be used, else None.
+        Test: an unavailable runtime -> "pinned runtime claude-cli unavailable"."""
         try:
             available = self._make_runtime(runtime_name).is_available()
         except Exception as exc:
-            return f"runtime unavailable: {exc}"
-        return None if available else "runtime unavailable"
+            return f"pinned runtime {runtime_name} unavailable: {exc}"
+        return None if available else f"pinned runtime {runtime_name} unavailable"
 
     @staticmethod
     def _model_on(runtime_name: str, agent: AgentDefinition, profile: TaskProfile) -> str | None:
@@ -990,18 +1099,16 @@ class ChainExecutor:
         final_result = step_results[-1].result
         is_error = any(sr.result.is_error for sr in step_results)
 
-        # Aggregate metrics across all steps (critic passes included) for
-        # context monitoring and the run record (MAE-200, D-7).
+        # Aggregate metrics across all steps (each step's critic pass
+        # included) for context monitoring and the run record (MAE-200, D-7).
         entries = [step_record(i, sr) for i, sr in enumerate(step_results, start=1)]
-        totals = aggregate_steps(entries)
-        tokens = totals["tokens"] or {}
         total_tokens = _sum_known([sr.result.tokens_used for sr in step_results])
         total_duration_ms = _sum_known([sr.result.duration_ms for sr in step_results])
 
-        metadata: dict[str, Any] = {"chain": True, "steps": entries}
-        verdict = worst_verdict([e.get("verdict") for e in entries])
-        if verdict:
-            metadata["critic_verdict"] = verdict
+        metadata: dict[str, Any] = {"chain": True}
+        failed = next((sr for sr in step_results if sr.result.is_error), None)
+        if failed is not None and failed.result.metadata.get("error"):
+            metadata["error"] = failed.result.metadata["error"]
         # Propagate quota exhaustion from a failing step so pm.handle can
         # fall back to another model instead of dead-ending the turn.
         if is_error:
@@ -1013,14 +1120,12 @@ class ChainExecutor:
                     )
                     break
 
-        return AgentResult(
+        result = AgentResult(
             text="\n".join(lines),
             session_id=final_result.session_id,
-            cost_usd=totals["cost"],
             tokens_used=total_tokens or None,
-            input_tokens=tokens.get("input"),
-            output_tokens=tokens.get("output"),
             duration_ms=total_duration_ms or None,
             is_error=is_error,
             metadata=metadata,
         )
+        return apply_step_totals(result, entries)

@@ -532,6 +532,13 @@ class TurnService:
             return outcome
 
         outcome.result = result
+        # MAE-191/200: report what actually ran. A quota fallback may swap the
+        # model (on the pinned runtime only, for a pinned turn) or, unpinned,
+        # the runtime too; the record must not keep the pre-fallback values.
+        fallback = result.metadata.get("model_fallback")
+        if isinstance(fallback, dict):
+            outcome.runtime = fallback.get("runtime") or pm.runtime.runtime_name
+            outcome.model = fallback.get("model") or outcome.model
         outcome.artifact_warning = _warn_if_artifact_missing(prompt, result.text, self.project_root)
 
         if not dry_run and _is_orchestrated(result):

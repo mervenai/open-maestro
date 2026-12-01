@@ -36,10 +36,13 @@ from open_maestro.events.bus import EventBus
 from open_maestro.milestones import format_dossier_context, format_prompt_context
 from open_maestro.orchestrator import critic as critic_mod
 from open_maestro.orchestrator.chain import (
+    PLANNER_ROW,
     ChainExecutor,
     ChainPlanner,
     RuntimePin,
+    fold_passes,
     is_direct_action,
+    pass_result,
 )
 from open_maestro.orchestrator.load import (
     LoadLevel,
@@ -366,6 +369,7 @@ class ProjectManager:
         )
 
         attempts = 0
+        swapped_from: str | None = None
         while (
             result.is_error
             and result.metadata.get("quota_exhausted")
@@ -375,9 +379,14 @@ class ProjectManager:
             failed_model = result.metadata.get("quota_exhausted_model") or resolved_model
             quota_mod.mark_exhausted(failed_model)
             exclude = quota_mod.exhausted()
-            new_runtime, new_model = self._select_fallback(
-                profile, exclude, prefer_local, failed_model
-            )
+            if pin_runtime:
+                # MAE-191: a pinned turn never changes provider; only another
+                # model on the pinned runtime may take over.
+                new_runtime, new_model = self._select_pinned_fallback(profile, exclude)
+            else:
+                new_runtime, new_model = self._select_fallback(
+                    profile, exclude, prefer_local, failed_model
+                )
             await self.event_bus.emit(
                 "model.quota_exhausted",
                 {
@@ -389,18 +398,19 @@ class ProjectManager:
             )
             if not new_runtime or not new_model:
                 break
-            if pin_runtime:
-                # The pin cannot be honoured any more: say so, never silently.
+            if pin_runtime and swapped_from is None:
+                # One notice per turn: the pinned model was swapped (same runtime).
                 await self.event_bus.emit(
                     "notice",
                     {
                         "level": "warning",
                         "message": (
                             f"Pinned model {failed_model} is out of quota ({reason}); "
-                            f"continuing on {new_runtime}/{new_model}."
+                            f"continuing on {new_runtime}/{new_model} (same runtime)."
                         ),
                     },
                 )
+            swapped_from = swapped_from or failed_model
             if new_runtime != self.runtime.runtime_name:
                 self.runtime = create_runtime(new_runtime, config=runtime_config)
             logger.info(
@@ -410,9 +420,10 @@ class ProjectManager:
                 new_model,
                 new_runtime,
             )
-            # The pinned/selected model just died: null the pin and force the
-            # fallback choice for the retry.
-            model = None
+            # The selected model just died: force the fallback choice for the
+            # retry. A pinned model stays pinned, now to its same-runtime
+            # replacement, so chain steps and critics follow it.
+            model = new_model if pin_runtime and model is not None else None
             resolved_model = new_model
             attempts += 1
             result, config, resolved_model = await self._execute_once(
@@ -424,17 +435,37 @@ class ProjectManager:
                 **exec_kwargs,
             )
 
+        if swapped_from is not None:
+            # MAE-191/200: the record and outcome must show what actually ran.
+            result.metadata["model_fallback"] = {
+                "from": swapped_from,
+                "runtime": self.runtime.runtime_name,
+                "model": resolved_model,
+            }
+
         if result.is_error and result.metadata.get("quota_exhausted"):
             # The loop exited with the task still failing on quota: either no
             # alternative model could take it or the fallback budget ran out.
             failed_model = result.metadata.get("quota_exhausted_model") or resolved_model
-            result.text = (
-                f"⚠ Model '{failed_model}' quota exhausted "
-                f"({result.metadata['quota_exhausted']}); "
-                "no alternative model available. Top up the balance or "
-                "use /model to pick one explicitly."
-                f"\n\n{result.text}"
-            )
+            reason = str(result.metadata["quota_exhausted"])
+            if pin_runtime:
+                error = (
+                    f"pinned runtime '{self.runtime.runtime_name}' has no usable model: "
+                    f"{failed_model} quota exhausted ({reason})"
+                )
+                result.metadata["error"] = error
+                result.text = (
+                    f"⚠ {error}. Top up the balance or pick another runtime explicitly."
+                    f"\n\n{result.text}"
+                )
+            else:
+                result.text = (
+                    f"⚠ Model '{failed_model}' quota exhausted "
+                    f"({reason}); "
+                    "no alternative model available. Top up the balance or "
+                    "use /model to pick one explicitly."
+                    f"\n\n{result.text}"
+                )
 
         # MSTRO-109: the agent (and any critic passes) have run; revert any
         # new tracked modifications in cloned repos made during this turn.
@@ -610,6 +641,10 @@ class ProjectManager:
             # A runtime-only pin picks each step's model on that runtime.
             pin = RuntimePin(self.runtime.runtime_name, model) if pin_runtime else None
             swarm_plan = None
+            # Planning calls run on self.runtime before any executor; their
+            # usage becomes ``planner`` rows in the result's steps (HIGH-2).
+            planner_results: list[AgentResult | None] = []
+            planner_model = resolved_model or "fast"
             if swarm:
                 swarm_planner = SwarmPlanner(
                     runtime=self.runtime,
@@ -621,6 +656,7 @@ class ProjectManager:
                     first_agent=ctx.selected_agent,
                     profile=profile,
                 )
+                planner_results.append(swarm_planner.last_result)
             if swarm_plan is not None:
                 if dry_run:
                     return (
@@ -668,6 +704,7 @@ class ProjectManager:
                     first_agent=ctx.selected_agent,
                     profile=profile,
                 )
+                planner_results.append(planner.last_result)
                 if dry_run:
                     return (
                         AgentResult(
@@ -704,6 +741,20 @@ class ProjectManager:
                 )
                 # Placeholder config for session persistence; real models are in metadata.
                 config = AgentConfig(model=model or resolved_model)
+            result = fold_passes(
+                result,
+                [
+                    pass_result(
+                        PLANNER_ROW,
+                        ctx.selected_agent,
+                        self.runtime.runtime_name,
+                        planner_model,
+                        planned,
+                    )
+                    for planned in planner_results
+                    if planned is not None
+                ],
+            )
 
         # 8. Dry run: return the plan without invoking the runtime.
         if dry_run and not ctx.executed_as_chain:
@@ -867,6 +918,24 @@ class ProjectManager:
         except RuntimeError:
             logger.warning("No fallback model available for profile %s", profile)
             return None, None
+
+    def _select_pinned_fallback(
+        self, profile: TaskProfile, exclude: set[str]
+    ) -> tuple[str | None, str | None]:
+        """Why: MAE-191: a pinned turn never changes provider, so a quota
+        failure may only swap to another model on the pinned runtime.
+        What: (pinned runtime, best non-excluded model on it) or (None, None).
+        Test: tests/test_quota.py TestPinnedQuotaFallback.
+        """
+        runtime_name = self.runtime.runtime_name
+        try:
+            picked = ModelResolver().select_for_task(runtime_name, profile, exclude=exclude)
+        except Exception as exc:  # a broken catalog must not crash the turn
+            logger.warning("Pinned fallback selection on %s failed: %s", runtime_name, exc)
+            return None, None
+        if not picked or picked in exclude:
+            return None, None
+        return runtime_name, picked
 
     def _pick_from_fallback_order(
         self,

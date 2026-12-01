@@ -645,20 +645,96 @@ class TestChainRuntimePin:
         assert {call.args[0] for call in create.call_args_list} == {"claude-cli"}
         assert runtime.models == ["claude-sonnet"] * 3
 
-    async def test_unavailable_pin_falls_back_loudly(self, gate_registry):
+    async def test_unavailable_pin_fails_the_chain_at_the_step(self, gate_registry):
+        """MAE-191 review: no fallback to another provider; the step errors."""
         runtime = PinRecordingRuntime("claude-cli", available=False)
         result, select, _, events = await _run_pinned_chain(
             gate_registry, runtime, pin=RuntimePin("claude-cli", "claude-haiku")
         )
 
-        assert select.call_count == 3
+        select.assert_not_called()
+        assert runtime.step_calls == 0 and runtime.models == []
+        assert result.is_error
+        assert result.metadata["error"] == "pinned runtime claude-cli unavailable"
+        (step,) = result.metadata["steps"]
+        assert step["is_error"] and step["skipped"]
+        assert (step["runtime"], step["model"]) == ("claude-cli", "claude-haiku")
+        assert "pinned runtime claude-cli unavailable" in result.text
         notices = [p for name, p in events if name == "notice"]
-        assert notices and all(p["level"] == "warning" for p in notices)
-        assert "claude-cli" in notices[0]["message"]
-        assert "kimi-cli/kimi-k2" in notices[0]["message"]
-        steps = result.metadata["steps"]
-        assert all(s["pin_override"] == "runtime unavailable" for s in steps)
-        assert [s["runtime"] for s in steps] == ["kimi-cli", "kimi-cli"]
+        assert len(notices) == 1 and notices[0]["level"] == "warning"
+        # A step that never reached a runtime does not make the totals partial.
+        assert "usage_partial" not in result.metadata
+
+    async def test_unavailable_pin_notices_once_per_turn(self, gate_registry):
+        from open_maestro.events.bus import EventBus
+
+        bus = EventBus()
+        events: list[str] = []
+        bus.on("*", lambda name, payload: events.append(name))
+        runtime = PinRecordingRuntime("claude-cli", available=False)
+        executor = ChainExecutor(
+            registry=gate_registry, event_bus=bus, pin=RuntimePin("claude-cli")
+        )
+        with patch("open_maestro.runtime.factory.create_runtime", return_value=runtime):
+            agent = gate_registry.get("researcher")
+            from open_maestro.config.capabilities import TaskProfile
+
+            for idx in (1, 2, 3):
+                selection = await executor._select(agent, TaskProfile(), idx)
+                assert selection.error == "pinned runtime claude-cli unavailable"
+        assert events.count("notice") == 1
+
+    async def test_select_raising_fails_the_step_not_the_chain(self, gate_registry):
+        """MAE-191 review: a selection error after a paid step is a failed step,
+        never an exception that loses the paid step's record."""
+        runtime = PinRecordingRuntime("kimi-cli")
+        with patch(
+            "open_maestro.config.models.ModelResolver.resolve",
+            side_effect=["kimi-k2", RuntimeError("catalog broken")],
+        ):
+            result, _, _, _ = await _run_pinned_chain(
+                gate_registry, runtime, pin=None, selected=("kimi-cli", None)
+            )
+
+        assert result.is_error
+        first, second = result.metadata["steps"]
+        assert not first["is_error"] and first["cost"] == pytest.approx(0.01)
+        assert second["is_error"] and second["skipped"]
+        assert "runtime selection failed: catalog broken" in result.text
+        assert runtime.step_calls == 1
+        assert result.cost_usd == pytest.approx(0.01)
+
+    async def test_select_raising_under_pin_fails_the_step(self, gate_registry):
+        runtime = PinRecordingRuntime("claude-cli")
+        with patch(
+            "open_maestro.config.models.ModelResolver.select_for_task",
+            side_effect=RuntimeError("no catalog"),
+        ):
+            result, select, _, _ = await _run_pinned_chain(
+                gate_registry, runtime, pin=RuntimePin("claude-cli")
+            )
+
+        select.assert_not_called()
+        assert result.is_error and runtime.step_calls == 0
+        assert result.metadata["steps"][0]["runtime"] == "claude-cli"
+
+    async def test_partial_usage_is_flagged(self, gate_registry):
+        """HIGH-2: one step with no usage (kimi None) + one with 0.01 is a lower bound."""
+
+        class HalfReporting(PinRecordingRuntime):
+            async def run(self, prompt, config=None):
+                result = await super().run(prompt, config)
+                if self.step_calls == 1 and not self.critic_calls:
+                    result.input_tokens = result.output_tokens = result.cost_usd = None
+                return result
+
+        result, _, _, _ = await _run_pinned_chain(
+            gate_registry, HalfReporting("claude-cli"), pin=RuntimePin("claude-cli", "m")
+        )
+
+        assert result.metadata["usage_partial"] is True
+        assert result.metadata["steps"][0]["cost"] is None
+        assert result.cost_usd == pytest.approx(0.02)
 
     async def test_steps_record_usage_verdict_and_totals(self, gate_registry):
         runtime = PinRecordingRuntime("claude-cli")
@@ -723,3 +799,67 @@ class TestChainRuntimePin:
             assert seen["pin"] == RuntimePin("fake", "claude-haiku")
             await pm.handle("implement a parser", agent_id="engineer", chain=True, swarm=False)
             assert seen["pin"] is None
+
+
+class TestPlannerRows:
+    """MAE-200 review (HIGH-2): planning calls are paid and counted."""
+
+    async def test_planner_usage_is_folded_into_the_totals(self, sample_registry):
+        from open_maestro.orchestrator.pm import ProjectManager
+
+        class PlanningRuntime(FakeRuntime):
+            def __init__(self) -> None:
+                super().__init__(
+                    json.dumps({"steps": [{"agent_id": "engineer", "purpose": "build"}]})
+                )
+                self.models: list[str | None] = []
+
+            async def run(self, prompt, config=None):
+                self.models.append(config.model if config else None)
+                result = await super().run(prompt, config)
+                result.input_tokens, result.output_tokens, result.cost_usd = 7, 3, 0.002
+                return result
+
+        runtime = PlanningRuntime()
+        executed = AgentResult(
+            "chain ok",
+            cost_usd=0.01,
+            input_tokens=10,
+            output_tokens=5,
+            metadata={
+                "chain": True,
+                "steps": [
+                    {
+                        "index": 1,
+                        "agent": "engineer",
+                        "runtime": "fake",
+                        "model": "claude-haiku",
+                        "tokens": {"input": 10, "output": 5},
+                        "cost": 0.01,
+                        "is_error": False,
+                    }
+                ],
+            },
+        )
+        pm = ProjectManager(runtime=runtime, registry=sample_registry, critic_gate=False)
+        with patch.object(ChainExecutor, "execute", AsyncMock(return_value=executed)):
+            result = await pm.handle(
+                "implement a parser",
+                agent_id="engineer",
+                model="claude-haiku",
+                chain=True,
+                swarm=False,
+                pin_runtime=True,
+            )
+
+        # The planner ran on the pinned runtime with the pinned model.
+        assert runtime.models == ["claude-haiku"]
+        steps = result.metadata["steps"]
+        assert [s["agent"] for s in steps] == ["engineer", "planner"]
+        assert (steps[1]["runtime"], steps[1]["model"], steps[1]["index"]) == (
+            "fake",
+            "claude-haiku",
+            2,
+        )
+        assert result.cost_usd == pytest.approx(0.012)
+        assert (result.input_tokens, result.output_tokens) == (17, 8)

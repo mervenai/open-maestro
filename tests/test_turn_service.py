@@ -857,3 +857,33 @@ async def test_explicit_runtime_pin_reaches_pm_but_escalation_is_not_a_pin(
     await service.run(TurnRequest(text="x", runtime="fake"), ConversationState())
     await service.run(TurnRequest(text="x", prefer_local=True), ConversationState())
     assert pins == [True, True, False]
+
+
+async def test_quota_swap_is_reported_in_outcome_and_record(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Why: MAE-191 review (HIGH-1): after a quota swap the outcome and the run
+    record must show the replacement, not the dead pinned model (D-1 again).
+    What: pm.handle reports a same-runtime ``model_fallback``; outcome.model
+    and the record's model follow it and ``model_swapped`` is set.
+    Test: this test.
+    """
+    from open_maestro.orchestrator.pm import ProjectManager
+
+    async def fake_handle(self: ProjectManager, prompt: str, **kwargs: Any) -> AgentResult:
+        assert kwargs["pin_runtime"] is True
+        return AgentResult(
+            text="ok",
+            metadata={"model_fallback": {"from": "m", "runtime": "fake", "model": "m2"}},
+        )
+
+    monkeypatch.setattr(ProjectManager, "handle", fake_handle)
+    service = _service(project, [], io=StubIO(approve=True))
+    outcome = await service.run(
+        TurnRequest(text="x", runtime="fake", model="m"), ConversationState()
+    )
+
+    assert (outcome.runtime, outcome.model) == ("fake", "m2")
+    (path,) = (project / ".open-maestro" / "runs").glob("*.yaml")
+    record = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert (record["runtime"], record["model"], record["model_swapped"]) == ("fake", "m2", True)
