@@ -23,8 +23,10 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from open_maestro.config.capabilities import CapabilityRegistry
 from open_maestro.milestones.playbook import apply_input_answers
 from open_maestro.milestones.store import MilestoneStore
+from open_maestro.runtime.factory import list_runtimes
 from open_maestro.runtime.scripted import RUNTIME_NAME as SCRIPTED_RUNTIME
 from open_maestro.turns.flows import remember_prompt_inputs
 from open_maestro.turns.models import TurnRequest
@@ -45,6 +47,7 @@ UNKNOWN_PROMPT = "unknown_prompt"
 NOT_RUNNING = "not_running"
 CONSOLE_UNAVAILABLE = "console_unavailable"
 INVALID_SINCE = "invalid_since"
+UNKNOWN_PIN = "unknown_pin"
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 
@@ -114,6 +117,26 @@ def default_chain(console_default: bool | None, *, read_only: bool) -> bool:
     return True if console_default is None else console_default
 
 
+def unknown_pin(runtime: str | None, model: str | None) -> JSONResponse | None:
+    """Why: MAE-191 review (LOW): a pinned turn binds every step, so a typo in
+    the request's runtime/model must be refused up front, not fail mid-chain.
+    What: 422 ``unknown_pin`` when ``runtime`` is not a known runtime
+    (``list_runtimes``) or ``model`` is neither a catalogue id nor a
+    per-runtime identifier; None when both are known or unset.
+    Test: unknown_pin("nope", None).status_code == 422; (None, None) is None.
+    """
+    if runtime is not None and runtime not in list_runtimes():
+        return error_response(422, UNKNOWN_PIN, f"Unknown runtime {runtime!r}.", runtime=runtime)
+    if model is not None:
+        known: set[str] = set()
+        for entry in CapabilityRegistry.load().list_models():
+            known.add(entry.id)
+            known.update(entry.identifiers.values())
+        if model not in known:
+            return error_response(422, UNKNOWN_PIN, f"Unknown model {model!r}.", model=model)
+    return None
+
+
 def _request_for(
     body: RunBody, manager: RunManager, root: Path
 ) -> tuple[TurnRequest, str | None, str | None] | JSONResponse:
@@ -126,6 +149,9 @@ def _request_for(
     non-blank answers are saved for next time (R-2: re-read and merge).
     Test: prompt "design-001" -> text is the rendered template, from_playbook True.
     """
+    refused = unknown_pin(body.runtime, body.model)
+    if refused is not None:
+        return refused
     ctx = manager.ctx
     pins = {
         "agent_id": body.agent_id or ctx.default_agent,

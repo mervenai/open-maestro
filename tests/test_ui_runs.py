@@ -465,3 +465,30 @@ async def test_cancel_while_finishing_is_409_and_run_completed_is_logged(
     assert answers == [False]
     assert record["status"] == "completed"
     assert events[-1]["event"] == "run.completed"
+
+
+@pytest.mark.parametrize(
+    ("pin", "field"),
+    [({"runtime": "no-such-runtime"}, "runtime"), ({"model": "no-such-model"}, "model")],
+)
+async def test_unknown_runtime_or_model_pin_is_422(
+    project: Path, fast_script: Path, pin: dict[str, str], field: str
+) -> None:
+    """Why: MAE-191 review (LOW): a pin binds every step; a typo must not start a run.
+    What: POST /api/runs with an unknown runtime/model -> 422 ``unknown_pin``, no record.
+    Test: this test."""
+    async with console_client(project) as (client, _app):
+        resp = await client.post("/api/runs", json={"text": "hi", "chain": False, **pin})
+    assert resp.status_code == 422, resp.text
+    body = resp.json()
+    assert body["error"] == "unknown_pin" and body[field] == pin[field]
+    assert not list((project / ".open-maestro" / "runs").glob("*.yaml"))
+
+
+async def test_known_runtime_pin_is_accepted(project: Path, fast_script: Path) -> None:
+    async with console_client(project) as (client, app):
+        resp = await client.post(
+            "/api/runs", json={"text": "hi", "chain": False, "runtime": "scripted"}
+        )
+        assert resp.status_code == 202, resp.text
+        await wait_run_done(client, app, resp.json()["run_id"])
