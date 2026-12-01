@@ -25,7 +25,6 @@ DEAD = "401e2bea-1c0f-4920-921e-d8c3d0265376"
         f"No conversation found with session ID: {DEAD}",
         f"[claude] No conversation found with session ID: {DEAD}\n",
         "Error: --resume requires a valid session ID when used with --print",
-        f"Session {DEAD} not found",
     ],
 )
 def test_unknown_session_messages_are_classified(text: str) -> None:
@@ -40,6 +39,9 @@ def test_unknown_session_messages_are_classified(text: str) -> None:
         "API Error: 529 overloaded",
         "I could not find the conversation you mentioned in the brief.",
         "Claude CLI subprocess timed out",
+        # Agent output on an error result must never read as a dead session.
+        "tmux session 'main' not found; aborting",
+        "The browser session cookie not found, stopping.",
     ],
 )
 def test_other_errors_are_not_classified(text: str) -> None:
@@ -89,3 +91,17 @@ async def test_fresh_run_is_never_flagged(monkeypatch: pytest.MonkeyPatch) -> No
     assert SESSION_NOT_FOUND not in result.metadata
     forked = await ClaudeCLIRuntime().fork(DEAD, "hello")
     assert forked.metadata[SESSION_NOT_FOUND] == DEAD
+
+
+async def test_error_after_model_turns_is_never_flagged(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A retry must not repeat work: claude rejects an unknown session before
+    any turn, so a result with turns is some other failure."""
+
+    async def invoke(self, prompt, **kwargs):  # type: ignore[no-untyped-def]
+        return AgentResult(
+            text="No conversation found with session ID: x", is_error=True, num_turns=3
+        )
+
+    monkeypatch.setattr(ClaudeCLIRuntime, "_invoke", invoke)
+    result = await ClaudeCLIRuntime().resume(DEAD, "hello")
+    assert SESSION_NOT_FOUND not in result.metadata

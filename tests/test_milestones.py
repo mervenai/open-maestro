@@ -973,11 +973,29 @@ class TestIntakeEpicSideEffects:
     def test_epics_section_headings_and_bullets(self) -> None:
         from open_maestro.milestones.auto_populate import _extract_section_epics
 
-        assert _extract_section_epics(self.WITH_EPICS) == [
-            "Export engine",
-            "Audit log",
-            "Admin settings",
-        ]
+        # The bullets under "### Export engine" are that epic's details.
+        assert _extract_section_epics(self.WITH_EPICS) == ["Export engine"]
+
+    @pytest.mark.parametrize(
+        "heading", ["## 4. Proposed Epics", "## Epic breakdown", "## Phase 1 epics"]
+    )
+    def test_common_epic_section_headings(self, heading: str) -> None:
+        from open_maestro.milestones.auto_populate import _extract_section_epics
+
+        text = f"{heading}\n\n### E1 - Data import\n\n- Scope: CSV files\n\n### E2 - Reporting\n"
+        assert _extract_section_epics(text) == ["Data import", "Reporting"]
+
+    def test_bullets_count_only_before_the_first_sub_heading(self) -> None:
+        from open_maestro.milestones.auto_populate import _extract_section_epics
+
+        text = "## Epics\n\n- Data import\n- Reporting\n\n### Notes\n\n- Acceptance: x\n"
+        assert _extract_section_epics(text) == ["Data import", "Reporting", "Notes"]
+
+    @pytest.mark.parametrize("heading", ["## Constraints on epics", "## Out of scope epics"])
+    def test_scope_or_constraint_epic_headings_do_not_count(self, heading: str) -> None:
+        from open_maestro.milestones.auto_populate import _extract_section_epics
+
+        assert _extract_section_epics(f"{heading}\n\n- Not an epic\n") == []
 
     def test_workstreams_heading_counts_as_epics(self) -> None:
         from open_maestro.milestones.auto_populate import _extract_section_epics
@@ -1009,7 +1027,7 @@ class TestIntakeEpicSideEffects:
         plan = store.load()
         store.update(plan)
         names = [e.name for e in store.load().epics[1:]]
-        assert names == ["Export engine", "Audit log", "Admin settings"]
+        assert names == ["Export engine"]
 
     def test_summary_weights_match_overall(self, tmp_path: Path) -> None:
         plan = MilestoneStore(tmp_path).load()

@@ -1448,7 +1448,7 @@ async def run_interactive(args: Any) -> int:
 
     publish_line = DashboardPublishHistoryStore(Path.cwd()).format_last()
     print(_banner(session_id=state.session_id, publish_line=publish_line))
-    if restored is not None:
+    if restored is not None and state.session_id:
         print(
             f"Resuming session {restored.session_id} "
             f"({restored.runtime_name}); /reset to start fresh."

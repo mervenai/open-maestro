@@ -261,14 +261,18 @@ class RunManager:
         not only by restarting the console (MAE-203, REPL ``/reset``).
         What: refuses (:class:`RunInProgress`) while this console runs a turn,
         which owns the state; otherwise starts a fresh ``ConversationState``
-        (no session, transcript or handoff tail), emits an info ``notice`` and
+        (no session, transcript or handoff tail; the milestone context is
+        kept), emits an info ``notice`` and
         returns the dropped session id (None when there was none).
         Test: tests/test_ui_session.py.
         """
         if self._active is not None or self._queued is not None:
             raise RunInProgress(*self.holder())  # type: ignore[misc]
         previous = self.state.session_id
-        self.state = ConversationState()
+        self.state = ConversationState(
+            current_epic_id=self.state.current_epic_id,
+            current_milestone_id=self.state.current_milestone_id,
+        )
         await self.io.notify("info", "Session reset; the next turn starts a new session.")
         return previous
 

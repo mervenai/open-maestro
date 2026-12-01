@@ -48,7 +48,7 @@ from open_maestro.orchestrator.load import (
 from open_maestro.orchestrator.swarm import SwarmExecutor, SwarmPlanner
 from open_maestro.runtime import quota as quota_mod
 from open_maestro.runtime.availability import is_model_available
-from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
+from open_maestro.runtime.base import SESSION_NOT_FOUND, AgentConfig, AgentResult, AgentRuntime
 from open_maestro.runtime.factory import create_runtime, select_runtime_for_task
 from open_maestro.runtime.latency import record_result
 from open_maestro.security import clones as clone_guard_mod
@@ -464,15 +464,18 @@ class ProjectManager:
                     },
                 )
 
-            await self._persist_session(
-                prompt=prompt,
-                session_id=session_id,
-                resume=resume,
-                fork=fork,
-                agent=ctx.selected_agent,
-                config=config,
-                result=result,
-            )
+            if not result.metadata.get(SESSION_NOT_FOUND):
+                # MAE-203: re-saving an unknown session would make it the
+                # latest record, which the REPL restores and resumes again.
+                await self._persist_session(
+                    prompt=prompt,
+                    session_id=session_id,
+                    resume=resume,
+                    fork=fork,
+                    agent=ctx.selected_agent,
+                    config=config,
+                    result=result,
+                )
             await self.event_bus.emit(
                 "session.saved",
                 {

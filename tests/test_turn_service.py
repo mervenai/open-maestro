@@ -750,6 +750,11 @@ async def test_failed_resume_retries_once_as_fresh_session(project: Path) -> Non
     assert not outcome.result.is_error
     assert state.session_id == "123e4567-e89b-12d3-a456-426614174000"
     assert state.session_id != DEAD_SESSION and state.session_runtime == "fake"
+    # The rejected session is never re-saved (the REPL would restore it again);
+    # the record keeps the runtime's raw session_<uuid> id, state the normalised one.
+    store = SessionStore(base_dirs=[project / ".open-maestro" / "sessions"])
+    saved = [r.session_id for r in store.list_recent(limit=5)]
+    assert saved == ["session_123e4567-e89b-12d3-a456-426614174000"]
 
 
 async def test_other_resume_errors_are_not_retried(project: Path) -> None:

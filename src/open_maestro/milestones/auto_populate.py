@@ -109,7 +109,12 @@ def _clean_epic_name(raw: str) -> str:
 # "## Workstreams" ... Scope, constraints and risks sections never qualify
 # (MAE-205: "Scope IN / OUT" bold paragraphs became the epics "Constraints"
 # and "Not mentioned != excluded").
-_EPIC_SECTION_RE = re.compile(r"^(?:[a-z]+\s+)?(?:epics|workstreams)\b", re.IGNORECASE)
+_EPIC_SECTION_RE = re.compile(
+    r"^(?:\d+[.)]?\s*)?(?:[\w-]+\s+){0,3}(?:epics?|workstreams?)\b", re.IGNORECASE
+)
+_NOT_EPIC_SECTION_RE = re.compile(
+    r"\b(?:scope|constraints?|risks?|non-goals?|out of)\b", re.IGNORECASE
+)
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _TOP_BULLET_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
 _EPIC_ID_PREFIX_RE = re.compile(r"^(?:CE|E)-?\d+\s*[\u2014\u2013:\-]\s*", re.IGNORECASE)
@@ -127,15 +132,19 @@ def _extract_section_epics(text: str) -> list[str]:
 
     Why: the old scope-section scrape turned "Scope IN / OUT" paragraphs into
     work epics (UAT qa-003, D-5); only a section that names epics may.
-    What: under a heading such as ``## Epics``, ``## Proposed epics`` or
-    ``## Workstreams`` (until the next heading of the same or a higher level),
-    each sub-heading and each top-level bullet is a candidate; prose, bold
-    paragraphs and tables are not. Returns [] when there is no such section.
+    What: under a heading such as ``## Epics``, ``## 4. Proposed epics``,
+    ``## Epic breakdown`` or ``## Workstreams`` (not one naming scope,
+    constraints or risks; until the next heading of the same or a higher
+    level), each sub-heading is a candidate; top-level bullets count only
+    before the first sub-heading (after it they are that epic's details).
+    Prose, bold paragraphs and tables never count. Returns [] when there is
+    no such section.
     Test: a synthesis with only "## Scope IN / OUT" -> []; "## Workstreams"
     with bullets "- Data import", "- Reporting" -> ["Data import", "Reporting"].
     """
     in_section = False
     section_level = 0
+    seen_sub_heading = False
     candidates: list[str] = []
     for line in text.splitlines():
         heading = _HEADING_RE.match(line.strip())
@@ -145,11 +154,12 @@ def _extract_section_epics(text: str) -> list[str]:
             if in_section and level <= section_level:
                 in_section = False
             if not in_section:
-                if _EPIC_SECTION_RE.match(title):
-                    in_section, section_level = True, level
+                if _EPIC_SECTION_RE.match(title) and not _NOT_EPIC_SECTION_RE.search(title):
+                    in_section, section_level, seen_sub_heading = True, level, False
                 continue
+            seen_sub_heading = True
             name = _heading_title(title)
-        elif in_section and _TOP_BULLET_RE.match(line):
+        elif in_section and not seen_sub_heading and _TOP_BULLET_RE.match(line):
             name = _clean_epic_name(_TOP_BULLET_RE.sub("", line))
         else:
             continue

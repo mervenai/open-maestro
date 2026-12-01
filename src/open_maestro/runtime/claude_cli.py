@@ -65,11 +65,10 @@ _UUID_RE = re.compile(
 
 # What ``claude -p --resume <id>`` prints when it cannot resume <id>: an id it
 # never saw (another runtime's, or a session from another project directory),
-# or one that is not a uuid/title at all.
+# or one that is not a uuid/title at all. Deliberately narrow: a looser
+# "session ... not found" also matches agent output ("tmux session not found").
 _SESSION_NOT_FOUND_RE = re.compile(
-    r"no conversation found"
-    r"|\bsession\b[^\n]{0,80}\bnot found\b"
-    r"|requires a valid session id",
+    r"no conversation found with session id|requires a valid session id",
     re.IGNORECASE,
 )
 
@@ -86,9 +85,17 @@ def is_session_not_found(text: str) -> bool:
 
 def _flag_session_not_found(result: AgentResult, session_id: str | None) -> AgentResult:
     """Why/What: marks a failed resume/fork of ``session_id`` with
-    ``SESSION_NOT_FOUND`` so callers need not parse runtime text.
-    Test: an is_error result saying "No conversation found" gets the key."""
-    if session_id and result.is_error and is_session_not_found(result.text):
+    ``SESSION_NOT_FOUND`` so callers need not parse runtime text. Only when no
+    model turn ran (claude rejects an unknown session before starting), so a
+    retry can never repeat work the agent already did.
+    Test: an is_error result saying "No conversation found" gets the key; the
+    same text with num_turns=3 does not."""
+    if (
+        session_id
+        and result.is_error
+        and not result.num_turns
+        and is_session_not_found(result.text)
+    ):
         result.metadata[SESSION_NOT_FOUND] = session_id
     return result
 

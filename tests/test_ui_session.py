@@ -57,6 +57,7 @@ async def _reset_scenario(project: Path, events: list[tuple[str, dict[str, Any]]
         state.session_id, state.session_runtime = DEAD, "claude-cli"
         state.history.append({"role": "user", "content": "earlier"})
         state.prior_turn_output = "earlier answer"
+        state.current_epic_id, state.current_milestone_id = "default", "intake-discovery"
 
         resp = await client.post("/api/session/reset")
 
@@ -65,6 +66,10 @@ async def _reset_scenario(project: Path, events: list[tuple[str, dict[str, Any]]
         fresh = app.state.runs.state
         assert fresh.session_id is None and fresh.session_runtime is None
         assert fresh.history == [] and fresh.prior_turn_output is None
+        assert (fresh.current_epic_id, fresh.current_milestone_id) == (
+            "default",
+            "intake-discovery",
+        )
         notices = [p for e, p in events if e == "notice"]
         assert notices and "new session" in notices[-1]["message"]
 
