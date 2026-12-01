@@ -311,12 +311,13 @@ def usage_row(index: int, label: str, usage: dict[str, Any]) -> dict[str, Any]:
     """Why: a review persona is not a ``StepResult`` but its spend is real
     (MAE-191 review round 2); it must be a ``steps[]`` row like any pass.
     What: a ``step_record``-shaped row from a ``{"runtime", "model", "input",
-    "output", "cost", "is_error"}`` usage dict, ``agent`` = ``label``.
+    "output", "cost", "is_error"}`` usage dict, ``agent`` = ``label``, with
+    the dict's ``models_seen`` / ``off_pin_models`` (MAE-229).
     Test: usage_row(2, "review.fidelity", {"runtime": "rt", "cost": 0.1,
     "input": 1, "output": None})["tokens"] == {"input": 1, "output": None}.
     """
     tin, tout = usage.get("input"), usage.get("output")
-    return {
+    row: dict[str, Any] = {
         "index": index,
         "agent": label,
         "agent_id": label,
@@ -326,6 +327,9 @@ def usage_row(index: int, label: str, usage: dict[str, Any]) -> dict[str, Any]:
         "cost": usage.get("cost"),
         "is_error": bool(usage.get("is_error")),
     }
+    # MAE-229: a persona row names its models like any chain step.
+    _copy_model_report(usage, row)
+    return row
 
 
 def apply_step_totals(result: AgentResult, entries: list[dict[str, Any]]) -> AgentResult:
