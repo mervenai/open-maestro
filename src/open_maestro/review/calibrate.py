@@ -31,7 +31,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from open_maestro.review.personas import render
-from open_maestro.runtime.base import AgentConfig
 
 logger = logging.getLogger(__name__)
 
@@ -226,19 +225,23 @@ async def calibrate_persona(
         kwargs = _default_persona_kwargs(seeded_path, Path(project_path or doc.parent))
         prompt = render(persona, **kwargs)
         if runtime_factory is not None:
+            from open_maestro.review.blueprint import _persona_config
+
             runtime = runtime_factory(None)
-            cfg = AgentConfig(max_turns=1)
+            cfg = _persona_config(None, 1)
         else:
             # Seat on a configured model like deep_review does — the bare
             # create_runtime(None) default (gpt-4o) is unconfigured on most
             # machines and would calibrate nothing (same fix as MSTRO-132).
             from open_maestro.review.blueprint import (
                 PERSONA_MAX_TURNS,
+                _persona_config,
                 _seat_persona_runtime,
             )
 
             runtime, model = _seat_persona_runtime(set())
-            cfg = AgentConfig(model=model, max_turns=PERSONA_MAX_TURNS)
+            # MAE-229: calibration seats run the same personas, read-only.
+            cfg = _persona_config(model, PERSONA_MAX_TURNS)
         out = await runtime.run(prompt, config=cfg)
         report = "" if out.is_error else out.text
         if out.is_error:

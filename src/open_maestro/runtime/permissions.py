@@ -29,7 +29,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from open_maestro.runtime.base import AgentConfig
@@ -108,6 +108,24 @@ def read_only_allowed_tools(allowed: Iterable[str]) -> list[str]:
     Test: ["Bash", "Read", "Bash(ls:*)"] -> ["Read", "Bash(ls:*)"].
     """
     return [name for name in allowed if name.strip() != "Bash"]
+
+
+def read_only_mcp_allowed(allowed: list[str], mcp_servers: dict[str, Any] | None) -> list[str]:
+    """Why: a read-only step gets no ``mcp__<server>__*`` wildcard (it would
+    pre-approve ``index_project``/``save_report``), but must keep semantic
+    search, in chain steps as in single-agent turns.
+    What: *allowed* plus the vetted read-only MCP tool names for
+    *mcp_servers* (``mcp.policy.readonly_mcp_tool_names``), deduplicated.
+    Test: with a ``mcp-vector-search`` server the result contains
+    ``mcp__mcp-vector-search__search_code`` and no ``*`` pattern.
+    """
+    from open_maestro.mcp.policy import readonly_mcp_tool_names
+
+    out = list(allowed)
+    for name in readonly_mcp_tool_names(mcp_servers):
+        if name not in out:
+            out.append(name)
+    return out
 
 
 def read_only_disallowed_tools(blocked: Iterable[str] | None) -> set[str]:

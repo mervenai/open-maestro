@@ -250,13 +250,34 @@ def step_permission_mode(
     and Edit but kept Bash, and wrote four files (one of them Maestro's plan)
     through heredocs. Policy: a read-only step cannot modify project files by
     any tool.
-    What: ``"read-only"`` for a read-only turn or a read-only agent (one that
-    :func:`subagent_block` stops from delegating), whatever mode the turn
-    asked for: each runtime then enforces it (Claude: plan mode, no blanket
-    Bash pre-approval) or records that it cannot. Else ``permission_mode``.
-    Test: research with "allow" -> "read-only"; an engineer with "allow" ->
-    "allow", with None -> None; an engineer on a read-only turn -> "read-only".
+    What: ``"read-only"`` for a read-only turn or a read-only agent: a
+    read-only role (``research``, ``qa`` such as code-critic, reviewers, ...)
+    or a declared tool list with no mutating tool (Bash counts as mutating),
+    whatever mode the turn asked for; each runtime then enforces it (Claude:
+    plan mode, no blanket Bash pre-approval) or records that it cannot. Agents
+    that block Write/Edit but write through Bash or MCP by design (``ops``,
+    ``clerk-ops``, ``imagemagick``, ``ticketing``, ``security``) keep
+    ``permission_mode``: they are not read-only, only edit-restricted.
+    Test: research with "allow" -> "read-only"; imagemagick or an engineer
+    with "allow" -> "allow", with None -> None; an engineer on a read-only
+    turn -> "read-only".
     """
-    if read_only_turn or subagent_block(agent):
+    if read_only_turn or is_read_only_agent(agent):
         return "read-only"
     return permission_mode
+
+
+def is_read_only_agent(agent: AgentDefinition) -> bool:
+    """Why/What: MAE-228: True for a read-only role (this module's or the
+    registry's list) or a declared tool list with no usable mutating tool.
+    An agent that declares no tools is not read-only (it may use every tool).
+    Test: research -> True; tools [Read, Grep] -> True; tools [Read, Bash]
+    with Write blocked (imagemagick) -> False; no tool list -> False.
+    """
+    from open_maestro.agents.registry import _READ_ONLY_ROLES as _REGISTRY_READ_ONLY
+    from open_maestro.agents.registry import _agent_can_mutate
+
+    role = agent.role.lower()
+    if role in _READ_ONLY_ROLES or role in _REGISTRY_READ_ONLY:
+        return True
+    return bool(agent.tools) and not _agent_can_mutate(agent)

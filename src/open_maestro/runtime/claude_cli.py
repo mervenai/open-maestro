@@ -30,6 +30,7 @@ from open_maestro.runtime.permissions import (
     is_read_only,
     read_only_allowed_tools,
     read_only_disallowed_tools,
+    read_only_mcp_allowed,
     to_claude_cli_mode,
 )
 from open_maestro.runtime.session_cost import SessionCostLedger, per_call_report
@@ -412,6 +413,8 @@ class ClaudeCLIRuntime(AgentRuntime):
                         pattern = f"mcp__{server_name}__*"
                         if pattern not in allowed:
                             allowed.append(pattern)
+                elif allowed and read_only:
+                    allowed = read_only_mcp_allowed(allowed, config.mcp_servers)
                 if allowed or not read_only:
                     args.extend(["--allowedTools", ",".join(allowed)])
 

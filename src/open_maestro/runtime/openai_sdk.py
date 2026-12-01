@@ -460,11 +460,18 @@ class OpenAISDKRuntime(AgentRuntime):
 
         tools = self._tool_registry.filter(allowed=allowed, blocked=blocked)
         if extra_tools:
-            tools = tools + [
+            extra = [
                 tool
                 for tool in extra_tools
                 if (allowed is None or tool.name in allowed) and tool.name not in blocked
             ]
+            if is_read_only(config):
+                # MAE-228: no mutating MCP tool (index_project, write_file, ...).
+                from open_maestro.mcp.policy import readonly_mcp_tool_names
+
+                vetted = set(readonly_mcp_tool_names(config.mcp_servers if config else None))
+                extra = [tool for tool in extra if tool.name in vetted]
+            tools = tools + extra
         schemas = [tool.to_openai_schema() for tool in tools]
         mapping = {tool.name: tool for tool in tools}
         return schemas, mapping

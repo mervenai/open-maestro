@@ -22,6 +22,7 @@ from open_maestro.runtime.permissions import (
     is_read_only,
     read_only_allowed_tools,
     read_only_disallowed_tools,
+    read_only_mcp_allowed,
     to_claude_cli_mode,
 )
 from open_maestro.runtime.session_cost import CallReduction, reduce_to_call
@@ -206,7 +207,9 @@ class ClaudeSDKRuntime(AgentRuntime):
         if config is not None and config.allowed_tools:
             allowed = list(config.allowed_tools)
             if read_only:
-                allowed = read_only_allowed_tools(allowed)
+                allowed = read_only_mcp_allowed(
+                    read_only_allowed_tools(allowed), config.mcp_servers
+                )
             if allowed:
                 options_kwargs["allowed_tools"] = allowed
         blocked = set(config.blocked_tools or ()) if config is not None else set()

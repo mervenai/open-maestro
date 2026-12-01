@@ -29,6 +29,8 @@ import yaml
 from open_maestro.agents.definition import AgentDefinition
 from open_maestro.agents.registry import AgentRegistry
 from open_maestro.events.bus import EventBus
+from open_maestro.mcp.policy import readonly_mcp_tool_names
+from open_maestro.orchestrator.chain import ChainExecutor, _Selection
 from open_maestro.orchestrator.pm import ProjectManager
 from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
 from open_maestro.runtime.claude_cli import ClaudeCLIRuntime
@@ -80,6 +82,13 @@ def _flag(args: list[str], name: str) -> list[str]:
         ("engineer", "allow", False, "allow"),
         ("engineer", None, False, None),
         ("engineer", "allow", True, "read-only"),  # a read-only playbook prompt
+        # Edit-restricted agents that write through Bash or MCP by design keep
+        # their mode (code review C1): they are not read-only.
+        ("imagemagick", "allow", False, "allow"),
+        ("ops", "allow", False, "allow"),
+        ("clerk-ops", "allow", False, "allow"),
+        ("ticketing", "allow", False, "allow"),
+        ("security", "allow", False, "allow"),
     ],
 )
 def test_step_permission_mode(
@@ -103,8 +112,11 @@ def test_claude_cli_read_only_argv(resume: str | None) -> None:
     assert args[args.index("--permission-mode") + 1] == "plan"
     allowed = _flag(args, "--allowedTools")
     assert "Bash" not in allowed  # no blanket pre-approval of shell writes
-    assert allowed == ["Grep", "Read", "mcp__mcp-vector-search__search_code"]
+    assert allowed[:3] == ["Grep", "Read", "mcp__mcp-vector-search__search_code"]
     assert "mcp__mcp-vector-search__*" not in allowed  # no wildcard over mutating MCP tools
+    # ... but the vetted read-only MCP tools stay (chain steps get them here too).
+    assert set(readonly_mcp_tool_names(READ_ONLY.mcp_servers)) <= set(allowed)
+    assert not any(name.endswith(("index_project", "save_report")) for name in allowed)
     disallowed = _flag(args, "--disallowedTools")
     assert set(CLAUDE_READ_ONLY_DISALLOWED) <= set(disallowed)
     assert disallowed == sorted(disallowed)
@@ -164,7 +176,9 @@ def sdk() -> Iterator[types.ModuleType]:
 def test_claude_sdk_read_only_options(sdk: types.ModuleType) -> None:
     options = ClaudeSDKRuntime()._build_options("x", READ_ONLY)
     assert options.permission_mode == "plan"
-    assert options.allowed_tools == ["Grep", "Read", "mcp__mcp-vector-search__search_code"]
+    assert options.allowed_tools[:3] == ["Grep", "Read", "mcp__mcp-vector-search__search_code"]
+    assert "Bash" not in options.allowed_tools
+    assert set(readonly_mcp_tool_names(READ_ONLY.mcp_servers)) <= set(options.allowed_tools)
     assert set(CLAUDE_READ_ONLY_DISALLOWED) <= set(options.disallowed_tools or ())
 
 
@@ -187,6 +201,29 @@ def test_openai_sdk_read_only_step_gets_no_mutating_tool() -> None:
     _, tools = runtime._select_tools(AgentConfig(permission_mode="read-only"))
     assert "Bash" not in tools and "Write" not in tools
     assert "Read" in tools
+
+
+def test_openai_sdk_read_only_step_gets_only_vetted_mcp_tools() -> None:
+    runtime = OpenAISDKRuntime(model="gpt-4o-mini", tool_registry=ToolRegistry({}))
+    servers = {"mcpServers": {"mcp-vector-search": {"command": "mvs"}}}
+
+    class _McpTool:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        def to_openai_schema(self) -> dict[str, Any]:
+            return {"type": "function", "function": {"name": self.name}}
+
+    extra = [
+        _McpTool("mcp__mcp-vector-search__search_code"),
+        _McpTool("mcp__mcp-vector-search__index_project"),
+    ]
+    _, writer = runtime._select_tools(AgentConfig(mcp_servers=servers), extra_tools=extra)
+    assert set(writer) == {t.name for t in extra}
+    _, tools = runtime._select_tools(
+        AgentConfig(mcp_servers=servers, permission_mode="read-only"), extra_tools=extra
+    )
+    assert set(tools) == {"mcp__mcp-vector-search__search_code"}
 
 
 async def test_refuse_all_tools_guard() -> None:
@@ -303,6 +340,46 @@ async def test_pm_resumed_research_step_is_read_only_too() -> None:
     pm = ProjectManager(runtime=runtime, registry=AgentRegistry({"research": agent}))
     await pm.handle("analyse the brief", agent_id="research", session_id="s-1", resume=True)
     assert is_read_only(runtime.configs[-1])
+
+
+async def test_chain_step_of_a_read_only_turn_is_read_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Code review I1: a writer step inside a read-only turn's chain."""
+    from open_maestro.config.capabilities import TaskProfile
+
+    probe = _Probe()
+    executor = ChainExecutor(registry=AgentRegistry({}))
+    monkeypatch.setattr(executor, "_make_runtime", lambda name: probe)
+    writer = AgentDefinition.from_markdown(BUNDLED_AGENTS / "engineer.md")
+    research = AgentDefinition.from_markdown(BUNDLED_AGENTS / "research.md")
+    selection = _Selection("claude-cli", "claude-haiku")
+    for agent, mode in ((writer, "read-only"), (writer, "allow"), (research, "allow")):
+        await executor._run_agent(
+            agent, "x", idx=1, profile=TaskProfile(), permission_mode=mode, selection=selection
+        )
+    assert [c.permission_mode if c else None for c in probe.configs] == [
+        "read-only",
+        "allow",
+        "read-only",
+    ]
+
+
+async def test_pm_passes_read_only_to_the_chain(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Code review I1: pm hands a read-only turn's mode to the chain executor."""
+    seen: dict[str, Any] = {}
+
+    async def fake_execute(self: ChainExecutor, plan: Any, **kwargs: Any) -> AgentResult:
+        seen.update(kwargs)
+        return AgentResult(text="done", metadata={"chain": True})
+
+    monkeypatch.setattr(ChainExecutor, "execute", fake_execute)
+    agent = AgentDefinition.from_markdown(BUNDLED_AGENTS / "engineer.md")
+    pm = ProjectManager(runtime=_Probe(), registry=AgentRegistry({"engineer": agent}))
+    await pm.handle(
+        "review the design", agent_id="engineer", read_only=True, chain=True, swarm=False
+    )
+    assert seen["permission_mode"] == "read-only"
 
 
 async def test_pm_writer_keeps_its_mode() -> None:

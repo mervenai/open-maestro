@@ -844,7 +844,8 @@ async def resolution_pack(
         f"Artifact: {review.doc}\n\n{register}"
     )
     runtime = runtime_factory(None)
-    out = await runtime.run(prompt, config=AgentConfig(max_turns=3))
+    # MAE-229: the pack is returned as text and written by Maestro.
+    out = await runtime.run(prompt, config=_persona_config(None, 3))
     if out.is_error or not out.text.strip():
         raise RuntimeError(f"resolution pack generation failed: {out.text[:200]}")
     if output_path is None:

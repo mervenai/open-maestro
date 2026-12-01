@@ -38,7 +38,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from string import Template
 
-from open_maestro.runtime.base import AgentConfig, AgentRuntime
+from open_maestro.runtime.base import AgentRuntime
 from open_maestro.runtime.factory import create_runtime
 
 logger = logging.getLogger(__name__)
@@ -144,7 +144,10 @@ async def _run_seat(
     runtime_factory: Callable[..., AgentRuntime],
 ) -> str:
     runtime = runtime_factory(seat.runtime_type)
-    config = AgentConfig(model=seat.model, max_turns=1)
+    # MAE-229: a panel seat only reads; Maestro writes its output.
+    from open_maestro.review.blueprint import _persona_config
+
+    config = _persona_config(seat.model, 1)
     result = await runtime.run(prompt, config=config)
     if result.is_error:
         raise RuntimeError(result.text[:200])

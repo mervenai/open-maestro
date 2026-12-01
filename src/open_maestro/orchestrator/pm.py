@@ -433,6 +433,9 @@ class ProjectManager:
             # MAE-217: nor may it delegate to a (writing) subagent.
             merged_blocked.update(SUBAGENT_TOOLS)
             blocked_tools = sorted(merged_blocked)
+            # MAE-228: every step of the turn (single, chain, swarm) runs in
+            # the runtime's read-only mode.
+            permission_mode = "read-only"
 
         # MSTRO-109: during pre-implementation milestones, snapshot nested
         # code-repo clones before the turn and revert any new tracked
