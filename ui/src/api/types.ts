@@ -126,6 +126,11 @@ export interface MilestonePlan {
   gate_advisory?: string;
   /** Plan file version; sent back with mutations so a stale board gets 409 drift. */
   etag?: string;
+  /**
+   * MAE-228: `plan_unreadable: <detail>` when the plan file could not be read
+   * and the server served the last good plan (`milestones.yaml.bak`).
+   */
+  warnings?: string[];
 }
 
 /** `artifact_check` on each milestone of `GET /api/milestones` (MAE-122). */
