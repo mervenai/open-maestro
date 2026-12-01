@@ -175,16 +175,27 @@ def _sum_known(values: list[Any]) -> Any:
 def step_usage(result: AgentResult) -> dict[str, Any]:
     """Why: MAE-200: per-step tokens and cost, including the step's critic pass,
     so a chained run's record is not ``tokens: null, cost: null`` (D-7).
-    What: ``{"tokens": {"input", "output"} | None, "cost": float | None}`` for
-    ``result`` plus any ``critic_usage`` it carries.
+    What: ``{"tokens": {"input", "output"} | None, "cost": float | None,
+    "partial": bool}`` for ``result`` plus any ``critic_usage`` it carries;
+    ``partial`` is True when a critic pass ran but reported no cost or no
+    tokens, so its spend is missing from the sums (MAE-200 review round 2).
     Test: AgentResult(input_tokens=3, cost_usd=0.1, metadata={"critic_usage":
-    {"input": 1, "output": 2, "cost": 0.05}}) -> tokens {4, 2}, cost 0.15.
+    {"input": 1, "output": 2, "cost": 0.05}}) -> tokens {4, 2}, cost 0.15;
+    critic usage all None -> cost 0.1, partial True.
     """
-    critic = result.metadata.get("critic_usage") or {}
+    raw = result.metadata.get("critic_usage")
+    critic = raw or {}
     tin = _sum_known([result.input_tokens, critic.get("input")])
     tout = _sum_known([result.output_tokens, critic.get("output")])
     tokens = None if tin is None and tout is None else {"input": tin, "output": tout}
-    return {"tokens": tokens, "cost": _sum_known([result.cost_usd, critic.get("cost")])}
+    partial = raw is not None and (
+        critic.get("cost") is None or (critic.get("input") is None and critic.get("output") is None)
+    )
+    return {
+        "tokens": tokens,
+        "cost": _sum_known([result.cost_usd, critic.get("cost")]),
+        "partial": partial,
+    }
 
 
 #: ``agent`` labels of the orchestration passes counted as extra ``steps[]``
@@ -221,6 +232,8 @@ def step_record(index: int, sr: StepResult) -> dict[str, Any]:
     }
     if verdict:
         entry["verdict"] = verdict
+    if usage["partial"]:
+        entry["partial"] = True
     if sr.result.metadata.get("not_run"):
         entry["skipped"] = True
     return entry
@@ -232,13 +245,14 @@ def aggregate_steps(entries: list[dict[str, Any]]) -> dict[str, Any]:
     What: cumulative ``{"tokens": {...} | None, "cost": float | None,
     "usage_partial": bool}`` over ``step_record`` entries; ``usage_partial``
     is True when any entry that reached a runtime reported no cost or no
-    tokens.
-    Test: entries with cost 0.1 and None -> cost 0.1, usage_partial True.
+    tokens, or carries ``partial: True`` (an uncounted pass folded into it).
+    Test: entries with cost 0.1 and None -> cost 0.1, usage_partial True;
+    one entry with cost 0.1 and ``partial: True`` -> usage_partial True.
     """
     tin = _sum_known([(e.get("tokens") or {}).get("input") for e in entries])
     tout = _sum_known([(e.get("tokens") or {}).get("output") for e in entries])
     tokens = None if tin is None and tout is None else {"input": tin, "output": tout}
-    partial = any(
+    partial = any(bool(e.get("partial")) for e in entries) or any(
         (e.get("cost") is None or e.get("tokens") is None)
         for e in entries
         if not e.get("skipped") and e.get("runtime") not in (None, "unknown")
@@ -247,6 +261,27 @@ def aggregate_steps(entries: list[dict[str, Any]]) -> dict[str, Any]:
         "tokens": tokens,
         "cost": _sum_known([e.get("cost") for e in entries]),
         "usage_partial": partial,
+    }
+
+
+def usage_row(index: int, label: str, usage: dict[str, Any]) -> dict[str, Any]:
+    """Why: a review persona is not a ``StepResult`` but its spend is real
+    (MAE-191 review round 2); it must be a ``steps[]`` row like any pass.
+    What: a ``step_record``-shaped row from a ``{"runtime", "model", "input",
+    "output", "cost", "is_error"}`` usage dict, ``agent`` = ``label``.
+    Test: usage_row(2, "review.fidelity", {"runtime": "rt", "cost": 0.1,
+    "input": 1, "output": None})["tokens"] == {"input": 1, "output": None}.
+    """
+    tin, tout = usage.get("input"), usage.get("output")
+    return {
+        "index": index,
+        "agent": label,
+        "agent_id": label,
+        "runtime": usage.get("runtime"),
+        "model": usage.get("model"),
+        "tokens": None if tin is None and tout is None else {"input": tin, "output": tout},
+        "cost": usage.get("cost"),
+        "is_error": bool(usage.get("is_error")),
     }
 
 

@@ -40,9 +40,12 @@ from open_maestro.orchestrator.chain import (
     ChainExecutor,
     ChainPlanner,
     RuntimePin,
+    apply_step_totals,
     fold_passes,
     is_direct_action,
     pass_result,
+    step_record,
+    usage_row,
 )
 from open_maestro.orchestrator.load import (
     LoadLevel,
@@ -885,7 +888,11 @@ class ProjectManager:
                     before_ref=before_ref,
                 )
                 if deep_targets:
-                    result = await self._run_deep_review_pass(ctx, result, deep_targets)
+                    # MAE-191: a pinned turn seats the personas on its pin.
+                    pin = (self.runtime.runtime_name, model) if pin_runtime else None
+                    result = await self._run_deep_review_pass(
+                        ctx, result, deep_targets, pin=pin, main_model=config.model
+                    )
 
         return result, config, resolved_model
 
@@ -1499,6 +1506,9 @@ class ProjectManager:
             fork=False,
             dry_run=False,
         )
+        # MAE-200 review round 2: this pass's usage is not folded into the
+        # turn's totals, so the record must not present them as complete.
+        result.metadata["usage_partial"] = True
 
         verdict = critic_mod.parse_verdict(critic_result.text)
         if verdict is None:
@@ -1582,6 +1592,9 @@ class ProjectManager:
             fork=False,
             dry_run=False,
         )
+        # MAE-200 review round 2: this pass's usage is not folded into the
+        # turn's totals, so the record must not present them as complete.
+        result.metadata["usage_partial"] = True
 
         verdict = critic_mod.parse_verdict(critic_result.text)
         if verdict is None:
@@ -1616,6 +1629,9 @@ class ProjectManager:
         ctx: OrchestrationContext,
         result: AgentResult,
         targets: list[tuple[Path, str]],
+        *,
+        pin: tuple[str, str | None] | None = None,
+        main_model: str | None = None,
     ) -> AgentResult:
         """Run the 3-persona deep review on *targets* and record the register.
 
@@ -1624,17 +1640,24 @@ class ProjectManager:
         writes RESULT lines to the gate ledger — the same ledger the
         ``/complete`` milestone gate checks. Failures degrade to a note;
         they never fail the turn.
+
+        *pin* (MAE-191) is the turn's pinned ``(runtime, model | None)``: the
+        personas are seated only there. Every persona run becomes a
+        ``review.<persona>`` row in ``metadata["steps"]`` (after a row for the
+        turn's own agent on ``main_model``) so the totals count it.
         """
         from open_maestro.review.blueprint import deep_review
 
+        usage_rows: list[tuple[str, dict[str, Any]]] = []
         for doc, reason in targets:
             logger.info("Deep review triggered on %s (%s)", doc, reason)
             try:
-                review = await deep_review(doc, project_path=Path.cwd())
+                review = await deep_review(doc, project_path=Path.cwd(), pin=pin)
             except Exception as exc:  # noqa: BLE001 — review must not crash the turn
                 logger.warning("Deep review failed on %s: %s", doc, exc)
                 result.text += f"\n\n---\nDeep review ({doc.name}): failed to run: {exc}"
                 continue
+            usage_rows.extend((f"review.{p}", u) for p, u in review.persona_usage.items())
             status = "PASS" if review.passed else "FAIL"
             result.text += (
                 f"\n\n---\nDeep review ({doc.name}): {status} — {reason}\n{review.register_text()}"
@@ -1658,7 +1681,37 @@ class ProjectManager:
                 len(review.persona_verdicts),
                 len(review.errors),
             )
-        return result
+        return self._fold_review_usage(ctx, result, usage_rows, main_model)
+
+    def _fold_review_usage(
+        self,
+        ctx: OrchestrationContext,
+        result: AgentResult,
+        rows: list[tuple[str, dict[str, Any]]],
+        main_model: str | None,
+    ) -> AgentResult:
+        """Why: MAE-191 review round 2: the auto deep review's personas are
+        paid runs; a single-agent turn's record must count them.
+        What: with *rows*, seeds ``metadata["steps"]`` with the turn's own agent
+        (``partial`` when an uncounted critic pass ran) and appends one
+        ``review.<persona>`` row each, then recomputes the totals. No-op
+        without rows.
+        Test: tests/test_pm.py TestDeepReviewPin.
+        """
+        if not rows:
+            return result
+        entries = list(result.metadata.get("steps") or [])
+        if not entries:
+            agent = ctx.selected_agent
+            main = step_record(
+                1, pass_result(agent.id, agent, self.runtime.runtime_name, main_model, result)
+            )
+            if result.metadata.get("usage_partial"):
+                main["partial"] = True
+            entries.append(main)
+        for label, usage in rows:
+            entries.append(usage_row(len(entries) + 1, label, usage))
+        return apply_step_totals(result, entries)
 
     def _select_writer_agent(self, task_description: str = "") -> AgentDefinition | None:
         """Pick the best agent to receive a write-step handoff.

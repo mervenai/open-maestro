@@ -492,3 +492,14 @@ async def test_known_runtime_pin_is_accepted(project: Path, fast_script: Path) -
         )
         assert resp.status_code == 202, resp.text
         await wait_run_done(client, app, resp.json()["run_id"])
+
+
+def test_bare_model_alias_pin_is_known() -> None:
+    """Why: MAE-191 review round 2: API pins accept the aliases the REPL/CLI accept.
+    What: ``haiku``/``sonnet`` are not unknown pins; a typo still is.
+    Test: this test."""
+    from open_maestro.ui.routes.runs import unknown_pin
+
+    assert unknown_pin(None, "haiku") is None
+    assert unknown_pin(None, "sonnet") is None
+    assert unknown_pin(None, "no-such-model") is not None

@@ -863,3 +863,75 @@ class TestPlannerRows:
         )
         assert result.cost_usd == pytest.approx(0.012)
         assert (result.input_tokens, result.output_tokens) == (17, 8)
+
+
+class TestPartialUsage:
+    """MAE-200 review round 2: a critic pass that reported no usage must make
+    the totals a flagged lower bound, never a silent total."""
+
+    def test_critic_with_no_usage_marks_step_partial(self):
+        from open_maestro.orchestrator.chain import step_usage
+
+        result = AgentResult(
+            text="ok",
+            input_tokens=3,
+            output_tokens=2,
+            cost_usd=0.1,
+            metadata={"critic_usage": {"input": None, "output": None, "cost": None}},
+        )
+        usage = step_usage(result)
+        assert usage["cost"] == 0.1
+        assert usage["partial"] is True
+
+    def test_counted_critic_is_not_partial(self):
+        from open_maestro.orchestrator.chain import step_usage
+
+        result = AgentResult(
+            text="ok",
+            input_tokens=3,
+            output_tokens=2,
+            cost_usd=0.1,
+            metadata={"critic_usage": {"input": 1, "output": 2, "cost": 0.05}},
+        )
+        usage = step_usage(result)
+        assert usage["tokens"] == {"input": 4, "output": 4}
+        assert usage["cost"] == pytest.approx(0.15)
+        assert usage["partial"] is False
+        assert step_usage(AgentResult(text="ok", cost_usd=0.1))["partial"] is False
+
+    def test_step_record_and_totals_honour_partial(self):
+        from open_maestro.orchestrator.chain import StepResult, aggregate_steps, step_record
+
+        agent = AgentDefinition(id="engineer", name="Engineer", role="engineer")
+        sr = StepResult(
+            step=HandoffStep(agent_id="engineer", purpose="build"),
+            agent=agent,
+            runtime_name="claude-cli",
+            model="claude-haiku",
+            result=AgentResult(
+                text="ok",
+                input_tokens=3,
+                output_tokens=2,
+                cost_usd=0.1,
+                metadata={"critic_usage": {"input": None, "output": None, "cost": None}},
+            ),
+        )
+        entry = step_record(1, sr)
+        assert entry["partial"] is True
+        totals = aggregate_steps([entry])
+        assert totals["cost"] == 0.1
+        assert totals["usage_partial"] is True
+
+    def test_aggregate_honours_explicit_partial_key(self):
+        from open_maestro.orchestrator.chain import aggregate_steps
+
+        entry = {
+            "index": 1,
+            "runtime": "claude-cli",
+            "tokens": {"input": 1, "output": 1},
+            "cost": 0.1,
+            "partial": True,
+        }
+        assert aggregate_steps([entry])["usage_partial"] is True
+        entry.pop("partial")
+        assert aggregate_steps([entry])["usage_partial"] is False

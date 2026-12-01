@@ -1095,7 +1095,7 @@ class TestPersonaSeating:
         monkeypatch.setattr(
             review_blueprint,
             "_seat_persona_runtime",
-            lambda used, excl: (runtime, "claude-opus-4-7"),
+            lambda used, excl, pin=None: (runtime, "claude-opus-4-7"),
         )
 
         review = await deep_review(doc, project_path=tmp_path, personas=("fidelity",))
@@ -1122,7 +1122,7 @@ class TestPersonaSeating:
         monkeypatch.setattr(
             review_blueprint,
             "_seat_persona_runtime",
-            lambda used, excl: (runtime, "claude-opus-4-7"),
+            lambda used, excl, pin=None: (runtime, "claude-opus-4-7"),
         )
 
         review = await deep_review(doc, project_path=tmp_path, personas=("fidelity",))
@@ -1257,3 +1257,92 @@ def _quota_error() -> AgentResult:
         is_error=True,
         metadata={"quota_exhausted": "insufficient balance"},
     )
+
+
+class TestPinnedPersonaSeating:
+    """MAE-191 review round 2: a pinned turn's deep-review personas are seated
+    on the pinned runtime only — never on a cross-runtime router pick."""
+
+    REPORT = "RESULT blockers=0 should_fix=0 contradictions=0 weakened=0"
+
+    def _forbid_router(self, monkeypatch, pinned: str) -> list[str]:
+        import open_maestro.runtime.factory as factory_mod
+
+        created: list[str] = []
+
+        def no_router(*args, **kwargs):
+            raise AssertionError("pinned review must not use the cross-runtime router")
+
+        class UsageRuntime(FakeRuntime):
+            async def run(self, prompt, config=None):
+                self.prompts.append(prompt)
+                self.configs.append(config)
+                return AgentResult(
+                    text=TestPinnedPersonaSeating.REPORT,
+                    input_tokens=10,
+                    output_tokens=5,
+                    cost_usd=0.02,
+                )
+
+        def pinned_create(runtime_type, config=None):
+            if runtime_type != pinned:
+                raise AssertionError(f"persona seated on {runtime_type}, pin is {pinned}")
+            created.append(runtime_type)
+            return UsageRuntime()
+
+        monkeypatch.setattr(factory_mod, "select_runtime_for_task", no_router)
+        monkeypatch.setattr(factory_mod, "create_runtime", pinned_create)
+        return created
+
+    async def test_runtime_pin_picks_models_on_the_pinned_runtime(self, tmp_path, monkeypatch):
+        from open_maestro.config.models import ModelResolver
+
+        doc = tmp_path / "blueprint.md"
+        doc.write_text("# doc\n")
+        created = self._forbid_router(monkeypatch, "claude-cli")
+        backends: list[str] = []
+
+        def select(self, backend, profile, required_alias=None, exclude=None):
+            backends.append(backend)
+            return "claude-sonnet"
+
+        monkeypatch.setattr(ModelResolver, "select_for_task", select)
+
+        review = await deep_review(
+            doc, project_path=tmp_path, personas=("fidelity",), pin=("claude-cli", None)
+        )
+
+        assert not review.errors
+        assert created == ["claude-cli"]
+        assert set(backends) == {"claude-cli"}
+        usage = review.persona_usage["fidelity"]
+        assert usage["model"] == "claude-sonnet"
+        assert (usage["input"], usage["output"], usage["cost"]) == (10, 5, 0.02)
+
+    async def test_model_pin_seats_every_persona_on_the_pinned_model(self, tmp_path, monkeypatch):
+        doc = tmp_path / "blueprint.md"
+        doc.write_text("# doc\n")
+        _add_companion_blueprint(tmp_path)
+        created = self._forbid_router(monkeypatch, "claude-cli")
+
+        review = await deep_review(doc, project_path=tmp_path, pin=("claude-cli", "claude-haiku"))
+
+        assert created == ["claude-cli"] * 3
+        assert {u["model"] for u in review.persona_usage.values()} == {"claude-haiku"}
+
+    async def test_pinned_runtime_without_a_model_errors_instead_of_leaving(
+        self, tmp_path, monkeypatch
+    ):
+        from open_maestro.config.models import ModelResolver
+
+        doc = tmp_path / "blueprint.md"
+        doc.write_text("# doc\n")
+        created = self._forbid_router(monkeypatch, "claude-cli")
+        monkeypatch.setattr(ModelResolver, "select_for_task", lambda self, *a, **k: None)
+
+        review = await deep_review(
+            doc, project_path=tmp_path, personas=("fidelity",), pin=("claude-cli", None)
+        )
+
+        assert "fidelity" in review.errors
+        assert created == []
