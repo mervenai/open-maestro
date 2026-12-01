@@ -120,6 +120,8 @@ def _scoped_to_pin(fn: Callable[_P, Awaitable[_R]]) -> Callable[_P, Awaitable[_R
 
     @functools.wraps(fn)
     async def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+        # Reads ``pin_runtime`` from kwargs only: a positional pin_runtime
+        # would be missed, so the wrapped methods must keep it keyword-only.
         with pinned_turn(bool(kwargs.get("pin_runtime", False))):
             return await fn(*args, **kwargs)
 

@@ -19,6 +19,12 @@ from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import AgentResult, AgentRuntime
 from open_maestro.runtime.claude_cli import _flag_session_not_found, subagent_pin_env
 from open_maestro.runtime.permissions import to_claude_cli_mode
+from open_maestro.runtime.stream_parse import (
+    SUBAGENT_TOOL_NAMES,
+    model_key,
+    model_usage_rows,
+    off_pin_report,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
@@ -38,6 +44,50 @@ def _import_sdk() -> Any:
             "The 'claude-agent-sdk' package is required for the claude-sdk runtime. "
             "Install it with: pip install claude-agent-sdk"
         ) from exc
+
+
+def _sdk_model_usage(events: list[Any], final: Any | None) -> dict[str, Any]:
+    """Why: MAE-217 review: the SDK path dropped the per-model report the CLI
+    path builds from ``stream-json``.
+    What: ``claude_model_usage``'s shape from SDK messages: ``model_usage`` from
+    ``final.model_usage``, ``models_seen`` from each message's ``model`` plus
+    those names, ``subagent_calls`` counting ``Agent``/``Task`` tool-use blocks.
+    Duck-typed so test fakes need not import the SDK.
+    Test: [assistant(model=haiku, content=[tool_use Agent])], final with
+    model_usage {sonnet: ...} -> models_seen [haiku, sonnet], subagent_calls 1.
+    """
+    seen: dict[str, str] = {}
+    calls = 0
+    for event in events:
+        model = getattr(event, "model", None)
+        if isinstance(model, str) and model.strip() and model != "<synthetic>":
+            seen.setdefault(model_key(model), model.strip())
+        content = getattr(event, "content", None)
+        for block in content if isinstance(content, list) else []:
+            if hasattr(block, "input") and getattr(block, "name", None) in SUBAGENT_TOOL_NAMES:
+                calls += 1
+    by_model = model_usage_rows(getattr(final, "model_usage", None))
+    for name in by_model:
+        seen[model_key(name)] = name
+    return {"model_usage": by_model, "models_seen": sorted(seen.values()), "subagent_calls": calls}
+
+
+def sdk_model_report(
+    events: list[Any], final: Any | None, requested_model: str | None
+) -> dict[str, Any]:
+    """Why: MAE-217 review: a claude-sdk record must name off-pin spend like a
+    claude-cli one, and say so when it cannot tell.
+    What: ``off_pin_report`` over ``_sdk_model_usage``; when the result has no
+    ``model_usage`` (older SDK/CLI) and a subagent was started, also
+    ``subagent_models_unknown`` and ``usage_partial``.
+    Test: tests/test_claude_sdk_usage.py.
+    """
+    usage = _sdk_model_usage(events, final)
+    report = off_pin_report(usage, requested_model)
+    if usage["subagent_calls"] and getattr(final, "model_usage", None) is None:
+        report["subagent_models_unknown"] = True
+        report["usage_partial"] = True
+    return report
 
 
 class ClaudeSDKRuntime(AgentRuntime):
@@ -84,6 +134,20 @@ class ClaudeSDKRuntime(AgentRuntime):
 
     def _resolve_model(self, model: str | None, profile: TaskProfile | None = None) -> str | None:
         return self._resolver.resolve(model, self.runtime_name, profile=profile)
+
+    def _report_model(self, config: AgentConfig | None) -> str | None:
+        """Why: ``modelUsage`` names models by Claude Code id; this runtime may
+        pass an alias (``claude-haiku``) that ``model_key`` cannot match, which
+        would flag the pinned model itself as off-pin.
+        What: the turn's model resolved with the claude-cli mapping (the SDK
+        drives the same binary); None when no model is set.
+        Test: AgentConfig(model="claude-haiku") -> "claude-haiku-4-5-20251001".
+        """
+        model = self._model
+        if config is not None and config.model is not None:
+            model = config.model
+        profile = config.task_profile if config is not None else None
+        return self._resolver.resolve(model, "claude-cli", profile=profile)
 
     def _build_options(
         self,
@@ -233,14 +297,20 @@ class ClaudeSDKRuntime(AgentRuntime):
         text = self._extract_text(events)
         if is_error and final is not None:
             text = "\n".join([text, *self._result_error_lines(final), *stderr_lines]).strip()
+        usage = getattr(final, "usage", None) or {}
         result = AgentResult(
             text=text,
             session_id=self._extract_session_id(events),
+            cost_usd=getattr(final, "total_cost_usd", None),
             is_error=is_error,
             num_turns=final.num_turns if final is not None else None,
             duration_ms=duration_ms,
+            input_tokens=usage.get("input_tokens"),
+            output_tokens=usage.get("output_tokens"),
+            tokens_used=usage.get("total_tokens"),
             metadata={"event_count": len(events)},
         )
+        result.metadata.update(sdk_model_report(events, final, self._report_model(config)))
         return _flag_session_not_found(result, resume_session)
 
     @staticmethod

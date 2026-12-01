@@ -25,10 +25,12 @@ from open_maestro.runtime.base import (
     AgentRuntime,
     turn_is_pinned,
 )
+from open_maestro.runtime.claude_version import warn_if_claude_predates_pin
 from open_maestro.runtime.permissions import to_claude_cli_mode
 from open_maestro.runtime.stream_parse import (
     claude_model_usage,
     claude_partial_usage,
+    model_key,
     off_pin_report,
 )
 from open_maestro.runtime.stream_printer import bus_event_forwarder, create_printer, pump_stream
@@ -60,7 +62,10 @@ _KNOWN_CLAUDE_TOOLS: set[str] = {
     "TodoRead",
     "TodoWrite",
     "WebSearch",
+    # MAE-217: the subagent tool and its legacy name, so blocking delegation
+    # sends ``--disallowedTools Agent,Task`` (an unknown name there is ignored).
     "Agent",
+    "Task",
     "CreateTerminal",
     "WriteFile",
     "exit_plan_mode",
@@ -91,8 +96,8 @@ SUBAGENT_MODEL_ENV = "CLAUDE_CODE_SUBAGENT_MODEL"
 SUBAGENT_MODEL_FORCE_ENV = "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"
 # Claude Code's own background calls (its "small fast" model, Haiku by
 # default) use this model when it is set (claude 2.1.292 ``h_()``). None was
-# seen on a Sonnet-pinned ``-p`` turn running Bash, but a pin means no model
-# outside it.
+# seen on a Sonnet-pinned ``-p`` turn running Bash; it is set only for a
+# Haiku-class pin (see ``subagent_pin_env``).
 SMALL_FAST_MODEL_ENV = "ANTHROPIC_SMALL_FAST_MODEL"
 
 
@@ -100,16 +105,22 @@ def subagent_pin_env(model: str | None) -> dict[str, str]:
     """Why: MAE-217 (qa-003 D-13): on a Haiku-pinned turn the operator's own
     ``~/.claude/agents`` ran on Opus and Sonnet (51% of the spend), because
     ``--model`` only sets the main loop's model.
-    What: the env overrides that keep every subagent (and Claude Code's
-    background model) on ``model`` when the current turn is pinned
-    (``turn_is_pinned``) and a model is passed; else {}.
-    Test: inside ``pinned_turn(True)``, subagent_pin_env("m") ==
-    {SUBAGENT_MODEL_ENV: "m", SUBAGENT_MODEL_FORCE_ENV: "1",
-    SMALL_FAST_MODEL_ENV: "m"}; outside it, {}.
+    What: the env overrides that keep every subagent on ``model`` when the
+    current turn is pinned (``turn_is_pinned``) and a model is passed; else {}.
+    Claude Code's background "small fast" model is moved onto the pin only
+    when the pin is Haiku-class: it is Haiku already, and pointing it at a
+    larger pin would raise the cost of every background call.
+    Test: inside ``pinned_turn(True)``, subagent_pin_env("claude-haiku-4-5") ==
+    {SUBAGENT_MODEL_ENV: ..., SUBAGENT_MODEL_FORCE_ENV: "1",
+    SMALL_FAST_MODEL_ENV: ...}; a Sonnet pin has no SMALL_FAST_MODEL_ENV;
+    outside it, {}.
     """
     if not model or not turn_is_pinned():
         return {}
-    return {SUBAGENT_MODEL_ENV: model, SUBAGENT_MODEL_FORCE_ENV: "1", SMALL_FAST_MODEL_ENV: model}
+    env = {SUBAGENT_MODEL_ENV: model, SUBAGENT_MODEL_FORCE_ENV: "1"}
+    if "haiku" in model_key(model):
+        env[SMALL_FAST_MODEL_ENV] = model
+    return env
 
 
 def _with_model_report(
@@ -126,28 +137,40 @@ def _with_model_report(
     return result
 
 
+# Interrupted-usage emits still running after a second cancel (kept referenced).
+_PENDING_EMITS: set[asyncio.Task[None]] = set()
+
+
 async def _emit_interrupted_usage(stream: str, model: str | None) -> None:
     """Why: MAE-219 (qa-003 D-15): a cancelled plan-001 spent about $1.46 and
-    its record said ``tokens: null, cost: null``.
+    its record said ``tokens: null, cost: null``; MAE-217 review: a killed run
+    must still name the off-pin model it spent on.
     What: emits ``runtime.interrupted`` with the tokens the partial stream
-    reported (``claude_partial_usage``); the cost is unknown until claude's
-    result event, which never came. Never raises: it runs while a cancellation
-    or error is propagating.
-    Test: tests/test_cancelled_usage.py test_killed_claude_call_reports_streamed_tokens.
+    reported (``claude_partial_usage``) and its model report (``models_seen``,
+    ``off_pin_models``, ...); the cost is unknown until claude's result event,
+    which never came. The emit is shielded, so a second cancellation while it
+    is delivered does not drop it. Never raises: it runs while a cancellation
+    or error is propagating, and the caller re-raises that.
+    Test: tests/test_cancelled_usage.py test_killed_claude_call_reports_streamed_tokens,
+    test_killed_call_names_an_off_pin_model, test_interrupted_usage_survives_a_second_cancel.
     """
     try:
         usage = claude_partial_usage(stream)
-        await EventBus().emit(
-            RUNTIME_INTERRUPTED,
-            {
-                "runtime": "claude-cli",
-                "model": model,
-                "input_tokens": usage["input"],
-                "output_tokens": usage["output"],
-                "cost": None,
-                "partial": True,
-            },
-        )
+        payload = {
+            "runtime": "claude-cli",
+            "model": model,
+            "input_tokens": usage["input"],
+            "output_tokens": usage["output"],
+            "cost": None,
+            "partial": True,
+            **off_pin_report(claude_model_usage(stream), model),
+        }
+        task = asyncio.ensure_future(EventBus().emit(RUNTIME_INTERRUPTED, payload))
+        _PENDING_EMITS.add(task)
+        task.add_done_callback(_PENDING_EMITS.discard)
+        await asyncio.shield(task)
+    except asyncio.CancelledError:
+        pass  # cancelled again mid-delivery; the shielded emit still completes
     except Exception as exc:  # never mask the cancellation being propagated
         logger.debug("Could not report interrupted claude usage: %s", exc)
 
@@ -433,6 +456,8 @@ class ClaudeCLIRuntime(AgentRuntime):
 
         requested_model = self._model_for(config)
         pin_env = subagent_pin_env(requested_model)
+        if pin_env:
+            await asyncio.to_thread(warn_if_claude_predates_pin)
         # None inherits the parent environment unchanged (unpinned turns).
         env = {**os.environ, **pin_env} if pin_env else None
 
@@ -467,8 +492,9 @@ class ClaudeCLIRuntime(AgentRuntime):
                 process.kill()
                 # MAE-219: the call never reached its result event; keep the
                 # tokens it streamed (its cost is unknown, so usage is partial).
-                streamed = claude_partial_usage(stdout_printer.get_buffer())
-                return AgentResult(
+                partial = stdout_printer.get_buffer()
+                streamed = claude_partial_usage(partial)
+                timed_out = AgentResult(
                     text="Claude CLI subprocess timed out",
                     is_error=True,
                     duration_ms=int((time.monotonic() - start) * 1000),
@@ -476,6 +502,7 @@ class ClaudeCLIRuntime(AgentRuntime):
                     output_tokens=streamed["output"],
                     metadata={"usage_partial": True},
                 )
+                return _with_model_report(timed_out, partial, requested_model)
             except BaseException:
                 # A reader task or process.wait() failed (stream error,
                 # cancellation, ...). Kill the child and let the pumps drain

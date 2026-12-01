@@ -71,6 +71,11 @@ def test_pin_env_only_inside_a_pinned_turn() -> None:
             SMALL_FAST_MODEL_ENV: HAIKU,
         }
         assert subagent_pin_env(None) == {}  # no --model, nothing to force
+        # The background "small fast" model moves only onto a Haiku-class pin.
+        assert subagent_pin_env("claude-sonnet-5-5") == {
+            SUBAGENT_MODEL_ENV: "claude-sonnet-5-5",
+            SUBAGENT_MODEL_FORCE_ENV: "1",
+        }
     with pinned_turn(False):
         assert subagent_pin_env(HAIKU) == {}
     assert not turn_is_pinned()
@@ -233,8 +238,9 @@ async def test_read_only_role_gets_agent_disallowed() -> None:
     assert config is not None and SUBAGENT_TOOLS <= set(config.blocked_tools or ())
     args = ClaudeCLIRuntime()._build_args("x", config=config)
     disallowed = args[args.index("--disallowedTools") + 1].split(",")
-    # Claude Code's flag takes "Agent" (it also removes the legacy "Task").
-    assert "Agent" in disallowed
+    # Both names reach claude: "Agent" (2.1.x) and its legacy name "Task".
+    assert {"Agent", "Task"} <= set(disallowed)
+    assert disallowed == sorted(disallowed)
 
 
 async def test_read_only_prompt_blocks_delegation_for_a_writer_too() -> None:
@@ -408,3 +414,33 @@ def test_step_record_carries_the_report() -> None:
     unknown = AgentResult(text="x", cost_usd=0.5, metadata={"subagent_models_unknown": True})
     row = step_record(2, pass_result("research", agent, "claude-cli", "claude-haiku", unknown))
     assert row["partial"] is True and row["subagent_models_unknown"] is True
+
+
+# -- claude too old for the subagent pin ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("output", "warned"),
+    [("2.0.77 (Claude Code)", True), ("2.1.292 (Claude Code)", False), ("garbage", False)],
+)
+def test_old_claude_warns_once(
+    output: str, warned: bool, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from open_maestro.runtime import claude_version
+
+    calls: list[list[str]] = []
+
+    def fake_run(argv: list[str], **_kw: Any) -> Any:
+        calls.append(argv)
+        return type("P", (), {"stdout": output, "returncode": 0})()
+
+    claude_version._claude_version.cache_clear()
+    claude_version.warn_if_claude_predates_pin.cache_clear()
+    monkeypatch.setattr(claude_version.subprocess, "run", fake_run)
+    with caplog.at_level("WARNING", logger=claude_version.__name__):
+        claude_version.warn_if_claude_predates_pin()
+        claude_version.warn_if_claude_predates_pin()
+    claude_version._claude_version.cache_clear()
+    claude_version.warn_if_claude_predates_pin.cache_clear()
+    assert calls == [["claude", "--version"]]  # probed once per process
+    assert len([r for r in caplog.records if "2.1.0" in r.getMessage()]) == (1 if warned else 0)

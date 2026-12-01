@@ -327,8 +327,13 @@ def _count(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def _model_usage_rows(usage: Any) -> dict[str, dict[str, Any]]:
-    """The result event's ``modelUsage`` as ``{model: {cost, input, output}}``."""
+def model_usage_rows(usage: Any) -> dict[str, dict[str, Any]]:
+    """Why: claude-cli's ``modelUsage`` and the Agent SDK's
+    ``ResultMessage.model_usage`` (the same dict, verbatim) feed one report.
+    What: that mapping as ``{model: {cost, input, output}}``; {} when absent.
+    Test: {"m": {"costUSD": 0.1, "inputTokens": 1, "outputTokens": 2}} ->
+    {"m": {"cost": 0.1, "input": 1, "output": 2}}; None -> {}.
+    """
     if not isinstance(usage, dict):
         return {}
     return {
@@ -382,7 +387,7 @@ def claude_model_usage(raw: str) -> dict[str, Any]:
         elif etype == "user" and isinstance(event.get("tool_use_result"), dict):
             note(event["tool_use_result"].get("resolvedModel"))
         elif etype == "result":
-            model_usage = _model_usage_rows(event.get("modelUsage")) or model_usage
+            model_usage = model_usage_rows(event.get("modelUsage")) or model_usage
     for name in model_usage:
         seen[model_key(name)] = name
     return {

@@ -44,10 +44,12 @@ def fresh_bus():
     EventBus._instance = None
 
 
-def _assistant(msg_id: str, output: int, input_tokens: int = 3) -> str:
+def _assistant(
+    msg_id: str, output: int, input_tokens: int = 3, model: str = "claude-haiku-4-5"
+) -> str:
     message = {
         "id": msg_id,
-        "model": "claude-haiku-4-5",
+        "model": model,
         "content": [{"type": "text", "text": "x"}],
         "usage": {"input_tokens": input_tokens, "output_tokens": output},
     }
@@ -63,7 +65,9 @@ def test_partial_usage_counts_each_message_once() -> None:
     }
 
 
-def _hanging_claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _hanging_claude(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, second_model: str = "claude-haiku-4-5"
+) -> None:
     """A ``claude`` that streams two assistant messages, then hangs."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -71,7 +75,7 @@ def _hanging_claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     script.write_text(
         "#!/bin/sh\n"
         f"echo '{_assistant('m1', 40, 7)}'\n"
-        f"echo '{_assistant('m2', 2, 1)}'\n"
+        f"echo '{_assistant('m2', 2, 1, second_model)}'\n"
         "exec sleep 30\n",
         encoding="utf-8",
     )
@@ -107,8 +111,63 @@ async def test_killed_claude_call_reports_streamed_tokens(
             "output_tokens": 42,
             "cost": None,
             "partial": True,
+            "models_seen": ["claude-haiku-4-5"],
         }
     ]
+
+
+async def _start_and_wait(texts: list[dict[str, Any]]) -> asyncio.Task[AgentResult]:
+    task = asyncio.create_task(ClaudeCLIRuntime().run("go", AgentConfig(model="claude-haiku")))
+    for _ in range(500):
+        if len(texts) >= 2:
+            break
+        await asyncio.sleep(0.01)
+    assert len(texts) == 2
+    return task
+
+
+async def test_killed_call_names_an_off_pin_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """MAE-217 review: a killed run can still name the model it left the pin for."""
+    _hanging_claude(tmp_path, monkeypatch, second_model="claude-sonnet-5-5")
+    seen: list[dict[str, Any]] = []
+    texts: list[dict[str, Any]] = []
+    EventBus().on(RUNTIME_INTERRUPTED, lambda _t, p: seen.append(p))
+    EventBus().on("runtime.text", lambda _t, p: texts.append(p))
+    task = await _start_and_wait(texts)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    (payload,) = seen
+    assert payload["models_seen"] == ["claude-haiku-4-5", "claude-sonnet-5-5"]
+    assert payload["off_pin_models"] == {"claude-sonnet-5-5": None}
+
+
+async def test_interrupted_usage_survives_a_second_cancel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second cancel while the interrupted event is being delivered must not drop it."""
+    _hanging_claude(tmp_path, monkeypatch)
+    started = asyncio.Event()
+    delivered: list[dict[str, Any]] = []
+    texts: list[dict[str, Any]] = []
+
+    async def slow_handler(_t: str, payload: dict[str, Any]) -> None:
+        started.set()
+        await asyncio.sleep(0.05)
+        delivered.append(payload)
+
+    EventBus().on(RUNTIME_INTERRUPTED, slow_handler)
+    EventBus().on("runtime.text", lambda _t, p: texts.append(p))
+    task = await _start_and_wait(texts)
+    task.cancel()
+    await asyncio.wait_for(started.wait(), timeout=10)
+    task.cancel()  # the operator presses cancel again
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await asyncio.sleep(0.1)
+    assert [p["output_tokens"] for p in delivered] == [42]
 
 
 async def test_timed_out_claude_call_keeps_streamed_tokens(
@@ -119,6 +178,7 @@ async def test_timed_out_claude_call_keeps_streamed_tokens(
     assert result.is_error and "timed out" in result.text
     assert (result.input_tokens, result.output_tokens) == (8, 42)
     assert result.cost_usd is None and result.metadata["usage_partial"] is True
+    assert result.metadata["models_seen"] == ["claude-haiku-4-5"]
 
 
 async def _ended_record(

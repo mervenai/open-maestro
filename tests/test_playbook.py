@@ -562,12 +562,13 @@ def test_intake_prompts_may_write_their_artifact(path: Path, prompt_id: str) -> 
     assert prompt.get("read_only", False) is False
 
 
-# MAE-218 (UAT qa-003 round 2, D-14): an instruction to write, save or create a
-# file under docs/, src/ or the project root. Matched on the *rendered* prompt,
-# which ends "Write the output to <artifact_target>." for every prompt that has
-# one, so a read-only prompt with an artifact_target always trips it.
+# MAE-218 (UAT qa-003 round 2, D-14): an instruction to write, save, create or
+# produce a file under docs/ or src/, or any ``.md`` file, on one line. Matched
+# on the *rendered* prompt, which ends "Write the output to <artifact_target>."
+# for every prompt that has one, so a read-only prompt with an artifact_target
+# always trips it.
 _WRITES_A_FILE = re.compile(
-    r"\b(write|save|create)\b[^\n]*?\b(to|in|at|under)\s+`?(docs|src|\.)/",
+    r"\b(write|save|create|produce)\b.*?(\b(docs|src)/\S+|\S+\.md\b)",
     re.IGNORECASE,
 )
 
@@ -625,7 +626,18 @@ def test_lint_catches_the_round_two_plan_001() -> None:
         prompt="Report findings in your response; do not write files.\n",
         read_only=True,
     )
-    assert _read_only_writers([round_two, explicit, analysis]) == ["plan-001", "x"]
+    produce = PromptTemplate(
+        id="z",
+        title="z",
+        order=1,
+        prompt="Produce the plan as execution-plan.md at the repo root.\n",
+        read_only=True,
+    )
+    assert _read_only_writers([round_two, explicit, analysis, produce]) == [
+        "plan-001",
+        "x",
+        "z",
+    ]
 
 
 @pytest.mark.parametrize("path", _PLAYBOOK_COPIES, ids=lambda p: p.name)
