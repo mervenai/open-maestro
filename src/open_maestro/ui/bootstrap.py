@@ -70,6 +70,8 @@ class ConsoleContext:
     default_runtime: str | None = None
     default_model: str | None = None
     default_agent: str | None = None
+    # ``--chain/--no-chain`` (None = not given: Launch/Ask chain unless read-only, MAE-201).
+    default_chain: bool | None = None
     demo: bool = False
 
 
@@ -167,5 +169,6 @@ async def build_console_context(
         default_runtime=_arg(args, "runtime"),
         default_model=_arg(args, "model"),
         default_agent=_arg(args, "agent"),
+        default_chain=_arg(args, "chain"),
         demo=bool(_arg(args, "demo", False)),
     )

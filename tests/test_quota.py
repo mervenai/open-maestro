@@ -439,3 +439,87 @@ class TestChainSwarmQuotaPropagation:
         # The second selection excluded the model that just died.
         assert seen_excludes[1] == {"deepseek-flash"}
         assert runtime.calls == 2
+
+
+class TestPinnedQuotaFallback:
+    """MAE-191 review (HIGH-1): a pinned turn never changes provider."""
+
+    def _forbid_cross_provider(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def _no_select(profile, **kwargs):
+            raise AssertionError("pinned turn must not select across runtimes")
+
+        def _no_create(name, config=None):
+            raise AssertionError("pinned turn must not build another runtime")
+
+        monkeypatch.setattr(pm_mod, "select_runtime_for_task", _no_select)
+        monkeypatch.setattr(pm_mod, "create_runtime", _no_create)
+
+    async def test_no_model_left_on_pinned_runtime_fails_the_turn(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        runtime = _ScriptedRuntime([_quota_error_result(), AgentResult(text="never")])
+        pm = _pm_with_runtime(runtime)
+        self._forbid_cross_provider(monkeypatch)
+        monkeypatch.setattr(
+            pm_mod.ModelResolver, "select_for_task", lambda self, *a, **k: "deepseek-flash"
+        )
+
+        result = await pm.handle(
+            "do something", agent_id="engineer", model="deepseek-flash", pin_runtime=True
+        )
+
+        assert runtime.calls == 1
+        assert result.is_error is True
+        error = result.metadata["error"]
+        assert error.startswith("pinned runtime 'openai-sdk' has no usable model: ")
+        assert "deepseek-flash quota exhausted" in error
+        assert error in result.text
+        assert "model_fallback" not in result.metadata
+
+    async def test_pinned_quota_swaps_model_on_the_same_runtime(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        runtime = _ScriptedRuntime([_quota_error_result(), AgentResult(text="done")])
+        pm = _pm_with_runtime(runtime)
+        self._forbid_cross_provider(monkeypatch)
+        picks: list[str] = []
+
+        def _on_runtime(self, backend, profile, required_alias=None, exclude=None):
+            picks.append(backend)
+            return "deepseek-pro"
+
+        monkeypatch.setattr(pm_mod.ModelResolver, "select_for_task", _on_runtime)
+        notices: list[dict[str, Any]] = []
+
+        async def _collect(event_type: str, payload: dict[str, Any]) -> None:
+            notices.append(payload)
+
+        pm.event_bus.on("notice", _collect)
+        result = await pm.handle(
+            "do something", agent_id="engineer", model="deepseek-flash", pin_runtime=True
+        )
+
+        assert result.is_error is False
+        assert runtime.calls == 2
+        assert runtime.last_config is not None and runtime.last_config.model == "deepseek-pro"
+        assert set(picks) == {"openai-sdk"}
+        assert result.metadata["model_fallback"] == {
+            "from": "deepseek-flash",
+            "runtime": "openai-sdk",
+            "model": "deepseek-pro",
+        }
+        assert len(notices) == 1 and "same runtime" in notices[0]["message"]
+
+    async def test_unpinned_quota_keeps_cross_provider_fallback(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        runtime = _ScriptedRuntime([_quota_error_result(), AgentResult(text="done")])
+        pm = _pm_with_runtime(runtime)
+        monkeypatch.setattr(
+            pm_mod, "select_runtime_for_task", lambda profile, **kwargs: ("openai-sdk", "kimi-k3")
+        )
+
+        result = await pm.handle("do something", agent_id="engineer")
+
+        assert result.is_error is False
+        assert result.metadata["model_fallback"]["model"] == "kimi-k3"

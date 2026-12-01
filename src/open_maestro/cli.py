@@ -900,6 +900,8 @@ async def main_async() -> int:
     # runtime + model that satisfies the task profile. A pinned --model
     # implies its runtime (same rule as interactive /model): seating the pin
     # on a router-picked runtime resolved the alias against the wrong backend.
+    # MAE-191: an explicit --runtime/--model binds every chain step too.
+    pinned = args.runtime is not None or args.model is not None
     if args.runtime is None and args.model is not None:
         args.runtime = runtime_for_model(args.model)
     if args.runtime is None:
@@ -1019,6 +1021,7 @@ async def main_async() -> int:
         chain=args.chain,
         swarm=args.swarm,
         runtime_config=runtime_config,
+        pin_runtime=pinned,
     )
     _register_project(Path.cwd())  # DN-15
     # MAE-162 (option A): not routed through TurnService, so output and exit

@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { fixtureLiveRecord, fixtureModels, RUN_LIVE } from "../test/fixturesRuns";
+import { fixtureLiveRecord, fixtureModels, fixturePrompts, RUN_LIVE } from "../test/fixturesRuns";
 import { mockFetch, renderApp, sentBodies } from "../test/render";
 import { baseRoutes } from "../test/routesRuns";
 
@@ -39,6 +39,8 @@ describe("Launch", () => {
     expect(within(sheet).getByLabelText("Model")).toHaveValue("");
     await user.selectOptions(within(sheet).getByLabelText("Model"), "deepseek-flash");
     expect(within(sheet).getByText("openai-sdk")).toBeInTheDocument();
+    // MAE-191: the sheet names the pin every chain step is held to.
+    expect(within(sheet).getByTestId("lc-runtime")).toHaveTextContent("enforced for every step: openai-sdk/deepseek-flash");
     expect(within(sheet).getByText("standard · cost_level low")).toBeInTheDocument();
     await user.clear(screen.getByLabelText(/Target repo/));
     await user.type(screen.getByLabelText(/Target repo/), "acme-claims-web");
@@ -51,6 +53,7 @@ describe("Launch", () => {
         input_answers: { epic_name: "Claims intake modernisation", target_repo: "acme-claims-web", contract_style: "REST + OpenAPI 3.1" },
         model: "deepseek-flash",
         runtime: "openai-sdk",
+        chain: true,
       },
     ]);
     expect(screen.getByRole("link", { name: /Running design-001 · \d\d:\d\d/ })).toHaveAttribute("href", `/runs/${RUN_LIVE}`);
@@ -76,6 +79,38 @@ describe("Launch", () => {
     expect(body).not.toHaveProperty("model");
     expect(body).not.toHaveProperty("runtime");
     expect(body).toMatchObject({ prompt_id: "design-001" });
+  });
+
+  it("chain toggle: off for read-only prompts, follows the console default, remembered per prompt (MAE-201)", async () => {
+    const routes = baseRoutes();
+    const prompts = fixturePrompts.prompts.map((p) => (p.id === "design-004" ? { ...p, read_only: true } : p));
+    routes["GET /api/prompts"] = { status: 200, body: { ...fixturePrompts, prompts } };
+    routes["GET /api/models"] = { status: 200, body: { ...fixtureModels, default: { runtime: "claude-cli", model: "claude-haiku", chain: false } } };
+    routes["POST /api/runs"] = { status: 202, body: { run_id: RUN_LIVE } };
+    routes[`GET /api/runs/${RUN_LIVE}`] = { status: 200, body: fixtureLiveRecord };
+    routes[`GET /api/runs/${RUN_LIVE}/events`] = { status: 200, body: { events: [] } };
+    const spy = mockFetch(routes);
+    const user = userEvent.setup();
+    renderApp("/launch");
+
+    await user.click(await screen.findByRole("button", { name: /Select\s+design-004/ }));
+    let sheet = screen.getByRole("region", { name: "Confirm launch" });
+    await within(sheet).findByRole("option", { name: "console default (claude-cli/claude-haiku)" });
+    expect(within(sheet).getByTestId("lc-runtime")).toHaveTextContent("enforced for every step: claude-cli/claude-haiku");
+    expect(within(sheet).getByRole("checkbox", { name: "Chain" })).not.toBeChecked(); // read-only prompt
+    await user.click(within(sheet).getByRole("checkbox", { name: "Chain" }));
+
+    // Another prompt follows the console's --no-chain; coming back keeps the choice.
+    await user.click(screen.getByRole("button", { name: /Select\s+design-001/ }));
+    sheet = screen.getByRole("region", { name: "Confirm launch" });
+    expect(within(sheet).getByRole("checkbox", { name: "Chain" })).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: /Select\s+design-004/ }));
+    sheet = screen.getByRole("region", { name: "Confirm launch" });
+    expect(within(sheet).getByRole("checkbox", { name: "Chain" })).toBeChecked();
+
+    await user.click(within(sheet).getByRole("button", { name: "Launch" }));
+    expect(await screen.findByRole("heading", { name: "Run detail", level: 1 })).toBeInTheDocument();
+    expect(sentBodies(spy, "POST /api/runs")).toEqual([{ prompt_id: "design-004", chain: true }]);
   });
 
   it("shows the lock holder inline on 409", async () => {

@@ -1307,3 +1307,92 @@ async def test_orchestrated_session_record_names_its_real_runtime(
     assert record is not None
     assert record.runtime_name == "kimi-cli"
     assert record.metadata["orchestration"] == kind
+
+
+class TestDeepReviewPin:
+    """MAE-191 review round 2: the auto deep review of a pinned single-agent
+    turn runs on the pin, and its persona usage is counted on the record."""
+
+    def _setup(self, monkeypatch, tmp_path: Path, *, source_changes=()):
+        import open_maestro.review.blueprint as review_bp
+
+        monkeypatch.setenv("MAESTRO_CRITIC_GATE", "on")
+        monkeypatch.chdir(tmp_path)
+        doc = tmp_path / "docs" / "blueprint-x.md"
+        doc.parent.mkdir()
+        doc.write_text("# Blueprint\n")
+        monkeypatch.setattr(critic_mod, "snapshot_head", lambda p: "abc123")
+        monkeypatch.setattr(
+            critic_mod, "detect_source_changes", lambda p, ref: list(source_changes)
+        )
+        monkeypatch.setattr(critic_mod, "detect_artifact_changes", lambda p, ref: [])
+        monkeypatch.setattr(critic_mod, "_detect_changes", lambda p, ref: [])
+        monkeypatch.setattr(review_bp, "auto_review_enabled", lambda: True)
+        monkeypatch.setattr(
+            review_bp,
+            "select_deep_review_targets",
+            lambda p, changes, before_ref=None: [(doc, "new artifact")],
+        )
+        return review_bp
+
+    def _pin_factory(self, monkeypatch, pinned: str) -> list[str]:
+        import open_maestro.runtime.factory as factory_mod
+
+        seated: list[str] = []
+
+        class PersonaRuntime(FakeRuntime):
+            @property
+            def runtime_name(self) -> str:
+                return pinned
+
+            async def run(self, prompt, config=None):
+                return AgentResult(
+                    text="RESULT blockers=0 should_fix=0 contradictions=0 weakened=0",
+                    input_tokens=10,
+                    output_tokens=5,
+                    cost_usd=0.02,
+                )
+
+        def no_router(*args, **kwargs):
+            raise AssertionError("pinned deep review reached the cross-runtime router")
+
+        def pinned_create(runtime_type, config=None):
+            if runtime_type != pinned:
+                raise AssertionError(f"persona seated on {runtime_type}, pin is {pinned}")
+            seated.append(runtime_type)
+            return PersonaRuntime()
+
+        monkeypatch.setattr(factory_mod, "select_runtime_for_task", no_router)
+        monkeypatch.setattr(factory_mod, "create_runtime", pinned_create)
+        return seated
+
+    async def test_pinned_turn_seats_personas_on_the_pin_and_counts_them(
+        self, monkeypatch, tmp_path: Path
+    ):
+        self._setup(monkeypatch, tmp_path)
+        seated = self._pin_factory(monkeypatch, "fake")
+        pm = ProjectManager(runtime=CriticFakeRuntime(), registry=_critic_registry())
+
+        result = await pm.handle(
+            "draft the blueprint", agent_id="engineer", model="fake-model", pin_runtime=True
+        )
+
+        assert seated and set(seated) == {"fake"}
+        steps = result.metadata["steps"]
+        assert steps[0]["agent"] == "engineer"
+        review_rows = [s for s in steps if s["agent"].startswith("review.")]
+        assert review_rows and all(r["runtime"] == "fake" for r in review_rows)
+        assert all(r["model"] == "fake-model" for r in review_rows)
+        assert result.cost_usd == pytest.approx(0.02 * len(review_rows))
+        # The engineer row reported no usage: the total is a flagged lower bound.
+        assert result.metadata["usage_partial"] is True
+
+    async def test_single_agent_critic_pass_flags_usage_partial(self, monkeypatch, tmp_path: Path):
+        review_bp = self._setup(monkeypatch, tmp_path, source_changes=[("src/app.py", 60)])
+        monkeypatch.setattr(review_bp, "auto_review_enabled", lambda: False)
+        pm = ProjectManager(runtime=CriticFakeRuntime(), registry=_critic_registry())
+
+        result = await pm.handle("implement the feature", agent_id="engineer")
+
+        assert result.metadata["critic_verdict"] == "BLOCK"
+        assert result.metadata["usage_partial"] is True

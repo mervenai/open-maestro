@@ -828,3 +828,129 @@ async def test_milestone_advance_auto_populates_only_outside_the_console(
     epics = MilestoneStore(project).load().epics
     assert (len(epics) > 1) is populated
     assert (intake / "epics.md").exists() is populated
+
+
+async def test_explicit_runtime_pin_reaches_pm_but_escalation_is_not_a_pin(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Why: MAE-191: a pinned turn binds its chain steps to the pin; a turn
+    whose runtime was chosen by the router (or a prefer-local escalation)
+    keeps per-step selection.
+    What: pm.handle gets pin_runtime=True for runtime=/model= pins and False
+    for an escalated turn.
+    Test: this test.
+    """
+    from open_maestro.orchestrator.pm import ProjectManager
+
+    seen: list[bool] = []
+    pins: list[bool] = []
+
+    async def fake_handle(self: ProjectManager, prompt: str, **kwargs: Any) -> AgentResult:
+        pins.append(kwargs["pin_runtime"])
+        return AgentResult(text="ok")
+
+    monkeypatch.setattr(ProjectManager, "handle", fake_handle)
+    monkeypatch.setattr(service_mod, "select_runtime_for_task", _no_local_selector(seen))
+    calls: list[dict[str, Any]] = []
+    service = _service(project, calls, io=StubIO(approve=True))
+    await service.run(TurnRequest(text="x", runtime="fake", model="m"), ConversationState())
+    await service.run(TurnRequest(text="x", runtime="fake"), ConversationState())
+    await service.run(TurnRequest(text="x", prefer_local=True), ConversationState())
+    assert pins == [True, True, False]
+
+
+async def test_quota_swap_is_reported_in_outcome_and_record(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Why: MAE-191 review (HIGH-1): after a quota swap the outcome and the run
+    record must show the replacement, not the dead pinned model (D-1 again).
+    What: pm.handle reports a same-runtime ``model_fallback``; outcome.model
+    and the record's model follow it and ``model_swapped`` is set.
+    Test: this test.
+    """
+    from open_maestro.orchestrator.pm import ProjectManager
+
+    async def fake_handle(self: ProjectManager, prompt: str, **kwargs: Any) -> AgentResult:
+        assert kwargs["pin_runtime"] is True
+        return AgentResult(
+            text="ok",
+            metadata={"model_fallback": {"from": "m", "runtime": "fake", "model": "m2"}},
+        )
+
+    monkeypatch.setattr(ProjectManager, "handle", fake_handle)
+    service = _service(project, [], io=StubIO(approve=True))
+    outcome = await service.run(
+        TurnRequest(text="x", runtime="fake", model="m"), ConversationState()
+    )
+
+    assert (outcome.runtime, outcome.model) == ("fake", "m2")
+    (path,) = (project / ".open-maestro" / "runs").glob("*.yaml")
+    record = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert (record["runtime"], record["model"], record["model_swapped"]) == ("fake", "m2", True)
+
+
+async def test_retried_turn_keeps_the_pin(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Why: MAE-191 x MAE-203: the SESSION_NOT_FOUND retry is a second
+    pm.handle call; it must stay pinned like the first.
+    What: both attempts get pin_runtime=True; the retry does not resume.
+    Test: this test.
+    """
+    from open_maestro.orchestrator.pm import ProjectManager
+
+    attempts: list[tuple[bool, bool]] = []
+
+    async def fake_handle(self: ProjectManager, prompt: str, **kwargs: Any) -> AgentResult:
+        attempts.append((kwargs["pin_runtime"], kwargs["resume"]))
+        if kwargs["resume"]:
+            return AgentResult(
+                text="gone", is_error=True, metadata={SESSION_NOT_FOUND: DEAD_SESSION}
+            )
+        return AgentResult(text="ok")
+
+    monkeypatch.setattr(ProjectManager, "handle", fake_handle)
+    state = ConversationState(session_id=DEAD_SESSION, session_runtime="fake")
+    outcome = await _service(project, [], io=StubIO()).run(
+        TurnRequest(text="hello", runtime="fake", model="m", chain=False), state
+    )
+
+    assert attempts == [(True, True), (True, False)]
+    assert outcome.result is not None and not outcome.result.is_error
+
+
+SAME_RUNTIME_SESSION = "7d0c7a52-3b1e-4c55-9d7c-2f3c1a9e8b10"
+
+
+@pytest.mark.parametrize(
+    ("step_runtimes", "kept"),
+    [(["fake", "fake", "fake"], True), (["fake", "kimi-cli"], False)],
+)
+async def test_chain_entirely_on_the_turn_runtime_keeps_its_session(
+    project: Path, step_runtimes: list[str], kept: bool
+) -> None:
+    """Why: MAE-191 x MAE-203: with the pin enforced, a chain whose every step
+    ran on the turn's runtime returns a session that runtime can resume.
+    What: kept (state and outcome) when all steps ran on "fake"; discarded
+    as before when any step ran elsewhere.
+    Test: this test.
+    """
+    chained = AgentResult(
+        text="# Chain result",
+        session_id=SAME_RUNTIME_SESSION,
+        metadata={
+            "chain": True,
+            "steps": [
+                {"index": i, "agent": "a", "runtime": rt, "model": "m"}
+                for i, rt in enumerate(step_runtimes, start=1)
+            ],
+        },
+    )
+    state = ConversationState()
+    service = _scripted_service(project, [], {"run": chained, "run_with_hooks": chained}, StubIO())
+
+    outcome = await service.run(TurnRequest(text="hello", runtime="fake", chain=False), state)
+
+    if kept:
+        assert state.session_id == SAME_RUNTIME_SESSION and state.session_runtime == "fake"
+        assert outcome.session_id == SAME_RUNTIME_SESSION
+    else:
+        assert state.session_id is None and outcome.session_id is None

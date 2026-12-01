@@ -92,6 +92,103 @@ describe("RunDetail", () => {
     expect(screen.getByText("Prompt")).toBeInTheDocument();
   });
 
+  it("chained run lists its steps with runtime, model, usage and the mismatch (MAE-200)", async () => {
+    const routes = baseRoutes();
+    routes[`GET /api/runs/${RUN_DONE}`] = {
+      status: 200,
+      body: {
+        ...record({ id: RUN_DONE, status: "completed", runtime: "claude-cli", model: "claude-haiku" }),
+        runtime_mismatch: true,
+        steps: [
+          { index: 1, agent: "research", runtime: "claude-cli", model: "claude-haiku", tokens: { input: 1200, output: 340 }, cost: 0.0116 },
+          { index: 2, agent: "code-critic", runtime: "kimi-cli", model: "kimi-for-coding", tokens: null, cost: null, verdict: "BLOCK" },
+        ],
+        result_text: "done",
+      },
+    };
+    routes[`GET /api/runs/${RUN_DONE}/events`] = { status: 200, body: [] };
+    mockFetch(routes);
+    renderApp(`/runs/${RUN_DONE}`);
+
+    const table = await screen.findByRole("table", { name: "Chain steps" });
+    const rows = within(table).getAllByRole("row");
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).toHaveTextContent(/research.*claude-cli\/claude-haiku.*1,200 \/ 340/);
+    expect(rows[2]).toHaveTextContent(/code-critic.*kimi-cli\/kimi-for-coding.*BLOCK/);
+    expect(screen.getByText(/Some steps ran off the pinned runtime or model/)).toBeInTheDocument();
+  });
+
+  it("an unpinned mixed-runtime chain is informational, not the red mismatch alert", async () => {
+    const routes = baseRoutes();
+    routes[`GET /api/runs/${RUN_DONE}`] = {
+      status: 200,
+      body: {
+        ...record({ id: RUN_DONE, status: "completed" }),
+        mixed_runtimes: true,
+        steps: [
+          { index: 1, agent: "research", runtime: "kimi-cli", model: "kimi-k2", tokens: null, cost: null },
+          { index: 2, agent: "qa", runtime: "claude-cli", model: "claude-haiku", tokens: null, cost: null },
+        ],
+        result_text: "done",
+      },
+    };
+    routes[`GET /api/runs/${RUN_DONE}/events`] = { status: 200, body: [] };
+    mockFetch(routes);
+    renderApp(`/runs/${RUN_DONE}`);
+
+    expect(await screen.findByTestId("run-mixed-runtimes")).toHaveTextContent(/cost-selected onto several runtimes/);
+    expect(screen.queryByText(/ran off the pinned runtime/)).not.toBeInTheDocument();
+  });
+
+  it("partial usage renders the totals as a lower bound", async () => {
+    const routes = baseRoutes();
+    routes[`GET /api/runs/${RUN_DONE}`] = {
+      status: 200,
+      body: { ...record({ id: RUN_DONE, status: "completed", cost: 0.01 }), usage_partial: true, result_text: "done" },
+    };
+    routes[`GET /api/runs/${RUN_DONE}/events`] = { status: 200, body: [] };
+    mockFetch(routes);
+    renderApp(`/runs/${RUN_DONE}`);
+
+    const strip = await screen.findByRole("group", { name: "Run metrics" });
+    expect(strip).toHaveTextContent("Cost≥ $0.01");
+  });
+
+  it("a warning notice shows a persistent banner for the active run", async () => {
+    FakeEventSource.install();
+    mockFetch(liveRoutes());
+    renderApp(`/runs/${RUN_LIVE}`);
+    await screen.findByRole("status", { name: "Status: running" });
+    expect(screen.queryByRole("alert", { name: "Run notices" })).not.toBeInTheDocument();
+
+    act(() => {
+      FakeEventSource.latest().emit("notice", {
+        seq: 50,
+        run_seq: 2,
+        run_id: RUN_LIVE,
+        event: "notice",
+        level: "warning",
+        message: "Pinned model claude-haiku is out of quota (402); continuing on claude-cli/claude-sonnet (same runtime).",
+      });
+      FakeEventSource.latest().emit("tool.call", { seq: 51, run_seq: 3, run_id: RUN_LIVE, event: "tool.call", tool_name: "Read", input_summary: "x" });
+    });
+    const banner = await screen.findByRole("alert", { name: "Run notices" });
+    expect(banner).toHaveTextContent(/out of quota.*same runtime/);
+  });
+
+  it("a finished run shows the notices kept on its record", async () => {
+    const routes = baseRoutes();
+    routes[`GET /api/runs/${RUN_DONE}`] = {
+      status: 200,
+      body: { ...record({ id: RUN_DONE, status: "failed" }), notices: ["pinned runtime kimi-cli unavailable; the run stops."], result_text: "x" },
+    };
+    routes[`GET /api/runs/${RUN_DONE}/events`] = { status: 200, body: [] };
+    mockFetch(routes);
+    renderApp(`/runs/${RUN_DONE}`);
+
+    expect(await screen.findByRole("alert", { name: "Run notices" })).toHaveTextContent("pinned runtime kimi-cli unavailable; the run stops.");
+  });
+
   it("says so when the run id is unknown", async () => {
     mockFetch(baseRoutes());
     renderApp("/runs/01JEXXXXXXXXXXXXXXXXXXXXXX");

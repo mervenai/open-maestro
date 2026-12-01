@@ -36,9 +36,16 @@ from open_maestro.events.bus import EventBus
 from open_maestro.milestones import format_dossier_context, format_prompt_context
 from open_maestro.orchestrator import critic as critic_mod
 from open_maestro.orchestrator.chain import (
+    PLANNER_ROW,
     ChainExecutor,
     ChainPlanner,
+    RuntimePin,
+    apply_step_totals,
+    fold_passes,
     is_direct_action,
+    pass_result,
+    step_record,
+    usage_row,
 )
 from open_maestro.orchestrator.load import (
     LoadLevel,
@@ -214,8 +221,14 @@ class ProjectManager:
         swarm: bool = True,
         runtime_config: AgentConfig | None = None,
         prefer_local: bool = False,
+        pin_runtime: bool = False,
     ) -> AgentResult:
-        """Handle a user task by delegating to the best specialist agent."""
+        """Handle a user task by delegating to the best specialist agent.
+
+        ``pin_runtime`` (MAE-191): the caller pinned this turn's runtime
+        (``self.runtime``) and/or ``model``; chain steps, critic passes and
+        swarm workers then run there instead of on per-agent selections.
+        """
         profile = task_profile or TaskProfiler.from_prompt(prompt)
         ctx = OrchestrationContext(original_prompt=prompt)
 
@@ -347,6 +360,7 @@ class ProjectManager:
             swarm=swarm,
             runtime_config=runtime_config,
             prefer_local=prefer_local,
+            pin_runtime=pin_runtime,
         )
         result, config, resolved_model = await self._execute_once(
             ctx,
@@ -358,6 +372,7 @@ class ProjectManager:
         )
 
         attempts = 0
+        swapped_from: str | None = None
         while (
             result.is_error
             and result.metadata.get("quota_exhausted")
@@ -367,9 +382,14 @@ class ProjectManager:
             failed_model = result.metadata.get("quota_exhausted_model") or resolved_model
             quota_mod.mark_exhausted(failed_model)
             exclude = quota_mod.exhausted()
-            new_runtime, new_model = self._select_fallback(
-                profile, exclude, prefer_local, failed_model
-            )
+            if pin_runtime:
+                # MAE-191: a pinned turn never changes provider; only another
+                # model on the pinned runtime may take over.
+                new_runtime, new_model = self._select_pinned_fallback(profile, exclude)
+            else:
+                new_runtime, new_model = self._select_fallback(
+                    profile, exclude, prefer_local, failed_model
+                )
             await self.event_bus.emit(
                 "model.quota_exhausted",
                 {
@@ -381,6 +401,19 @@ class ProjectManager:
             )
             if not new_runtime or not new_model:
                 break
+            if pin_runtime and swapped_from is None:
+                # One notice per turn: the pinned model was swapped (same runtime).
+                await self.event_bus.emit(
+                    "notice",
+                    {
+                        "level": "warning",
+                        "message": (
+                            f"Pinned model {failed_model} is out of quota ({reason}); "
+                            f"continuing on {new_runtime}/{new_model} (same runtime)."
+                        ),
+                    },
+                )
+            swapped_from = swapped_from or failed_model
             if new_runtime != self.runtime.runtime_name:
                 self.runtime = create_runtime(new_runtime, config=runtime_config)
             logger.info(
@@ -390,9 +423,10 @@ class ProjectManager:
                 new_model,
                 new_runtime,
             )
-            # The pinned/selected model just died: null the pin and force the
-            # fallback choice for the retry.
-            model = None
+            # The selected model just died: force the fallback choice for the
+            # retry. A pinned model stays pinned, now to its same-runtime
+            # replacement, so chain steps and critics follow it.
+            model = new_model if pin_runtime and model is not None else None
             resolved_model = new_model
             attempts += 1
             result, config, resolved_model = await self._execute_once(
@@ -404,17 +438,37 @@ class ProjectManager:
                 **exec_kwargs,
             )
 
+        if swapped_from is not None:
+            # MAE-191/200: the record and outcome must show what actually ran.
+            result.metadata["model_fallback"] = {
+                "from": swapped_from,
+                "runtime": self.runtime.runtime_name,
+                "model": resolved_model,
+            }
+
         if result.is_error and result.metadata.get("quota_exhausted"):
             # The loop exited with the task still failing on quota: either no
             # alternative model could take it or the fallback budget ran out.
             failed_model = result.metadata.get("quota_exhausted_model") or resolved_model
-            result.text = (
-                f"⚠ Model '{failed_model}' quota exhausted "
-                f"({result.metadata['quota_exhausted']}); "
-                "no alternative model available. Top up the balance or "
-                "use /model to pick one explicitly."
-                f"\n\n{result.text}"
-            )
+            reason = str(result.metadata["quota_exhausted"])
+            if pin_runtime:
+                error = (
+                    f"pinned runtime '{self.runtime.runtime_name}' has no usable model: "
+                    f"{failed_model} quota exhausted ({reason})"
+                )
+                result.metadata["error"] = error
+                result.text = (
+                    f"⚠ {error}. Top up the balance or pick another runtime explicitly."
+                    f"\n\n{result.text}"
+                )
+            else:
+                result.text = (
+                    f"⚠ Model '{failed_model}' quota exhausted "
+                    f"({reason}); "
+                    "no alternative model available. Top up the balance or "
+                    "use /model to pick one explicitly."
+                    f"\n\n{result.text}"
+                )
 
         # MSTRO-109: the agent (and any critic passes) have run; revert any
         # new tracked modifications in cloned repos made during this turn.
@@ -537,6 +591,7 @@ class ProjectManager:
         swarm: bool,
         runtime_config: AgentConfig | None,
         prefer_local: bool,
+        pin_runtime: bool = False,
     ) -> tuple[AgentResult, AgentConfig, str | None]:
         """Resolve the model and execute the task exactly once.
 
@@ -584,7 +639,15 @@ class ProjectManager:
             chain = False
         if chain and not resume and not fork:
             ctx.executed_as_chain = True
+            # MAE-191: a pinned turn runs every step, critic and worker on the
+            # pin; the planners already use self.runtime and the pinned model.
+            # A runtime-only pin picks each step's model on that runtime.
+            pin = RuntimePin(self.runtime.runtime_name, model) if pin_runtime else None
             swarm_plan = None
+            # Planning calls run on self.runtime before any executor; their
+            # usage becomes ``planner`` rows in the result's steps (HIGH-2).
+            planner_results: list[AgentResult | None] = []
+            planner_model = resolved_model or "fast"
             if swarm:
                 swarm_planner = SwarmPlanner(
                     runtime=self.runtime,
@@ -596,6 +659,7 @@ class ProjectManager:
                     first_agent=ctx.selected_agent,
                     profile=profile,
                 )
+                planner_results.append(swarm_planner.last_result)
             if swarm_plan is not None:
                 if dry_run:
                     return (
@@ -616,6 +680,7 @@ class ProjectManager:
                     base_config=runtime_config or AgentConfig(),
                     prefer_local=prefer_local,
                     critic_gate=self.critic_gate,
+                    pin=pin,
                 )
                 result = await swarm_executor.execute(
                     swarm_plan,
@@ -642,6 +707,7 @@ class ProjectManager:
                     first_agent=ctx.selected_agent,
                     profile=profile,
                 )
+                planner_results.append(planner.last_result)
                 if dry_run:
                     return (
                         AgentResult(
@@ -661,6 +727,7 @@ class ProjectManager:
                     base_config=runtime_config or AgentConfig(),
                     prefer_local=prefer_local,
                     critic_gate=self.critic_gate,
+                    pin=pin,
                 )
                 result = await executor.execute(
                     plan,
@@ -677,6 +744,20 @@ class ProjectManager:
                 )
                 # Placeholder config for session persistence; real models are in metadata.
                 config = AgentConfig(model=model or resolved_model)
+            result = fold_passes(
+                result,
+                [
+                    pass_result(
+                        PLANNER_ROW,
+                        ctx.selected_agent,
+                        self.runtime.runtime_name,
+                        planner_model,
+                        planned,
+                    )
+                    for planned in planner_results
+                    if planned is not None
+                ],
+            )
 
         # 8. Dry run: return the plan without invoking the runtime.
         if dry_run and not ctx.executed_as_chain:
@@ -807,7 +888,11 @@ class ProjectManager:
                     before_ref=before_ref,
                 )
                 if deep_targets:
-                    result = await self._run_deep_review_pass(ctx, result, deep_targets)
+                    # MAE-191: a pinned turn seats the personas on its pin.
+                    pin = (self.runtime.runtime_name, model) if pin_runtime else None
+                    result = await self._run_deep_review_pass(
+                        ctx, result, deep_targets, pin=pin, main_model=config.model
+                    )
 
         return result, config, resolved_model
 
@@ -840,6 +925,24 @@ class ProjectManager:
         except RuntimeError:
             logger.warning("No fallback model available for profile %s", profile)
             return None, None
+
+    def _select_pinned_fallback(
+        self, profile: TaskProfile, exclude: set[str]
+    ) -> tuple[str | None, str | None]:
+        """Why: MAE-191: a pinned turn never changes provider, so a quota
+        failure may only swap to another model on the pinned runtime.
+        What: (pinned runtime, best non-excluded model on it) or (None, None).
+        Test: tests/test_quota.py TestPinnedQuotaFallback.
+        """
+        runtime_name = self.runtime.runtime_name
+        try:
+            picked = ModelResolver().select_for_task(runtime_name, profile, exclude=exclude)
+        except Exception as exc:  # a broken catalog must not crash the turn
+            logger.warning("Pinned fallback selection on %s failed: %s", runtime_name, exc)
+            return None, None
+        if not picked or picked in exclude:
+            return None, None
+        return runtime_name, picked
 
     def _pick_from_fallback_order(
         self,
@@ -1403,6 +1506,9 @@ class ProjectManager:
             fork=False,
             dry_run=False,
         )
+        # MAE-200 review round 2: this pass's usage is not folded into the
+        # turn's totals, so the record must not present them as complete.
+        result.metadata["usage_partial"] = True
 
         verdict = critic_mod.parse_verdict(critic_result.text)
         if verdict is None:
@@ -1486,6 +1592,9 @@ class ProjectManager:
             fork=False,
             dry_run=False,
         )
+        # MAE-200 review round 2: this pass's usage is not folded into the
+        # turn's totals, so the record must not present them as complete.
+        result.metadata["usage_partial"] = True
 
         verdict = critic_mod.parse_verdict(critic_result.text)
         if verdict is None:
@@ -1520,6 +1629,9 @@ class ProjectManager:
         ctx: OrchestrationContext,
         result: AgentResult,
         targets: list[tuple[Path, str]],
+        *,
+        pin: tuple[str, str | None] | None = None,
+        main_model: str | None = None,
     ) -> AgentResult:
         """Run the 3-persona deep review on *targets* and record the register.
 
@@ -1528,17 +1640,24 @@ class ProjectManager:
         writes RESULT lines to the gate ledger — the same ledger the
         ``/complete`` milestone gate checks. Failures degrade to a note;
         they never fail the turn.
+
+        *pin* (MAE-191) is the turn's pinned ``(runtime, model | None)``: the
+        personas are seated only there. Every persona run becomes a
+        ``review.<persona>`` row in ``metadata["steps"]`` (after a row for the
+        turn's own agent on ``main_model``) so the totals count it.
         """
         from open_maestro.review.blueprint import deep_review
 
+        usage_rows: list[tuple[str, dict[str, Any]]] = []
         for doc, reason in targets:
             logger.info("Deep review triggered on %s (%s)", doc, reason)
             try:
-                review = await deep_review(doc, project_path=Path.cwd())
+                review = await deep_review(doc, project_path=Path.cwd(), pin=pin)
             except Exception as exc:  # noqa: BLE001 — review must not crash the turn
                 logger.warning("Deep review failed on %s: %s", doc, exc)
                 result.text += f"\n\n---\nDeep review ({doc.name}): failed to run: {exc}"
                 continue
+            usage_rows.extend((f"review.{p}", u) for p, u in review.persona_usage.items())
             status = "PASS" if review.passed else "FAIL"
             result.text += (
                 f"\n\n---\nDeep review ({doc.name}): {status} — {reason}\n{review.register_text()}"
@@ -1562,7 +1681,37 @@ class ProjectManager:
                 len(review.persona_verdicts),
                 len(review.errors),
             )
-        return result
+        return self._fold_review_usage(ctx, result, usage_rows, main_model)
+
+    def _fold_review_usage(
+        self,
+        ctx: OrchestrationContext,
+        result: AgentResult,
+        rows: list[tuple[str, dict[str, Any]]],
+        main_model: str | None,
+    ) -> AgentResult:
+        """Why: MAE-191 review round 2: the auto deep review's personas are
+        paid runs; a single-agent turn's record must count them.
+        What: with *rows*, seeds ``metadata["steps"]`` with the turn's own agent
+        (``partial`` when an uncounted critic pass ran) and appends one
+        ``review.<persona>`` row each, then recomputes the totals. No-op
+        without rows.
+        Test: tests/test_pm.py TestDeepReviewPin.
+        """
+        if not rows:
+            return result
+        entries = list(result.metadata.get("steps") or [])
+        if not entries:
+            agent = ctx.selected_agent
+            main = step_record(
+                1, pass_result(agent.id, agent, self.runtime.runtime_name, main_model, result)
+            )
+            if result.metadata.get("usage_partial"):
+                main["partial"] = True
+            entries.append(main)
+        for label, usage in rows:
+            entries.append(usage_row(len(entries) + 1, label, usage))
+        return apply_step_totals(result, entries)
 
     def _select_writer_agent(self, task_description: str = "") -> AgentDefinition | None:
         """Pick the best agent to receive a write-step handoff.

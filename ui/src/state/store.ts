@@ -43,6 +43,9 @@ export interface ConsoleState {
   /** Highest SSE seq seen; the browser resumes after it via Last-Event-ID. */
   lastSeq: number | null;
   lastRulings: SentRulings | null;
+  /** MAE-201: the Launch chain toggle per prompt id, for this browser session. */
+  launchChain: Record<string, boolean>;
+  setLaunchChain: (promptId: string, chain: boolean) => void;
   expireSession: () => void;
   setActiveRun: (run: ActiveRun | null) => void;
   ingest: (frame: EventFrame) => void;
@@ -65,6 +68,7 @@ const initial = {
   streamStatus: "idle" as StreamStatus,
   lastSeq: null,
   lastRulings: null,
+  launchChain: {},
 };
 
 /** Run buffers kept in memory; older ones (never the active run) are evicted and refetched from `/events` if reopened. */
@@ -260,6 +264,9 @@ export const useConsoleStore = create<ConsoleState>()((set) => ({
   },
   setLastRulings: (lastRulings) => {
     set({ lastRulings });
+  },
+  setLaunchChain: (promptId, chain) => {
+    set((s) => ({ launchChain: { ...s.launchChain, [promptId]: chain } }));
   },
 }));
 

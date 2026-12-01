@@ -37,6 +37,15 @@ describe("formatEvent", () => {
       msg: "status=awaiting_input · critic_verdict=WARN · awaiting=2",
     });
     expect(formatEvent(f("notice", { level: "warning", message: "Escalation cancelled." }))).toMatchObject({ kind: "warn", msg: "Escalation cancelled." });
+    // MAE-200: chain steps name the runtime/model they actually ran on.
+    expect(formatEvent(f("chain.step_started", { step: 2, total: 3, agent_id: "code-critic", runtime: "kimi-cli", model: "kimi-for-coding", purpose: "review" }))).toMatchObject({
+      kind: "",
+      msg: "step 2/3 · code-critic · kimi-cli/kimi-for-coding",
+    });
+    expect(formatEvent(f("chain.step_completed", { step: 3, total: 3, agent_id: "code-critic", runtime: "claude-cli", model: "claude-haiku", is_error: false, verdict: "BLOCK" }))).toMatchObject({
+      kind: "crit",
+      msg: "step 3/3 · code-critic · claude-cli/claude-haiku · done · BLOCK",
+    });
   });
 
   it("prefers an explicit msg and falls back to key=value pairs", () => {

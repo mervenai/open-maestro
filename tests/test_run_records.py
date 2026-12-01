@@ -498,3 +498,230 @@ async def test_failed_turn_error_is_redacted(project: Path) -> None:  # noqa: F8
     await _service(project, [], on_call=boom).run(_free(), ConversationState())
     _assert_no_secret_on_disk(project)
     assert _only_record(project)["error"] == "401 from provider: invalid key [REDACTED]"
+
+
+# -- MAE-200: per-step runtime/model/usage on chained runs ---------------------
+
+
+def _step(index: int, agent: str, runtime: str, model: str, **extra: Any) -> dict[str, Any]:
+    return {
+        "index": index,
+        "agent": agent,
+        "agent_id": agent,
+        "runtime": runtime,
+        "model": model,
+        "tokens": {"input": 10 * index, "output": index},
+        "cost": 0.01 * index,
+        "is_error": False,
+        **extra,
+    }
+
+
+def _finalize_chain(
+    tmp_path: Path,
+    steps: list[dict[str, Any]],
+    *,
+    runtime: str | None,
+    model: str | None,
+    outcome_runtime: str | None = None,
+    outcome_model: str | None = None,
+    is_error: bool = False,
+    **meta: Any,
+) -> dict[str, Any]:
+    """Finalize a record whose turn result is a chain with ``steps``; return the YAML.
+
+    ``runtime``/``model`` are the request's pins; ``outcome_*`` (default: the
+    pins) are what TurnService reported; ``meta`` adds result metadata.
+    """
+    from open_maestro.turns.records import RunRecorder
+
+    record = RunRecord(id="CHAIN1", runtime=runtime, model=model)
+    store = RunRecordStore(tmp_path)
+    result = AgentResult(
+        text="# Chain result",
+        input_tokens=sum(s["tokens"]["input"] for s in steps),
+        output_tokens=sum(s["tokens"]["output"] for s in steps),
+        cost_usd=sum(s["cost"] or 0 for s in steps),
+        is_error=is_error,
+        metadata={"chain": True, "steps": steps, "critic_verdict": "BLOCK", **meta},
+    )
+    with RunRecorder(store, EventBus(), record) as recorder:
+        recorder.outcome = TurnOutcome(
+            run_id="CHAIN1",
+            result=result,
+            runtime=outcome_runtime or runtime,
+            model=outcome_model or model,
+            executed=True,
+        )
+    return yaml.safe_load(store.path("CHAIN1").read_text(encoding="utf-8"))
+
+
+def test_chained_record_lists_steps_and_totals(tmp_path: Path) -> None:
+    data = _finalize_chain(
+        tmp_path,
+        [
+            _step(1, "research", "claude-cli", "claude-haiku"),
+            _step(2, "code-critic", "claude-cli", "claude-haiku", verdict="BLOCK"),
+        ],
+        runtime="claude-cli",
+        model="claude-haiku",
+    )
+    assert [(s["index"], s["agent"], s["runtime"], s["model"]) for s in data["steps"]] == [
+        (1, "research", "claude-cli", "claude-haiku"),
+        (2, "code-critic", "claude-cli", "claude-haiku"),
+    ]
+    assert data["steps"][0]["tokens"] == {"input": 10, "output": 1}
+    assert data["steps"][1]["verdict"] == "BLOCK"
+    assert data["tokens"] == {"input": 30, "output": 3}
+    assert data["cost"] == pytest.approx(0.03)
+    assert data["critic_verdict"] == "BLOCK"
+    assert (data["runtime"], data["model"], data["runtime_mismatch"]) == (
+        "claude-cli",
+        "claude-haiku",
+        False,
+    )
+
+
+def test_chain_off_the_pin_is_flagged_not_hidden(tmp_path: Path) -> None:
+    """qa-003 D-1: the pin said claude-cli but the steps ran on kimi-cli."""
+    data = _finalize_chain(
+        tmp_path,
+        [
+            _step(1, "research", "kimi-cli", "kimi-code/kimi-for-coding"),
+            _step(2, "code-critic", "kimi-cli", "kimi-code/kimi-for-coding"),
+        ],
+        runtime="claude-cli",
+        model="claude-haiku",
+    )
+    assert (data["runtime"], data["model"]) == ("claude-cli", "claude-haiku")
+    assert data["runtime_mismatch"] is True
+    assert {s["runtime"] for s in data["steps"]} == {"kimi-cli"}
+
+
+def test_unpinned_uniform_chain_reports_what_ran(tmp_path: Path) -> None:
+    data = _finalize_chain(
+        tmp_path,
+        [_step(1, "research", "kimi-cli", "kimi-k2"), _step(2, "qa", "kimi-cli", "kimi-k2")],
+        runtime=None,
+        model=None,
+    )
+    assert (data["runtime"], data["model"], data["runtime_mismatch"]) == (
+        "kimi-cli",
+        "kimi-k2",
+        False,
+    )
+
+
+def test_unpinned_mixed_chain_is_informational_not_a_mismatch(tmp_path: Path) -> None:
+    """LOW: cost-selected steps on several runtimes are expected when unpinned."""
+    data = _finalize_chain(
+        tmp_path,
+        [_step(1, "research", "kimi-cli", "kimi-k2"), _step(2, "qa", "claude-cli", "claude-haiku")],
+        runtime=None,
+        model=None,
+    )
+    assert (data["mixed_runtimes"], data["runtime_mismatch"]) == (True, False)
+
+
+def test_model_swap_on_pinned_runtime_is_recorded(tmp_path: Path) -> None:
+    """HIGH-1: a quota swap on the pinned runtime shows the replacement model."""
+    data = _finalize_chain(
+        tmp_path,
+        [_step(1, "research", "claude-cli", "claude-sonnet")],
+        runtime="claude-cli",
+        model="claude-haiku",
+        outcome_model="claude-sonnet",
+        model_fallback={"from": "claude-haiku", "runtime": "claude-cli", "model": "claude-sonnet"},
+    )
+    assert (data["runtime"], data["model"]) == ("claude-cli", "claude-sonnet")
+    assert (data["model_swapped"], data["runtime_mismatch"]) == (True, False)
+
+
+def test_single_agent_swap_reports_the_replacement(tmp_path: Path) -> None:
+    """HIGH-1: no steps, so the outcome's runtime/model are the record's."""
+    data = _finalize_chain(
+        tmp_path,
+        [],
+        runtime=None,
+        model=None,
+        outcome_runtime="openai-sdk",
+        outcome_model="kimi-k3",
+        model_fallback={"from": "deepseek-flash", "runtime": "openai-sdk", "model": "kimi-k3"},
+    )
+    assert (data["runtime"], data["model"], data["model_swapped"]) == (
+        "openai-sdk",
+        "kimi-k3",
+        True,
+    )
+
+
+def test_pinned_runtime_without_a_model_fails_with_the_reason(tmp_path: Path) -> None:
+    reason = "pinned runtime 'kimi-cli' has no usable model: kimi-k2 quota exhausted (402)"
+    data = _finalize_chain(
+        tmp_path, [], runtime="kimi-cli", model=None, is_error=True, error=reason
+    )
+    assert (data["status"], data["error"]) == ("failed", reason)
+
+
+def test_usage_partial_is_recorded(tmp_path: Path) -> None:
+    """HIGH-2 / D-7: kimi reported nothing, claude 0.01: the total is a lower bound."""
+    data = _finalize_chain(
+        tmp_path,
+        [
+            _step(1, "research", "kimi-cli", "kimi-k2", cost=None),
+            _step(2, "qa", "claude-cli", "claude-haiku"),
+        ],
+        runtime=None,
+        model=None,
+        usage_partial=True,
+    )
+    assert data["usage_partial"] is True
+    assert data["cost"] == pytest.approx(0.02)
+
+
+async def test_notices_are_copied_into_the_record(tmp_path: Path) -> None:
+    from open_maestro.turns.records import RunRecorder
+
+    bus = EventBus()
+    store = RunRecordStore(tmp_path)
+    with RunRecorder(store, bus, RunRecord(id="N1")) as recorder:
+        await bus.emit("notice", {"run_id": "N1", "level": "warning", "message": "pin swapped"})
+        await bus.emit("notice", {"run_id": "OTHER", "level": "warning", "message": "not mine"})
+        recorder.outcome = TurnOutcome(run_id="N1", result=AgentResult(text="ok"), executed=True)
+    data = yaml.safe_load(store.path("N1").read_text(encoding="utf-8"))
+    assert data["notices"] == ["pin swapped"]
+
+
+def test_runtime_only_pin_with_per_step_models_is_not_a_mismatch(tmp_path: Path) -> None:
+    data = _finalize_chain(
+        tmp_path,
+        [
+            _step(1, "research", "claude-cli", "claude-haiku"),
+            _step(2, "engineer", "claude-cli", "claude-sonnet"),
+        ],
+        runtime="claude-cli",
+        model=None,
+    )
+    assert (data["runtime"], data["runtime_mismatch"]) == ("claude-cli", False)
+
+
+def test_records_without_steps_still_load(tmp_path: Path) -> None:
+    """Records written before MAE-200 have no ``steps``/``runtime_mismatch``."""
+    store = RunRecordStore(tmp_path)
+    store.runs_dir.mkdir(parents=True)
+    legacy = {
+        "id": "OLD1",
+        "surface": "ui",
+        "status": "completed",
+        "started": "2026-11-30T19:50:09.730258Z",
+        "runtime": "claude-cli",
+        "model": "claude-haiku",
+        "tokens": None,
+        "cost": None,
+    }
+    store.path("OLD1").write_text(yaml.safe_dump(legacy), encoding="utf-8")
+    loaded = store.get("OLD1")
+    assert loaded is not None
+    assert loaded.steps == [] and loaded.runtime_mismatch is False
+    assert loaded.notices == [] and not loaded.usage_partial and not loaded.mixed_runtimes
+    assert [r.id for r in store.list_recent()] == ["OLD1"]

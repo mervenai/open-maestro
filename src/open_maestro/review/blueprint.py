@@ -331,6 +331,10 @@ class DeepReviewResult:
     # write failed or nothing ran). The gate ledger keeps only counts; these
     # files carry the quoted findings a later turn needs to act on.
     report_paths: dict[str, str] = field(default_factory=dict)
+    # Per-persona usage (MAE-191 review): ``{"runtime", "model", "input",
+    # "output", "cost", "is_error"}`` summed over the persona's attempts, so
+    # the turn that triggered the review can count what the audit spent.
+    persona_usage: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @property
     def passed(self) -> bool:
@@ -391,6 +395,7 @@ def _is_max_turns_error(text: str | None) -> bool:
 def _seat_persona_runtime(
     used_models: set[str],
     base_exclude: set[str] | None = None,
+    pin: tuple[str, str | None] | None = None,
 ) -> tuple[AgentRuntime, str]:
     """Seat a review persona on the best *configured* model.
 
@@ -402,6 +407,11 @@ def _seat_persona_runtime(
     session-quota-exhausted models are always skipped. Preference is a
     deep-reasoning seat; the profile degrades to LIGHT so the gate still
     runs when no deep-reasoning model is configured.
+
+    *pin* (MAE-191) is the turn's pinned ``(runtime, model | None)``: every
+    persona is seated on that runtime — on the pinned model when one is set
+    and not quota-exhausted, else on the best model *on that runtime* — and
+    never on a cross-runtime pick.
     """
     from open_maestro.config.capabilities import (
         CodingStrength,
@@ -428,21 +438,74 @@ def _seat_persona_runtime(
             context_tokens_estimate=32000,
             latency_preference=LatencyHint.MEDIUM,
         )
-        try:
-            # Review personas are auditors, not production workloads: a
-            # low-cost reasoning seat (e.g. deepseek-flash) is exactly what
-            # the rotation wants, so the default MEDIUM cost floor must not
-            # exclude it (MSTRO-137).
-            runtime_type, model = select_runtime_for_task(
-                profile, exclude=excl, min_cost_level=CostLevel.LOW
-            )
-        except RuntimeError as exc:
-            last_exc = exc
-            continue
+        if pin is not None:
+            picked = _pinned_seat(pin, profile, excl)
+            if picked is None:
+                last_exc = RuntimeError(f"no model on pinned runtime {pin[0]}")
+                continue
+            runtime_type, model = picked
+        else:
+            try:
+                # Review personas are auditors, not production workloads: a
+                # low-cost reasoning seat (e.g. deepseek-flash) is exactly what
+                # the rotation wants, so the default MEDIUM cost floor must not
+                # exclude it (MSTRO-137).
+                runtime_type, model = select_runtime_for_task(
+                    profile, exclude=excl, min_cost_level=CostLevel.LOW
+                )
+            except RuntimeError as exc:
+                last_exc = exc
+                continue
         used_models.add(model)
         logger.info("Seated review persona on %s via %s", model, runtime_type)
         return create_runtime(runtime_type), model
     raise RuntimeError(f"no configured model available for review personas: {last_exc}")
+
+
+def _pinned_seat(
+    pin: tuple[str, str | None], profile: Any, exclude: set[str] | None
+) -> tuple[str, str] | None:
+    """Why: MAE-191: a pinned turn's review personas never leave the pin.
+    What: ``(pinned runtime, model)`` — the pinned model unless it is
+    quota-exhausted, else ``ModelResolver.select_for_task`` on the pinned
+    runtime; None when that runtime has no usable model.
+    Test: tests/test_review.py TestPinnedPersonaSeating.
+    """
+    from open_maestro.config.models import ModelResolver
+    from open_maestro.runtime import quota as quota_mod
+
+    runtime_name, pinned_model = pin
+    if pinned_model and pinned_model not in quota_mod.exhausted():
+        return runtime_name, pinned_model
+    try:
+        model = ModelResolver().select_for_task(runtime_name, profile, exclude=exclude)
+    except Exception as exc:  # a broken catalog must not crash the review
+        logger.warning("pinned persona seat on %s failed: %s", runtime_name, exc)
+        return None
+    return (runtime_name, model) if model else None
+
+
+def _add_persona_usage(
+    result: DeepReviewResult, persona_id: str, runtime: AgentRuntime, model: str | None, out: Any
+) -> None:
+    """Why: persona runs are paid for; the triggering turn must count them.
+    What: adds *out*'s tokens/cost to ``result.persona_usage[persona_id]``
+    (None stays None until a value is reported) and records where it ran.
+    Test: two attempts with cost 0.1 and None -> cost 0.1.
+    """
+    row = result.persona_usage.setdefault(
+        persona_id, {"input": None, "output": None, "cost": None, "is_error": False}
+    )
+    row["runtime"] = getattr(runtime, "runtime_name", None)
+    row["model"] = model
+    for key, value in (
+        ("input", out.input_tokens),
+        ("output", out.output_tokens),
+        ("cost", out.cost_usd),
+    ):
+        if value is not None:
+            row[key] = (row[key] or 0) + value
+    row["is_error"] = bool(out.is_error)
 
 
 def _default_persona_kwargs(doc: Path, project_path: Path) -> dict[str, str]:
@@ -520,6 +583,7 @@ async def deep_review(
     ledger: GateLedger | None = None,
     extra_kwargs: dict[str, str] | None = None,
     model_exclude: set[str] | None = None,
+    pin: tuple[str, str | None] | None = None,
 ) -> DeepReviewResult:
     """Run the gating personas against *doc* as fresh, isolated agents.
 
@@ -534,6 +598,11 @@ async def deep_review(
     re-seat once when a run comes back with a quota-exhausted error, and
     retry once at double the turn budget when a seat is cut off by its
     turn cap.
+
+    *pin* (MAE-191): the triggering turn's pinned ``(runtime, model | None)``;
+    personas are then seated only on that runtime (see
+    ``_seat_persona_runtime``). Each persona's usage lands in
+    ``persona_usage``.
     """
     doc = Path(doc)
     project = Path(project_path) if project_path else doc.parent
@@ -573,13 +642,16 @@ async def deep_review(
                 if seat_models:
                     # Production path: seat on a configured model, not the
                     # runtime SDK default (gpt-4o) — see _seat_persona_runtime.
-                    runtime, seated_model = _seat_persona_runtime(used_models, model_exclude)
+                    runtime, seated_model = _seat_persona_runtime(
+                        used_models, model_exclude, pin=pin
+                    )
                     cfg = AgentConfig(model=seated_model, max_turns=PERSONA_MAX_TURNS)
                 else:
                     # Test/caller-supplied factory: honor it verbatim.
                     runtime = runtime_factory(None)
                     cfg = AgentConfig(max_turns=1)
                 out = await runtime.run(prompt, config=cfg)
+                _add_persona_usage(result, persona_id, runtime, seated_model, out)
                 if out.is_error:
                     quota_reason = out.metadata.get("quota_exhausted")
                     if seated_model and quota_reason and reseats < 1:
@@ -615,6 +687,7 @@ async def deep_review(
                         )
                         cfg = AgentConfig(model=seated_model, max_turns=PERSONA_MAX_TURNS * 2)
                         out = await runtime.run(prompt, config=cfg)
+                        _add_persona_usage(result, persona_id, runtime, seated_model, out)
                     if out.is_error:
                         raise RuntimeError(out.text[:200])
                 report = out.text

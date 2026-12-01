@@ -40,9 +40,15 @@ from open_maestro.config.capabilities import (
 )
 from open_maestro.orchestrator import critic as critic_mod
 from open_maestro.orchestrator.chain import (
+    AGGREGATE_CRITIC_ROW,
+    CONSISTENCY_ROW,
+    LEADER_ROW,
     ChainExecutor,
     HandoffStep,
     StepResult,
+    apply_step_totals,
+    pass_result,
+    step_record,
 )
 from open_maestro.runtime.base import AgentConfig, AgentResult
 from open_maestro.security.policy import _MUTATING_TOOLS
@@ -275,6 +281,8 @@ class SwarmPlanner:
         self.runtime = runtime
         self.registry = registry
         self.model = model
+        #: The planning call's result (usage counted as a ``planner`` row).
+        self.last_result: AgentResult | None = None
 
     async def plan(
         self,
@@ -418,6 +426,7 @@ class SwarmPlanner:
         except Exception as exc:
             logger.warning("LLM swarm planning failed: %s", exc)
             return None
+        self.last_result = result
 
         if result.is_error:
             logger.warning("LLM swarm planning returned error: %s", result.text)
@@ -655,7 +664,12 @@ class SwarmExecutor(ChainExecutor):
                 "consistency": plan.consistency_check,
             },
         )
-        digest = await self._run_leader(plan, base_profile=base_profile)
+        # MAE-200 review (HIGH-2): every paid pass besides the workers (leader,
+        # aggregate critic, consistency) and every failed worker attempt is
+        # counted as its own ``steps[]`` row, so totals are not a silent
+        # lower bound.
+        passes: list[StepResult] = []
+        digest = await self._run_leader(plan, base_profile=base_profile, passes=passes)
 
         # Critic baseline before fan-out so the aggregate pass can attribute
         # the combined delta (per-worker attribution is impossible in parallel).
@@ -697,6 +711,10 @@ class SwarmExecutor(ChainExecutor):
                         "agent_id": worker.agent_id,
                         "purpose": worker.purpose,
                         "attempt": attempt,
+                        # Known up front only for a pinned turn (MAE-191);
+                        # worker_completed always carries what ran.
+                        "runtime": self.pin.runtime if self.pin else None,
+                        "model": self.pin.model if self.pin else None,
                     },
                 )
                 try:
@@ -783,6 +801,8 @@ class SwarmExecutor(ChainExecutor):
                         "total": len(plan.workers),
                         "agent_id": worker.agent_id,
                         "is_error": result.is_error,
+                        "runtime": runtime_name,
+                        "model": config.model,
                     },
                 )
                 return StepResult(
@@ -815,6 +835,8 @@ class SwarmExecutor(ChainExecutor):
             retry = await _run_one(idx + 1, worker, attempt=2)
             if not retry.result.is_error:
                 logger.info("Swarm worker %s re-seated successfully", idx + 1)
+            # The failed attempt was paid for too: keep it as an error row.
+            passes.append(sr)
             step_results[idx] = retry
 
         extras: list[str] = []
@@ -838,6 +860,7 @@ class SwarmExecutor(ChainExecutor):
                         deny_dangerous=deny_dangerous,
                         max_turns=max_turns,
                         mcp_servers=mcp_servers,
+                        passes=passes,
                     )
                 )
 
@@ -853,11 +876,12 @@ class SwarmExecutor(ChainExecutor):
                     deny_dangerous=deny_dangerous,
                     max_turns=max_turns,
                     mcp_servers=mcp_servers,
+                    passes=passes,
                 )
                 if check:
                     extras.append(check)
 
-        return self._synthesize(plan, step_results, extras=extras)
+        return self._synthesize(plan, step_results, extras=extras, passes=passes)
 
     def _fallback_agent(self, worker: SwarmWorker) -> AgentDefinition:
         """Best-effort agent object for synthesis when setup failed."""
@@ -874,8 +898,12 @@ class SwarmExecutor(ChainExecutor):
         plan: SwarmPlan,
         *,
         base_profile: TaskProfile | None = None,
+        passes: list[StepResult] | None = None,
     ) -> str:
-        """Condense the triggering evidence into a shared digest. Empty on failure."""
+        """Condense the triggering evidence into a shared digest. Empty on failure.
+
+        The call is appended to ``passes`` as a ``swarm.leader`` row.
+        """
         if not plan.use_leader:
             return ""
         leader = self._agent_by_role("research") or self._agent_by_role("researcher")
@@ -897,12 +925,14 @@ class SwarmExecutor(ChainExecutor):
             f"{plan.original_prompt}"
         )
         try:
-            _runtime_name, _config, result = await self._run_agent(
+            runtime_name, config, result = await self._run_agent(
                 leader, prompt, idx=0, profile=profile
             )
         except Exception as exc:
             logger.warning("Swarm leader digest failed: %s", exc)
             return ""
+        if passes is not None:
+            passes.append(pass_result(LEADER_ROW, leader, runtime_name, config.model, result))
         if result.is_error:
             logger.warning("Swarm leader digest returned error: %s", result.text)
             return ""
@@ -924,8 +954,14 @@ class SwarmExecutor(ChainExecutor):
         deny_dangerous: bool,
         max_turns: int | None,
         mcp_servers: dict[str, Any] | None,
+        passes: list[StepResult] | None = None,
     ) -> str:
-        """One review pass over the swarm's combined diff. WARN/BLOCK surfaced."""
+        """One review pass over the swarm's combined diff. WARN/BLOCK surfaced.
+
+        The call is appended to ``passes`` as a ``swarm.aggregate-critic`` row
+        whose ``verdict`` (parsed from the critic's text) reaches the record's
+        ``critic_verdict``.
+        """
         try:
             critic = self.registry.get("code-critic")
         except KeyError:
@@ -940,7 +976,7 @@ class SwarmExecutor(ChainExecutor):
             f"Files changed across all workers:\n{change_lines}"
         )
         try:
-            _runtime_name, _config, critic_result = await self._run_agent(
+            runtime_name, config, critic_result = await self._run_agent(
                 critic,
                 prompt,
                 idx=0,
@@ -960,8 +996,19 @@ class SwarmExecutor(ChainExecutor):
             logger.warning("Swarm critic gate failed: %s", exc)
             return ""
         if critic_result.is_error:
+            if passes is not None:
+                passes.append(
+                    pass_result(
+                        AGGREGATE_CRITIC_ROW, critic, runtime_name, config.model, critic_result
+                    )
+                )
             return ""
         verdict = critic_mod.parse_verdict(critic_result.text) or "WARN"
+        critic_result.metadata["critic_verdict"] = verdict
+        if passes is not None:
+            passes.append(
+                pass_result(AGGREGATE_CRITIC_ROW, critic, runtime_name, config.model, critic_result)
+            )
         findings = critic_mod.extract_findings(critic_result.text)
         header = (
             "\n\n---\n⚠️ SWARM CODE REVIEW BLOCK (code-critic)"
@@ -981,8 +1028,12 @@ class SwarmExecutor(ChainExecutor):
         deny_dangerous: bool,
         max_turns: int | None,
         mcp_servers: dict[str, Any] | None,
+        passes: list[StepResult] | None = None,
     ) -> str:
-        """Verify cross-references among worker artifacts. WARN-only."""
+        """Verify cross-references among worker artifacts. WARN-only.
+
+        The call is appended to ``passes`` as a ``swarm.consistency`` row.
+        """
         agent = self._agent_by_role("documentation") or self._agent_by_role("research")
         if agent is None:
             agents = self.registry.list()
@@ -1004,7 +1055,7 @@ class SwarmExecutor(ChainExecutor):
             f"Artifacts:\n{file_list}"
         )
         try:
-            _runtime_name, _config, result = await self._run_agent(
+            runtime_name, config, result = await self._run_agent(
                 agent,
                 prompt,
                 idx=0,
@@ -1019,6 +1070,8 @@ class SwarmExecutor(ChainExecutor):
         except Exception as exc:
             logger.warning("Swarm consistency pass failed: %s", exc)
             return ""
+        if passes is not None:
+            passes.append(pass_result(CONSISTENCY_ROW, agent, runtime_name, config.model, result))
         if result.is_error or not result.text.strip():
             return ""
         return f"\n\n---\nSwarm consistency check ({agent.id}):\n{result.text.strip()}"
@@ -1093,8 +1146,14 @@ class SwarmExecutor(ChainExecutor):
         step_results: list[StepResult],
         *,
         extras: list[str] | None = None,
+        passes: list[StepResult] | None = None,
     ) -> AgentResult:
-        """Combine all worker outputs into a single grouped response."""
+        """Combine all worker outputs into a single grouped response.
+
+        ``metadata["workers"]`` lists the final worker results; ``steps`` adds
+        one row per entry of ``passes`` (failed attempts, leader, aggregate
+        critic, consistency) and the totals cover all of them.
+        """
         if not step_results:
             return AgentResult(text="No swarm workers were executed.", is_error=True)
 
@@ -1154,36 +1213,17 @@ class SwarmExecutor(ChainExecutor):
 
         final_result = step_results[-1].result
 
-        # Aggregate metrics across all workers for context monitoring.
-        total_cost = 0.0
-        total_tokens = 0
-        total_input_tokens = 0
-        total_output_tokens = 0
-        total_duration_ms = 0
-        for sr in step_results:
-            if sr.result.cost_usd is not None:
-                total_cost += sr.result.cost_usd
-            if sr.result.tokens_used is not None:
-                total_tokens += sr.result.tokens_used
-            if sr.result.input_tokens is not None:
-                total_input_tokens += sr.result.input_tokens
-            if sr.result.output_tokens is not None:
-                total_output_tokens += sr.result.output_tokens
-            if sr.result.duration_ms is not None:
-                total_duration_ms += sr.result.duration_ms
+        # Aggregate metrics across all workers and passes for context
+        # monitoring and the run record (MAE-200): entries share the chain
+        # step shape.
+        workers = [step_record(i, sr) for i, sr in enumerate(step_results, start=1)]
+        entries = list(workers)
+        for sr in passes or []:
+            entries.append(step_record(len(entries) + 1, sr))
+        total_tokens = sum(sr.result.tokens_used or 0 for sr in step_results)
+        total_duration_ms = sum(sr.result.duration_ms or 0 for sr in step_results)
 
-        metadata: dict[str, Any] = {
-            "swarm": True,
-            "workers": [
-                {
-                    "agent_id": sr.step.agent_id,
-                    "runtime": sr.runtime_name,
-                    "model": sr.model,
-                    "is_error": sr.result.is_error,
-                }
-                for sr in step_results
-            ],
-        }
+        metadata: dict[str, Any] = {"swarm": True, "workers": workers}
         if degraded:
             metadata["swarm_degraded"] = True
             metadata["swarm_failed_workers"] = [
@@ -1214,14 +1254,12 @@ class SwarmExecutor(ChainExecutor):
                 metadata["quota_exhausted_model"] = sr.result.metadata.get("quota_exhausted_model")
                 break
 
-        return AgentResult(
+        result = AgentResult(
             text="\n".join(lines),
             session_id=final_result.session_id,
-            cost_usd=total_cost or None,
             tokens_used=total_tokens or None,
-            input_tokens=total_input_tokens or None,
-            output_tokens=total_output_tokens or None,
             duration_ms=total_duration_ms or None,
             is_error=is_error,
             metadata=metadata,
         )
+        return apply_step_totals(result, entries)
