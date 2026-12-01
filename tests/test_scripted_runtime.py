@@ -195,7 +195,9 @@ def test_selected_turn_side_effects_happen_once_per_runtime(
     awaiting_input.clear(tmp_path)
     second = _run(runtime, tmp_path)
     assert (first.text, second.text) == ("drafted", "drafted")
-    assert (second.input_tokens, second.output_tokens) == (10, 2)
+    assert (first.input_tokens, first.output_tokens) == (10, 2)
+    # MAE-225: the repeat replays nothing, so it reports no spend of its own.
+    assert (second.input_tokens, second.output_tokens) == (0, 0)
     assert [t for t, _ in bus_events].count("runtime.text") == 1
     assert (tmp_path / "docs" / "out.md").read_text() == "edited"
     assert awaiting_input.load(tmp_path) is None

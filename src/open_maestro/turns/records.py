@@ -106,6 +106,9 @@ class RunStep(BaseModel):
     is_error: bool = False
     # MAE-217: every model this step spent on (Claude Code subagents included).
     models_seen: list[str] = Field(default_factory=list)
+    # MAE-225: the read-only agent's analysis call that handed off to the writer
+    # (the next row); its spend counts in the record's totals.
+    handoff: bool = False
 
 
 def _now() -> datetime:

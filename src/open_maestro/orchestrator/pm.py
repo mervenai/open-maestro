@@ -22,7 +22,7 @@ from open_maestro.agents.registry import (
     AgentRegistry,
     _agent_can_mutate,
     _agent_is_read_only,
-    _task_requires_writing,
+    _task_requests_write,
 )
 from open_maestro.config.capabilities import (
     CapabilityRegistry,
@@ -105,6 +105,29 @@ def _orchestration_kind(result: AgentResult) -> str | None:
         if result.metadata.get(kind):
             return kind
     return None
+
+
+#: Metadata key: a handoff writer's own usage (MAE-225; see ``_session_view``).
+_SESSION_USAGE = "session_usage"
+
+
+def _session_view(result: AgentResult) -> AgentResult:
+    """Why: MAE-225: a handoff's totals now include the read-only agent's call,
+    which ran in another (resumed) session; the context budget tracks the
+    session the conversation continues in, the writer's.
+    What: ``result`` with tokens and cost replaced by ``metadata["session_usage"]``
+    when present; otherwise ``result`` itself.
+    Test: tests/test_interactive_golden.py (sessions.yaml unchanged by MAE-225).
+    """
+    own = result.metadata.get(_SESSION_USAGE)
+    if not isinstance(own, dict):
+        return result
+    return replace(
+        result,
+        input_tokens=own.get("input"),
+        output_tokens=own.get("output"),
+        cost_usd=own.get("cost"),
+    )
 
 
 _P = ParamSpec("_P")
@@ -537,7 +560,7 @@ class ProjectManager:
         # 10. Monitor context pressure and persist session state.
         threshold: str | None = None
         if not dry_run:
-            threshold = self.context_monitor.update(result)
+            threshold = self.context_monitor.update(_session_view(result))
             if threshold == "warning":
                 logger.warning(
                     "Context usage passed warning threshold: %s tokens",
@@ -834,7 +857,7 @@ class ProjectManager:
         if not ctx.executed_as_chain:
             needs_handoff = (
                 not dry_run
-                and _task_requires_writing(prompt)
+                and _task_requests_write(prompt)
                 and _agent_is_read_only(ctx.selected_agent)
             )
             if needs_handoff:
@@ -1508,7 +1531,26 @@ class ProjectManager:
         # Preserve the handoff trail in metadata.
         final_result.metadata["handoff_from"] = read_only_agent.id
         final_result.metadata["handoff_analysis"] = first_result.text
-        return final_result, writer_config
+        # MAE-225 (qa-003 D-19): both calls are paid; one steps[] row each.
+        runtime_name = self.runtime.runtime_name
+        analysis_row = step_record(
+            1,
+            pass_result(
+                read_only_agent.id, read_only_agent, runtime_name, first_config.model, first_result
+            ),
+        )
+        analysis_row["handoff"] = True
+        writer_row = step_record(
+            2, pass_result(writer.id, writer, runtime_name, writer_config.model, final_result)
+        )
+        # The conversation continues in the writer's session: context pressure
+        # (the monitor) counts its call only, the record counts both.
+        final_result.metadata[_SESSION_USAGE] = {
+            "input": final_result.input_tokens,
+            "output": final_result.output_tokens,
+            "cost": final_result.cost_usd,
+        }
+        return apply_step_totals(final_result, [analysis_row, writer_row]), writer_config
 
     async def _run_critic_pass(
         self,

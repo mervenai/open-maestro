@@ -261,8 +261,112 @@ _MUTATING_TOOLS: set[str] = {
 }
 
 
+#: MAE-225: verbs that ask for a file to change when used as an instruction.
+_WRITE_VERBS: frozenset[str] = frozenset(
+    {
+        "write",
+        "rewrite",
+        "overwrite",
+        "save",
+        "create",
+        "produce",
+        "generate",
+        "persist",
+        "export",
+        "edit",
+        "update",
+        "modify",
+        "append",
+        "add",
+        "fix",
+        "delete",
+        "remove",
+        "refactor",
+        "implement",
+        "build",
+        "draft",
+    }
+)
+#: Words after which a verb reads as an instruction ("then write", "can you
+#: update", "you must save"); a verb at the start of a sentence always does.
+_IMPERATIVE_LEADS: frozenset[str] = frozenset(
+    {
+        "please",
+        "then",
+        "and",
+        "also",
+        "now",
+        "you",
+        "to",
+        "must",
+        "should",
+        "first",
+        "next",
+        "finally",
+        "just",
+        "so",
+        ",",
+        ";",
+        ":",
+    }
+)
+_FILE_EXTENSIONS = (
+    "md|markdown|mdx|txt|rst|adoc|csv|tsv|json|jsonl|ya?ml|toml|ini|cfg|conf|env|xml|html?|css|"
+    "scss|sql|sh|bash|py|ipynb|jsx?|tsx?|mjs|cjs|go|rs|java|kt|rb|php|cs|c|h|cpp|hpp|swift|"
+    "docx|xlsx|pptx|pdf|svg|png"
+)
+#: A path with a directory (``docs/x``, ``tests/fixtures/``; not a URL) or a
+#: file name with a known extension (``analysis.md``).
+_PATH_RE = re.compile(
+    rf"(?<![\w:/.])(?:[\w.-]+/)+[\w.-]*|(?<![\w/.-])[\w-][\w.-]*\.(?:{_FILE_EXTENSIONS})\b",
+    re.IGNORECASE,
+)
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
+_TOKEN_RE = re.compile(r"[a-z][a-z0-9_'-]*|[,;:]")
+_CURRENT_TASK = "current task:"
+
+
+def _current_task(text: str) -> str:
+    """Why: a fresh-session prompt carries the transcript ("Conversation so
+    far: ... Current task: ..."); an earlier turn's request is not this one's.
+    What: the text after the last "Current task:" marker, else ``text``.
+    Test: "Conversation so far:\\nUser: write a.md\\n\\nCurrent task: hi" -> " hi".
+    """
+    at = text.lower().rfind(_CURRENT_TASK)
+    return text if at < 0 else text[at + len(_CURRENT_TASK) :]
+
+
+def _task_requests_write(text: str) -> bool:
+    """Why: MAE-225 (qa-003 round 3, D-19): a read-only agent hands off to a
+    writer only when the turn asks for a file to be written. The old test
+    (``_task_requires_writing``: any write word, or ".md" anywhere) sent the
+    question "what is the title of docs/intake/synthesis-….md?" to two agents.
+    What: True when one sentence of the current task (``_current_task``) has a
+    write verb (``_WRITE_VERBS``) used as an instruction (sentence start or
+    after ``_IMPERATIVE_LEADS``) followed by a file path. Playbook prompts with
+    an ``artifact_target`` end with "Write the output to <target>.", so they
+    qualify.
+    Test: tests/test_handoff_cost.py test_write_requests_hand_off,
+    test_questions_and_mentions_do_not_hand_off.
+    """
+    for sentence in _SENTENCE_SPLIT_RE.split(_current_task(text)):
+        tokens = list(_TOKEN_RE.finditer(sentence.lower()))
+        for i, token in enumerate(tokens):
+            if token.group() not in _WRITE_VERBS:
+                continue
+            if i > 0 and tokens[i - 1].group() not in _IMPERATIVE_LEADS:
+                continue
+            if _PATH_RE.search(sentence, token.end()):
+                return True
+    return False
+
+
 def _task_requires_writing(text: str) -> bool:
-    """Return True if the task likely requires mutating files."""
+    """Return True if the task likely requires mutating files.
+
+    A routing hint for ``AgentRegistry.select`` only; the read-only -> writer
+    handoff uses the stricter ``_task_requests_write`` (MAE-225).
+    """
     lowered = text.lower()
     words = set(re.findall(r"[a-z][a-z0-9_]*", lowered))
     if bool(_WRITE_KEYWORDS & words):

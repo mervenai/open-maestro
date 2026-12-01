@@ -112,8 +112,14 @@ async def test_completed_record_has_usage_session_and_result_files(
     rec = _only_record(project)
     assert rec["status"] == "completed" and rec["ended"] is not None
     assert rec["started"] <= rec["ended"]
-    assert rec["tokens"] == {"input": 100, "output": 40}
-    assert rec["cost"] == 0.01
+    # MAE-225: the read-only handoff makes two calls (analyst, then engineer);
+    # the record has one row each and sums both.
+    assert [(s["agent"], s["handoff"]) for s in rec["steps"]] == [
+        ("analyst", True),
+        ("engineer", False),
+    ]
+    assert rec["tokens"] == {"input": 200, "output": 80}
+    assert rec["cost"] == 0.02
     assert rec["session_id"] == outcome.session_id == "123e4567-e89b-12d3-a456-426614174000"
     # The read-only handoff (analyst) ends on the engineer, which wrote the result.
     assert (rec["runtime"], rec["model"], rec["agent"]) == ("fake", "fake-model", "engineer")
