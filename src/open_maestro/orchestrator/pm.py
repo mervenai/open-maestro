@@ -297,6 +297,20 @@ class ProjectManager:
         # Seed context monitor from a previous session when resuming or forking.
         if session_id and (resume or fork):
             self._seed_context_from_session(session_id)
+            if chain:
+                # MAE-227: a resumed/forked turn runs one agent in that session
+                # (TurnService starts chained turns fresh); never silently.
+                verb = "resuming" if resume else "forking"
+                await self.event_bus.emit(
+                    "notice",
+                    {
+                        "level": "warning",
+                        "message": (
+                            f"chain skipped: {verb} session {session_id}; "
+                            "reset the session to chain"
+                        ),
+                    },
+                )
 
         await self.event_bus.emit(
             "task.received",

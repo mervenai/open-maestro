@@ -159,8 +159,12 @@ class RunRecord(BaseModel):
     error: str | None = None
     result_excerpt: str | None = None
     # MAE-200 (additive: records written before it load with the defaults).
-    # Per-step runtime/model/usage of a chained or swarm run; empty otherwise.
+    # Per-step runtime/model/usage of a chained or swarm run, or one row per
+    # call of a handoff or reviewed single-agent run (MAE-225); else empty.
     steps: list[RunStep] = Field(default_factory=list)
+    # MAE-227: the turn ran as a chain or swarm (Run detail: "Chain steps"
+    # rather than "Calls").
+    chained: bool = False
     # Pinned turn only: some step ran on a runtime (or, with a pinned model,
     # a model) other than the pin. Should not happen since a pin is enforced
     # (MAE-191); kept as the loud alarm if it ever does.
@@ -469,6 +473,7 @@ class RunRecorder:
             rec.cost = result.cost_usd
             rec.critic_verdict = meta.get("critic_verdict")
             rec.usage_partial = bool(meta.get("usage_partial"))
+            rec.chained = bool(meta.get("chain") or meta.get("swarm"))
             self._apply_fallback(meta.get("model_fallback"))
             rec.permission_denials = _denials(meta.get("permission_denials")) or self._denials
             self._apply_steps(meta.get("steps") or meta.get("workers"))

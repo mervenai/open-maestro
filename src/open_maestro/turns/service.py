@@ -432,7 +432,10 @@ class TurnService:
         # a fresh session needs the transcript injected for continuity.
         # (`_turn_includes_history` is False exactly when a healthy same-
         # runtime session exists and will be resumed.)
-        include_history = _turn_includes_history(state, turn_runtime)
+        # MAE-227 (qa-003 D-21): with chain on, plan a chain instead of
+        # resuming; its steps run in fresh sessions, so the transcript carries
+        # the conversation (pm.handle only chains when not resuming).
+        include_history = req.chain or _turn_includes_history(state, turn_runtime)
         effective_session_id = None if include_history else state.session_id
         dry_run = self._dry_run(req)
 
