@@ -9,6 +9,7 @@ Test: ``uv run pytest tests/test_playbook.py``
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -446,8 +447,8 @@ def test_load_playbook_populates_read_only_field(tmp_project: Path) -> None:
     assert impl["impl-001"].read_only is False
 
 
-def test_default_playbook_tags_analysis_prompts_read_only(tmp_project: Path) -> None:
-    """The bundled playbook marks analysis/pre-dev prompts as read-only."""
+def test_default_playbook_artifact_prompts_are_not_read_only(tmp_project: Path) -> None:
+    """The bundled playbook's artifact-producing prompts may write."""
     playbook = load_playbook(tmp_project)
     by_id = {p.id: p for deck in playbook.decks.values() for p in deck.prompts}
     # MAE-202: the intake prompts must write their artifact (synthesis, reuse
@@ -455,7 +456,10 @@ def test_default_playbook_tags_analysis_prompts_read_only(tmp_project: Path) -> 
     assert by_id["intake-001"].read_only is False  # PRD synthesis
     assert by_id["intake-002"].read_only is False  # reuse assessment
     assert by_id["intake-003"].read_only is False  # risk register
-    assert by_id["plan-001"].read_only is True  # verify architecture
+    # MAE-218: plan-001 writes docs/execution-plan-{date}.md, Execution
+    # Planning's only required artifact; nested repo clones stay protected by
+    # the clone guard.
+    assert by_id["plan-001"].read_only is False  # verify architecture
     assert by_id["design-002"].read_only is False  # blueprint diagram (writes docs/diagrams/)
     # Build/implementation/QA prompts stay mutating.
     assert by_id["intake-004"].read_only is False
@@ -556,3 +560,76 @@ def test_intake_prompts_may_write_their_artifact(path: Path, prompt_id: str) -> 
     prompt = prompts[prompt_id]
     assert prompt["artifact_target"].startswith("docs/intake/")
     assert prompt.get("read_only", False) is False
+
+
+# MAE-218 (UAT qa-003 round 2, D-14): an instruction to write, save or create a
+# file under docs/, src/ or the project root. Matched on the *rendered* prompt,
+# which ends "Write the output to <artifact_target>." for every prompt that has
+# one, so a read-only prompt with an artifact_target always trips it.
+_WRITES_A_FILE = re.compile(
+    r"\b(write|save|create)\b[^\n]*?\b(to|in|at|under)\s+`?(docs|src|\.)/",
+    re.IGNORECASE,
+)
+
+
+def _templates(path: Path) -> list[PromptTemplate]:
+    """Every prompt of the playbook file at ``path`` (loaded as a project override)."""
+    import shutil
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        override = Path(tmp) / ".open-maestro" / "playbook.yaml"
+        override.parent.mkdir()
+        shutil.copyfile(path, override)
+        playbook = load_playbook(Path(tmp))
+    return [p for deck in playbook.decks.values() for p in deck.prompts]
+
+
+def _read_only_writers(templates: list[PromptTemplate]) -> list[str]:
+    return [
+        t.id
+        for t in templates
+        if t.read_only and _WRITES_A_FILE.search(t.render({"date": "2026-12-01"}))
+    ]
+
+
+@pytest.mark.parametrize("path", _PLAYBOOK_COPIES, ids=lambda p: p.name)
+def test_no_read_only_prompt_must_write_a_file(path: Path) -> None:
+    """MAE-218 (UAT qa-003 round 2, D-14): plan-001 was read_only yet its only
+    required artifact is docs/execution-plan-*.md; it spent ~$1.46 and wrote
+    nothing. A read-only prompt must not instruct a file write."""
+    assert _read_only_writers(_templates(path)) == []
+
+
+def test_lint_catches_the_round_two_plan_001() -> None:
+    """The lint fails on plan-001 as it shipped in round 2 (read_only + artifact)."""
+    round_two = PromptTemplate(
+        id="plan-001",
+        title="Verify architecture against real repos",
+        order=1,
+        prompt="Produce an execution plan with the corrected architecture.\n",
+        read_only=True,
+        artifact_target="docs/execution-plan-{date}.md",
+    )
+    explicit = PromptTemplate(
+        id="x",
+        title="x",
+        order=1,
+        prompt="Save the findings in `docs/review.md`.\n",
+        read_only=True,
+    )
+    analysis = PromptTemplate(
+        id="y",
+        title="y",
+        order=1,
+        prompt="Report findings in your response; do not write files.\n",
+        read_only=True,
+    )
+    assert _read_only_writers([round_two, explicit, analysis]) == ["plan-001", "x"]
+
+
+@pytest.mark.parametrize("path", _PLAYBOOK_COPIES, ids=lambda p: p.name)
+def test_every_artifact_prompt_can_write(path: Path) -> None:
+    """MAE-218: no prompt that owns an artifact_target is read-only (plan-001
+    is the only producer of Execution Planning's required artifact)."""
+    assert [t.id for t in _templates(path) if t.read_only and t.artifact_target] == []

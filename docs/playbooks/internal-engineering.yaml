@@ -86,7 +86,6 @@ milestone_prompts:
       order: 1
       agent_hint: research
       tags: [discover, architecture]
-      read_only: true
       artifact_target: docs/execution-plan-{date}.md
       prompt: |
         First, re-verify the intake synthesis's load-bearing claims (reuse assets, contract assumptions, reuse instructions) against the actual repos; flag every claim that fails re-verification before proceeding.
