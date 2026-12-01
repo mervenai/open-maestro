@@ -17,6 +17,13 @@ if TYPE_CHECKING:
     from open_maestro.config.capabilities import RequiredCapabilities, TaskProfile
 
 
+#: ``AgentResult.metadata`` key a runtime sets (to the session id) when a
+#: resume or fork failed because the backend does not know that session, e.g.
+#: claude's "No conversation found with session ID" (MAE-203). The turn layer
+#: then drops the session and retries once as a fresh session.
+SESSION_NOT_FOUND = "session_not_found"
+
+
 @dataclass
 class AgentResult:
     """Runtime-agnostic result from an agent execution."""

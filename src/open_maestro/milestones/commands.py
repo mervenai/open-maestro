@@ -432,11 +432,14 @@ def advance_milestone_on_prompt(
     project_path: Path,
     epic_id: str,
     milestone_id: str,
+    *,
+    auto_populate: bool = True,
 ) -> str | None:
     """Advance a milestone to in_progress after one of its prompts ran.
 
     Returns a human-readable message if the milestone was updated, or None if
-    no change was needed.
+    no change was needed. ``auto_populate`` is passed to
+    :meth:`MilestoneStore.update` (False for console turns, MAE-205).
     """
     store = MilestoneStore(project_path)
     plan = store.load()
@@ -460,7 +463,7 @@ def advance_milestone_on_prompt(
     ):
         epic.status = MilestoneStatus.IN_PROGRESS
 
-    store.update(plan)
+    store.update(plan, auto_populate=auto_populate)
     return f"Updated milestone '{milestone.name}' in {epic_id} to in_progress."
 
 

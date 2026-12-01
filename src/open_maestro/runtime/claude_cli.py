@@ -17,7 +17,12 @@ from typing import TYPE_CHECKING, Any
 from open_maestro.config.capabilities import TaskProfile
 from open_maestro.config.models import ModelResolver
 from open_maestro.events.bus import EventBus
-from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
+from open_maestro.runtime.base import (
+    SESSION_NOT_FOUND,
+    AgentConfig,
+    AgentResult,
+    AgentRuntime,
+)
 from open_maestro.runtime.permissions import to_claude_cli_mode
 from open_maestro.runtime.stream_printer import bus_event_forwarder, create_printer, pump_stream
 
@@ -58,16 +63,67 @@ _UUID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE
 )
 
+# What ``claude -p --resume <id>`` prints when it cannot resume <id>: an id it
+# never saw (another runtime's, or a session from another project directory),
+# or one that is not a uuid/title at all. Deliberately narrow: a looser
+# "session ... not found" also matches agent output ("tmux session not found").
+_SESSION_NOT_FOUND_RE = re.compile(
+    r"no conversation found with session id|requires a valid session id",
+    re.IGNORECASE,
+)
+
+
+def is_session_not_found(text: str) -> bool:
+    """Why: a resume of an unknown session fails every later turn in 0.2 s with
+    no hint; the turn layer can recover only if it can tell this error apart
+    (MAE-203).
+    What: True when ``text`` is claude's unknown/invalid-session error.
+    Test: "No conversation found with session ID: x" -> True; "API Error: 529" -> False.
+    """
+    return bool(text) and _SESSION_NOT_FOUND_RE.search(text) is not None
+
+
+def _flag_session_not_found(result: AgentResult, session_id: str | None) -> AgentResult:
+    """Why/What: marks a failed resume/fork of ``session_id`` with
+    ``SESSION_NOT_FOUND`` so callers need not parse runtime text. Only when no
+    model turn ran (claude rejects an unknown session before starting), so a
+    retry can never repeat work the agent already did.
+    Test: an is_error result saying "No conversation found" gets the key; the
+    same text with num_turns=3 does not."""
+    if (
+        session_id
+        and result.is_error
+        and not result.num_turns
+        and is_session_not_found(result.text)
+    ):
+        result.metadata[SESSION_NOT_FOUND] = session_id
+    return result
+
+
+def _rejected_session_id(session_id: str, exc: ValueError) -> AgentResult:
+    """Why: an id claude would read as an option can never be resumed; treat it
+    like an unknown session so the turn layer starts fresh instead of failing.
+    What: an is_error result flagged ``SESSION_NOT_FOUND``; claude never runs.
+    Test: resume("--help", ...) -> is_error with metadata[SESSION_NOT_FOUND]."""
+    return AgentResult(
+        text=str(exc), is_error=True, num_turns=0, metadata={SESSION_NOT_FOUND: session_id}
+    )
+
 
 def _normalize_claude_session_id(session_id: str | None) -> str | None:
     """Return a bare UUID/session title suitable for ``claude --resume``.
 
     Claude's ``--resume`` flag expects a UUID or a session title.  Some
     runtimes/versions return IDs prefixed with ``session_``; strip that prefix
-    when the remainder is a UUID so the CLI can validate it.
+    when the remainder is a UUID so the CLI can validate it.  An id starting
+    with ``-`` would be parsed by claude as an option, so it raises
+    ``ValueError`` instead of reaching argv.
+    Test: "session_<uuid>" -> "<uuid>"; "--dangerously-skip-permissions" raises.
     """
     if not session_id:
         return session_id
+    if session_id.startswith("-"):
+        raise ValueError(f"invalid session id {session_id!r}: must not start with '-'")
     if session_id.startswith("session_") and _UUID_RE.match(session_id[8:]):
         return session_id[8:]
     return session_id
@@ -556,11 +612,12 @@ class ClaudeCLIRuntime(AgentRuntime):
         prompt: str,
         config: AgentConfig | None = None,
     ) -> AgentResult:
-        return await self._invoke(
-            prompt,
-            resume_session=_normalize_claude_session_id(session_id),
-            config=config,
-        )
+        try:
+            sid = _normalize_claude_session_id(session_id)
+        except ValueError as exc:
+            return _rejected_session_id(session_id, exc)
+        result = await self._invoke(prompt, resume_session=sid, config=config)
+        return _flag_session_not_found(result, sid)
 
     async def fork(
         self,
@@ -568,12 +625,12 @@ class ClaudeCLIRuntime(AgentRuntime):
         prompt: str,
         config: AgentConfig | None = None,
     ) -> AgentResult:
-        return await self._invoke(
-            prompt,
-            resume_session=_normalize_claude_session_id(session_id),
-            fork=True,
-            config=config,
-        )
+        try:
+            sid = _normalize_claude_session_id(session_id)
+        except ValueError as exc:
+            return _rejected_session_id(session_id, exc)
+        result = await self._invoke(prompt, resume_session=sid, fork=True, config=config)
+        return _flag_session_not_found(result, sid)
 
     def _merge_config(
         self,

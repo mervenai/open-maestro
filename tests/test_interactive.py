@@ -630,6 +630,20 @@ def test_restore_latest_session_keeps_prior_output(tmp_path):
     assert "Do the thing" in state.prior_turn_output
 
 
+def test_restore_skips_an_orchestrated_session(tmp_path):
+    # MAE-203: a chain/swarm record's id is a step session, not the
+    # conversation's; restoring it made every later turn fail to resume.
+    store = SessionStore(base_dirs=[tmp_path])
+    record = _make_record("step-session", "kimi-cli")
+    record.metadata = {"orchestration": "chain"}
+    record.last_output = "# Chain result"
+    store.save(record)
+    state = InteractiveState()
+    assert _restore_latest_session(state, store) is not None
+    assert state.session_id is None and state.session_runtime is None
+    assert state.prior_turn_output == "# Chain result"
+
+
 class TestAskPlaybookInputs:
     """Playbook input questions remember answers per project (3.7.1).
 

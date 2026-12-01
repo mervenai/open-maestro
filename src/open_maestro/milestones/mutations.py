@@ -86,8 +86,13 @@ def open_session(project_path: str | Path) -> MutationSession:
     return MutationSession(store=store, plan=plan, baseline_mtime=mtime)
 
 
-def commit(session: MutationSession) -> None:
-    """Save the plan unless the file drifted on disk since the session opened."""
+def commit(session: MutationSession, *, auto_populate: bool = True) -> None:
+    """Save the plan unless the file drifted on disk since the session opened.
+
+    ``auto_populate`` is passed to :meth:`MilestoneStore.update`; the console
+    API passes False so a status change has no epic/dashboard side effects
+    (MAE-205). The REPL and MCP keep the default.
+    """
     current = session.store.file_path.stat().st_mtime
     if current != session.baseline_mtime:
         raise DriftError(
@@ -95,7 +100,8 @@ def commit(session: MutationSession) -> None:
             "(another maestro session or editor saved in between). "
             "Re-open the session and retry."
         )
-    session.store.update(session.plan)  # recomputes summary, then saves
+    # recomputes summary, then saves
+    session.store.update(session.plan, auto_populate=auto_populate)
     session.baseline_mtime = session.store.file_path.stat().st_mtime
 
 

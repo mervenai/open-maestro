@@ -24,8 +24,8 @@ from open_maestro.awaiting_input import AwaitingInputBatch, marker_path
 from open_maestro.cli import _build_parser
 from open_maestro.context.budget import ContextBudget
 from open_maestro.events.bus import EventBus
-from open_maestro.milestones import MilestoneStore
-from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
+from open_maestro.milestones import MilestoneStatus, MilestoneStore
+from open_maestro.runtime.base import SESSION_NOT_FOUND, AgentConfig, AgentResult, AgentRuntime
 from open_maestro.session.store import SessionStore
 from open_maestro.turns import (
     ConversationState,
@@ -639,3 +639,192 @@ def test_remember_prompt_inputs_merges_and_keeps_stored_answers(project: Path) -
         "other": {"x": "1"},
     }
     assert not list(store_file.parent.glob(".prompt_inputs.*"))
+
+
+# -- MAE-203: chained runs and unresumable sessions ----------------------------
+
+DEAD_SESSION = "401e2bea-1c0f-4920-921e-d8c3d0265376"
+
+
+class ScriptedResultRuntime(RecordingRuntime):
+    """Why: drive the turn layer with the result shapes a chain or a dead
+    resume produce, without a planner or a real CLI.
+    What: ``results`` maps a method name ("run", "resume", ...) to the
+    AgentResult it returns; other methods behave like RecordingRuntime.
+    Test: resume -> the scripted error result, run -> "reply #n".
+    """
+
+    def __init__(self, calls: list[dict[str, Any]], results: dict[str, AgentResult]) -> None:
+        super().__init__(calls, None)
+        self.results = results
+
+    async def _result(self, method: str, prompt: str, session_id: str | None, config: Any):
+        default = await super()._result(method, prompt, session_id, config)
+        scripted = self.results.get(method)
+        if scripted is None:
+            return default
+        return AgentResult(
+            text=scripted.text,
+            session_id=scripted.session_id,
+            is_error=scripted.is_error,
+            metadata=dict(scripted.metadata),
+        )
+
+
+def _scripted_service(
+    root: Path, calls: list[dict[str, Any]], results: dict[str, AgentResult], io: StubIO
+) -> TurnService:
+    service = _service(root, calls, io=io)
+    service.runtime_factory = lambda name, config=None: ScriptedResultRuntime(calls, results)
+    return service
+
+
+@pytest.mark.parametrize("kind", ["chain", "swarm"])
+async def test_chained_outcome_leaves_no_resumable_session(project: Path, kind: str) -> None:
+    """Why: D-3; a chain's session id belongs to its last step (another
+    runtime or agent), so the console resumed a session claude did not know.
+    What: a chain/swarm result clears the conversation's session id (the
+    previous one too: it no longer holds the latest turn) and the next turn
+    runs fresh with the transcript injected.
+    Test: this test.
+    """
+    calls: list[dict[str, Any]] = []
+    chained = AgentResult(
+        text="# Chain result (3 step(s))",
+        session_id="step-session-on-kimi",
+        metadata={kind: True},
+    )
+    io = StubIO()
+    state = ConversationState(session_id="older-session", session_runtime="fake")
+    service = _scripted_service(project, calls, {"resume": chained, "run": chained}, io)
+
+    outcome = await service.run(TurnRequest(text="hello", runtime="fake", chain=False), state)
+
+    assert outcome.error is None and outcome.result is not None
+    assert outcome.session_id is None
+    assert state.session_id is None and state.session_runtime is None
+
+    service.runtime_factory = lambda name, config=None: RecordingRuntime(calls, None)
+    await service.run(TurnRequest(text="next", runtime="fake", chain=False), state)
+    assert calls[-1]["method"] != "resume"
+    assert "Conversation so far:" in calls[-1]["prompt"]
+
+
+async def test_failed_resume_retries_once_as_fresh_session(project: Path) -> None:
+    """Why: D-3; a resume the runtime rejects ("No conversation found") must
+    not leave the console failing every turn until a terminal restart.
+    What: the session is cleared, a warning notice names it, and the turn is
+    retried once without resume and with the transcript; the new session
+    replaces the dead one.
+    Test: this test.
+    """
+    calls: list[dict[str, Any]] = []
+    dead = AgentResult(
+        text=f"No conversation found with session ID: {DEAD_SESSION}",
+        is_error=True,
+        metadata={SESSION_NOT_FOUND: DEAD_SESSION},
+    )
+    io = StubIO()
+    state = ConversationState(
+        session_id=DEAD_SESSION,
+        session_runtime="fake",
+        history=[
+            {"role": "user", "content": "earlier question"},
+            {"role": "assistant", "content": "earlier answer"},
+        ],
+    )
+
+    outcome = await _scripted_service(project, calls, {"resume": dead}, io).run(
+        TurnRequest(text="copy the synthesis", runtime="fake", chain=False), state
+    )
+
+    assert [c["method"] for c in calls][:1] == ["resume"] and len(calls) == 2
+    assert calls[1]["method"] in {"run", "run_with_hooks"}  # fresh, not a second resume
+    assert "earlier question" not in calls[0]["prompt"]  # resume carries it natively
+    assert "earlier question" in calls[1]["prompt"]  # the fresh retry needs the transcript
+    assert (
+        "warning",
+        f"session {DEAD_SESSION} could not be resumed; started a new session",
+    ) in io.notices
+    assert outcome.error is None and outcome.result is not None
+    assert not outcome.result.is_error
+    assert state.session_id == "123e4567-e89b-12d3-a456-426614174000"
+    assert state.session_id != DEAD_SESSION and state.session_runtime == "fake"
+    # The rejected session is never re-saved (the REPL would restore it again);
+    # the record keeps the runtime's raw session_<uuid> id, state the normalised one.
+    store = SessionStore(base_dirs=[project / ".open-maestro" / "sessions"])
+    saved = [r.session_id for r in store.list_recent(limit=5)]
+    assert saved == ["session_123e4567-e89b-12d3-a456-426614174000"]
+
+
+async def test_rejected_resume_emits_no_session_saved(project: Path) -> None:
+    """Why/What: the dead session is not persisted, so no ``session.saved``
+    may name it either; only the fresh retry's session is announced (MAE-203).
+    Test: this test."""
+    saved: list[Any] = []
+
+    async def on_saved(_event: str, payload: dict[str, Any]) -> None:
+        saved.append(payload.get("session_id"))
+
+    dead = AgentResult(text="gone", is_error=True, metadata={SESSION_NOT_FOUND: DEAD_SESSION})
+    state = ConversationState(session_id=DEAD_SESSION, session_runtime="fake")
+    service = _scripted_service(project, [], {"resume": dead}, StubIO())
+    service.bus.on("session.saved", on_saved)
+    try:
+        await service.run(TurnRequest(text="hello", runtime="fake", chain=False), state)
+    finally:
+        service.bus.off("session.saved", on_saved)
+    assert DEAD_SESSION not in saved
+    assert saved == ["session_123e4567-e89b-12d3-a456-426614174000"]
+
+
+async def test_other_resume_errors_are_not_retried(project: Path) -> None:
+    """Why/What: only an unknown-session error is recoverable by starting
+    fresh; any other error is reported once, the session kept. Test: this test."""
+    calls: list[dict[str, Any]] = []
+    overloaded = AgentResult(text="API Error: 529 overloaded", is_error=True)
+    io = StubIO()
+    state = ConversationState(session_id=DEAD_SESSION, session_runtime="fake")
+
+    outcome = await _scripted_service(project, calls, {"resume": overloaded}, io).run(
+        TurnRequest(text="hello", runtime="fake", chain=False), state
+    )
+
+    assert [c["method"] for c in calls] == ["resume"]
+    assert outcome.result is not None and outcome.result.is_error
+    assert not any("could not be resumed" in m for _lvl, m in io.notices)
+
+
+# -- MAE-205: console turns never auto-populate work epics ---------------------
+
+
+@pytest.mark.parametrize(("surface", "populated"), [("ui", False), ("repl", True)])
+async def test_milestone_advance_auto_populates_only_outside_the_console(
+    project: Path, surface: str, populated: bool
+) -> None:
+    """Why: a console Launch advances its milestone through store.update, which
+    generated epics from the synthesis once Intake was complete (D-5).
+    What: with Intake completed and a synthesis listing epics, a "ui" playbook
+    turn advances Execution Planning without touching the epics; the REPL keeps
+    its auto-population. Test: this test.
+    """
+    store = MilestoneStore(project)
+    plan = store.load()
+    plan.epics[0].milestones[0].status = MilestoneStatus.COMPLETED
+    plan._recompute_summary()
+    store.save(plan)
+    intake = project / "docs" / "intake"
+    intake.mkdir(parents=True)
+    (intake / "synthesis-2026-12-01.md").write_text(
+        "## Epics\n\n### Export engine\n", encoding="utf-8"
+    )
+    state = ConversationState(current_epic_id="default", current_milestone_id="execution-planning")
+
+    outcome = await _service(project, []).run(
+        _playbook_request(input_answers={"client": "x"}, surface=surface), state
+    )
+
+    assert outcome.milestone_update and "in_progress" in outcome.milestone_update
+    epics = MilestoneStore(project).load().epics
+    assert (len(epics) > 1) is populated
+    assert (intake / "epics.md").exists() is populated

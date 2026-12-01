@@ -48,7 +48,7 @@ from open_maestro.orchestrator.load import (
 from open_maestro.orchestrator.swarm import SwarmExecutor, SwarmPlanner
 from open_maestro.runtime import quota as quota_mod
 from open_maestro.runtime.availability import is_model_available
-from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
+from open_maestro.runtime.base import SESSION_NOT_FOUND, AgentConfig, AgentResult, AgentRuntime
 from open_maestro.runtime.factory import create_runtime, select_runtime_for_task
 from open_maestro.runtime.latency import record_result
 from open_maestro.security import clones as clone_guard_mod
@@ -70,6 +70,18 @@ _RUNTIME_VENDOR_LABELS: dict[str, str] = {
     "claude-sdk": "Anthropic Claude",
     "openai-sdk": "OpenAI / OpenAI-compatible",
 }
+
+
+def _orchestration_kind(result: AgentResult) -> str | None:
+    """Why: chain/swarm results stitch several runtime sessions together; their
+    session id is not resumable as the turn runtime's conversation (MAE-203).
+    What: "chain" or "swarm" from the executor's metadata flag, else None.
+    Test: AgentResult("x", metadata={"swarm": True}) -> "swarm".
+    """
+    for kind in ("chain", "swarm"):
+        if result.metadata.get(kind):
+            return kind
+    return None
 
 
 def _vendor_label(runtime_name: str) -> str:
@@ -452,22 +464,25 @@ class ProjectManager:
                     },
                 )
 
-            await self._persist_session(
-                prompt=prompt,
-                session_id=session_id,
-                resume=resume,
-                fork=fork,
-                agent=ctx.selected_agent,
-                config=config,
-                result=result,
-            )
-            await self.event_bus.emit(
-                "session.saved",
-                {
-                    "session_id": result.session_id or session_id,
-                    "agent_id": ctx.selected_agent.id,
-                },
-            )
+            if not result.metadata.get(SESSION_NOT_FOUND):
+                # MAE-203: re-saving an unknown session would make it the
+                # latest record, which the REPL restores and resumes again.
+                await self._persist_session(
+                    prompt=prompt,
+                    session_id=session_id,
+                    resume=resume,
+                    fork=fork,
+                    agent=ctx.selected_agent,
+                    config=config,
+                    result=result,
+                )
+                await self.event_bus.emit(
+                    "session.saved",
+                    {
+                        "session_id": result.session_id or session_id,
+                        "agent_id": ctx.selected_agent.id,
+                    },
+                )
 
             if threshold == "critical":
                 # Never discard the user's answer: the resume log is a
@@ -930,9 +945,24 @@ class ProjectManager:
         elif fork and session_id:
             forked_from = session_id
 
+        # MAE-203: a chain/swarm result carries its last step's session id,
+        # which that step's runtime owns; record that runtime and mark the
+        # record so it is never restored as this conversation's session.
+        runtime_name = self.runtime.runtime_name
+        metadata: dict[str, Any] = {
+            "is_error": result.is_error,
+            "duration_ms": result.duration_ms,
+        }
+        orchestration = _orchestration_kind(result)
+        if orchestration is not None:
+            metadata["orchestration"] = orchestration
+            steps = result.metadata.get("steps") or result.metadata.get("workers") or []
+            last_runtime = steps[-1].get("runtime") if steps else None
+            runtime_name = str(last_runtime or runtime_name)
+
         record = SessionRecord(
             session_id=effective_id,
-            runtime_name=self.runtime.runtime_name,
+            runtime_name=runtime_name,
             agent_id=agent.id,
             model=config.model,
             prompt_summary=prompt[:240],
@@ -948,10 +978,7 @@ class ProjectManager:
             # MSTRO-113: keep the tail of the turn's final text so the next
             # turn can be handed off explicitly on execution-style follow-ups.
             last_output=(result.text[-_LAST_OUTPUT_CAP:] if result.text else None),
-            metadata={
-                "is_error": result.is_error,
-                "duration_ms": result.duration_ms,
-            },
+            metadata=metadata,
         )
         try:
             self.session_store.save(record)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import date
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 from threading import Thread
 
 import pytest
@@ -279,6 +280,7 @@ class TestMilestoneCommands:
         plan = store.load()
         (tmp_path / "requirements").mkdir()
         (tmp_path / "requirements" / "PRD.md").write_text("PRD")
+        _write_synthesis(tmp_path)
 
         result = handle_complete_command(tmp_path, ["intake-discovery"])
         assert "completed" in result
@@ -356,6 +358,7 @@ class TestMilestoneDetector:
         # Create a requirements file to satisfy intake-discovery.
         (tmp_path / "requirements").mkdir()
         (tmp_path / "requirements" / "PRD.md").write_text("PRD")
+        _write_synthesis(tmp_path)
 
         detector = MilestoneDetector(tmp_path)
         suggestions = detector.detect(plan)
@@ -394,6 +397,7 @@ class TestMilestoneDetector:
         plan = store.load()
         (tmp_path / "requirements").mkdir()
         (tmp_path / "requirements" / "PRD.md").write_text("PRD")
+        _write_synthesis(tmp_path)
 
         detector = MilestoneDetector(tmp_path)
         suggestions = detector.detect(plan)
@@ -945,3 +949,142 @@ class TestParseEpics:
         planning = next(m for m in epic.milestones if m.id == "execution-planning")
         planning.status = MilestoneStatus.IN_PROGRESS
         assert epic.completion() == 10 * 50 // 90  # planning (w10) at 50 of 90 active weight
+
+
+class TestIntakeEpicSideEffects:
+    """MAE-205: epic generation reads only an explicit Epics/Workstreams section,
+    and only callers that opt in (the REPL) run it on a status change."""
+
+    SCOPE_ONLY = (
+        "# Synthesis\n\n## Scope IN / OUT\n\n**Constraints**\n\nRuns on prem.\n\n"
+        "**Not mentioned \u2260 excluded**\n\n### IN (Phase 1)\n\n- **CSV export** of reports\n"
+    )
+    WITH_EPICS = (
+        "# Synthesis\n\n## Scope\n\n### Constraints\n\n- Runs on prem\n\n"
+        "## Proposed epics\n\n### Export engine\n\n- **Audit log** \u2014 who exported what\n"
+        "- Admin settings: column picker\n\n## Risks\n\n- **Constraints** again\n"
+    )
+
+    def test_scope_and_constraints_never_become_epics(self) -> None:
+        from open_maestro.milestones.auto_populate import _extract_section_epics
+
+        assert _extract_section_epics(self.SCOPE_ONLY) == []
+
+    def test_epics_section_headings_and_bullets(self) -> None:
+        from open_maestro.milestones.auto_populate import _extract_section_epics
+
+        # The bullets under "### Export engine" are that epic's details.
+        assert _extract_section_epics(self.WITH_EPICS) == ["Export engine"]
+
+    @pytest.mark.parametrize(
+        "heading", ["## 4. Proposed Epics", "## Epic breakdown", "## Phase 1 epics"]
+    )
+    def test_common_epic_section_headings(self, heading: str) -> None:
+        from open_maestro.milestones.auto_populate import _extract_section_epics
+
+        text = f"{heading}\n\n### E1 - Data import\n\n- Scope: CSV files\n\n### E2 - Reporting\n"
+        assert _extract_section_epics(text) == ["Data import", "Reporting"]
+
+    def test_bullets_count_only_before_the_first_sub_heading(self) -> None:
+        from open_maestro.milestones.auto_populate import _extract_section_epics
+
+        text = "## Epics\n\n- Data import\n- Reporting\n\n### Notes\n\n- Acceptance: x\n"
+        assert _extract_section_epics(text) == ["Data import", "Reporting", "Notes"]
+
+    @pytest.mark.parametrize("heading", ["## Constraints on epics", "## Out of scope epics"])
+    def test_scope_or_constraint_epic_headings_do_not_count(self, heading: str) -> None:
+        from open_maestro.milestones.auto_populate import _extract_section_epics
+
+        assert _extract_section_epics(f"{heading}\n\n- Not an epic\n") == []
+
+    def test_workstreams_heading_counts_as_epics(self) -> None:
+        from open_maestro.milestones.auto_populate import _extract_section_epics
+
+        text = "## Workstreams\n\n- Data import\n- Reporting\n"
+        assert _extract_section_epics(text) == ["Data import", "Reporting"]
+
+    @pytest.mark.parametrize("sub", ["### Constraints", "#### Risks", "### Key risks"])
+    def test_denylisted_sub_heading_inside_epics_is_not_an_epic(self, sub: str) -> None:
+        from open_maestro.milestones.auto_populate import _extract_section_epics
+
+        text = f"## Epics\n\n### Data import\n\n{sub}\n\n- Runs on prem\n\n### Reporting\n"
+        assert _extract_section_epics(text) == ["Data import", "Reporting"]
+
+    def test_only_sub_headings_one_level_down_are_epics(self) -> None:
+        from open_maestro.milestones.auto_populate import _extract_section_epics
+
+        text = "## Epics\n\n### Data import\n\n#### Acceptance\n\n### Reporting\n"
+        assert _extract_section_epics(text) == ["Data import", "Reporting"]
+
+    @pytest.mark.parametrize(
+        "heading", ["## Epics in scope", "## Epics (in scope)", "## In-scope epics"]
+    )
+    def test_in_scope_epic_headings_count(self, heading: str) -> None:
+        from open_maestro.milestones.auto_populate import _extract_section_epics
+
+        text = f"{heading}\n\n- Data import\n- Reporting\n"
+        assert _extract_section_epics(text) == ["Data import", "Reporting"]
+
+    def _completed_intake(self, tmp_path: Path) -> MilestoneStore:
+        store = MilestoneStore(tmp_path)
+        plan = store.load()
+        plan.epics[0].milestones[0].status = MilestoneStatus.COMPLETED
+        plan._recompute_summary()
+        store.save(plan)
+        intake = tmp_path / "docs" / "intake"
+        intake.mkdir(parents=True)
+        (intake / "synthesis-2026-12-01.md").write_text(self.WITH_EPICS, encoding="utf-8")
+        return store
+
+    def test_update_without_auto_populate_has_no_side_effects(self, tmp_path: Path) -> None:
+        store = self._completed_intake(tmp_path)
+        plan = store.load()
+        store.update(plan, auto_populate=False)
+        assert len(store.load().epics) == 1
+        assert not (tmp_path / "docs" / "intake" / "epics.md").exists()
+        assert not (tmp_path / "dashboard.html").exists()
+
+    def test_repl_update_still_populates_from_the_epics_section(self, tmp_path: Path) -> None:
+        store = self._completed_intake(tmp_path)
+        plan = store.load()
+        store.update(plan)
+        names = [e.name for e in store.load().epics[1:]]
+        assert names == ["Export engine"]
+
+    def test_summary_weights_match_overall(self, tmp_path: Path) -> None:
+        plan = MilestoneStore(tmp_path).load()
+        plan.epics[0].milestones[0].status = MilestoneStatus.COMPLETED
+        plan.epics[0].milestones[1].status = MilestoneStatus.SKIPPED
+        plan._recompute_summary()
+        s = plan.summary
+        assert (s.completed_weight, s.total_weight) == (10, 90)
+        assert s.overall_completion == 100 * s.completed_weight // s.total_weight
+
+
+def _write_synthesis(root: Path) -> None:
+    """Intake's required output (MAE-206): docs/intake/synthesis-<date>.md."""
+    (root / "docs" / "intake").mkdir(parents=True, exist_ok=True)
+    (root / "docs" / "intake" / "synthesis-2026-12-01.md").write_text("synthesis")
+
+
+class TestIntakeRequiresSynthesis:
+    """MAE-206 (UAT qa-003 D-6): the brief is Intake's input; its output is the
+    synthesis, so the artifact check needs both."""
+
+    def test_brief_alone_does_not_satisfy_intake(self, tmp_path: Path) -> None:
+        plan = MilestoneStore(tmp_path).load()
+        (tmp_path / "requirements").mkdir()
+        (tmp_path / "requirements" / "brief.md").write_text("brief")
+        by_key = {(s.epic_id, s.milestone_id): s for s in MilestoneDetector(tmp_path).detect(plan)}
+        assert by_key[("default", "intake-discovery")].suggested_status != MilestoneStatus.COMPLETED
+        assert (
+            "docs/intake/synthesis*.md" in by_key[("default", "intake-discovery")].missing_required
+        )
+
+    def test_synthesis_under_docs_intake_satisfies_it(self, tmp_path: Path) -> None:
+        plan = MilestoneStore(tmp_path).load()
+        (tmp_path / "requirements").mkdir()
+        (tmp_path / "requirements" / "brief.md").write_text("brief")
+        _write_synthesis(tmp_path)
+        by_key = {(s.epic_id, s.milestone_id): s for s in MilestoneDetector(tmp_path).detect(plan)}
+        assert by_key[("default", "intake-discovery")].suggested_status == MilestoneStatus.COMPLETED

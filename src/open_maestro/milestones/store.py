@@ -165,20 +165,27 @@ class MilestoneStore:
         except Exception as exc:
             raise RuntimeError(f"Failed to save milestone plan to {self.file_path}: {exc}") from exc
 
-    def update(self, plan: MilestonePlan) -> None:
-        """Recompute summary, auto-populate work epics if ready, and save."""
-        from open_maestro.milestones.auto_populate import (
-            maybe_create_epics_doc,
-            maybe_export_dashboard,
-            maybe_populate_work_epics,
-        )
+    def update(self, plan: MilestonePlan, *, auto_populate: bool = True) -> None:
+        """Recompute summary, auto-populate work epics if ready, and save.
 
-        maybe_create_epics_doc(plan, self.project_path)
-        added, _ = maybe_populate_work_epics(plan, self.project_path)
+        ``auto_populate=False`` (the console API, MAE-205) only recomputes and
+        saves: no ``docs/intake/epics.md``, no work epics, no ``dashboard.html``.
+        """
+        added = False
+        if auto_populate:
+            from open_maestro.milestones.auto_populate import (
+                maybe_create_epics_doc,
+                maybe_populate_work_epics,
+            )
+
+            maybe_create_epics_doc(plan, self.project_path)
+            added, _ = maybe_populate_work_epics(plan, self.project_path)
         plan._recompute_summary()  # noqa: SLF001
         self.save(plan)
 
         if added:
+            from open_maestro.milestones.auto_populate import maybe_export_dashboard
+
             maybe_export_dashboard(plan, self.project_path)
 
     def export_dashboard(self, plan: MilestonePlan) -> dict[str, Any]:

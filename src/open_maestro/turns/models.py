@@ -59,7 +59,8 @@ class ConversationState:
     current_milestone_id: str | None = None
     # A synthesized user message queued by the awaiting-input handshake and
     # consumed as the next turn's input (the lead's rulings on an agent's
-    # questions, sent back into the same backend session).
+    # questions, sent back into the same backend session when there is one;
+    # after a chain/swarm turn there is none and the transcript carries it).
     pending_user_message: str | None = None
 
 

@@ -41,7 +41,12 @@ from open_maestro.orchestrator.load import apply_source_load, estimate_source_lo
 from open_maestro.orchestrator.pm import ProjectManager
 from open_maestro.orchestrator.router import LLMTaskRouter
 from open_maestro.runtime import quota as quota_mod
-from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
+from open_maestro.runtime.base import (
+    SESSION_NOT_FOUND,
+    AgentConfig,
+    AgentResult,
+    AgentRuntime,
+)
 from open_maestro.runtime.factory import (
     create_runtime,
     runtime_for_model,
@@ -129,6 +134,28 @@ class HeadlessRenderer:
 
     async def present(self, outcome: TurnOutcome, state: ConversationState) -> None:
         return None
+
+
+def _is_orchestrated(result: AgentResult) -> bool:
+    """Why: chain and swarm results are syntheses of several runtime sessions,
+    none of which is this conversation's (MAE-203).
+    What: True when the result came from the chain or swarm executor.
+    Test: AgentResult("x", metadata={"chain": True}) -> True; plain -> False.
+    """
+    return bool(result.metadata.get("chain") or result.metadata.get("swarm"))
+
+
+def _unresumable_session(result: AgentResult, session_id: str | None) -> str | None:
+    """Why: a resume the runtime rejected as an unknown session is recoverable
+    by starting fresh; any other error is not (MAE-203).
+    What: the session id when this turn resumed ``session_id`` and the runtime
+    flagged the result ``SESSION_NOT_FOUND``; else None.
+    Test: an is_error result with metadata {SESSION_NOT_FOUND: "s"} and
+    session_id "s" -> "s"; session_id None -> None.
+    """
+    if session_id is None or not result.is_error:
+        return None
+    return session_id if result.metadata.get(SESSION_NOT_FOUND) else None
 
 
 def _normalize_session_id(sid: str) -> str:
@@ -438,31 +465,53 @@ class TurnService:
 
         outcome = TurnOutcome(run_id=rid, runtime=turn_runtime, model=turn_model, executed=True)
 
-        def handle() -> Coroutine[Any, Any, AgentResult]:
-            return pm.handle(
-                prompt,
-                agent_id=turn_agent_id,
-                task_profile=profile,
-                model=turn_model,
-                allowed_tools=s.allowed_tools,
-                blocked_tools=s.block_tools,
-                read_only=req.read_only,
-                permission_mode=req.permission_mode or s.permission_mode,
-                deny_dangerous=s.deny_dangerous,
-                max_turns=s.max_turns,
-                mcp_servers=s.mcp_servers,
-                session_id=effective_session_id,
-                resume=effective_session_id is not None,
-                dry_run=dry_run,
-                chain=req.chain,
-                swarm=req.swarm,
-                runtime_config=runtime_config,
-                prefer_local=req.prefer_local,
-            )
+        def handle_with(turn_prompt: str, session_id: str | None) -> TurnCall:
+            """The ``pm.handle`` call for one attempt (a retry passes no session)."""
+
+            def handle() -> Coroutine[Any, Any, AgentResult]:
+                return pm.handle(
+                    turn_prompt,
+                    agent_id=turn_agent_id,
+                    task_profile=profile,
+                    model=turn_model,
+                    allowed_tools=s.allowed_tools,
+                    blocked_tools=s.block_tools,
+                    read_only=req.read_only,
+                    permission_mode=req.permission_mode or s.permission_mode,
+                    deny_dangerous=s.deny_dangerous,
+                    max_turns=s.max_turns,
+                    mcp_servers=s.mcp_servers,
+                    session_id=session_id,
+                    resume=session_id is not None,
+                    dry_run=dry_run,
+                    chain=req.chain,
+                    swarm=req.swarm,
+                    runtime_config=runtime_config,
+                    prefer_local=req.prefer_local,
+                )
+
+            return handle
 
         turn_started = time.time()
         try:
-            result = await self.renderer.execute(handle, turn_number=state.turn)
+            result = await self.renderer.execute(
+                handle_with(prompt, effective_session_id), turn_number=state.turn
+            )
+            dead_session = _unresumable_session(result, effective_session_id)
+            if dead_session is not None:
+                # MAE-203: the backend does not know the session (a chain's
+                # step session, another project's, an expired one). Drop it and
+                # retry once as a fresh session; the transcript carries the
+                # conversation instead of the native resume.
+                await self.io.notify(
+                    "warning",
+                    f"session {dead_session} could not be resumed; started a new session",
+                )
+                state.session_id = state.session_runtime = None
+                prompt = _assemble_prompt(handoff_input, state.history)
+                result = await self.renderer.execute(
+                    handle_with(prompt, None), turn_number=state.turn
+                )
         except OperatorCancelled:  # Esc Esc (TUICancelled); the renderer said so
             outcome.cancelled = True
             return outcome
@@ -481,7 +530,14 @@ class TurnService:
         outcome.result = result
         outcome.artifact_warning = _warn_if_artifact_missing(prompt, result.text, self.project_root)
 
-        if not dry_run and result.session_id:
+        if not dry_run and _is_orchestrated(result):
+            # MAE-203: a chain/swarm result carries its last step's session id,
+            # owned by that step's runtime and agent, not by this conversation;
+            # resuming it later fails ("No conversation found"). The earlier
+            # session no longer holds the latest turn either, so the next turn
+            # starts fresh with the transcript.
+            state.session_id = state.session_runtime = None
+        elif not dry_run and result.session_id:
             state.session_id = _normalize_session_id(result.session_id)
             # Record the runtime that actually owns the returned session — the
             # orchestrator may have fallen back to a different runtime than the
@@ -509,7 +565,11 @@ class TurnService:
                 logger.warning("Failed to record prompt run history: %s", exc)
             try:
                 outcome.milestone_update = advance_milestone_on_prompt(
-                    self.project_root, state.current_epic_id, state.current_milestone_id
+                    self.project_root,
+                    state.current_epic_id,
+                    state.current_milestone_id,
+                    # MAE-205: the console never generates epics as a side effect.
+                    auto_populate=req.surface != "ui",
                 )
             except Exception as exc:
                 logger.debug("Failed to advance milestone status: %s", exc)

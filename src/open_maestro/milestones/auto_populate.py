@@ -5,7 +5,9 @@ project is ready to be broken into feature epics. Rather than requiring a
 manual migration, this module scans the intake epic breakdown document and
 creates the corresponding work epics with the standard lifecycle milestones.
 What: ``maybe_populate_work_epics()`` and ``maybe_export_dashboard()`` are
-called by ``MilestoneStore.update()`` whenever a milestone status changes.
+called by ``MilestoneStore.update()`` whenever a milestone status changes,
+unless the caller passes ``auto_populate=False``, as the console API does
+(MAE-205: completing a milestone there has no discovery side effects).
 Test: Mark ``intake-discovery`` complete in a single-epic project that contains
 ``docs/intake/epics.md``; work epics and ``dashboard.html`` appear.
 """
@@ -103,41 +105,78 @@ def _clean_epic_name(raw: str) -> str:
     return text[0].upper() + text[1:]
 
 
-def _extract_scope_epics(text: str) -> list[str]:
-    """Extract candidate epic titles from a synthesis scope section.
+# A section that explicitly lists epics: "## Epics", "## Proposed epics",
+# "## Workstreams", "## Epics (in scope)", "## In-scope epics" ... A section
+# that *leads* with scope, constraints or risks, or names out-of-scope work /
+# non-goals, never qualifies (MAE-205: "Scope IN / OUT" bold paragraphs became
+# the epics "Constraints" and "Not mentioned != excluded").
+_EPIC_SECTION_RE = re.compile(
+    r"^(?:\d+[.)]?\s*)?(?:[\w-]+\s+){0,3}(?:epics?|workstreams?)\b", re.IGNORECASE
+)
+_NOT_EPIC_SECTION_RE = re.compile(
+    r"^(?:\d+[.)]?\s*)?(?:scope|constraints?|risks?|non-goals?)\b"
+    r"|\bout[\s-]+of[\s-]+scope\b|\bnon-goals?\b",
+    re.IGNORECASE,
+)
+# A sub-heading inside an epics section naming any of these is not an epic.
+_NOT_EPIC_HEADING_RE = re.compile(
+    r"\b(?:scope|constraints?|risks?|non-goals?|out of|assumptions?|open questions?)\b",
+    re.IGNORECASE,
+)
+_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
+_TOP_BULLET_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
+_EPIC_ID_PREFIX_RE = re.compile(r"^(?:CE|E)-?\d+\s*[\u2014\u2013:\-]\s*", re.IGNORECASE)
 
-    Looks for a heading containing ``IN`` (e.g. ``### IN (Phase 1 MVP)``) and
-    reads the bullet list beneath it until the next same-level heading.
+
+def _heading_title(raw: str) -> str:
+    """Why/What: a sub-heading's epic title: bold markers, an ``E1 -``-style
+    id prefix and a trailing colon removed. Test: "**E2 - Reports**:" -> "Reports"."""
+    text = raw.replace("**", "").strip().rstrip(":").strip()
+    return _EPIC_ID_PREFIX_RE.sub("", text).strip()
+
+
+def _extract_section_epics(text: str) -> list[str]:
+    """Extract candidate epic titles from an explicit Epics/Workstreams section.
+
+    Why: the old scope-section scrape turned "Scope IN / OUT" paragraphs into
+    work epics (UAT qa-003, D-5); only a section that names epics may.
+    What: under a heading such as ``## Epics``, ``## 4. Proposed epics``,
+    ``## Epic breakdown``, ``## Epics (in scope)`` or ``## Workstreams`` (not
+    one leading with scope, constraints or risks, nor one naming out-of-scope
+    work; until the next heading of the same or a higher level), each
+    sub-heading exactly one level down that does not name scope, constraints,
+    risks, assumptions or open questions is a candidate; top-level bullets
+    count only before the first sub-heading (after it they are details).
+    Prose, bold paragraphs and tables never count. Returns [] when there is
+    no such section.
+    Test: a synthesis with only "## Scope IN / OUT" -> []; "## Workstreams"
+    with bullets "- Data import", "- Reporting" -> ["Data import", "Reporting"].
     """
-    lines = text.splitlines()
-    in_scope_section = False
+    in_section = False
     section_level = 0
+    seen_sub_heading = False
     candidates: list[str] = []
-
-    for line in lines:
-        stripped = line.strip()
-        heading_match = re.match(r"^(#{1,6})\s+", stripped)
-        if heading_match:
-            level = len(heading_match.group(1))
-            heading_text = stripped[level:].strip().lower()
-            # Match "IN", "IN scope", "scope IN", "IN/OUT", etc.
-            if re.search(r"^in\b", heading_text) or " in " in heading_text:
-                in_scope_section = True
-                section_level = level
+    for line in text.splitlines():
+        heading = _HEADING_RE.match(line.strip())
+        if heading:
+            level = len(heading.group(1))
+            title = heading.group(2).replace("**", "").strip()
+            if in_section and level <= section_level:
+                in_section = False
+            if not in_section:
+                if _EPIC_SECTION_RE.match(title) and not _NOT_EPIC_SECTION_RE.search(title):
+                    in_section, section_level, seen_sub_heading = True, level, False
                 continue
-            if in_scope_section and level <= section_level:
-                break
+            seen_sub_heading = True
+            if level != section_level + 1 or _NOT_EPIC_HEADING_RE.search(title):
+                continue  # a deeper detail heading, or "### Constraints"
+            name = _heading_title(title)
+        elif in_section and not seen_sub_heading and _TOP_BULLET_RE.match(line):
+            name = _clean_epic_name(_TOP_BULLET_RE.sub("", line))
+        else:
             continue
-
-        if not in_scope_section:
-            continue
-        if stripped.startswith("|"):
-            # Skip tables that sometimes appear inside scope sections.
-            continue
-        name = _clean_epic_name(stripped)
         if name and len(name) > 3:
             candidates.append(name)
-
     return candidates
 
 
@@ -147,9 +186,12 @@ def maybe_create_epics_doc(
 ) -> Path | None:
     """Generate ``docs/intake/epics.md`` after Intake & Discovery if it is missing.
 
-    The document is synthesized from the intake synthesis scope section.  If no
-    scope bullets can be extracted, a small set of generic software-consulting
-    epics is written so the project still has a working breakdown.
+    The document is synthesized from the intake synthesis's explicit Epics /
+    Workstreams section (never its scope or constraints). If no epics can be
+    extracted, a small set of generic software-consulting epics is written so
+    the project still has a working breakdown. Only callers that opt in run
+    this (``MilestoneStore.update(auto_populate=True)``: the REPL); the console
+    never does (MAE-205).
     """
     if len(plan.epics) != 1:
         return None
@@ -168,7 +210,7 @@ def maybe_create_epics_doc(
     candidates: list[str] = []
     for doc_path in synthesis_paths:
         try:
-            candidates = _extract_scope_epics(doc_path.read_text(encoding="utf-8"))
+            candidates = _extract_section_epics(doc_path.read_text(encoding="utf-8"))
         except Exception as exc:
             logger.debug("Could not read synthesis %s: %s", doc_path, exc)
             continue

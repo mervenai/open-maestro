@@ -207,9 +207,13 @@ def _restore_latest_session(state: InteractiveState, store: SessionStore) -> Ses
     if not recent:
         return None
     record = recent[0]
+    state.prior_turn_output = record.last_output
+    if record.metadata.get("orchestration"):
+        # MAE-203: a chain/swarm record holds a step's session, not the
+        # conversation's; resuming it fails ("No conversation found").
+        return record
     state.session_id = record.session_id
     state.session_runtime = record.runtime_name
-    state.prior_turn_output = record.last_output
     return record
 
 
@@ -1444,7 +1448,7 @@ async def run_interactive(args: Any) -> int:
 
     publish_line = DashboardPublishHistoryStore(Path.cwd()).format_last()
     print(_banner(session_id=state.session_id, publish_line=publish_line))
-    if restored is not None:
+    if restored is not None and state.session_id:
         print(
             f"Resuming session {restored.session_id} "
             f"({restored.runtime_name}); /reset to start fresh."

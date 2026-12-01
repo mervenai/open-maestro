@@ -61,7 +61,7 @@ def create_app(
     """Why: one factory for the launcher and the tests, serving one project per process.
     What: a FastAPI app with the Host/Origin/cookie guard, ``POST /api/auth``,
     the routers (health, project + init, milestones, projects, prompts, runs +
-    events, awaiting-input, interactions, models/agents), a JSON error shape for
+    events, awaiting-input, interactions, models/agents, session reset), a JSON error shape for
     HTTP and validation errors, and the SPA/fallback catch-all. ``port`` is the
     real bound port (it defines the allowed Host and Origin values and the cookie
     name); ``static_dir`` defaults to the packaged SPA build directory.
@@ -87,6 +87,7 @@ def create_app(
         projects,
         prompts,
         runs,
+        session,
     )
     from open_maestro.ui.static import DEFAULT_STATIC_DIR, mount_static
 
@@ -137,6 +138,7 @@ def create_app(
     app.include_router(awaiting.router)
     app.include_router(interactions.router)
     app.include_router(catalog.router)
+    app.include_router(session.router)
     mount_static(app, static_dir if static_dir is not None else DEFAULT_STATIC_DIR)
     app.add_middleware(GuardMiddleware, auth=app.state.auth)
     return app

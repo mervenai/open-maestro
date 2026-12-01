@@ -11,9 +11,9 @@ import { PageHeader } from "../ds/PageHeader";
 import { StatusBadge } from "../ds/StatusBadge";
 import {
   awaitingItems,
-  doneWeight,
   focusEpic,
   normalizeSummary,
+  planWeight,
   resolveCurrent,
   resolveNext,
   statusLabel,
@@ -30,8 +30,7 @@ function Kpis({ plan }: { plan: MilestonePlan }) {
   const summary = normalizeSummary(plan.summary);
   const cur = resolveCurrent(plan);
   const next = resolveNext(plan);
-  const epic = focusEpic(plan);
-  const weight = doneWeight(epic?.milestones ?? []);
+  const weight = planWeight(plan);
   const blockers = summary.activeBlockers;
   const firstBlocker = blockers[0];
   const curNote =

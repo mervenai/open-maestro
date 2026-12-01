@@ -1271,3 +1271,39 @@ class TestCloneGuard:
 
         assert tracked.read_text(encoding="utf-8") == '{"permissions": []}\n'
         assert "Clone guard" in result.text
+
+
+@pytest.mark.parametrize(("kind", "steps_key"), [("chain", "steps"), ("swarm", "workers")])
+async def test_orchestrated_session_record_names_its_real_runtime(
+    tmp_path: Path, kind: str, steps_key: str
+) -> None:
+    """MAE-203: a chain/swarm result's session id is its last step's, run on
+    that step's runtime. The record says so (runtime + orchestration), so the
+    REPL never restores it as the pinned runtime's conversation."""
+    store = SessionStore(base_dirs=[tmp_path / "sessions"])
+    pm = ProjectManager(runtime=FakeRuntime(), registry=AgentRegistry({}), session_store=store)
+    agent = AgentDefinition(id="research", name="Research", role="research")
+    result = AgentResult(
+        text="# Chain result",
+        session_id="step-3-session",
+        metadata={
+            kind: True,
+            steps_key: [
+                {"agent_id": "research", "runtime": "kimi-cli"},
+                {"agent_id": "code-critic", "runtime": "kimi-cli"},
+            ],
+        },
+    )
+    await pm._persist_session(
+        prompt="p",
+        session_id=None,
+        resume=False,
+        fork=False,
+        agent=agent,
+        config=AgentConfig(),
+        result=result,
+    )
+    record = store.get("step-3-session")
+    assert record is not None
+    assert record.runtime_name == "kimi-cli"
+    assert record.metadata["orchestration"] == kind

@@ -23,7 +23,9 @@ _STANDARD_MILESTONES = [
         artifacts=[
             Artifact(path="requirements/*", required=True, detected=False),
             Artifact(path="docs/intake/*", required=False, detected=False),
-            Artifact(path="docs/*synthesis*.md", required=False, detected=False),
+            # MAE-206: the synthesis is Intake's output (intake-001 writes
+            # docs/intake/synthesis-<date>.md); the brief alone is only input.
+            Artifact(path="docs/intake/synthesis*.md", required=True, detected=False),
         ],
         exit_criteria=[
             "PRD/RFP read and summarized",
