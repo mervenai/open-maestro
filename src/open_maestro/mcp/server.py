@@ -93,7 +93,8 @@ async def get_state() -> str:
     milestones, and active blockers. Cheaper than reading milestones.yaml.
     Replies `not_initialized: ...` when the project has no milestone plan."""
     try:
-        session = mutations.open_session(_project_root())
+        # Read-only tool: the last good plan if the file is unreadable (MAE-228).
+        session = mutations.open_session(_project_root(), fallback=True)
     except mutations.NoPlanError as exc:
         return _not_initialized(exc)
     return mutations.compact_state(session)
@@ -105,7 +106,8 @@ async def list_blockers(active_only: bool = True) -> str:
     full history including resolved ones. Replies `not_initialized: ...` when
     the project has no milestone plan."""
     try:
-        session = mutations.open_session(_project_root())
+        # Read-only tool: the last good plan if the file is unreadable (MAE-228).
+        session = mutations.open_session(_project_root(), fallback=True)
     except mutations.NoPlanError as exc:
         return _not_initialized(exc)
     rows: list[str] = []

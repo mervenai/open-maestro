@@ -426,7 +426,8 @@ async def test_restore_puts_the_last_good_plan_back(
     assert resp.status_code == 200, resp.text
     assert resp.json()["warnings"] == []
     assert store.file_path.read_bytes() == good
-    assert store.unreadable_path.read_bytes() == bad
+    (copy,) = store.open_maestro_dir.glob("milestones.yaml.unreadable-*")
+    assert copy.read_bytes() == bad
     assert (await authed.get("/api/milestones")).json()["warnings"] == []
     assert ("milestone.updated", {"restored": True}) in events
 
@@ -460,13 +461,16 @@ async def test_restore_without_a_plan_is_404(authed: httpx.AsyncClient, project:
     assert resp.json()["error"] == "not_initialized"
 
 
-async def test_mark_complete_on_a_fallback_plan_keeps_the_bad_file(
+async def test_edits_are_refused_while_the_plan_is_unreadable(
     authed: httpx.AsyncClient, project: Path
 ) -> None:
-    """A mutation while the plan is unreadable saves onto the last good plan;
-    the unreadable file is kept for the operator."""
+    """Code review I5: an edit on the last good plan would silently replace
+    the unreadable file; the board must restore first."""
     bad = _corrupt_plan(project)
     resp = await authed.patch(INTAKE, json={"status": "in_progress"})
-    assert resp.status_code == 200, resp.text
-    assert MilestoneStore(project).unreadable_path.read_bytes() == bad
-    assert (await authed.get("/api/milestones")).json()["warnings"] == []
+    assert resp.status_code == 409
+    assert resp.json()["error"] == "plan_unreadable"
+    assert "restore" in resp.json()["detail"].lower()
+    blocker = await authed.post(f"{INTAKE}/blockers", json={"description": "x"})
+    assert blocker.status_code == 409
+    assert MilestoneStore(project).file_path.read_bytes() == bad

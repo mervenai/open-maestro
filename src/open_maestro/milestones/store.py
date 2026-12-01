@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import shutil
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -152,28 +153,36 @@ def _read_plan_file(path: Path) -> tuple[MilestonePlan, str]:
     """What: ``(plan, file text)`` for *path*, or ``PlanUnreadableError``."""
     try:
         text = path.read_text(encoding="utf-8")
-        raw = yaml.safe_load(text) or {}
+        raw = yaml.safe_load(text)
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise PlanUnreadableError(path, str(exc)) from exc
+    if raw is None:
+        raise PlanUnreadableError(path, "the file is empty")
     return _plan_from_raw(raw, path), text
 
 
 def _atomic_write_text(path: Path, text: str) -> None:
-    """Why: a crash or a concurrent reader must never see a half-written plan.
-    What: writes *text* to a sibling temp file, fsyncs it, then ``os.replace``s
-    it over *path*; the temp file is removed on failure.
-    Test: after a save no ``*.tmp`` file is left in the directory.
+    """Why: a crash or a concurrent reader (the console reads the plan from
+    several worker threads) must never see a half-written plan.
+    What: writes *text* to a temp file of its own (``mkstemp`` in the same
+    directory), fsyncs it, keeps *path*'s permission bits, then ``os.replace``s
+    it over *path*; on failure only that temp file is removed.
+    Test: after a save no ``*.tmp`` file is left; two threads saving at once
+    both succeed and the file holds one of the two texts.
     """
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    tmp = Path(tmp_name)
     try:
-        with tmp.open("w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
+        if path.exists():
+            shutil.copymode(path, tmp)
         os.replace(tmp, path)
-    finally:
-        if tmp.exists():
-            tmp.unlink()
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 class MilestoneStore:
@@ -182,10 +191,11 @@ class MilestoneStore:
     MAE-228 (qa-003 D-22): a read-only step overwrote the plan with an invalid
     one and the console answered 500 until the YAML was fixed by hand. Every
     save now validates first and writes atomically, then copies the plan to
-    ``milestones.yaml.bak`` (the last good plan; a load that reads the file
-    cleanly also refreshes it). A load that cannot read the file returns the
-    backup instead and records a ``plan_unreadable`` warning in
-    ``load_warnings``; :meth:`restore_backup` puts the backup back.
+    ``milestones.yaml.bak`` (the last good plan; a clean load creates it only
+    when missing). A load that cannot read the file returns the backup instead
+    and records a ``plan_unreadable`` warning in ``load_warnings``;
+    :meth:`restore_backup` puts the backup back. Explicit edits
+    (``mutations.open_session``) load with ``fallback=False`` and refuse.
     """
 
     FILENAME = "milestones.yaml"
@@ -197,8 +207,9 @@ class MilestoneStore:
         self.open_maestro_dir = self.project_path / ".open-maestro"
         self.file_path = self.open_maestro_dir / self.FILENAME
         self.backup_path = self.open_maestro_dir / (self.FILENAME + self.BACKUP_SUFFIX)
-        # Where an unreadable plan is kept when a restore or save replaces it.
-        self.unreadable_path = self.open_maestro_dir / (self.FILENAME + self.UNREADABLE_SUFFIX)
+        # Set when a restore or save replaced an unreadable plan: the copy kept
+        # of it (``milestones.yaml.unreadable-<timestamp>``).
+        self.unreadable_copy: Path | None = None
         # Set by load(): the plan file could not be read and the backup was used.
         self.load_warnings: list[str] = []
         self.read_failed = False
@@ -240,7 +251,7 @@ class MilestoneStore:
             if not fallback:
                 raise
             return self._load_backup(exc)
-        self._refresh_backup(text)
+        self._refresh_backup(text, only_if_missing=True)
         return plan
 
     def _load_backup(self, error: PlanUnreadableError) -> MilestonePlan:
@@ -263,25 +274,32 @@ class MilestoneStore:
         )
         return plan
 
-    def _refresh_backup(self, text: str) -> None:
-        """What: copies a cleanly read plan to the backup when it differs (a
-        plan saved before backups existed, or a valid hand edit). Never raises."""
+    def _refresh_backup(self, text: str, *, only_if_missing: bool = False) -> None:
+        """What: writes *text* (a plan that validated) to the backup; with
+        ``only_if_missing`` (a load) only when there is none yet, i.e. a plan
+        saved before backups existed, so a read never replaces the last good
+        copy. Never raises."""
         try:
-            if self.backup_path.exists() and self.backup_path.read_text(encoding="utf-8") == text:
+            if only_if_missing and self.backup_path.exists():
                 return
             _atomic_write_text(self.backup_path, text)
         except OSError as exc:
-            logger.warning("Could not refresh milestone plan backup %s: %s", self.backup_path, exc)
+            logger.warning("Could not write milestone plan backup %s: %s", self.backup_path, exc)
 
     def _keep_unreadable(self) -> None:
         """What: before an unreadable plan file is replaced, keeps a copy of it
-        as ``milestones.yaml.unreadable`` (latest wins) for the operator."""
-        if self.file_path.exists():
-            shutil.copyfile(self.file_path, self.unreadable_path)
+        as ``milestones.yaml.unreadable-<timestamp>`` (a new name per incident,
+        so a later one never overwrites it) in ``unreadable_copy``."""
+        if not self.file_path.exists():
+            return
+        stamp = datetime.now().strftime("%Y%m%dT%H%M%S%f")
+        copy = self.open_maestro_dir / f"{self.FILENAME}{self.UNREADABLE_SUFFIX}-{stamp}"
+        shutil.copyfile(self.file_path, copy)
+        self.unreadable_copy = copy
 
     def restore_backup(self) -> MilestonePlan:
         """Why: MAE-228: the console's recovery path for an unreadable plan.
-        What: keeps the current file as ``milestones.yaml.unreadable``, then
+        What: keeps the current file as ``milestones.yaml.unreadable-<time>``, then
         atomically replaces it with the backup and returns that plan.
         ``FileNotFoundError`` without a backup; ``PlanUnreadableError`` when the
         backup does not validate either (nothing is changed then).
@@ -303,7 +321,7 @@ class MilestoneStore:
         MAE-228: the serialized plan is parsed back exactly as :meth:`load`
         would; if that fails, ``InvalidPlanError`` is raised and neither the
         plan nor the backup is touched. After a load that fell back to the
-        backup, the unreadable file is kept as ``milestones.yaml.unreadable``.
+        backup, the unreadable file is kept as ``milestones.yaml.unreadable-<time>``.
         """
         self.open_maestro_dir.mkdir(parents=True, exist_ok=True)
         plan.last_updated = datetime.now()

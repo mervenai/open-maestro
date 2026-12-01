@@ -23,7 +23,7 @@ export function PlanWarning({ warnings }: { warnings: string[] | undefined }) {
     <div className="notice notice--warn" role="alert" aria-label="Milestone plan unreadable" style={{ marginBottom: 16 }}>
       <p>
         <CodeChip>.open-maestro/milestones.yaml</CodeChip> could not be read, so the console is showing the last good plan.
-        Restoring it replaces the unreadable file (kept as <CodeChip>milestones.yaml.unreadable</CodeChip>).
+        Edits are refused until it is restored; restoring keeps the unreadable file as <CodeChip>milestones.yaml.unreadable-&lt;time&gt;</CodeChip>.
       </p>
       <ul className="small">
         {warnings.map((w) => (

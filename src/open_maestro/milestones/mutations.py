@@ -67,17 +67,21 @@ class MutationSession:
         return self.store.project_path
 
 
-def open_session(project_path: str | Path) -> MutationSession:
+def open_session(project_path: str | Path, *, fallback: bool = False) -> MutationSession:
     """Load the plan for mutation, snapshotting the file mtime.
 
     Unlike :meth:`MilestoneStore.load` with its defaults, this does NOT
     create a default plan when none exists — out-of-band writers should not
     bootstrap a project.
+
+    MAE-228: an unreadable plan raises ``PlanUnreadableError`` rather than
+    loading the backup, so an edit cannot silently replace the bad file; a
+    caller that only reads may pass ``fallback=True`` to get the last good plan.
     """
     store = MilestoneStore(Path(project_path))
     try:
         mtime = store.file_path.stat().st_mtime
-        plan = store.load(create_if_missing=False)
+        plan = store.load(create_if_missing=False, fallback=fallback)
     except FileNotFoundError as exc:  # includes MilestoneNotInitialized
         raise NoPlanError(
             f"No milestone plan at {store.file_path}. "

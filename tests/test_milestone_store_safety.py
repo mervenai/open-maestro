@@ -105,7 +105,9 @@ def test_restore_puts_the_backup_back_and_keeps_the_bad_file(store: MilestoneSto
     fresh = MilestoneStore(store.project_path)
     fresh.restore_backup()
     assert store.file_path.read_bytes() == good
-    assert fresh.unreadable_path.read_bytes() == bad
+    assert fresh.unreadable_copy is not None
+    assert fresh.unreadable_copy.name.startswith("milestones.yaml.unreadable-")
+    assert fresh.unreadable_copy.read_bytes() == bad
     again = MilestoneStore(store.project_path)
     again.load()
     assert again.load_warnings == [] and not again.read_failed
@@ -124,7 +126,8 @@ def test_save_after_a_fallback_keeps_the_unreadable_file(store: MilestoneStore) 
     plan = fresh.load()
     plan.epics[0].milestones[0].progress = 10
     fresh.save(plan)
-    assert fresh.unreadable_path.read_bytes() == bad
+    assert fresh.unreadable_copy is not None
+    assert fresh.unreadable_copy.read_bytes() == bad
     assert (
         MilestoneStore(store.project_path).load(fallback=False).epics[0].milestones[0].progress
         == 10
@@ -137,11 +140,65 @@ def test_a_plan_saved_before_backups_existed_gets_one_on_load(store: MilestoneSt
     assert store.backup_path.read_bytes() == store.file_path.read_bytes()
 
 
-def test_a_valid_hand_edit_becomes_the_last_good_plan(store: MilestoneStore) -> None:
+def test_a_load_never_replaces_an_existing_backup(store: MilestoneStore) -> None:
+    """A valid but wrong plan written by an agent must not become the only
+    recovery copy just because something read it (code review M1)."""
+    good_backup = store.backup_path.read_bytes()
     raw = yaml.safe_load(store.file_path.read_text(encoding="utf-8"))
-    raw["project_name"] = "Hand edited"
+    raw["project_name"] = "Rewritten by an agent"
     store.file_path.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
-    MilestoneStore(store.project_path).load()
+    assert MilestoneStore(store.project_path).load().project_name == "Rewritten by an agent"
+    assert store.backup_path.read_bytes() == good_backup
+
+
+def test_every_incident_keeps_its_own_unreadable_copy(store: MilestoneStore) -> None:
+    copies = []
+    for _ in range(2):
+        _corrupt(store)
+        fresh = MilestoneStore(store.project_path)
+        fresh.restore_backup()
+        copies.append(fresh.unreadable_copy)
+    assert copies[0] != copies[1]
+    assert all(c is not None and c.exists() for c in copies)
+
+
+def test_empty_plan_file_says_so(store: MilestoneStore) -> None:
+    store.backup_path.unlink()
+    store.file_path.write_text("", encoding="utf-8")
+    with pytest.raises(PlanUnreadableError, match="the file is empty"):
+        MilestoneStore(store.project_path).load()
+
+
+def test_save_keeps_the_file_mode(store: MilestoneStore) -> None:
+    store.file_path.chmod(0o600)
+    store.save(store.load())
+    assert store.file_path.stat().st_mode & 0o777 == 0o600
+
+
+def test_concurrent_saves_do_not_collide(store: MilestoneStore) -> None:
+    """Code review I4: the console saves and reads from several threads."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def save(progress: int) -> None:
+        s = MilestoneStore(store.project_path)
+        plan = s.load()
+        plan.epics[0].milestones[0].progress = progress
+        s.save(plan)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(save, range(1, 41)))
+    plan = MilestoneStore(store.project_path).load(fallback=False)
+    assert 1 <= plan.epics[0].milestones[0].progress <= 40
+    assert not [p for p in store.open_maestro_dir.iterdir() if p.name.endswith(".tmp")]
+
+
+def test_edit_sessions_refuse_an_unreadable_plan(store: MilestoneStore) -> None:
+    """Code review I5: open_session (board, REPL, MCP edits) does not fall back;
+    a read-only caller may ask for the last good plan."""
+    from open_maestro.milestones import mutations
+
     _corrupt(store)
-    fresh = MilestoneStore(store.project_path)
-    assert fresh.load().project_name == "Hand edited"
+    with pytest.raises(PlanUnreadableError):
+        mutations.open_session(store.project_path)
+    session = mutations.open_session(store.project_path, fallback=True)
+    assert session.store.read_failed

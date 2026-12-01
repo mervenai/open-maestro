@@ -229,7 +229,7 @@ async def restore_milestones(request: Request) -> JSONResponse:
     """Why: MAE-228: the console's recovery path when the plan file is
     unreadable (an agent wrote invalid YAML), instead of a terminal.
     What: replaces ``milestones.yaml`` with ``milestones.yaml.bak`` (the bad
-    file is kept as ``milestones.yaml.unreadable``), emits
+    file is kept as ``milestones.yaml.unreadable-<time>``), emits
     ``milestone.updated`` (``restored: true``) and answers 200 with the GET body; 404
     ``no_backup``; 409 ``plan_readable``.
     Test: tests/test_ui_milestones.py::test_restore_puts_the_last_good_plan_back.
@@ -258,6 +258,14 @@ def _open(root: Path, etag: str | None) -> MutationSession:
         session = open_session(root)
     except NoPlanError as exc:
         raise RefusalError(404, NOT_INITIALIZED, str(exc), code=NOT_INITIALIZED) from exc
+    except PlanUnreadableError as exc:
+        # MAE-228: the board shows the last good plan; editing it would replace
+        # the unreadable file behind the operator's back. Restore first.
+        raise RefusalError(
+            409,
+            PLAN_UNREADABLE,
+            f"{exc.detail} Restore the last good plan first (POST /api/milestones/restore).",
+        ) from exc
     if etag is not None and etag != plan_etag(session.baseline_mtime):
         raise RefusalError(409, DRIFT, _DRIFT_DETAIL)
     return session

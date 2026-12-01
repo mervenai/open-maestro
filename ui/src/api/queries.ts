@@ -73,14 +73,16 @@ export function useMilestones() {
 /**
  * Why: MAE-228: the operator's recovery path when the plan file is unreadable.
  * What: `POST /api/milestones/restore` (the server puts `milestones.yaml.bak`
- * back), then refetches every query, since the plan feeds most screens.
+ * back), then (on success or refusal) refetches every query, since the plan
+ * feeds most screens.
  * Test: PlanWarning.test "Restore posts /api/milestones/restore".
  */
 export function useRestorePlan() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => apiFetch<MilestonePlan>("/api/milestones/restore", { method: "POST" }),
-    onSuccess: () => qc.invalidateQueries(),
+    // A refusal (409 plan_readable: fixed elsewhere) also means the banner may be stale.
+    onSettled: () => qc.invalidateQueries(),
   });
 }
 
