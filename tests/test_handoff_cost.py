@@ -82,6 +82,13 @@ def _writer(agent_id: str = "javascript-engineer") -> AgentDefinition:
         "Document the API in docs/api.md",
         "Let's write docs/plan.md",
         "Write the analysis (e.g. risks, owners) to docs/out.md.",
+        # Review follow-ups: more leads, artifact nouns, home paths.
+        "Update the changelog",
+        "Write to ~/notes.md",
+        "Make a new file docs/x.md",
+        "Edit the README to mention the CLI flag.",
+        "Add a line to the changelog.",
+        "Modify src/app.py so it logs the request id.",
     ],
 )
 def test_write_requests_hand_off(prompt: str) -> None:
@@ -106,10 +113,34 @@ def test_write_requests_hand_off(prompt: str) -> None:
         # Earlier turns in the transcript are not this turn's request.
         "Conversation so far:\nUser: Write the output to docs/x.md.\nAssistant: done\n\n"
         "Current task: what does docs/x.md say?",
+        "compare src/a.py with src/b.py",
+        "Show me how to update src/a.py",
+        "Make sure docs/x.md is valid YAML front matter.",
+        "What is in the changelog?",
     ],
 )
 def test_questions_and_mentions_do_not_hand_off(prompt: str) -> None:
     assert not _task_requests_write(prompt)
+
+
+def test_impl004_without_an_artifact_target_hands_off() -> None:
+    """impl-004 has ``artifact_target: ""`` (no "Write the output to"), but
+    asks to "update the traceability matrix": a write request."""
+    import yaml
+
+    import open_maestro.milestones as milestones_pkg
+
+    path = Path(milestones_pkg.__file__).parent / "playbooks" / "software-consulting.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    templates = [
+        t
+        for prompts in data["milestone_prompts"].values()
+        for t in prompts
+        if t.get("id") == "impl-004"
+    ]
+    (impl004,) = templates
+    assert impl004["artifact_target"] == ""
+    assert _task_requests_write(impl004["prompt"])
 
 
 # -- the record: one row per call -------------------------------------------------
@@ -213,6 +244,38 @@ async def test_question_naming_a_md_file_runs_one_agent(tmp_path: Path) -> None:
     assert "handoff_from" not in result.metadata
     assert "steps" not in result.metadata
     assert result.cost_usd == pytest.approx(0.1)
+
+
+def test_handoff_safety_net_applies_to_pinned_agents_only() -> None:
+    from open_maestro.orchestrator.pm import _handoff_wanted
+
+    prompt = "Generate release notes for v4.0.2"  # no path, no artifact lead
+    assert not _task_requests_write(prompt)
+    assert _handoff_wanted(prompt, agent_pinned=True)
+    assert not _handoff_wanted(prompt, agent_pinned=False)
+    # A file name alone is not a write keyword: the D-19 question stays one agent.
+    assert not _handoff_wanted("what is the title of docs/x.md?", agent_pinned=True)
+    # Earlier turns in the transcript do not trip the net.
+    assert not _handoff_wanted(
+        "Conversation so far:\nUser: generate notes\n\nCurrent task: who owns it?",
+        agent_pinned=True,
+    )
+
+
+async def test_pinned_read_only_agent_keeps_the_safety_net(tmp_path: Path) -> None:
+    """D-2/D-14: a pinned read-only agent given a write task the strict test
+    misses still hands off to a writer."""
+    runtime = UsageRuntime(
+        [
+            AgentResult(text="analysis", cost_usd=0.1),
+            AgentResult(text="written", session_id="w", cost_usd=0.2),
+        ]
+    )
+    result = await _pm(runtime, tmp_path).handle(
+        "Generate release notes for v4.0.2", agent_id="research", use_memory=False
+    )
+    assert runtime.calls == ["run", "run"]
+    assert result.metadata["handoff_from"] == "research"
 
 
 async def test_review_rows_follow_the_handoff_rows(tmp_path: Path) -> None:

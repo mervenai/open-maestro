@@ -22,7 +22,9 @@ from open_maestro.agents.registry import (
     AgentRegistry,
     _agent_can_mutate,
     _agent_is_read_only,
+    _current_task,
     _task_requests_write,
+    _task_requires_writing,
 )
 from open_maestro.config.capabilities import (
     CapabilityRegistry,
@@ -130,6 +132,22 @@ def _session_view(result: AgentResult) -> AgentResult:
     )
 
 
+def _handoff_wanted(prompt: str, *, agent_pinned: bool) -> bool:
+    """Why: MAE-225 narrowed the read-only -> writer handoff to explicit write
+    requests (``_task_requests_write``); a pinned read-only agent (a playbook
+    ``agent_hint``) that misses one would be back to D-2/D-14 (artifact never
+    written).
+    What: True for a write request; for a pinned agent, also when the older,
+    broader ``_task_requires_writing`` finds a write keyword in the current
+    task (safety net; a bare file name does not count, or D-19's question
+    about a ``.md`` file would run two agents again).
+    Test: tests/test_handoff_cost.py test_pinned_read_only_agent_keeps_the_safety_net.
+    """
+    if _task_requests_write(prompt):
+        return True
+    return agent_pinned and _task_requires_writing(_current_task(prompt), file_mentions=False)
+
+
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
 
@@ -220,6 +238,8 @@ class OrchestrationContext:
     source_load: Any | None = None
     executed_as_chain: bool = False
     read_only: bool = False
+    #: The caller named the agent (``agent_id``), e.g. a playbook agent_hint.
+    agent_pinned: bool = False
 
 
 _MAX_QUOTA_FALLBACKS = 3
@@ -366,6 +386,7 @@ class ProjectManager:
         # 3. Select agent
         if agent_id:
             ctx.selected_agent = self.registry.get(agent_id)
+            ctx.agent_pinned = True
         elif self.router is not None:
             try:
                 ctx.selected_agent = await self.router.select(
@@ -874,8 +895,8 @@ class ProjectManager:
         if not ctx.executed_as_chain:
             needs_handoff = (
                 not dry_run
-                and _task_requests_write(prompt)
                 and _agent_is_read_only(ctx.selected_agent)
+                and _handoff_wanted(prompt, agent_pinned=ctx.agent_pinned)
             )
             if needs_handoff:
                 result, config = await self._run_with_handoff(
