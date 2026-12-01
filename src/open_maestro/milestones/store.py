@@ -194,8 +194,9 @@ class MilestoneStore:
     ``milestones.yaml.bak`` (the last good plan; a clean load creates it only
     when missing). A load that cannot read the file returns the backup instead
     and records a ``plan_unreadable`` warning in ``load_warnings``;
-    :meth:`restore_backup` puts the backup back. Explicit edits
-    (``mutations.open_session``) load with ``fallback=False`` and refuse.
+    :meth:`restore_backup` puts the backup back. A save after such a load is
+    refused, and explicit edits (``mutations.open_session``) load with
+    ``fallback=False``: nothing but a restore replaces an unreadable file.
     """
 
     FILENAME = "milestones.yaml"
@@ -321,8 +322,17 @@ class MilestoneStore:
         MAE-228: the serialized plan is parsed back exactly as :meth:`load`
         would; if that fails, ``InvalidPlanError`` is raised and neither the
         plan nor the backup is touched. After a load that fell back to the
-        backup, the unreadable file is kept as ``milestones.yaml.unreadable-<time>``.
+        backup (``read_failed``), the save is refused with
+        ``PlanUnreadableError``: an automatic update (the after-turn milestone
+        advance, a REPL command) must not silently replace the unreadable file
+        before the operator sees it; :meth:`restore_backup` is the way back.
         """
+        if self.read_failed:
+            raise PlanUnreadableError(
+                self.file_path,
+                "refusing to overwrite an unreadable plan with an edit of its backup; "
+                "restore the last good plan first (POST /api/milestones/restore)",
+            )
         self.open_maestro_dir.mkdir(parents=True, exist_ok=True)
         plan.last_updated = datetime.now()
         plan.schema_version = "2.0"
@@ -338,8 +348,6 @@ class MilestoneStore:
                 f"Refused to save an invalid milestone plan to {self.file_path}: {exc}"
             ) from exc
         try:
-            if self.read_failed:
-                self._keep_unreadable()
             _atomic_write_text(self.file_path, text)
         except Exception as exc:
             raise RuntimeError(f"Failed to save milestone plan to {self.file_path}: {exc}") from exc

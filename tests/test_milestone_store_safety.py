@@ -119,19 +119,32 @@ def test_restore_without_backup_raises(store: MilestoneStore) -> None:
         MilestoneStore(store.project_path).restore_backup()
 
 
-def test_save_after_a_fallback_keeps_the_unreadable_file(store: MilestoneStore) -> None:
+def test_save_after_a_fallback_is_refused(store: MilestoneStore) -> None:
+    """Code review I5: an automatic load-then-save must not silently replace
+    the unreadable file with an edit of the backup."""
     _corrupt(store)
     bad = store.file_path.read_bytes()
     fresh = MilestoneStore(store.project_path)
     plan = fresh.load()
     plan.epics[0].milestones[0].progress = 10
-    fresh.save(plan)
-    assert fresh.unreadable_copy is not None
-    assert fresh.unreadable_copy.read_bytes() == bad
-    assert (
-        MilestoneStore(store.project_path).load(fallback=False).epics[0].milestones[0].progress
-        == 10
-    )
+    with pytest.raises(PlanUnreadableError, match="restore"):
+        fresh.save(plan)
+    assert store.file_path.read_bytes() == bad
+
+
+def test_after_turn_milestone_advance_leaves_an_unreadable_plan_alone(
+    store: MilestoneStore,
+) -> None:
+    """The D-22 path: a playbook turn's step corrupted the plan; the after-turn
+    advance (TurnService) must not restore it behind the operator's back."""
+    from open_maestro.milestones.commands import advance_milestone_on_prompt
+
+    _corrupt(store)
+    bad = store.file_path.read_bytes()
+    with pytest.raises(PlanUnreadableError):
+        advance_milestone_on_prompt(store.project_path, "default", "intake-discovery")
+    assert store.file_path.read_bytes() == bad
+    assert MilestoneStore(store.project_path).load().epics  # still served from the backup
 
 
 def test_a_plan_saved_before_backups_existed_gets_one_on_load(store: MilestoneStore) -> None:
