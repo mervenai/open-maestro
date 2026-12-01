@@ -394,10 +394,11 @@ class ProjectManager:
                 )
             except Exception as exc:
                 logger.warning("LLM routing failed: %s", exc)
-                candidates = self.registry.select(ctx.original_prompt)
+                candidates = self.registry.select(_current_task(ctx.original_prompt))
                 ctx.selected_agent = candidates[0] if candidates else None
         else:
-            candidates = self.registry.select(ctx.original_prompt)
+            # Score this turn's request, not an injected transcript.
+            candidates = self.registry.select(_current_task(ctx.original_prompt))
             ctx.selected_agent = candidates[0] if candidates else None
 
         if ctx.selected_agent is None:
