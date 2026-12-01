@@ -23,7 +23,8 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from open_maestro.config.capabilities import CapabilityRegistry
+from open_maestro.config.capabilities import CapabilityRegistry, TaskProfiler
+from open_maestro.config.models import ModelResolver
 from open_maestro.milestones.playbook import apply_input_answers
 from open_maestro.milestones.store import MilestoneStore
 from open_maestro.runtime.factory import list_runtimes, runtime_for_model
@@ -160,6 +161,13 @@ def _request_for(
         "model": body.model or ctx.default_model,
         "runtime": body.runtime or ctx.default_runtime,
     }
+    if body.runtime and not body.model and body.runtime != ctx.default_runtime:
+        # MAE-220 (qa-003 D-16): the console's default model belongs to its
+        # default runtime; a request pinning only another runtime gets that
+        # runtime's best model for the prompt, so the record is coherent.
+        pins["model"] = ModelResolver().select_for_task(
+            body.runtime, TaskProfiler.from_prompt(body.text or body.prompt_id or "")
+        )
     # A scripted turn replays a whole turn; chain/swarm planning would consume
     # it as the plan and then run each step on a cost-selected *real* runtime
     # (chain steps ignore the pin), so a demo console must never plan.
