@@ -11,6 +11,7 @@ figures per session and reports the delta.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -344,3 +345,105 @@ def test_notice_text_names_the_session() -> None:
     assert BASELINE_UNKNOWN_NOTICE.format(session_id="abc") == (
         "cost baseline unknown for resumed session abc; its cost is not counted"
     )
+
+
+# -- review round: restarted counters, lost calls, the SDK, the lock ------------
+
+
+async def test_resume_whose_counter_restarted_keeps_the_reported_figure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A total above the baseline that cannot be cumulative: the token increase
+    over the baseline (10) is below this call's own usage (60)."""
+    _install_fake_claude(tmp_path, monkeypatch)
+    SessionCostLedger().put(
+        SID,
+        SessionTotals(cost=0.10, model_usage={HAIKU: {"cost": 0.10, "input": 50, "output": 500}}),
+    )
+    _next_output(
+        tmp_path,
+        monkeypatch,
+        "r",
+        _result_line(SID, 0.30, (10, 50), {HAIKU: (60, 500, 0.30)}),
+    )
+    result = await ClaudeCLIRuntime().resume(SID, "x", AgentConfig(model="claude-haiku"))
+    assert result.cost_usd == pytest.approx(0.30)
+
+
+async def test_cancelled_resume_forgets_the_baseline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its spend lands in the session total uncounted; the next resume must be
+    flagged, not charged for both calls. (The timeout branch calls the same
+    ``_forget_session_cost``.)"""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    script = bin_dir / "claude"
+    script.write_text("#!/bin/sh\nexec sleep 5\n", encoding="utf-8")
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    SessionCostLedger().put(SID, SessionTotals(cost=0.15, model_usage={}))
+
+    call = asyncio.create_task(ClaudeCLIRuntime().resume(SID, "x"))
+    await asyncio.sleep(0.3)
+    call.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await call
+    assert SessionCostLedger().get(SID) is None
+
+
+def test_ledger_forget(tmp_path: Path) -> None:
+    ledger = SessionCostLedger(tmp_path / "l.json")
+    ledger.put(SID, SessionTotals(cost=1.0))
+    ledger.put("other", SessionTotals(cost=2.0))
+    ledger.forget(SID)
+    ledger.forget("never-seen")
+    assert ledger.get(SID) is None and ledger.get("other") == SessionTotals(cost=2.0)
+
+
+async def test_claude_sdk_resume_reports_the_delta(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Agent SDK drives the same CLI: its ``total_cost_usd`` is cumulative too."""
+    import sys
+    import types
+    from dataclasses import dataclass, field
+
+    from open_maestro.runtime.claude_sdk import ClaudeSDKRuntime
+
+    @dataclass
+    class Options:
+        system_prompt: str = ""
+        model: str | None = None
+        cwd: str | None = None
+        resume: str | None = None
+        extra_args: dict[str, Any] | None = None
+        env: dict[str, str] = field(default_factory=dict)
+
+    @dataclass
+    class Result:
+        total_cost_usd: float
+        model_usage: dict[str, Any]
+        usage: dict[str, Any]
+        session_id: str = SID
+        is_error: bool = False
+        num_turns: int = 1
+
+    replies: list[Result] = []
+
+    async def query(*, prompt: str, options: Options) -> Any:
+        yield replies.pop(0)
+
+    sdk = types.ModuleType("claude_agent_sdk")
+    sdk.ClaudeAgentOptions = Options  # type: ignore[attr-defined]
+    sdk.query = query  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "claude_agent_sdk", sdk)
+
+    def row(cost: float, tin: int, tout: int) -> dict[str, Any]:
+        return {HAIKU: {"costUSD": cost, "inputTokens": tin, "outputTokens": tout}}
+
+    replies.append(Result(0.15, row(0.15, 66, 5805), {"input_tokens": 66, "output_tokens": 5805}))
+    fresh = await ClaudeSDKRuntime().run("x", AgentConfig(model="claude-haiku"))
+    assert fresh.cost_usd == pytest.approx(0.15)
+    replies.append(Result(0.25, row(0.25, 84, 6057), {"input_tokens": 18, "output_tokens": 252}))
+    resumed = await ClaudeSDKRuntime().resume(SID, "y", AgentConfig(model="claude-haiku"))
+    assert resumed.cost_usd == pytest.approx(0.10)
+    assert resumed.metadata["models_seen"] == [HAIKU]

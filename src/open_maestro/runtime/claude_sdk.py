@@ -19,11 +19,13 @@ from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import AgentResult, AgentRuntime
 from open_maestro.runtime.claude_cli import _flag_session_not_found, subagent_pin_env
 from open_maestro.runtime.permissions import to_claude_cli_mode
+from open_maestro.runtime.session_cost import CallReduction, reduce_to_call
 from open_maestro.runtime.stream_parse import (
     SUBAGENT_TOOL_NAMES,
     model_key,
     model_usage_rows,
     off_pin_report,
+    subtract_model_usage,
 )
 
 if TYPE_CHECKING:
@@ -46,13 +48,16 @@ def _import_sdk() -> Any:
         ) from exc
 
 
-def _sdk_model_usage(events: list[Any], final: Any | None) -> dict[str, Any]:
+def _sdk_model_usage(
+    events: list[Any], final: Any | None, how: CallReduction | None = None
+) -> dict[str, Any]:
     """Why: MAE-217 review: the SDK path dropped the per-model report the CLI
     path builds from ``stream-json``.
     What: ``claude_model_usage``'s shape from SDK messages: ``model_usage`` from
     ``final.model_usage``, ``models_seen`` from each message's ``model`` plus
     those names, ``subagent_calls`` counting ``Agent``/``Task`` tool-use blocks.
-    Duck-typed so test fakes need not import the SDK.
+    Duck-typed so test fakes need not import the SDK. MAE-226: ``how`` (from
+    ``reduce_to_call``) reduces a resumed session's cumulative rows to this call.
     Test: [assistant(model=haiku, content=[tool_use Agent])], final with
     model_usage {sonnet: ...} -> models_seen [haiku, sonnet], subagent_calls 1.
     """
@@ -67,13 +72,20 @@ def _sdk_model_usage(events: list[Any], final: Any | None) -> dict[str, Any]:
             if hasattr(block, "input") and getattr(block, "name", None) in SUBAGENT_TOOL_NAMES:
                 calls += 1
     by_model = model_usage_rows(getattr(final, "model_usage", None))
+    if how is not None and how.drop_reported:
+        by_model = {}
+    elif how is not None and how.baseline is not None:
+        by_model = subtract_model_usage(by_model, how.baseline)
     for name in by_model:
         seen[model_key(name)] = name
     return {"model_usage": by_model, "models_seen": sorted(seen.values()), "subagent_calls": calls}
 
 
 def sdk_model_report(
-    events: list[Any], final: Any | None, requested_model: str | None
+    events: list[Any],
+    final: Any | None,
+    requested_model: str | None,
+    how: CallReduction | None = None,
 ) -> dict[str, Any]:
     """Why: MAE-217 review: a claude-sdk record must name off-pin spend like a
     claude-cli one, and say so when it cannot tell.
@@ -82,7 +94,7 @@ def sdk_model_report(
     ``subagent_models_unknown`` and ``usage_partial``.
     Test: tests/test_claude_sdk_usage.py.
     """
-    usage = _sdk_model_usage(events, final)
+    usage = _sdk_model_usage(events, final, how)
     report = off_pin_report(usage, requested_model)
     if usage["subagent_calls"] and getattr(final, "model_usage", None) is None:
         report["subagent_models_unknown"] = True
@@ -310,7 +322,13 @@ class ClaudeSDKRuntime(AgentRuntime):
             tokens_used=usage.get("total_tokens"),
             metadata={"event_count": len(events)},
         )
-        result.metadata.update(sdk_model_report(events, final, self._report_model(config)))
+        # MAE-226: a resumed (or forked) session reports cumulative cost.
+        how = reduce_to_call(
+            result,
+            model_usage_rows(getattr(final, "model_usage", None)),
+            resumed_from=resume_session or fork_session,
+        )
+        result.metadata.update(sdk_model_report(events, final, self._report_model(config), how))
         return _flag_session_not_found(result, resume_session)
 
     @staticmethod

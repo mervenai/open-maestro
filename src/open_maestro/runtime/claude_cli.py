@@ -27,7 +27,7 @@ from open_maestro.runtime.base import (
 )
 from open_maestro.runtime.claude_version import warn_if_claude_predates_pin
 from open_maestro.runtime.permissions import to_claude_cli_mode
-from open_maestro.runtime.session_cost import per_call_report
+from open_maestro.runtime.session_cost import SessionCostLedger, per_call_report
 from open_maestro.runtime.stream_parse import (
     claude_model_usage,
     claude_partial_usage,
@@ -144,6 +144,16 @@ def _with_model_report(
     usage = per_call_report(result, stream, resumed_from=resumed_from)
     result.metadata.update(off_pin_report(usage, requested_model))
     return result
+
+
+def _forget_session_cost(session_id: str | None) -> None:
+    """Why/What: MAE-226: a resumed call that never reached its result spent
+    on the session uncounted; forget the session's baseline so the next
+    resume is flagged ``usage_partial`` rather than charged for both calls.
+    Test: tests/test_session_cost.py test_cancelled_resume_forgets_the_baseline.
+    """
+    if session_id:
+        SessionCostLedger().forget(session_id)
 
 
 # Interrupted-usage emits still running after a second cancel (kept referenced).
@@ -511,6 +521,7 @@ class ClaudeCLIRuntime(AgentRuntime):
                     output_tokens=streamed["output"],
                     metadata={"usage_partial": True},
                 )
+                _forget_session_cost(resume_session)
                 return _with_model_report(timed_out, partial, requested_model)
             except BaseException:
                 # A reader task or process.wait() failed (stream error,
@@ -535,6 +546,7 @@ class ClaudeCLIRuntime(AgentRuntime):
                     pass
                 # MAE-219: the call never reached its result event; report the
                 # tokens it streamed so a cancelled run still shows its spend.
+                _forget_session_cost(resume_session)
                 await _emit_interrupted_usage(stdout_printer.get_buffer(), requested_model)
                 raise
 

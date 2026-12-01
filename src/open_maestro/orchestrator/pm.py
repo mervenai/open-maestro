@@ -254,6 +254,8 @@ class ProjectManager:
         self.context_budget = context_budget or ContextBudget()
         self.context_monitor = ContextMonitor(budget=self.context_budget)
         self.event_bus = event_bus or EventBus()
+        #: Sessions this turn already noticed as "cost baseline unknown" (MAE-226).
+        self._baseline_notices: set[str] = set()
         env_flag = os.environ.get("MAESTRO_CRITIC_GATE", "").strip().lower()
         self.critic_gate = critic_gate and env_flag not in {"off", "0", "false", "no"}
 
@@ -293,6 +295,7 @@ class ProjectManager:
         """
         profile = task_profile or TaskProfiler.from_prompt(prompt)
         ctx = OrchestrationContext(original_prompt=prompt)
+        self._baseline_notices = set()
 
         # Seed context monitor from a previous session when resuming or forking.
         if session_id and (resume or fork):
@@ -1153,7 +1156,8 @@ class ProjectManager:
             updated_at=now,
             resumed_from=resumed_from,
             forked_from=forked_from,
-            cost_usd=result.cost_usd,
+            # MAE-225: the session's own cost (a handoff's writer), like its tokens.
+            cost_usd=_session_view(result).cost_usd,
             num_turns=result.num_turns,
             tokens_used=self.context_monitor.snapshot.tokens_used,
             input_tokens=self.context_monitor.snapshot.input_tokens,
@@ -1426,8 +1430,10 @@ class ProjectManager:
 
         result.metadata["selected_agent"] = agent.id
         unknown_baseline = result.metadata.get(COST_BASELINE_UNKNOWN)
-        if unknown_baseline:
-            # MAE-226: the record shows usage_partial; say why.
+        if unknown_baseline and unknown_baseline not in self._baseline_notices:
+            # MAE-226: the record shows usage_partial; say why (once per turn:
+            # a quota fallback may resume the same session again).
+            self._baseline_notices.add(unknown_baseline)
             await self.event_bus.emit(
                 "notice",
                 {

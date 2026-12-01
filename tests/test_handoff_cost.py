@@ -75,6 +75,13 @@ def _writer(agent_id: str = "javascript-engineer") -> AgentDefinition:
         "Can you update src/app.py to log the request id?",
         "First check the tests, then fix tests/test_parser.py.",
         "Conversation so far:\nUser: hi\n\nCurrent task: Write the output to docs/x.md.",
+        # Review round: the path may come first, and more verbs ask for writes.
+        "Read docs/spec.md and add tests for the parser.",
+        "Record the decision in docs/decisions.md",
+        "Output the report to docs/report.md",
+        "Document the API in docs/api.md",
+        "Let's write docs/plan.md",
+        "Write the analysis (e.g. risks, owners) to docs/out.md.",
     ],
 )
 def test_write_requests_hand_off(prompt: str) -> None:
@@ -92,6 +99,9 @@ def test_write_requests_hand_off(prompt: str) -> None:
         "How does the build script in scripts/build.sh work?",
         "write a short PRD for the export feature",  # no target file: answer inline
         "Explain what update_docs.py does.",
+        "What would change in src/app.py if we drop the cache?",
+        "Where does the store in src/store.py keep its state?",
+        "Summarise the document at docs/x.md, e.g. its open questions.",
         "analyze the codebase",
         # Earlier turns in the transcript are not this turn's request.
         "Conversation so far:\nUser: Write the output to docs/x.md.\nAssistant: done\n\n"

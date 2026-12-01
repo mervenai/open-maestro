@@ -80,6 +80,23 @@ async def test_chain_off_still_resumes_the_session(
     assert prompt == "Current task: Plan the export."
 
 
+async def test_restored_session_without_a_transcript_still_resumes(
+    project: Path,  # noqa: F811
+    handle_calls: list[tuple[str, dict[str, Any]]],
+) -> None:
+    """The REPL restores its latest session at start-up (MSTRO-111) with no
+    history: chaining fresh would drop the conversation, so it resumes and
+    pm.handle's "chain skipped" notice says why."""
+    state = ConversationState(session_id=SESSION, session_runtime="fake")
+    await _service(project, []).run(
+        TurnRequest(text="Plan the export.", runtime="fake", chain=True), state
+    )
+    ((prompt, kwargs),) = handle_calls
+    assert kwargs["chain"] is True
+    assert kwargs["resume"] is True and kwargs["session_id"] == SESSION
+    assert prompt == "Current task: Plan the export."
+
+
 class _Runtime(AgentRuntime):
     @property
     def runtime_name(self) -> str:

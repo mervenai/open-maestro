@@ -285,6 +285,16 @@ _WRITE_VERBS: frozenset[str] = frozenset(
         "implement",
         "build",
         "draft",
+        "document",
+        "record",
+        "output",
+        "store",
+        "put",
+        "copy",
+        "move",
+        "rename",
+        "insert",
+        "change",
     }
 )
 #: Words after which a verb reads as an instruction ("then write", "can you
@@ -305,6 +315,8 @@ _IMPERATIVE_LEADS: frozenset[str] = frozenset(
         "finally",
         "just",
         "so",
+        "let's",
+        "lets",
         ",",
         ";",
         ":",
@@ -322,6 +334,8 @@ _PATH_RE = re.compile(
     re.IGNORECASE,
 )
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
+#: Abbreviations whose dots do not end a sentence.
+_ABBREVIATION_RE = re.compile(r"\b(e\.g|i\.e|etc|vs)\.", re.IGNORECASE)
 _TOKEN_RE = re.compile(r"[a-z][a-z0-9_'-]*|[,;:]")
 _CURRENT_TASK = "current task:"
 
@@ -343,20 +357,19 @@ def _task_requests_write(text: str) -> bool:
     question "what is the title of docs/intake/synthesis-….md?" to two agents.
     What: True when one sentence of the current task (``_current_task``) has a
     write verb (``_WRITE_VERBS``) used as an instruction (sentence start or
-    after ``_IMPERATIVE_LEADS``) followed by a file path. Playbook prompts with
+    after ``_IMPERATIVE_LEADS``) and names a file path. Playbook prompts with
     an ``artifact_target`` end with "Write the output to <target>.", so they
     qualify.
     Test: tests/test_handoff_cost.py test_write_requests_hand_off,
     test_questions_and_mentions_do_not_hand_off.
     """
-    for sentence in _SENTENCE_SPLIT_RE.split(_current_task(text)):
-        tokens = list(_TOKEN_RE.finditer(sentence.lower()))
+    task = _ABBREVIATION_RE.sub(lambda m: m.group(1).replace(".", ""), _current_task(text))
+    for sentence in _SENTENCE_SPLIT_RE.split(task):
+        if not _PATH_RE.search(sentence):
+            continue
+        tokens = [t.group() for t in _TOKEN_RE.finditer(sentence.lower())]
         for i, token in enumerate(tokens):
-            if token.group() not in _WRITE_VERBS:
-                continue
-            if i > 0 and tokens[i - 1].group() not in _IMPERATIVE_LEADS:
-                continue
-            if _PATH_RE.search(sentence, token.end()):
+            if token in _WRITE_VERBS and (i == 0 or tokens[i - 1] in _IMPERATIVE_LEADS):
                 return True
     return False
 
