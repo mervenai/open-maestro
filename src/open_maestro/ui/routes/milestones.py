@@ -6,6 +6,12 @@ not_initialized``. It adds a read-only, per-milestone ``artifact_check`` (from
 :class:`MilestoneDetector`) and ``gate_advisory`` (from
 ``commands.gate_advisory``), plus an ``etag`` naming the plan file version.
 
+MAE-228 (qa-003 D-22): when the plan file cannot be read, the store serves the
+last good plan from ``milestones.yaml.bak``; the GET then answers 200 with
+``warnings: ["plan_unreadable: ..."]`` (500 ``plan_unreadable`` only when there
+is no readable backup) and ``POST /api/milestones/restore`` puts the backup
+back. ``warnings`` is always present (``[]`` when the plan read cleanly).
+
 Mutations go through ``mutations.open_session`` / ``commit`` (drift-guarded)
 and accept that ``etag`` (``If-Match`` header or ``etag`` body field), so a
 board that loaded before someone else saved gets ``409 drift`` instead of
@@ -38,7 +44,11 @@ from open_maestro.milestones.mutations import (
     resolve_blocker,
     set_milestone_status,
 )
-from open_maestro.milestones.store import MilestoneNotInitialized, MilestoneStore
+from open_maestro.milestones.store import (
+    MilestoneNotInitialized,
+    MilestoneStore,
+    PlanUnreadableError,
+)
 from open_maestro.ui.auth import error_response
 
 router = APIRouter(prefix="/api")
@@ -51,6 +61,8 @@ DRIFT = "drift"
 ARTIFACT_CHECK_FAILED = "artifact_check_failed"
 REVIEW_GATE_FAILED = "review_gate_failed"
 ALREADY_RESOLVED = "already_resolved"
+NO_BACKUP = "no_backup"
+PLAN_READABLE = "plan_readable"
 
 EVENT_MILESTONE_UPDATED = "milestone.updated"
 EVENT_BLOCKER_ADDED = "blocker.added"
@@ -129,13 +141,22 @@ def _advisory_lines(root: Path) -> tuple[str, list[str]]:
 def _read_plan(root: Path) -> dict[str, Any]:
     """Why: the board needs the live artifact check, not stale ``detected``
     flags. What: plan JSON + per-milestone ``artifact_check``/``gate_advisory``
-    (advisory only on in-progress milestones, as ``/next`` shows it) + ``etag``.
-    Raises ``MilestoneNotInitialized`` / ``RuntimeError`` / ``ValidationError``.
+    (advisory only on in-progress milestones, as ``/next`` shows it) + ``etag``
+    + ``warnings`` (``plan_unreadable: ...`` when the last good plan was served,
+    MAE-228). Raises ``MilestoneNotInitialized`` / ``RuntimeError`` /
+    ``ValidationError``.
     Test: tests/test_ui_milestones.py::test_get_includes_artifact_check.
     """
     store = MilestoneStore(root)
     mtime = store.file_path.stat().st_mtime if store.exists() else 0.0
     plan = store.load(create_if_missing=False)
+    return _plan_body(root, plan, mtime, store.load_warnings)
+
+
+def _plan_body(
+    root: Path, plan: MilestonePlan, mtime: float, warnings: list[str]
+) -> dict[str, Any]:
+    """What: the GET body for *plan* (see :func:`_read_plan`)."""
     checks = _milestone_checks(root, plan)
     advisory_text, advisory = _advisory_lines(root)
     body = plan.model_dump(mode="json")
@@ -150,6 +171,7 @@ def _read_plan(root: Path) -> dict[str, Any]:
             ms["gate_advisory"] = advisory if in_progress else []
     body["gate_advisory"] = advisory_text
     body["etag"] = plan_etag(mtime)
+    body["warnings"] = list(warnings)
     return body
 
 
@@ -157,11 +179,14 @@ def _read_plan(root: Path) -> dict[str, Any]:
 async def milestones(request: Request) -> JSONResponse:
     """Why: the Dashboard KPIs and the board read the plan and its summary.
     What: the ``MilestonePlan`` as JSON (``summary`` included) with
-    ``artifact_check``/``gate_advisory`` per milestone and an ``ETag``; 404
-    ``not_initialized`` with the expected ``path`` when there is no plan; 500
-    ``plan_unreadable`` for an old-schema or corrupt file.
+    ``artifact_check``/``gate_advisory`` per milestone, ``warnings`` and an
+    ``ETag``; 404 ``not_initialized`` with the expected ``path`` when there is
+    no plan. An old-schema or corrupt file answers 200 with the last good plan
+    and ``warnings: ["plan_unreadable: <detail>"]`` (MAE-228), or 500
+    ``plan_unreadable`` when there is no readable backup.
     Test: empty project -> 404 and the directory stays empty; initialised ->
-    body["summary"]["overall_completion"] equals the store's value.
+    body["summary"]["overall_completion"] equals the store's value; corrupt
+    file with a backup -> 200 and the warning.
     """
     root: Path = request.app.state.project_root
     store = MilestoneStore(root)
@@ -172,6 +197,48 @@ async def milestones(request: Request) -> JSONResponse:
     except (RuntimeError, ValidationError) as exc:
         return error_response(500, PLAN_UNREADABLE, str(exc), path=str(store.file_path))
     return JSONResponse(body, headers={"ETag": body["etag"]})
+
+
+def _restore(root: Path) -> dict[str, Any]:
+    """Why/What: the restore body, run in a worker thread: 404 ``no_backup``
+    without a backup, 409 ``plan_readable`` when the plan reads cleanly
+    (nothing to restore), 500 ``plan_unreadable`` when the backup is bad too;
+    else the restored plan as the GET body."""
+    store = MilestoneStore(root)
+    if not store.exists():
+        raise RefusalError(404, NOT_INITIALIZED, "No milestone plan yet.", code=NOT_INITIALIZED)
+    try:
+        store.load(create_if_missing=False, fallback=False)
+    except PlanUnreadableError:
+        pass
+    else:
+        raise RefusalError(
+            409, PLAN_READABLE, "The milestone plan is readable; nothing to restore."
+        )
+    try:
+        plan = store.restore_backup()
+    except FileNotFoundError as exc:
+        raise RefusalError(404, NO_BACKUP, str(exc), path=str(store.backup_path)) from exc
+    except PlanUnreadableError as exc:
+        raise RefusalError(500, PLAN_UNREADABLE, str(exc), path=str(store.file_path)) from exc
+    return _plan_body(root, plan, store.file_path.stat().st_mtime, [])
+
+
+@router.post("/milestones/restore", response_model=None)
+async def restore_milestones(request: Request) -> JSONResponse:
+    """Why: MAE-228: the console's recovery path when the plan file is
+    unreadable (an agent wrote invalid YAML), instead of a terminal.
+    What: replaces ``milestones.yaml`` with ``milestones.yaml.bak`` (the bad
+    file is kept as ``milestones.yaml.unreadable``), emits
+    ``milestone.updated`` (``restored: true``) and answers 200 with the GET body; 404
+    ``no_backup``; 409 ``plan_readable``.
+    Test: tests/test_ui_milestones.py::test_restore_puts_the_last_good_plan_back.
+    """
+    root: Path = request.app.state.project_root
+    return await _run(
+        lambda: _restore(root),
+        lambda r: (EVENT_MILESTONE_UPDATED, {"restored": True}),
+    )
 
 
 def _not_initialized(store: MilestoneStore) -> JSONResponse:
