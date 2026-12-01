@@ -67,6 +67,7 @@ from open_maestro.runtime.base import (
 )
 from open_maestro.runtime.factory import create_runtime, select_runtime_for_task
 from open_maestro.runtime.latency import record_result
+from open_maestro.runtime.session_cost import BASELINE_UNKNOWN_NOTICE, COST_BASELINE_UNKNOWN
 from open_maestro.security import clones as clone_guard_mod
 from open_maestro.security.policy import (
     _MUTATING_TOOLS,
@@ -1387,6 +1388,16 @@ class ProjectManager:
             result = await self.runtime.run(prompt, config=config)
 
         result.metadata["selected_agent"] = agent.id
+        unknown_baseline = result.metadata.get(COST_BASELINE_UNKNOWN)
+        if unknown_baseline:
+            # MAE-226: the record shows usage_partial; say why.
+            await self.event_bus.emit(
+                "notice",
+                {
+                    "level": "warning",
+                    "message": BASELINE_UNKNOWN_NOTICE.format(session_id=unknown_baseline),
+                },
+            )
 
         await self.event_bus.emit(
             "runtime.completed",

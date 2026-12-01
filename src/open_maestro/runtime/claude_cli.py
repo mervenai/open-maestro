@@ -27,6 +27,7 @@ from open_maestro.runtime.base import (
 )
 from open_maestro.runtime.claude_version import warn_if_claude_predates_pin
 from open_maestro.runtime.permissions import to_claude_cli_mode
+from open_maestro.runtime.session_cost import per_call_report
 from open_maestro.runtime.stream_parse import (
     claude_model_usage,
     claude_partial_usage,
@@ -124,16 +125,24 @@ def subagent_pin_env(model: str | None) -> dict[str, str]:
 
 
 def _with_model_report(
-    result: AgentResult, stream: str, requested_model: str | None
+    result: AgentResult,
+    stream: str,
+    requested_model: str | None,
+    resumed_from: str | None = None,
 ) -> AgentResult:
-    """Why: MAE-217: the record must name every model the turn spent on.
-    What: merges ``off_pin_report(claude_model_usage(stream), requested_model)``
-    (``models_seen``, ``off_pin_models``, ``subagent_models_unknown``) into
-    ``result.metadata``; returns ``result``.
+    """Why: MAE-217: the record must name every model the turn spent on;
+    MAE-226: a resumed call reports the session's cumulative cost.
+    What: reduces ``result`` to this call's cost (``per_call_report``, with
+    ``resumed_from`` the ``--resume`` session id) and merges
+    ``off_pin_report`` of this call's model usage (``models_seen``,
+    ``off_pin_models``, ``subagent_models_unknown``) into ``result.metadata``;
+    returns ``result``.
     Test: a stream whose result ``modelUsage`` lists haiku and sonnet, requested
-    haiku -> metadata["off_pin_models"] == {"claude-sonnet-5-5": cost}.
+    haiku -> metadata["off_pin_models"] == {"claude-sonnet-5-5": cost};
+    tests/test_session_cost.py for resumed calls.
     """
-    result.metadata.update(off_pin_report(claude_model_usage(stream), requested_model))
+    usage = per_call_report(result, stream, resumed_from=resumed_from)
+    result.metadata.update(off_pin_report(usage, requested_model))
     return result
 
 
@@ -551,7 +560,7 @@ class ClaudeCLIRuntime(AgentRuntime):
             if stdout.strip():
                 parsed = self._parse_stream_output(stdout, duration_ms=duration_ms)
                 if parsed.is_error or parsed.text:
-                    return _with_model_report(parsed, stdout, requested_model)
+                    return _with_model_report(parsed, stdout, requested_model, resume_session)
             logger.error("Claude CLI failed (rc=%s): %s", process.returncode, stderr)
             return AgentResult(
                 text=stderr or f"claude exited with code {process.returncode}",
@@ -560,7 +569,7 @@ class ClaudeCLIRuntime(AgentRuntime):
             )
 
         parsed = self._parse_stream_output(stdout, duration_ms=duration_ms)
-        return _with_model_report(parsed, stdout, requested_model)
+        return _with_model_report(parsed, stdout, requested_model, resume_session)
 
     @staticmethod
     def _result_from_dict(data: dict[str, Any], *, duration_ms: int | None = None) -> AgentResult:

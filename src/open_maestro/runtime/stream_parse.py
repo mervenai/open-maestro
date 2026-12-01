@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -347,7 +348,41 @@ def model_usage_rows(usage: Any) -> dict[str, dict[str, Any]]:
     }
 
 
-def claude_model_usage(raw: str) -> dict[str, Any]:
+def _less(value: Any, base: Any) -> Any:
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        return value
+    prior = base if isinstance(base, int | float) and not isinstance(base, bool) else 0
+    return max(value - prior, 0)
+
+
+def subtract_model_usage(
+    cumulative: Mapping[str, Mapping[str, Any]], baseline: Mapping[str, Mapping[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """Why: MAE-226 (qa-003 D-20): a resumed claude call's ``modelUsage`` is
+    the whole session's, so per-model spend must be the change since the
+    session's previous result.
+    What: ``cumulative`` minus ``baseline`` per model (matched by
+    ``model_key``; cost, input and output, never below 0, None stays None);
+    a model the baseline knew that has no new cost or tokens is dropped.
+    Test: {"h": {"cost": 0.25, "input": 84}} minus {"h": {"cost": 0.15,
+    "input": 66}} -> {"h": {"cost": 0.10, "input": 18, ...}}; equal rows -> {}.
+    """
+    base = {model_key(name): row for name, row in baseline.items()}
+    out: dict[str, dict[str, Any]] = {}
+    for name, row in cumulative.items():
+        prior = base.get(model_key(name))
+        delta = {k: _less(row.get(k), (prior or {}).get(k)) for k in ("cost", "input", "output")}
+        if prior is None or any(delta.values()):
+            out[name] = delta
+    return out
+
+
+def claude_model_usage(
+    raw: str,
+    baseline: Mapping[str, Mapping[str, Any]] | None = None,
+    *,
+    drop_reported: bool = False,
+) -> dict[str, Any]:
     """Why: MAE-217 (qa-003 D-13): a turn run with ``--model`` X can spend on
     other models through Claude Code subagents, while the run record named X.
     What: scans a whole ``stream-json`` capture and returns ``{"model_usage":
@@ -360,8 +395,13 @@ def claude_model_usage(raw: str) -> dict[str, Any]:
     message's ``model`` (nested subagent messages carry ``parent_tool_use_id``)
     and each subagent result's ``tool_use_result.resolvedModel``.
     ``subagent_calls`` counts ``Agent``/``Task`` ``tool_use`` blocks.
+    MAE-226: on a resumed session ``modelUsage`` is cumulative; with
+    ``baseline`` (the session's previous ``model_usage``) it becomes this
+    call's change (``subtract_model_usage``), and with ``drop_reported`` (no
+    baseline known) it is ignored, so only this call's messages name models.
     Test: tests/fixtures/stream/claude_subagent_off_pin.ndjson -> models_seen
-    ["claude-haiku-4-5", "claude-sonnet-5-5"], subagent_calls 1.
+    ["claude-haiku-4-5", "claude-sonnet-5-5"], subagent_calls 1;
+    tests/test_session_cost.py for the baseline cases.
     """
     seen: dict[str, str] = {}
     model_usage: dict[str, dict[str, Any]] = {}
@@ -388,6 +428,10 @@ def claude_model_usage(raw: str) -> dict[str, Any]:
             note(event["tool_use_result"].get("resolvedModel"))
         elif etype == "result":
             model_usage = model_usage_rows(event.get("modelUsage")) or model_usage
+    if drop_reported:
+        model_usage = {}
+    elif baseline is not None:
+        model_usage = subtract_model_usage(model_usage, baseline)
     for name in model_usage:
         seen[model_key(name)] = name
     return {
