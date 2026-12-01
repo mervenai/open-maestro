@@ -100,6 +100,8 @@ class RunStep(BaseModel):
     cost: float | None = None
     verdict: str | None = None
     is_error: bool = False
+    # MAE-217: every model this step spent on (Claude Code subagents included).
+    models_seen: list[str] = Field(default_factory=list)
 
 
 def _now() -> datetime:
@@ -166,6 +168,13 @@ class RunRecord(BaseModel):
     usage_partial: bool = False
     # Text of every ``notice`` event the turn emitted, oldest first.
     notices: list[str] = Field(default_factory=list)
+    # MAE-217: every model the turn spent on, as the runtime reported it
+    # (claude-cli: the result's ``modelUsage``, assistant messages and
+    # subagent results). Empty when the runtime does not report models.
+    models_seen: list[str] = Field(default_factory=list)
+    # "unknown" when a Claude Code subagent ran but its model could not be
+    # told from the stream (usage_partial is then also set); else None.
+    subagent_models: str | None = None
 
     @field_validator("prompt")
     @classmethod
@@ -450,6 +459,7 @@ class RunRecorder:
             self._apply_fallback(meta.get("model_fallback"))
             rec.permission_denials = _denials(meta.get("permission_denials")) or self._denials
             self._apply_steps(meta.get("steps") or meta.get("workers"))
+            self._apply_model_report(meta)
             # Redact the whole text before cutting, so no partial key survives.
             excerpt = redact_text(result.text, max_bytes=None)[:RESULT_EXCERPT_CHARS]
             rec.result_excerpt = excerpt or None
@@ -509,6 +519,54 @@ class RunRecorder:
             return
         rec.runtime_mismatch = any(s.runtime != rec.runtime for s in ran) or (
             pin_model is not None and any(s.model != pin_model for s in ran)
+        )
+
+    def _apply_model_report(self, meta: dict[str, Any]) -> None:
+        """Why: MAE-217 (qa-003 D-13): a Haiku-pinned run spent 51% on Opus and
+        Sonnet through Claude Code subagents while the record said haiku.
+        Policy: the record never hides spend.
+        What: reads the runtime's model report (``models_seen``,
+        ``off_pin_models``, ``subagent_models_unknown``) from the step rows
+        when there are any (each row is one runtime call), else from ``meta``
+        (a single-agent turn). Sets ``models_seen``; ``subagent_models:
+        unknown`` plus ``usage_partial`` when a subagent's model could not be
+        told; for spend on other models, a notice naming each model and its
+        cost, and ``runtime_mismatch`` when the turn was pinned.
+        Test: tests/test_run_records.py TestSubagentModelReport.
+        """
+        raw = meta.get("steps") or meta.get("workers")
+        sources = [s for s in raw if isinstance(s, dict)] if isinstance(raw, list) else []
+        sources = sources or [meta]
+        rec = self.record
+        seen: dict[str, None] = {}
+        off: dict[str, float | None] = {}
+        for src in sources:
+            for model in src.get("models_seen") or []:
+                seen.setdefault(str(model), None)
+            for model, cost in (src.get("off_pin_models") or {}).items():
+                prior = off.get(model)
+                known = [c for c in (prior, cost) if isinstance(c, int | float)]
+                off[str(model)] = sum(known) if known else None
+            if src.get("subagent_models_unknown"):
+                rec.subagent_models = "unknown"
+                rec.usage_partial = True
+        rec.models_seen = list(seen)
+        if not off:
+            return
+        pinned = self._pin_runtime is not None or self._pin_model is not None
+        if pinned:
+            rec.runtime_mismatch = True
+        spent = ", ".join(
+            f"{model} {'cost unknown' if cost is None else f'${cost:.4f}'}"
+            for model, cost in off.items()
+        )
+        target = (
+            f"the pinned model {self._pin_model}"
+            if self._pin_model
+            else f"the model each step was given ({rec.model})"
+        )
+        rec.notices.append(
+            f"Spend outside {target}: {spent} (nested agents, e.g. Claude Code subagents)."
         )
 
     def _status(self, outcome: TurnOutcome) -> RunStatus:

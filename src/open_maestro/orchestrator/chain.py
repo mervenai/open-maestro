@@ -24,6 +24,7 @@ from open_maestro.config.capabilities import (
 from open_maestro.orchestrator import critic as critic_mod
 from open_maestro.runtime import quota as quota_mod
 from open_maestro.runtime.base import AgentConfig, AgentResult
+from open_maestro.security.policy import SUBAGENT_TOOLS
 
 if TYPE_CHECKING:
     from open_maestro.agents.definition import AgentDefinition
@@ -236,7 +237,24 @@ def step_record(index: int, sr: StepResult) -> dict[str, Any]:
         entry["partial"] = True
     if sr.result.metadata.get("not_run"):
         entry["skipped"] = True
+    _copy_model_report(sr.result.metadata, entry)
     return entry
+
+
+def _copy_model_report(meta: dict[str, Any], entry: dict[str, Any]) -> None:
+    """Why: MAE-217: a step's Claude Code subagents may have run on other
+    models; the run record judges that per step.
+    What: copies ``models_seen`` and ``off_pin_models`` from ``meta`` into the
+    step ``entry``; ``subagent_models_unknown`` also marks the entry
+    ``partial`` (its spend cannot be attributed to a model).
+    Test: meta {"subagent_models_unknown": True} -> entry partial True.
+    """
+    for key in ("models_seen", "off_pin_models"):
+        if meta.get(key):
+            entry[key] = meta[key]
+    if meta.get("subagent_models_unknown"):
+        entry["subagent_models_unknown"] = True
+        entry["partial"] = True
 
 
 def aggregate_steps(entries: list[dict[str, Any]]) -> dict[str, Any]:
@@ -428,6 +446,8 @@ class ChainPlanner:
             system_prompt=_PLANNER_SYSTEM_PROMPT,
             model=self.model,
             max_turns=1,
+            # MAE-217: planning never delegates to a subagent (D-17).
+            blocked_tools=set(SUBAGENT_TOOLS),
             task_profile=profile,
         )
         try:
@@ -734,7 +754,7 @@ class ChainExecutor:
         all go through identical runtime/model selection (``_select``: the
         turn's pin when set, MAE-191), policy, and guard handling.
         """
-        from open_maestro.security.policy import PermissionPolicy, evaluate
+        from open_maestro.security.policy import PermissionPolicy, evaluate, subagent_block
 
         if selection is None:
             selection = await self._select(agent, profile, idx)
@@ -772,6 +792,10 @@ class ChainExecutor:
         blocked = set(agent_config.get("blocked_tools") or set())
         if blocked_tools:
             blocked.update(blocked_tools)
+        # MAE-217: a read-only step (research, critic, ...) must not delegate
+        # to a writing Claude Code subagent.
+        blocked.update(subagent_block(agent))
+        if blocked:
             agent_config["blocked_tools"] = blocked
 
         allowed = set(agent_config.get("allowed_tools") or set())

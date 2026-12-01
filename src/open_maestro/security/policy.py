@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from open_maestro.agents.definition import AgentDefinition
+from open_maestro.runtime.stream_parse import SUBAGENT_TOOL_NAMES
 
 # Tools that mutate the filesystem or execute arbitrary shell commands.
 _MUTATING_TOOLS: set[str] = {
@@ -24,6 +25,11 @@ _MUTATING_TOOLS: set[str] = {
     "WriteFile",
     "ApplyPatch",
 }
+
+# MAE-217: tools that start a nested agent (Claude Code's subagent tool; ``Task``
+# is its legacy name). A subagent runs with its own tools and model, so a
+# read-only step that can delegate is not read-only.
+SUBAGENT_TOOLS: frozenset[str] = SUBAGENT_TOOL_NAMES
 
 # Agent roles that should never be allowed to mutate state.
 _READ_ONLY_ROLES: set[str] = {
@@ -200,3 +206,25 @@ def _extract_command_text(tool_input: dict[str, Any]) -> str:
             return value
     # Fallback: concatenate any string values.
     return " ".join(str(v) for v in tool_input.values() if isinstance(v, (str, int, float)))
+
+
+def subagent_block(agent: AgentDefinition) -> frozenset[str]:
+    """Why: MAE-217 (qa-003 D-13): a read-only Maestro role (research, critic,
+    planner, ...) delegated to a Claude Code subagent that wrote the file its
+    own Write was denied for.
+    What: ``SUBAGENT_TOOLS`` when ``agent`` is read-only: a read-only role
+    (``research``, ``qa`` such as code-critic, reviewers, ...) or a declared
+    tool list with no usable mutating tool. An agent that declares no tools is
+    not treated as read-only here (it may use every tool). Else an empty set.
+    Test: research -> {"Agent", "Task"}; an engineer with Write, or with no
+    tool list -> frozenset().
+    """
+    from open_maestro.agents.registry import _READ_ONLY_ROLES as _REGISTRY_READ_ONLY
+    from open_maestro.agents.registry import _agent_can_mutate
+
+    role = agent.role.lower()
+    if role in _READ_ONLY_ROLES or role in _REGISTRY_READ_ONLY:
+        return SUBAGENT_TOOLS
+    if agent.tools and not _agent_can_mutate(agent):
+        return SUBAGENT_TOOLS
+    return frozenset()

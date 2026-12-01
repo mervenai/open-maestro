@@ -118,6 +118,39 @@ describe("RunDetail", () => {
     expect(screen.getByText(/Some steps ran off the pinned runtime or model/)).toBeInTheDocument();
   });
 
+  it("lists the models seen and the subagent off-pin notice (MAE-217)", async () => {
+    const routes = baseRoutes();
+    routes[`GET /api/runs/${RUN_DONE}`] = {
+      status: 200,
+      body: {
+        ...record({ id: RUN_DONE, status: "completed", runtime: "claude-cli", model: "claude-haiku" }),
+        runtime_mismatch: true,
+        models_seen: ["claude-haiku-4-5", "claude-opus-5-5"],
+        notices: ["Spend outside the pinned model claude-haiku: claude-opus-5-5 $1.1171 (nested agents, e.g. Claude Code subagents)."],
+        result_text: "done",
+      },
+    };
+    routes[`GET /api/runs/${RUN_DONE}/events`] = { status: 200, body: [] };
+    mockFetch(routes);
+    renderApp(`/runs/${RUN_DONE}`);
+
+    expect(await screen.findByTestId("run-models-seen")).toHaveTextContent("claude-haiku-4-5, claude-opus-5-5");
+    expect(screen.getByRole("alert", { name: "Run notices" })).toHaveTextContent(/claude-opus-5-5 \$1\.1171/);
+  });
+
+  it("says when a subagent's model is unknown (MAE-217)", async () => {
+    const routes = baseRoutes();
+    routes[`GET /api/runs/${RUN_DONE}`] = {
+      status: 200,
+      body: { ...record({ id: RUN_DONE, status: "completed" }), subagent_models: "unknown", usage_partial: true, result_text: "done" },
+    };
+    routes[`GET /api/runs/${RUN_DONE}/events`] = { status: 200, body: [] };
+    mockFetch(routes);
+    renderApp(`/runs/${RUN_DONE}`);
+
+    expect(await screen.findByTestId("run-models-seen")).toHaveTextContent("subagents: unknown");
+  });
+
   it("an unpinned mixed-runtime chain is informational, not the red mismatch alert", async () => {
     const routes = baseRoutes();
     routes[`GET /api/runs/${RUN_DONE}`] = {

@@ -22,8 +22,10 @@ from open_maestro.runtime.base import (
     AgentConfig,
     AgentResult,
     AgentRuntime,
+    turn_is_pinned,
 )
 from open_maestro.runtime.permissions import to_claude_cli_mode
+from open_maestro.runtime.stream_parse import claude_model_usage, off_pin_report
 from open_maestro.runtime.stream_printer import bus_event_forwarder, create_printer, pump_stream
 
 if TYPE_CHECKING:
@@ -71,6 +73,45 @@ _SESSION_NOT_FOUND_RE = re.compile(
     r"no conversation found with session id|requires a valid session id",
     re.IGNORECASE,
 )
+
+
+# MAE-217: Claude Code picks a subagent's model from (1) the Agent tool's
+# ``model`` argument, (2) the agent file's ``model:``, (3)
+# CLAUDE_CODE_SUBAGENT_MODEL, (4) the parent's model. With
+# CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1 it ignores (1) and (2) (the Agent tool
+# loses its ``model`` parameter), so subagents run on (3). Both are read by
+# claude 2.1.292 (verified in the binary and live, see the MAE-217 PR) and
+# documented at https://code.claude.com/docs/en/sub-agents.
+SUBAGENT_MODEL_ENV = "CLAUDE_CODE_SUBAGENT_MODEL"
+SUBAGENT_MODEL_FORCE_ENV = "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"
+
+
+def subagent_pin_env(model: str | None) -> dict[str, str]:
+    """Why: MAE-217 (qa-003 D-13): on a Haiku-pinned turn the operator's own
+    ``~/.claude/agents`` ran on Opus and Sonnet (51% of the spend), because
+    ``--model`` only sets the main loop's model.
+    What: the env overrides that force every subagent onto ``model`` when the
+    current turn is pinned (``turn_is_pinned``) and a model is passed; else {}.
+    Test: inside ``pinned_turn(True)``, subagent_pin_env("m") ==
+    {SUBAGENT_MODEL_ENV: "m", SUBAGENT_MODEL_FORCE_ENV: "1"}; outside it, {}.
+    """
+    if not model or not turn_is_pinned():
+        return {}
+    return {SUBAGENT_MODEL_ENV: model, SUBAGENT_MODEL_FORCE_ENV: "1"}
+
+
+def _with_model_report(
+    result: AgentResult, stream: str, requested_model: str | None
+) -> AgentResult:
+    """Why: MAE-217: the record must name every model the turn spent on.
+    What: merges ``off_pin_report(claude_model_usage(stream), requested_model)``
+    (``models_seen``, ``off_pin_models``, ``subagent_models_unknown``) into
+    ``result.metadata``; returns ``result``.
+    Test: a stream whose result ``modelUsage`` lists haiku and sonnet, requested
+    haiku -> metadata["off_pin_models"] == {"claude-sonnet-5-5": cost}.
+    """
+    result.metadata.update(off_pin_report(claude_model_usage(stream), requested_model))
+    return result
 
 
 def is_session_not_found(text: str) -> bool:
@@ -194,6 +235,17 @@ class ClaudeCLIRuntime(AgentRuntime):
     def _resolve_model(self, model: str | None, profile: TaskProfile | None = None) -> str | None:
         return self._resolver.resolve(model, self.runtime_name, profile=profile)
 
+    def _model_for(self, config: AgentConfig | None) -> str | None:
+        """Why/What: the model id passed as ``--model`` for ``config`` (its
+        model, else the runtime's, resolved with its task profile); None = none.
+        Test: ClaudeCLIRuntime()._model_for(AgentConfig(model="claude-haiku"))
+        == "claude-haiku-4-5-20251001"."""
+        model = self._model
+        if config is not None and config.model is not None:
+            model = config.model
+        profile = config.task_profile if config is not None else None
+        return self._resolve_model(model, profile=profile)
+
     def _build_args(
         self,
         prompt: str,
@@ -217,11 +269,7 @@ class ClaudeCLIRuntime(AgentRuntime):
             # ``json`` format returns.
             args.extend(["--output-format", "stream-json", "--verbose"])
 
-        model = self._model
-        if config is not None and config.model is not None:
-            model = config.model
-        profile = config.task_profile if config is not None else None
-        resolved = self._resolve_model(model, profile=profile)
+        resolved = self._model_for(config)
         if resolved:
             args.extend(["--model", resolved])
 
@@ -345,6 +393,11 @@ class ClaudeCLIRuntime(AgentRuntime):
             temp_files=temp_files,
         )
 
+        requested_model = self._model_for(config)
+        pin_env = subagent_pin_env(requested_model)
+        # None inherits the parent environment unchanged (unpinned turns).
+        env = {**os.environ, **pin_env} if pin_env else None
+
         start = time.monotonic()
         heartbeat = asyncio.create_task(self._working_heartbeat(start))
 
@@ -357,6 +410,7 @@ class ClaudeCLIRuntime(AgentRuntime):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=self._cwd if config is None or config.cwd is None else config.cwd,
+                env=env,
             )
 
             # stdout carries stream-json: forward tool activity to the EventBus
@@ -423,7 +477,7 @@ class ClaudeCLIRuntime(AgentRuntime):
             if stdout.strip():
                 parsed = self._parse_stream_output(stdout, duration_ms=duration_ms)
                 if parsed.is_error or parsed.text:
-                    return parsed
+                    return _with_model_report(parsed, stdout, requested_model)
             logger.error("Claude CLI failed (rc=%s): %s", process.returncode, stderr)
             return AgentResult(
                 text=stderr or f"claude exited with code {process.returncode}",
@@ -431,7 +485,8 @@ class ClaudeCLIRuntime(AgentRuntime):
                 duration_ms=duration_ms,
             )
 
-        return self._parse_stream_output(stdout, duration_ms=duration_ms)
+        parsed = self._parse_stream_output(stdout, duration_ms=duration_ms)
+        return _with_model_report(parsed, stdout, requested_model)
 
     @staticmethod
     def _result_from_dict(data: dict[str, Any], *, duration_ms: int | None = None) -> AgentResult:

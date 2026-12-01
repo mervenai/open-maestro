@@ -68,11 +68,19 @@ function RunRecordPanel({ rec, status }: { rec: RunDetailRecord; status: RunStat
         <dd className="mono-text">{rec.model ?? "—"}</dd>
         <dt>Runtime</dt>
         <dd className="mono-text">{rec.runtime ?? "—"}</dd>
+        {((rec.models_seen?.length ?? 0) > 0 || rec.subagent_models === "unknown") && (
+          <>
+            <dt>Models seen</dt>
+            <dd className="mono-text" data-testid="run-models-seen">
+              {[...(rec.models_seen ?? []), ...(rec.subagent_models === "unknown" ? ["subagents: unknown"] : [])].join(", ")}
+            </dd>
+          </>
+        )}
         {rec.runtime_mismatch && (
           <>
             <dt>Runtime mismatch</dt>
             <dd className="err-line" role="alert">
-              Some steps ran off the pinned runtime or model; see Steps.
+              Some steps ran off the pinned runtime or model; see Steps, Models seen and the notices.
             </dd>
           </>
         )}
