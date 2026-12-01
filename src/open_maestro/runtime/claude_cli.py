@@ -26,7 +26,12 @@ from open_maestro.runtime.base import (
     turn_is_pinned,
 )
 from open_maestro.runtime.claude_version import warn_if_claude_predates_pin
-from open_maestro.runtime.permissions import to_claude_cli_mode
+from open_maestro.runtime.permissions import (
+    is_read_only,
+    read_only_allowed_tools,
+    read_only_disallowed_tools,
+    to_claude_cli_mode,
+)
 from open_maestro.runtime.session_cost import SessionCostLedger, per_call_report
 from open_maestro.runtime.stream_parse import (
     claude_model_usage,
@@ -70,6 +75,8 @@ _KNOWN_CLAUDE_TOOLS: set[str] = {
     "CreateTerminal",
     "WriteFile",
     "exit_plan_mode",
+    # MAE-228: a read-only step runs in plan mode and may not leave it.
+    "ExitPlanMode",
 }
 
 _UUID_RE = re.compile(
@@ -381,29 +388,41 @@ class ClaudeCLIRuntime(AgentRuntime):
                     temp_files.append(sp_path)
 
         if config is not None:
+            read_only = is_read_only(config)
             if config.allowed_tools:
                 # Preserve the caller's tool order (dict.fromkeys dedupes
                 # deterministically); a plain set() would randomize the CLI
                 # argument on every process.
                 allowed = _filter_claude_tool_names(dict.fromkeys(config.allowed_tools))
+                if read_only:
+                    # MAE-228: plan mode, not a blanket Bash pre-approval,
+                    # decides which shell commands a read-only step may run.
+                    allowed = read_only_allowed_tools(allowed)
                 # An agent-level allowlist must not silently lock out
                 # user-configured MCP servers: widen it with a per-server
                 # pattern for every server maestro is passing along.  (A
                 # global "mcp__*" is rejected by the CLI — patterns must
                 # name the server scope.)
-                if allowed and config.mcp_servers:
+                # Not for a read-only step: the server wildcard would also
+                # pre-approve its mutating tools (index_project, save_report);
+                # the caller already lists the vetted read-only ones.
+                if allowed and config.mcp_servers and not read_only:
                     servers = config.mcp_servers.get("mcpServers", config.mcp_servers)
                     for server_name in servers:
                         pattern = f"mcp__{server_name}__*"
                         if pattern not in allowed:
                             allowed.append(pattern)
-                args.extend(["--allowedTools", ",".join(allowed)])
+                if allowed or not read_only:
+                    args.extend(["--allowedTools", ",".join(allowed)])
 
-            if config.blocked_tools:
+            blocked = set(config.blocked_tools or ())
+            if read_only:
+                blocked = read_only_disallowed_tools(blocked)
+            if blocked:
                 args.extend(
                     [
                         "--disallowedTools",
-                        ",".join(sorted(_filter_claude_tool_names(set(config.blocked_tools)))),
+                        ",".join(sorted(_filter_claude_tool_names(blocked))),
                     ]
                 )
 

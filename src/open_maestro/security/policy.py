@@ -241,3 +241,22 @@ def subagent_block(agent: AgentDefinition) -> frozenset[str]:
     if _FILE_EDIT_TOOLS & blocked and not usable_edits:
         return SUBAGENT_TOOLS
     return frozenset()
+
+
+def step_permission_mode(
+    agent: AgentDefinition, permission_mode: str | None, *, read_only_turn: bool = False
+) -> str | None:
+    """Why: MAE-228 (qa-003 D-22): a read-only ``research`` step blocked Write
+    and Edit but kept Bash, and wrote four files (one of them Maestro's plan)
+    through heredocs. Policy: a read-only step cannot modify project files by
+    any tool.
+    What: ``"read-only"`` for a read-only turn or a read-only agent (one that
+    :func:`subagent_block` stops from delegating), whatever mode the turn
+    asked for: each runtime then enforces it (Claude: plan mode, no blanket
+    Bash pre-approval) or records that it cannot. Else ``permission_mode``.
+    Test: research with "allow" -> "read-only"; an engineer with "allow" ->
+    "allow", with None -> None; an engineer on a read-only turn -> "read-only".
+    """
+    if read_only_turn or subagent_block(agent):
+        return "read-only"
+    return permission_mode

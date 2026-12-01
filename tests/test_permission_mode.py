@@ -104,6 +104,8 @@ class _FakeOptions:
     extra_args: dict[str, object] | None = None
     permission_mode: str | None = None
     model: str | None = None
+    # MAE-228: a read-only step also disallows the edit/delegation tools.
+    disallowed_tools: list[str] | None = None
 
 
 @pytest.mark.parametrize(("maestro_mode", "claude_mode"), sorted(EXPECTED.items()))

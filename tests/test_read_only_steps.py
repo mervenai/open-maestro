@@ -1,0 +1,314 @@
+"""A read-only step cannot modify project files by any tool (MAE-228, qa-003 D-22).
+
+Round 3: design-001's read-only ``research`` call ran with ``--disallowedTools
+Agent,Edit,Task,Write`` but ``--allowedTools Bash,Grep,Read,...``, wrote four
+files through Bash heredocs and overwrote ``.open-maestro/milestones.yaml``.
+
+Enforcement: a read-only step's config carries ``permission_mode="read-only"``.
+claude-cli and claude-sdk turn that into ``--permission-mode plan`` (read-only
+shell commands still run; writes are refused), drop the blanket ``Bash``
+pre-approval and disallow the edit, delegation and plan-exit tools.
+openai-sdk drops every mutating tool. kimi-cli has no equivalent and records a
+notice saying so.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import sys
+import types
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+import yaml
+
+from open_maestro.agents.definition import AgentDefinition
+from open_maestro.agents.registry import AgentRegistry
+from open_maestro.events.bus import EventBus
+from open_maestro.orchestrator.pm import ProjectManager
+from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
+from open_maestro.runtime.claude_cli import ClaudeCLIRuntime
+from open_maestro.runtime.claude_sdk import ClaudeSDKRuntime
+from open_maestro.runtime.kimi_acp import _refuse_all_tools
+from open_maestro.runtime.kimi_cli import KimiCLIRuntime
+from open_maestro.runtime.openai_sdk import OpenAISDKRuntime
+from open_maestro.runtime.permissions import (
+    CLAUDE_READ_ONLY_DISALLOWED,
+    is_read_only,
+    read_only_allowed_tools,
+)
+from open_maestro.runtime.tools import ToolRegistry
+from open_maestro.security.policy import step_permission_mode
+from open_maestro.turns import TurnOutcome, run_id
+from open_maestro.turns.records import RunRecord, RunRecorder, RunRecordStore
+
+FIXTURES = Path(__file__).parent / "fixtures" / "stream"
+BUNDLED_AGENTS = Path(__file__).resolve().parents[1] / "agents"
+READ_ONLY = AgentConfig(
+    model="claude-haiku",
+    allowed_tools=["Bash", "Grep", "Read", "mcp__mcp-vector-search__search_code"],
+    blocked_tools={"Agent", "Edit", "Task", "Write"},
+    permission_mode="read-only",
+    mcp_servers={"mcpServers": {"mcp-vector-search": {"command": "mvs"}}},
+)
+
+
+@pytest.fixture(autouse=True)
+def fresh_bus() -> Iterator[None]:
+    EventBus._instance = None
+    yield
+    EventBus._instance = None
+
+
+def _flag(args: list[str], name: str) -> list[str]:
+    return args[args.index(name) + 1].split(",") if name in args else []
+
+
+# -- policy: which steps are read-only ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("agent_id", "mode", "read_only_turn", "expected"),
+    [
+        ("research", "allow", False, "read-only"),  # D-22: the research step
+        ("research", "yolo", False, "read-only"),  # read-only wins over yolo
+        ("code-critic", None, False, "read-only"),
+        ("engineer", "allow", False, "allow"),
+        ("engineer", None, False, None),
+        ("engineer", "allow", True, "read-only"),  # a read-only playbook prompt
+    ],
+)
+def test_step_permission_mode(
+    agent_id: str, mode: str | None, read_only_turn: bool, expected: str | None
+) -> None:
+    agent = AgentDefinition.from_markdown(BUNDLED_AGENTS / f"{agent_id}.md")
+    assert step_permission_mode(agent, mode, read_only_turn=read_only_turn) == expected
+
+
+def test_read_only_allowlist_keeps_scoped_bash_patterns() -> None:
+    assert read_only_allowed_tools(["Bash", "Read", "Bash(ls:*)"]) == ["Read", "Bash(ls:*)"]
+
+
+# -- claude-cli argv -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("resume", [None, "5139dd89-2f0c-4c8e-9d61-0a7e3b2c4f10"])
+def test_claude_cli_read_only_argv(resume: str | None) -> None:
+    """D-22 ran on the resume path: a fresh call and a resumed one get the same flags."""
+    args = ClaudeCLIRuntime()._build_args("x", resume_session=resume, config=READ_ONLY)
+    assert args[args.index("--permission-mode") + 1] == "plan"
+    allowed = _flag(args, "--allowedTools")
+    assert "Bash" not in allowed  # no blanket pre-approval of shell writes
+    assert allowed == ["Grep", "Read", "mcp__mcp-vector-search__search_code"]
+    assert "mcp__mcp-vector-search__*" not in allowed  # no wildcard over mutating MCP tools
+    disallowed = _flag(args, "--disallowedTools")
+    assert set(CLAUDE_READ_ONLY_DISALLOWED) <= set(disallowed)
+    assert disallowed == sorted(disallowed)
+
+
+def test_claude_cli_writer_argv_is_unchanged() -> None:
+    writer = AgentConfig(
+        model="claude-haiku",
+        allowed_tools=["Bash", "Edit", "Read", "Write"],
+        permission_mode="allow",
+        mcp_servers={"mcpServers": {"mcp-vector-search": {"command": "mvs"}}},
+    )
+    args = ClaudeCLIRuntime()._build_args("x", config=writer)
+    assert args[args.index("--permission-mode") + 1] == "acceptEdits"
+    assert _flag(args, "--allowedTools") == [
+        "Bash",
+        "Edit",
+        "Read",
+        "Write",
+        "mcp__mcp-vector-search__*",
+    ]
+    assert "--disallowedTools" not in args
+
+
+def test_read_only_step_without_allowlist_still_gets_plan_and_blocks() -> None:
+    args = ClaudeCLIRuntime()._build_args("x", config=AgentConfig(permission_mode="read-only"))
+    assert "--allowedTools" not in args
+    assert args[args.index("--permission-mode") + 1] == "plan"
+    assert set(CLAUDE_READ_ONLY_DISALLOWED) <= set(_flag(args, "--disallowedTools"))
+
+
+# -- claude-sdk options ----------------------------------------------------------
+
+
+@dataclass
+class _Options:
+    system_prompt: str = ""
+    model: str | None = None
+    cwd: str | None = None
+    extra_args: dict[str, Any] | None = None
+    env: dict[str, str] = field(default_factory=dict)
+    max_turns: int | None = None
+    allowed_tools: list[str] | None = None
+    disallowed_tools: list[str] | None = None
+    permission_mode: str | None = None
+    mcp_servers: dict[str, Any] | None = None
+
+
+@pytest.fixture
+def sdk() -> Iterator[types.ModuleType]:
+    mod = types.ModuleType("claude_agent_sdk")
+    mod.ClaudeAgentOptions = _Options  # type: ignore[attr-defined]
+    with patch.dict(sys.modules, {"claude_agent_sdk": mod}):
+        yield mod
+
+
+def test_claude_sdk_read_only_options(sdk: types.ModuleType) -> None:
+    options = ClaudeSDKRuntime()._build_options("x", READ_ONLY)
+    assert options.permission_mode == "plan"
+    assert options.allowed_tools == ["Grep", "Read", "mcp__mcp-vector-search__search_code"]
+    assert set(CLAUDE_READ_ONLY_DISALLOWED) <= set(options.disallowed_tools or ())
+
+
+def test_claude_sdk_writer_options_keep_bash(sdk: types.ModuleType) -> None:
+    options = ClaudeSDKRuntime()._build_options(
+        "x", AgentConfig(allowed_tools=["Bash", "Write"], permission_mode="allow")
+    )
+    assert options.permission_mode == "acceptEdits"
+    assert options.allowed_tools == ["Bash", "Write"]
+    assert options.disallowed_tools is None
+
+
+# -- other runtimes ------------------------------------------------------------
+
+
+def test_openai_sdk_read_only_step_gets_no_mutating_tool() -> None:
+    runtime = OpenAISDKRuntime(model="gpt-4o-mini", tool_registry=ToolRegistry.default())
+    _, writer_tools = runtime._select_tools(AgentConfig())
+    assert {"Bash", "Write"} <= set(writer_tools)
+    _, tools = runtime._select_tools(AgentConfig(permission_mode="read-only"))
+    assert "Bash" not in tools and "Write" not in tools
+    assert "Read" in tools
+
+
+async def test_refuse_all_tools_guard() -> None:
+    assert await _refuse_all_tools("ReadFile", {}) is False
+
+
+class _FakeProcess:
+    def __init__(self, stdout: bytes) -> None:
+        self.stdout = asyncio.StreamReader()
+        self.stdout.feed_data(stdout)
+        self.stdout.feed_eof()
+        self.stderr = asyncio.StreamReader()
+        self.stderr.feed_eof()
+        self.returncode = 0
+
+    async def wait(self) -> int:
+        return 0
+
+    def kill(self) -> None:  # pragma: no cover
+        pass
+
+
+async def _invoke(runtime: Any, fixture: str, config: AgentConfig) -> AgentResult:
+    data = (FIXTURES / fixture).read_bytes()
+
+    async def fake_exec(*_args: str, **_kwargs: object) -> _FakeProcess:
+        return _FakeProcess(data)
+
+    with patch("asyncio.create_subprocess_exec", fake_exec):
+        result: AgentResult = await runtime._invoke("hi", config=config)
+    return result
+
+
+async def test_kimi_cli_read_only_step_records_a_notice(tmp_path: Path) -> None:
+    seen: list[tuple[str, dict[str, Any]]] = []
+    EventBus().on("*", lambda name, payload: seen.append((name, payload)))
+    config = AgentConfig(cwd=str(tmp_path), permission_mode="read-only")
+    await _invoke(KimiCLIRuntime(cwd=str(tmp_path)), "kimi-session.ndjson", config)
+    notices = [p["message"] for name, p in seen if name == "notice"]
+    assert len(notices) == 1
+    assert notices[0].startswith("read-only not enforceable on kimi-cli")
+
+
+async def test_kimi_cli_writer_step_has_no_notice(tmp_path: Path) -> None:
+    seen: list[str] = []
+    EventBus().on("*", lambda name, payload: seen.append(name))
+    await _invoke(KimiCLIRuntime(cwd=str(tmp_path)), "kimi-session.ndjson", AgentConfig())
+    assert "notice" not in seen
+
+
+# -- a read-only step that tried to write ----------------------------------------
+
+
+async def test_attempted_bash_write_is_recorded_as_permission_denied(tmp_path: Path) -> None:
+    """A plan-mode research step tried the D-22 heredoc; the stream's refusal
+    becomes a ``runtime.permission_denied`` event and a record denial."""
+    store = RunRecordStore(tmp_path)
+    record = RunRecord(id="RO1", runtime="claude-cli", model="claude-haiku")
+    bus = EventBus()
+    with RunRecorder(store, bus, record) as recorder:
+        token = run_id.set("RO1")
+        try:
+            result = await _invoke(
+                ClaudeCLIRuntime(cwd=str(tmp_path)), "claude-read-only-bash-write.ndjson", READ_ONLY
+            )
+        finally:
+            run_id.reset(token)
+        recorder.outcome = TurnOutcome(
+            run_id="RO1", result=result, runtime="claude-cli", model="claude-haiku", executed=True
+        )
+    data = yaml.safe_load(store.path("RO1").read_text(encoding="utf-8"))
+    (denial,) = data["permission_denials"]
+    assert denial["tool"] == "Bash"
+    assert "milestones.yaml" in denial["input_summary"]
+
+
+# -- the orchestrator passes read-only to the runtime -----------------------------
+
+
+class _Probe(AgentRuntime):
+    def __init__(self) -> None:
+        self.configs: list[AgentConfig | None] = []
+
+    @property
+    def runtime_name(self) -> str:
+        return "claude-cli"
+
+    async def run(self, prompt: str, config: AgentConfig | None = None) -> AgentResult:
+        self.configs.append(config)
+        return AgentResult(text="ok")
+
+    async def run_with_hooks(self, prompt, tool_guard=None, blocked_tools=None, config=None):
+        return await self.run(prompt, config)
+
+    async def resume(self, session_id, prompt, config=None):
+        return await self.run(prompt, config)
+
+
+async def test_pm_runs_the_bundled_research_agent_read_only() -> None:
+    runtime = _Probe()
+    agent = AgentDefinition.from_markdown(BUNDLED_AGENTS / "research.md")
+    pm = ProjectManager(runtime=runtime, registry=AgentRegistry({"research": agent}))
+    await pm.handle("analyse the brief", agent_id="research", permission_mode="allow")
+    (config,) = runtime.configs
+    assert is_read_only(config)
+    args = ClaudeCLIRuntime()._build_args("x", config=config)
+    assert args[args.index("--permission-mode") + 1] == "plan"
+    assert "Bash" not in _flag(args, "--allowedTools")
+
+
+async def test_pm_resumed_research_step_is_read_only_too() -> None:
+    runtime = _Probe()
+    agent = AgentDefinition.from_markdown(BUNDLED_AGENTS / "research.md")
+    pm = ProjectManager(runtime=runtime, registry=AgentRegistry({"research": agent}))
+    await pm.handle("analyse the brief", agent_id="research", session_id="s-1", resume=True)
+    assert is_read_only(runtime.configs[-1])
+
+
+async def test_pm_writer_keeps_its_mode() -> None:
+    runtime = _Probe()
+    agent = AgentDefinition.from_markdown(BUNDLED_AGENTS / "engineer.md")
+    pm = ProjectManager(runtime=runtime, registry=AgentRegistry({"engineer": agent}))
+    await pm.handle("write the file", agent_id="engineer", permission_mode="allow")
+    assert runtime.configs[-1] is not None
+    assert runtime.configs[-1].permission_mode == "allow"

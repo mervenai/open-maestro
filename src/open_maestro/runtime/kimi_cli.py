@@ -15,6 +15,7 @@ from open_maestro.config.capabilities import TaskProfile
 from open_maestro.config.models import ModelResolver
 from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
+from open_maestro.runtime.permissions import is_read_only, read_only_unenforced_notice
 from open_maestro.runtime.stream_printer import bus_event_forwarder, create_printer, pump_stream
 
 if TYPE_CHECKING:
@@ -213,6 +214,12 @@ class KimiCLIRuntime(AgentRuntime):
         if config is not None and config.system_prompt is not None:
             system_prompt = config.system_prompt
         full_prompt = self._build_prompt(prompt, system_prompt)
+        if is_read_only(config):
+            # MAE-228: kimi-cli has no read-only or plan mode to enforce it.
+            await EventBus().emit(
+                "notice",
+                {"level": "warning", "message": read_only_unenforced_notice(self.runtime_name)},
+            )
 
         args = self._build_args(
             full_prompt,

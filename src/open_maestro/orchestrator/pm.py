@@ -76,6 +76,7 @@ from open_maestro.security.policy import (
     SUBAGENT_TOOLS,
     PermissionPolicy,
     evaluate,
+    step_permission_mode,
     subagent_block,
 )
 from open_maestro.session.store import SessionRecord, SessionStore
@@ -1334,8 +1335,11 @@ class ProjectManager:
         """Run a single agent through the runtime and return its result."""
         agent_config = agent.to_config()
         agent_config["model"] = resolved_model
-        if permission_mode:
-            agent_config["permission_mode"] = permission_mode
+        # MAE-228: a read-only step runs in the runtime's read-only mode (no
+        # Bash writes either), whatever mode the turn asked for.
+        step_mode = step_permission_mode(agent, permission_mode, read_only_turn=ctx.read_only)
+        if step_mode:
+            agent_config["permission_mode"] = step_mode
         if max_turns is not None:
             agent_config["max_turns"] = max_turns
         if mcp_servers is not None:

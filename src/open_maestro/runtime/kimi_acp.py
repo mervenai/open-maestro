@@ -20,6 +20,7 @@ from open_maestro.config.capabilities import TaskProfile
 from open_maestro.config.models import ModelResolver
 from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import AgentResult, AgentRuntime
+from open_maestro.runtime.permissions import is_read_only, read_only_unenforced_notice
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
@@ -57,6 +58,12 @@ def _import_acp() -> Any:
         pass
 
     return acp
+
+
+async def _refuse_all_tools(tool_name: str, tool_input: dict[str, Any]) -> bool:
+    """Why/What: MAE-228: the tool guard of a read-only kimi-acp step: refuse all.
+    Test: await _refuse_all_tools("ReadFile", {}) is False."""
+    return False
 
 
 class KimiACPToolClient:
@@ -381,6 +388,16 @@ class KimiACPRuntime(AgentRuntime):
             blocked_tools = set(config.blocked_tools)
 
         event_bus = EventBus()
+        if is_read_only(config):
+            # MAE-228: Kimi has no read-only mode. Refuse every tool permission
+            # request (fail closed); tools Kimi runs without asking are not
+            # covered, so the step is still reported as not enforceable.
+            await event_bus.emit(
+                "notice",
+                {"level": "warning", "message": read_only_unenforced_notice(self.runtime_name)},
+            )
+            tool_guard = _refuse_all_tools
+
         client = KimiACPToolClient(
             tool_guard=tool_guard,
             blocked_tools=blocked_tools,

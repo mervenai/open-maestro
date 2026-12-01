@@ -779,7 +779,12 @@ class ChainExecutor:
         all go through identical runtime/model selection (``_select``: the
         turn's pin when set, MAE-191), policy, and guard handling.
         """
-        from open_maestro.security.policy import PermissionPolicy, evaluate, subagent_block
+        from open_maestro.security.policy import (
+            PermissionPolicy,
+            evaluate,
+            step_permission_mode,
+            subagent_block,
+        )
 
         if selection is None:
             selection = await self._select(agent, profile, idx)
@@ -807,8 +812,11 @@ class ChainExecutor:
 
         agent_config = agent.to_config()
         agent_config["model"] = resolved_model
-        if permission_mode:
-            agent_config["permission_mode"] = permission_mode
+        # MAE-228: a read-only step (research, critic, ...) runs in the
+        # runtime's read-only mode, so it cannot write through Bash either.
+        step_mode = step_permission_mode(agent, permission_mode)
+        if step_mode:
+            agent_config["permission_mode"] = step_mode
         if max_turns is not None:
             agent_config["max_turns"] = max_turns
         if mcp_servers is not None:
