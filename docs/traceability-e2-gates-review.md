@@ -1,7 +1,7 @@
 # e2 Gates & Review Traceability Matrix
 
 - **Date:** 2026-12-01
-- **Version:** 0.3 (2026-12-01, decisions DN-e2-1..17 ratified together with build plan v0.3; gaps closed by the decisions and the CSV AC edits; see build plan §10)
+- **Version:** 0.3.2 (2026-12-01, aligned with build plan v0.3.2: e1.1 closed, e1.2 precedes B1.0; v0.3: decisions DN-e2-1..17 ratified together with build plan v0.3; gaps closed by the decisions and the CSV AC edits; see build plan §10)
 - **Status:** Draft; baseline at `800d030` (every AC row `Not Started`; D2-5 `Done` by decision, 2026-12-01); code citations re-checked at `main` `1cc9fef` (source identical)
 - **Epic / milestone:** `e2-gates-review` / `build-planning` (playbook prompt `build-002`; row shape and status vocabulary per `skills/universal/quality/traceability-matrix/SKILL.md`, as in `docs/traceability-e1-console-mvp.md`)
 - **Related:** `docs/build-plan-e2-gates-review.md` (build-001: slices B1-B4, PR ids B1.0..B4.2, decisions DN-e2-n, questions OQ-e2-n, exit criteria X-n), `docs/ui-operator-console-design-2026-11-26.md`, `docs/maestro-user-stories.csv`
@@ -64,6 +64,7 @@
 
 ## 3. Gaps
 
+- **Sequencing note (v0.3.2).** Slice e1.1 is closed (released as v4.0.1; MAE-217, 218, 219, 220 and 222 `Done`). Slice e1.2 (MAE-225, 226, 228 must-fix; MAE-224, 227, 229 should-fix; build plan §3.0) precedes B1.0. No row in §2 changes; every row stays `Not Started` until its e2 PR merges.
 | Gap | Rows | Problem | Proposed resolution | Status |
 |---|---|---|---|---|
 | G-1 | D2-1, D2-2 (MAE-132) | MAE-132's ACs cover only the BLOCK panel and the blocking pause. Design §6 and §11 also require advisory acknowledge/override recorded in the run, and §2 requires the default chain to stay unchanged; no AC states either. | DN-e2-15: add MAE-132 AC3 (ack/override stored in the run record) and AC4 (flag off: chain behaviour and REPL output unchanged). | Resolved 2026-12-01 by CSV edit in this PR (MAE-132/AC3 ack/override on the run record; AC4 flag off = unchanged). |
