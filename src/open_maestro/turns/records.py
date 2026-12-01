@@ -563,7 +563,13 @@ class RunRecorder:
                     else {"input": tin, "output": tout},
                 }
             )
-        rec.steps = [RunStep.model_validate(row) for row in rows]
+        steps: list[RunStep] = []
+        for row in rows:
+            try:
+                steps.append(RunStep.model_validate(row))
+            except Exception as exc:  # never break the record on a bad event
+                logger.debug("Skipping malformed usage row %r: %s", row, exc)
+        rec.steps = steps
         tin = [s.tokens.input for s in rec.steps if s.tokens and s.tokens.input is not None]
         tout = [s.tokens.output for s in rec.steps if s.tokens and s.tokens.output is not None]
         if tin or tout:
@@ -619,9 +625,9 @@ class RunRecorder:
             if self._pin_model
             else f"the model each step was given ({rec.model})"
         )
-        rec.notices.append(
-            f"Spend outside {target}: {spent} (nested agents, e.g. Claude Code subagents)."
-        )
+        notice = f"Spend outside {target}: {spent} (nested agents, e.g. Claude Code subagents)."
+        if notice not in rec.notices:
+            rec.notices.append(notice)
 
     def _status(self, outcome: TurnOutcome) -> RunStatus:
         if outcome.cancelled:

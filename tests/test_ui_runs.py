@@ -462,6 +462,22 @@ def test_runtime_only_pin_never_borrows_another_runtimes_model(
     assert "claude" not in req.model or expected[0] == "claude-cli"
 
 
+def test_runtime_only_pin_without_a_console_model_stays_runtime_only(project: Path) -> None:
+    """Why/What: MAE-220: with no console model there is nothing to borrow, so
+    a runtime-only pin keeps model None (each step picks its model on that
+    runtime, MAE-191) instead of becoming a runtime+model pin. Test: this."""
+    from types import SimpleNamespace
+
+    from open_maestro.ui.routes.runs import RunBody, _request_for
+
+    ctx = SimpleNamespace(
+        default_agent=None, default_model=None, default_runtime="claude-cli", default_chain=False
+    )
+    built = _request_for(RunBody(text="hi", runtime="kimi-cli"), SimpleNamespace(ctx=ctx), project)
+    assert not isinstance(built, JSONResponse)
+    assert (built[0].runtime, built[0].model) == ("kimi-cli", None)
+
+
 async def test_shutdown_cancels_active_run(project: Path, slow_script: Path) -> None:
     """Why: Ctrl+C must not leave a running record or a held lock (§7.8).
     What: close the console mid-run -> record cancelled, lock released.

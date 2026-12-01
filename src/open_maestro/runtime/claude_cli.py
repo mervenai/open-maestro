@@ -89,20 +89,27 @@ _SESSION_NOT_FOUND_RE = re.compile(
 # documented at https://code.claude.com/docs/en/sub-agents.
 SUBAGENT_MODEL_ENV = "CLAUDE_CODE_SUBAGENT_MODEL"
 SUBAGENT_MODEL_FORCE_ENV = "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"
+# Claude Code's own background calls (its "small fast" model, Haiku by
+# default) use this model when it is set (claude 2.1.292 ``h_()``). None was
+# seen on a Sonnet-pinned ``-p`` turn running Bash, but a pin means no model
+# outside it.
+SMALL_FAST_MODEL_ENV = "ANTHROPIC_SMALL_FAST_MODEL"
 
 
 def subagent_pin_env(model: str | None) -> dict[str, str]:
     """Why: MAE-217 (qa-003 D-13): on a Haiku-pinned turn the operator's own
     ``~/.claude/agents`` ran on Opus and Sonnet (51% of the spend), because
     ``--model`` only sets the main loop's model.
-    What: the env overrides that force every subagent onto ``model`` when the
-    current turn is pinned (``turn_is_pinned``) and a model is passed; else {}.
+    What: the env overrides that keep every subagent (and Claude Code's
+    background model) on ``model`` when the current turn is pinned
+    (``turn_is_pinned``) and a model is passed; else {}.
     Test: inside ``pinned_turn(True)``, subagent_pin_env("m") ==
-    {SUBAGENT_MODEL_ENV: "m", SUBAGENT_MODEL_FORCE_ENV: "1"}; outside it, {}.
+    {SUBAGENT_MODEL_ENV: "m", SUBAGENT_MODEL_FORCE_ENV: "1",
+    SMALL_FAST_MODEL_ENV: "m"}; outside it, {}.
     """
     if not model or not turn_is_pinned():
         return {}
-    return {SUBAGENT_MODEL_ENV: model, SUBAGENT_MODEL_FORCE_ENV: "1"}
+    return {SUBAGENT_MODEL_ENV: model, SUBAGENT_MODEL_FORCE_ENV: "1", SMALL_FAST_MODEL_ENV: model}
 
 
 def _with_model_report(
@@ -458,10 +465,16 @@ class ClaudeCLIRuntime(AgentRuntime):
                 )
             except TimeoutError:
                 process.kill()
+                # MAE-219: the call never reached its result event; keep the
+                # tokens it streamed (its cost is unknown, so usage is partial).
+                streamed = claude_partial_usage(stdout_printer.get_buffer())
                 return AgentResult(
                     text="Claude CLI subprocess timed out",
                     is_error=True,
                     duration_ms=int((time.monotonic() - start) * 1000),
+                    input_tokens=streamed["input"],
+                    output_tokens=streamed["output"],
+                    metadata={"usage_partial": True},
                 )
             except BaseException:
                 # A reader task or process.wait() failed (stream error,

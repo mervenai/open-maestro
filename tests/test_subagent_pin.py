@@ -34,6 +34,7 @@ from open_maestro.runtime.base import (
     turn_is_pinned,
 )
 from open_maestro.runtime.claude_cli import (
+    SMALL_FAST_MODEL_ENV,
     SUBAGENT_MODEL_ENV,
     SUBAGENT_MODEL_FORCE_ENV,
     ClaudeCLIRuntime,
@@ -67,6 +68,7 @@ def test_pin_env_only_inside_a_pinned_turn() -> None:
         assert subagent_pin_env(HAIKU) == {
             SUBAGENT_MODEL_ENV: HAIKU,
             SUBAGENT_MODEL_FORCE_ENV: "1",
+            SMALL_FAST_MODEL_ENV: HAIKU,
         }
         assert subagent_pin_env(None) == {}  # no --model, nothing to force
     with pinned_turn(False):
@@ -84,13 +86,14 @@ def _fake_claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fixture: Path)
         "#!/bin/sh\n"
         f'echo "model=${{{SUBAGENT_MODEL_ENV}:-unset}}" > "{env_dump}"\n'
         f'echo "force=${{{SUBAGENT_MODEL_FORCE_ENV}:-unset}}" >> "{env_dump}"\n'
+        f'echo "small=${{{SMALL_FAST_MODEL_ENV}:-unset}}" >> "{env_dump}"\n'
         f'cat "{fixture}"\n',
         encoding="utf-8",
     )
     script.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.delenv(SUBAGENT_MODEL_ENV, raising=False)
-    monkeypatch.delenv(SUBAGENT_MODEL_FORCE_ENV, raising=False)
+    for name in (SUBAGENT_MODEL_ENV, SUBAGENT_MODEL_FORCE_ENV, SMALL_FAST_MODEL_ENV):
+        monkeypatch.delenv(name, raising=False)
     return env_dump
 
 
@@ -100,7 +103,7 @@ async def test_pinned_claude_turn_sets_the_subagent_env(
     env_dump = _fake_claude(tmp_path, monkeypatch, PINNED)
     with pinned_turn(True):
         await ClaudeCLIRuntime().run("hi", AgentConfig(model="claude-haiku"))
-    assert env_dump.read_text().split() == [f"model={HAIKU}", "force=1"]
+    assert env_dump.read_text().split() == [f"model={HAIKU}", "force=1", f"small={HAIKU}"]
 
 
 async def test_unpinned_claude_turn_leaves_the_env_alone(
@@ -108,7 +111,7 @@ async def test_unpinned_claude_turn_leaves_the_env_alone(
 ) -> None:
     env_dump = _fake_claude(tmp_path, monkeypatch, PINNED)
     await ClaudeCLIRuntime().run("hi", AgentConfig(model="claude-haiku"))
-    assert env_dump.read_text().split() == ["model=unset", "force=unset"]
+    assert env_dump.read_text().split() == ["model=unset", "force=unset", "small=unset"]
 
 
 class _PinProbe(AgentRuntime):
@@ -132,6 +135,45 @@ class _PinProbe(AgentRuntime):
 
     async def resume(self, session_id, prompt, config=None):
         return await self.run(prompt, config)
+
+
+def test_sdk_handoff_gets_the_pin_env_too() -> None:
+    """claude-cli hands guarded calls to the Agent SDK when an API key is set."""
+    pytest.importorskip("claude_agent_sdk")
+    from open_maestro.runtime.claude_sdk import ClaudeSDKRuntime
+
+    config = AgentConfig(model="claude-haiku")
+    with pinned_turn(True):
+        options = ClaudeSDKRuntime()._build_options("x", config)
+    assert options.env[SUBAGENT_MODEL_FORCE_ENV] == "1"
+    assert options.env[SUBAGENT_MODEL_ENV] == options.model  # the SDK's own --model
+    assert not ClaudeSDKRuntime()._build_options("x", config).env
+
+
+async def test_pin_reaches_chain_steps_and_parallel_workers() -> None:
+    """Chain steps (and swarm workers, which run under asyncio.gather) see the pin."""
+    import asyncio
+    from unittest.mock import patch
+
+    from open_maestro.config.capabilities import TaskProfiler
+    from open_maestro.orchestrator.chain import ChainExecutor, _Selection
+
+    runtime = _PinProbe()
+    agent = AgentDefinition(id="engineer", name="Engineer", role="engineer", tools=["Write"])
+    executor = ChainExecutor(AgentRegistry({"engineer": agent}), critic_gate=False)
+    profile = TaskProfiler.from_prompt("x")
+
+    async def step(idx: int) -> None:
+        await executor._run_agent(
+            agent, "x", idx=idx, profile=profile, selection=_Selection("claude-cli", "m")
+        )
+
+    with patch.object(ChainExecutor, "_make_runtime", return_value=runtime):
+        with pinned_turn(True):
+            await step(1)
+            await asyncio.gather(step(2), step(3))
+        await step(4)
+    assert runtime.pinned == [True, True, True, False]
 
 
 @pytest.mark.parametrize("pin", [True, False])
@@ -160,6 +202,26 @@ async def test_pm_handle_scopes_the_pin_to_the_turn(pin: bool) -> None:
 def test_subagent_block_by_role(role: str, tools: list[str], blocked: bool) -> None:
     agent = AgentDefinition(id="a", name="A", role=role, tools=tools)
     assert subagent_block(agent) == (SUBAGENT_TOOLS if blocked else frozenset())
+
+
+_BUNDLED_AGENTS = Path(__file__).resolve().parents[1] / "agents"
+
+
+@pytest.mark.parametrize(
+    ("agent_id", "blocked"),
+    [
+        ("research", True),
+        ("code-critic", True),  # role qa
+        ("security", True),  # keeps Bash, blocks Write/Edit
+        ("clerk-ops", True),  # keeps Bash, blocks Write/Edit
+        ("engineer", False),
+        ("javascript-engineer", False),
+        ("documentation", False),  # writes docs
+    ],
+)
+def test_subagent_block_on_the_bundled_agents(agent_id: str, blocked: bool) -> None:
+    agent = AgentDefinition.from_markdown(_BUNDLED_AGENTS / f"{agent_id}.md")
+    assert bool(subagent_block(agent)) is blocked
 
 
 async def test_read_only_role_gets_agent_disallowed() -> None:

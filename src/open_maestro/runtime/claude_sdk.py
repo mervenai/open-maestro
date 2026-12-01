@@ -17,7 +17,7 @@ from open_maestro.config.capabilities import TaskProfile
 from open_maestro.config.models import ModelResolver
 from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import AgentResult, AgentRuntime
-from open_maestro.runtime.claude_cli import _flag_session_not_found
+from open_maestro.runtime.claude_cli import _flag_session_not_found, subagent_pin_env
 from open_maestro.runtime.permissions import to_claude_cli_mode
 
 if TYPE_CHECKING:
@@ -116,6 +116,11 @@ class ClaudeSDKRuntime(AgentRuntime):
 
         if resolved_model:
             options_kwargs["model"] = resolved_model
+        # MAE-217: a pinned turn keeps Claude Code subagents on the pin here
+        # too (claude-cli hands guarded calls to this runtime).
+        pin_env = subagent_pin_env(resolved_model)
+        if pin_env:
+            options_kwargs["env"] = pin_env
         if max_turns is not None:
             options_kwargs["max_turns"] = max_turns
         if config is not None and config.allowed_tools:

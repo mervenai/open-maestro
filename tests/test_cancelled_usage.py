@@ -63,32 +63,39 @@ def test_partial_usage_counts_each_message_once() -> None:
     }
 
 
-async def test_killed_claude_call_reports_streamed_tokens(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _hanging_claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A ``claude`` that streams two assistant messages, then hangs."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    started = tmp_path / "started"
     script = bin_dir / "claude"
     script.write_text(
         "#!/bin/sh\n"
         f"echo '{_assistant('m1', 40, 7)}'\n"
         f"echo '{_assistant('m2', 2, 1)}'\n"
-        f'touch "{started}"\n'
         "exec sleep 30\n",
         encoding="utf-8",
     )
     script.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+
+async def test_killed_claude_call_reports_streamed_tokens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _hanging_claude(tmp_path, monkeypatch)
     seen: list[dict[str, Any]] = []
+    texts: list[dict[str, Any]] = []
     EventBus().on(RUNTIME_INTERRUPTED, lambda _t, p: seen.append(p))
+    # The stream printer forwards each assistant text block as runtime.text,
+    # so two of them mean both lines are in the runtime's buffer.
+    EventBus().on("runtime.text", lambda _t, p: texts.append(p))
 
     task = asyncio.create_task(ClaudeCLIRuntime().run("go", AgentConfig(model="claude-haiku")))
-    for _ in range(200):
-        if started.exists():
+    for _ in range(500):
+        if len(texts) >= 2:
             break
-        await asyncio.sleep(0.02)
-    await asyncio.sleep(0.1)  # let the pump read both lines
+        await asyncio.sleep(0.01)
+    assert len(texts) == 2
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
@@ -102,6 +109,16 @@ async def test_killed_claude_call_reports_streamed_tokens(
             "partial": True,
         }
     ]
+
+
+async def test_timed_out_claude_call_keeps_streamed_tokens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _hanging_claude(tmp_path, monkeypatch)
+    result = await ClaudeCLIRuntime(timeout_seconds=1).run("go", AgentConfig(model="claude-haiku"))
+    assert result.is_error and "timed out" in result.text
+    assert (result.input_tokens, result.output_tokens) == (8, 42)
+    assert result.cost_usd is None and result.metadata["usage_partial"] is True
 
 
 async def _ended_record(
