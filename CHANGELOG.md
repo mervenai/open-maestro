@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- deps: pyjwt 2.13.0→2.15.1 (14 advisories), mcp 1.29.0→1.30.0 (5; stays `<2`, the 2.x line removed FastMCP), certifi 2026.7.22→2026.11.20 (2), httpx2 2.10.0→2.12.0 (3, transitive via openai, now 3.0.0→3.61.0); remaining: 0 (pip-audit, locked set, all extras). httpx2 is capped `<2.13` in `[tool.uv] constraint-dependencies` because httpx2 2.17 rejects the `httpx.Timeout` the OpenAI client path passes (3 `tests/test_openai_sdk_*` failures); lift the cap when that code migrates to `httpx2.Timeout`.
+
 ## [4.0.1] - 2026-12-01
 
 **e1.1 console hardening (patch): a pinned runtime now holds for chain steps, critics, swarm workers and Claude Code subagents; the console recovers from unresumable sessions; run records tell the truth about models and cost.**
