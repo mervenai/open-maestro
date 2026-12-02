@@ -198,7 +198,7 @@ async def test_review_writes_a_run_record(tmp_path: Path, monkeypatch: pytest.Mo
         0.02,
     )
     assert first.tokens is not None and first.tokens.input == 100
-    assert first.verdict == "pass"
+    assert first.verdict == "PASS"
 
 
 async def test_review_record_marks_missing_usage_and_gate_fail(
@@ -222,12 +222,12 @@ async def test_review_record_marks_missing_usage_and_gate_fail(
         "total $0.004 (usage partial)"
     ) in out.splitlines()
     [rec] = RunRecordStore(tmp_path).list_recent()
-    assert rec.critic_verdict == "FAIL"
+    assert rec.critic_verdict == "BLOCK"  # the record vocabulary (DN-e2-5)
     assert rec.status is RunStatus.FAILED  # MAE-249: a failed gate is a failed run
     assert rec.usage_partial is True
     assert rec.mixed_runtimes is True
     assert rec.runtime is None
-    assert [s.verdict for s in rec.steps] == ["pass", "fail"]
+    assert [s.verdict for s in rec.steps] == ["PASS", "BLOCK"]
     assert rec.steps[0].cost is None and rec.steps[0].tokens is None
 
 
