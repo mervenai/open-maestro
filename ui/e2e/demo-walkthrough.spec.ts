@@ -123,6 +123,23 @@ test.describe("demo walkthrough (design §9)", () => {
     await expect(page.getByRole("region", { name: "Result" })).toContainText("blueprint");
     designSession = (await page.getByTestId("run-session").innerText()).trim();
     expect(designSession).not.toBe("—");
+    // MAE-244 (D-34): at 1280 px the steps table stays inside its card and its
+    // Cost column is reachable by scrolling the table's own container.
+    const scroller = page.locator(".steps-scroll").first();
+    await expect(scroller).toBeVisible();
+    const fit = await scroller.evaluate((el) => {
+      el.scrollLeft = el.scrollWidth;
+      const box = el.getBoundingClientRect();
+      const card = el.closest(".card")?.getBoundingClientRect();
+      const cost = [...el.querySelectorAll("th")].find((th) => th.textContent === "Cost");
+      return {
+        inCard: card !== undefined && box.right <= card.right + 0.5,
+        costRight: cost?.getBoundingClientRect().right ?? Number.POSITIVE_INFINITY,
+        right: box.right,
+      };
+    });
+    expect(fit.inCard).toBe(true);
+    expect(fit.costRight).toBeLessThanOrEqual(fit.right + 0.5);
   });
 
   test("step 06 the agent asks two kickoff questions and the Inbox badge lights", async () => {

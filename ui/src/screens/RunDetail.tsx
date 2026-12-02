@@ -66,8 +66,19 @@ function isChained(rec: Pick<RunDetailRecord, "chained" | "steps">): boolean {
   return steps.length > 1 && !steps.some((s) => s.handoff || s.agent?.startsWith("review."));
 }
 
+/**
+ * Why: MAE-244 (D-34): squeezed into the record's value column, the table's
+ * Tokens and Cost columns were clipped at 1280 px.
+ * What: the steps table in its own `.steps-scroll` container (`overflow-x: auto`,
+ * visible scrollbar); the caller gives it a full-width `.kv-wide` row.
+ * Test: RunDetail.test "the steps table scrolls sideways in its own full-width row".
+ */
 function StepsTable({ steps, chained }: { steps: RunStep[]; chained: boolean }) {
-  return <DataTable caption={chained ? "Chain steps" : "Calls"} columns={STEP_COLUMNS} rows={steps} rowKey={(s) => String(s.index)} />;
+  return (
+    <div className="steps-scroll">
+      <DataTable caption={chained ? "Chain steps" : "Calls"} columns={STEP_COLUMNS} rows={steps} rowKey={(s) => String(s.index)} />
+    </div>
+  );
 }
 
 function RunRecordPanel({ rec, status }: { rec: RunDetailRecord; status: RunStatus }) {
@@ -116,8 +127,8 @@ function RunRecordPanel({ rec, status }: { rec: RunDetailRecord; status: RunStat
         )}
         {(rec.steps?.length ?? 0) > 0 && (
           <>
-            <dt>{isChained(rec) ? "Steps" : "Calls"}</dt>
-            <dd>
+            <dt className="kv-wide">{isChained(rec) ? "Steps" : "Calls"}</dt>
+            <dd className="kv-wide">
               <StepsTable steps={rec.steps ?? []} chained={isChained(rec)} />
             </dd>
           </>
