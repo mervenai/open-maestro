@@ -32,6 +32,13 @@ from open_maestro.config.capabilities import (
 )
 from open_maestro.orchestrator import critic as critic_mod
 from open_maestro.orchestrator.engineer_pick import ENGINEER_ROLE, pick_engineer
+from open_maestro.orchestrator.gate_hook import (
+    CRITIC_REJECTED,
+    CriticGateAnswer,
+    CriticGateHook,
+    CriticGateInfo,
+    GateCounter,
+)
 from open_maestro.runtime import quota as quota_mod
 from open_maestro.runtime.base import (
     ROLE_CRITIC,
@@ -43,7 +50,7 @@ from open_maestro.runtime.base import (
 )
 from open_maestro.runtime.permissions import is_read_only, with_state_dir_notice
 from open_maestro.security.policy import SUBAGENT_TOOLS, is_read_only_agent
-from open_maestro.turns.critic_gates import CRITIC_GATE_EVENT, verdict_rank
+from open_maestro.turns.critic_gates import CRITIC_DECISION_EVENT, CRITIC_GATE_EVENT, verdict_rank
 from open_maestro.turns.prompting import expected_artifact
 
 if TYPE_CHECKING:
@@ -810,6 +817,8 @@ class ChainExecutor:
         critic_gate: bool = True,
         pin: RuntimePin | None = None,
         project_root: Path | None = None,
+        critic_gate_hook: CriticGateHook | None = None,
+        gate_counter: GateCounter | None = None,
     ):
         self.registry = registry
         self.project_root = project_root
@@ -818,6 +827,14 @@ class ChainExecutor:
         self.prefer_local = prefer_local
         self.critic_gate = critic_gate
         self.pin = pin
+        # e2 B1.4 (spec §4.1): awaited on a per-step BLOCK before the next
+        # step; None (no ``--critic-blocking``) = today's control path.
+        self.critic_gate_hook = critic_gate_hook
+        # The run's gate numbers (R3): ``ProjectManager`` shares its counter so
+        # a quota re-run's new executor keeps counting; standalone, our own.
+        self.gate_counter = gate_counter or GateCounter()
+        # The gate the last per-step critic pass emitted (None: no gate).
+        self._last_gate: CriticGateInfo | None = None
         # Pinned-runtime availability, checked once per executor (a turn).
         self._pin_status: tuple[str | None] | None = None
         # At most one pin ``notice`` per executor (a turn), not one per step.
@@ -905,6 +922,7 @@ class ChainExecutor:
                 runtime_name, config = selection.runtime_name, AgentConfig(model=selection.model)
 
             # Per-step critic gate: review only the delta this step produced.
+            self._last_gate = None
             if self.critic_gate and baseline is not None and not result.is_error:
                 current = dict(critic_mod.detect_source_changes(Path.cwd(), before_ref))
                 step_changes = [
@@ -928,6 +946,9 @@ class ChainExecutor:
                         max_turns=max_turns,
                         mcp_servers=mcp_servers,
                     )
+
+            # e2 B1.4: a BLOCK between two steps waits for the gate's answer.
+            rejected = await self._await_gate(idx, len(plan.steps))
 
             step_result = StepResult(
                 step=step,
@@ -962,8 +983,51 @@ class ChainExecutor:
 
             if result.is_error:
                 break
+            if rejected is not None:
+                return self._rejected(self._synthesize(plan, step_results), rejected)
 
         return self._synthesize(plan, step_results)
+
+    async def _await_gate(self, step: int, total: int) -> CriticGateInfo | None:
+        """Why: DN-e2-1: with a hook, a per-step BLOCK pauses the chain before
+        the next step starts; never after the last step, never on WARN/PASS,
+        never without a gate (a failed critic pass, a planner-chosen
+        ``code-critic`` step).
+        What: when this step's gate is a BLOCK, a hook is set and ``step <
+        total``, awaits the hook (an exception from it = reject, ``auto``: fail
+        closed; cancellation propagates), emits one ``critic.decision`` and
+        returns the gate when the answer is reject, else None.
+        Test: tests/test_critic_blocking.py (approve, reject, WARN, last step).
+        """
+        gate = self._last_gate
+        hook = self.critic_gate_hook
+        if hook is None or gate is None or gate.verdict != "BLOCK" or step >= total:
+            return None
+        try:
+            answer = await hook(gate)
+        except Exception as exc:
+            logger.warning("Critic gate %d: the hook failed (%s); rejecting", gate.gate, exc)
+            answer = CriticGateAnswer("reject", "auto")
+        decision = {"n": gate.gate, "decision": answer.word, "note": None}
+        await self._emit(CRITIC_DECISION_EVENT, {**decision, "decided_by": answer.decided_by})
+        return gate if answer.decision == "reject" else None
+
+    @staticmethod
+    def _rejected(result: AgentResult, gate: CriticGateInfo) -> AgentResult:
+        """Why: DN-e2-2: a rejected gate fails the run (``failed`` /
+        ``critic_rejected``) while keeping the completed steps' output.
+        What: marks the synthesized result ``is_error`` with ``metadata["error"]
+        = "critic_rejected"`` and ``metadata["critic_rejected"] = {step, total, gate}``.
+        Test: tests/test_critic_blocking.py::test_reject_stops_the_chain.
+        """
+        result.is_error = True
+        result.metadata["error"] = CRITIC_REJECTED
+        result.metadata[CRITIC_REJECTED] = {
+            "step": gate.step,
+            "total": gate.total,
+            "gate": gate.gate,
+        }
+        return result
 
     async def _run_agent(
         self,
@@ -1295,18 +1359,29 @@ class ChainExecutor:
         result.metadata["critic_agent"] = critic.id
         # One payload for every critic path (DN-e2-5): findings uncapped,
         # APPROVE normalised to PASS; the terminal text above keeps APPROVE.
-        await self._emit(
-            CRITIC_GATE_EVENT,
-            critic_mod.gate_event(
-                verdict=verdict,
-                scope="chain",
-                step=position[0],
-                total=position[1],
-                step_agent=agent.id,
-                files=[path for path, _ in changes],
-                review_text=critic_result.text,
-            ),
+        payload = critic_mod.gate_event(
+            verdict=verdict,
+            scope="chain",
+            # Spec §2: a chain-step gate under ``--critic-blocking`` is blocking.
+            mode="blocking" if self.critic_gate_hook is not None else "advisory",
+            step=position[0],
+            total=position[1],
+            step_agent=agent.id,
+            files=[path for path, _ in changes],
+            review_text=critic_result.text,
         )
+        # The run's gate number (R3), counted as the recorder counts the events.
+        self._last_gate = CriticGateInfo(
+            gate=self.gate_counter.take(),
+            step=position[0],
+            total=position[1],
+            agent_id=agent.id,
+            verdict=payload["verdict"],
+            files=list(payload["files"]),
+            findings=list(payload["findings"]),
+            critic=critic.id,
+        )
+        await self._emit(CRITIC_GATE_EVENT, payload)
         logger.info(
             "Chain critic gate: verdict=%s (%d finding lines)",
             verdict,

@@ -53,6 +53,7 @@ from open_maestro.orchestrator.chain import (
     step_record,
     usage_row,
 )
+from open_maestro.orchestrator.gate_hook import CriticGateHook, GateCounter
 from open_maestro.orchestrator.load import (
     LoadLevel,
     apply_source_load,
@@ -283,6 +284,7 @@ class ProjectManager:
         context_budget: ContextBudget | None = None,
         event_bus: EventBus | None = None,
         critic_gate: bool = True,
+        critic_gate_hook: CriticGateHook | None = None,
     ):
         self.runtime = runtime
         self.registry = registry
@@ -297,6 +299,12 @@ class ProjectManager:
         self._baseline_notices: set[str] = set()
         env_flag = os.environ.get("MAESTRO_CRITIC_GATE", "").strip().lower()
         self.critic_gate = critic_gate and env_flag not in {"off", "0", "false", "no"}
+        # e2 B1.4 (DN-e2-1/3): ``--critic-blocking``'s hook, handed to every
+        # ChainExecutor; None = chains never pause.
+        self.critic_gate_hook = critic_gate_hook
+        # R3 / D-B: the run's gate numbers, shared by every critic path and by
+        # every executor this run builds (quota re-runs, dead-session retries).
+        self.gate_counter = GateCounter()
 
     @_scoped_to_pin
     async def handle(
@@ -812,6 +820,7 @@ class ProjectManager:
                     prefer_local=prefer_local,
                     critic_gate=self.critic_gate,
                     pin=pin,
+                    gate_counter=self.gate_counter,
                 )
                 result = await swarm_executor.execute(
                     swarm_plan,
@@ -857,14 +866,8 @@ class ProjectManager:
                         AgentConfig(model=model or resolved_model),
                         resolved_model,
                     )
-                executor = ChainExecutor(
-                    registry=self.registry,
-                    event_bus=self.event_bus,
-                    base_config=runtime_config or AgentConfig(),
-                    prefer_local=prefer_local,
-                    critic_gate=self.critic_gate,
-                    pin=pin,
-                    project_root=Path.cwd(),
+                executor = self._chain_executor(
+                    runtime_config=runtime_config, prefer_local=prefer_local, pin=pin
                 )
                 # A read-only turn writes no docs, so it gets no artifact pass.
                 chain_artifact_gate = (
@@ -1062,6 +1065,31 @@ class ProjectManager:
                     )
 
         return result, config, resolved_model
+
+    def _chain_executor(
+        self,
+        *,
+        runtime_config: AgentConfig | None,
+        prefer_local: bool,
+        pin: RuntimePin | None,
+    ) -> ChainExecutor:
+        """Why: R3 / DN-e2-1: every executor a run builds (a quota fallback
+        builds a new one) must share this PM's gate counter and hook.
+        What: a ``ChainExecutor`` over this PM's registry, bus, critic gate,
+        ``critic_gate_hook`` and ``gate_counter``, rooted at the cwd.
+        Test: tests/test_critic_blocking.py::test_quota_rerun_continues_the_gate_numbering.
+        """
+        return ChainExecutor(
+            registry=self.registry,
+            event_bus=self.event_bus,
+            base_config=runtime_config or AgentConfig(),
+            prefer_local=prefer_local,
+            critic_gate=self.critic_gate,
+            pin=pin,
+            project_root=Path.cwd(),
+            critic_gate_hook=self.critic_gate_hook,
+            gate_counter=self.gate_counter,
+        )
 
     def _select_fallback(
         self,
@@ -1735,6 +1763,7 @@ class ProjectManager:
             logger.warning("Critic gate: critic pass failed: %s", critic_result.text)
             return result
         result.metadata["critic_verdict"] = verdict
+        self.gate_counter.take()  # the run's gate numbering (R3); never pauses
         await self.event_bus.emit(
             CRITIC_GATE_EVENT,
             critic_mod.gate_event(
@@ -1867,6 +1896,7 @@ class ProjectManager:
             # A failed critic run reviewed nothing: no gate (as chain and swarm).
             logger.warning("Artifact critic gate: critic pass failed: %s", critic_result.text)
             return result
+        self.gate_counter.take()  # the run's gate numbering (R3); never pauses
         await self.event_bus.emit(
             CRITIC_GATE_EVENT,
             critic_mod.gate_event(
