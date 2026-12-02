@@ -18,6 +18,7 @@ from open_maestro.config.models import ModelResolver
 from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import AgentResult, AgentRuntime
 from open_maestro.runtime.claude_cli import _flag_session_not_found, subagent_pin_env
+from open_maestro.runtime.claude_settings import scope_for
 from open_maestro.runtime.permissions import (
     is_read_only,
     read_only_tool_flags,
@@ -185,19 +186,26 @@ class ClaudeSDKRuntime(AgentRuntime):
         if config is not None and config.max_turns is not None:
             max_turns = config.max_turns
 
+        cwd = self._cwd if config is None or config.cwd is None else config.cwd
+        # MAE-241: never the operator's settings; the project's CLAUDE.md
+        # still loads through an add-dir (runtime.claude_settings).
+        scope = scope_for(cwd, no_tools=config is not None and config.no_tools)
         options_kwargs: dict[str, Any] = {
             "system_prompt": system_prompt or "",
-            "cwd": self._cwd if config is None or config.cwd is None else config.cwd,
+            "cwd": cwd,
             "extra_args": dict(self._extra),
+            "setting_sources": list(scope.sources),
         }
+        if scope.memory_dir:
+            options_kwargs["add_dirs"] = [scope.memory_dir]
 
         if resolved_model:
             options_kwargs["model"] = resolved_model
         # MAE-217: a pinned turn keeps Claude Code subagents on the pin here
         # too (claude-cli hands guarded calls to this runtime).
-        pin_env = subagent_pin_env(resolved_model)
-        if pin_env:
-            options_kwargs["env"] = pin_env
+        child_env = {**subagent_pin_env(resolved_model), **scope.env()}
+        if child_env:
+            options_kwargs["env"] = child_env
         if max_turns is not None:
             options_kwargs["max_turns"] = max_turns
         if config is not None and is_read_only(config):
@@ -220,10 +228,10 @@ class ClaudeSDKRuntime(AgentRuntime):
             # MAE-141: the SDK forwards this verbatim to `claude --permission-mode`.
             options_kwargs["permission_mode"] = to_claude_cli_mode(config.permission_mode)
         if config is not None and config.no_tools:
-            # MAE-233: a pure-text call: no tools, MCP servers or operator settings.
+            # MAE-233: a pure-text call: no tools or MCP servers (and, via
+            # scope_for, no settings or CLAUDE.md).
             options_kwargs["tools"] = []
             options_kwargs["strict_mcp_config"] = True
-            options_kwargs["setting_sources"] = []
         elif config is not None and config.mcp_servers:
             options_kwargs["mcp_servers"] = config.mcp_servers
         if resume_session:

@@ -152,7 +152,8 @@ def test_sdk_handoff_gets_the_pin_env_too() -> None:
         options = ClaudeSDKRuntime()._build_options("x", config)
     assert options.env[SUBAGENT_MODEL_FORCE_ENV] == "1"
     assert options.env[SUBAGENT_MODEL_ENV] == options.model  # the SDK's own --model
-    assert not ClaudeSDKRuntime()._build_options("x", config).env
+    unpinned = ClaudeSDKRuntime()._build_options("x", config).env
+    assert SUBAGENT_MODEL_ENV not in unpinned and SUBAGENT_MODEL_FORCE_ENV not in unpinned
 
 
 async def test_pin_reaches_chain_steps_and_parallel_workers() -> None:

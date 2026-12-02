@@ -90,10 +90,13 @@ def to_claude_cli_mode(mode: str) -> str:
 #   patterns (:data:`CLAUDE_READ_ONLY_DENY`) for interpreters and in-place
 #   writers that a scoped allow could otherwise reach.
 #
-# Caveat: the user's and the project's ``permissions.allow`` rules are still
-# loaded (``dontAsk`` honours them), so a user-level ``Bash`` allow would
-# pre-approve shell writes again. Deny rules are the counter: Claude evaluates
-# deny before allow across every settings source and the CLI flags. Output
+# Settings files: since MAE-241 every Maestro call runs with
+# ``--setting-sources=`` (runtime.claude_settings), so the operator's
+# ``~/.claude/settings.json`` ``permissions.allow`` rules no longer load and a
+# user-level ``Bash`` allow cannot pre-approve shell writes. A project that opts
+# into ``settings_sources: [project]`` brings its own allow rules back; deny
+# rules are the counter there: Claude evaluates deny before allow across every
+# settings source and the CLI flags. Output
 # redirection (``>``, ``>>``, ``2>``) and ``tee`` targets are checked by Claude
 # Code as ``Edit`` calls, which the ``Edit`` deny refuses; Claude Code has no
 # pattern syntax for a redirection itself, so there is no redirection rule.
@@ -125,7 +128,7 @@ CLAUDE_READ_ONLY_BASH: tuple[str, ...] = (
 )
 
 # Deny rules for a read-only Claude step. They beat any allow rule, including
-# the user's and the project's ``permissions.allow`` (see the caveat above).
+# an opted-in project's ``permissions.allow`` (see "Settings files" above).
 # ``git ... --output=<file>`` and ``tree -o <file>`` write through an allowed
 # prefix, so they are denied too.
 CLAUDE_READ_ONLY_DENY: tuple[str, ...] = (

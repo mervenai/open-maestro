@@ -226,6 +226,8 @@ class _Options:
     disallowed_tools: list[str] | None = None
     permission_mode: str | None = None
     mcp_servers: dict[str, Any] | None = None
+    setting_sources: list[str] | None = None  # MAE-241: always sent
+    add_dirs: list[str] | None = None  # MAE-241: the project's CLAUDE.md
 
 
 @pytest.fixture

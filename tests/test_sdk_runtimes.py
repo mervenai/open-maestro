@@ -44,6 +44,10 @@ class FakeClaudeOptions:
     can_use_tool: Any | None = None
     cwd: str | None = None
     extra_args: dict[str, Any] | None = None
+    # MAE-241: every call drops the operator's settings, keeps CLAUDE.md.
+    setting_sources: list[str] | None = None
+    add_dirs: list[str] | None = None
+    env: dict[str, str] | None = None
 
 
 class FakePermissionResultAllow:

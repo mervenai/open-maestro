@@ -112,7 +112,11 @@ def test_claude_cli_normal_step_keeps_its_tools() -> None:
     args = ClaudeCLIRuntime()._build_args(
         "task", config=AgentConfig(allowed_tools=["Read"]), stream_json=False
     )
-    assert "--tools" not in args and "--setting-sources=" not in args
+    assert "--tools" not in args
+    # MAE-241: a normal step drops the operator's settings too, but keeps the
+    # project's CLAUDE.md through --add-dir (the planner gets neither).
+    assert "--setting-sources=" in args
+    assert any(a.startswith("--add-dir=") for a in args)
 
 
 def test_openai_sdk_planner_gets_no_tool_schemas() -> None:

@@ -25,6 +25,7 @@ from open_maestro.runtime.base import (
     AgentRuntime,
     turn_is_pinned,
 )
+from open_maestro.runtime.claude_settings import ClaudeSettingsScope, scope_for
 from open_maestro.runtime.claude_version import warn_if_claude_predates_pin
 from open_maestro.runtime.permissions import (
     is_read_only,
@@ -412,12 +413,9 @@ class ClaudeCLIRuntime(AgentRuntime):
 
             if config.no_tools:
                 # MAE-233: no built-in tools, no MCP servers, no skills, and no
-                # user/project/local settings (nor their CLAUDE.md): the call
-                # can only answer in text, so it cannot end on a tool call.
-                args.extend(
-                    ["--tools", "", "--strict-mcp-config", "--setting-sources="]
-                    + ["--disable-slash-commands"]
-                )
+                # settings or CLAUDE.md (``scope_for``): the call can only
+                # answer in text, so it cannot end on a tool call.
+                args.extend(["--tools", "", "--strict-mcp-config", "--disable-slash-commands"])
             elif config.mcp_servers:
                 mcp_path = self._write_mcp_config(config.mcp_servers)
                 if mcp_path:
@@ -425,7 +423,24 @@ class ClaudeCLIRuntime(AgentRuntime):
                     if temp_files is not None:
                         temp_files.append(mcp_path)
 
+        # MAE-241: never the operator's settings (output style, hooks, allow
+        # rules); the project's CLAUDE.md still loads (runtime.claude_settings).
+        args.extend(self._settings_scope(config).cli_args())
         return args
+
+    def _cwd_for(self, config: AgentConfig | None) -> str | None:
+        """Why/What: the call's working directory: the config's, else the
+        runtime's; None means the parent process's cwd.
+        Test: ClaudeCLIRuntime(cwd="/a")._cwd_for(AgentConfig(cwd="/b")) == "/b".
+        """
+        return self._cwd if config is None or config.cwd is None else config.cwd
+
+    def _settings_scope(self, config: AgentConfig | None) -> ClaudeSettingsScope:
+        """Why/What: MAE-241 settings scope for this call (see ``scope_for``).
+        Test: a no_tools config -> ClaudeSettingsScope() (nothing loaded).
+        """
+        no_tools = config is not None and config.no_tools
+        return scope_for(self._cwd_for(config), no_tools=no_tools)
 
     @staticmethod
     def _extend_tool_args(args: list[str], config: AgentConfig) -> None:
@@ -520,8 +535,10 @@ class ClaudeCLIRuntime(AgentRuntime):
         pin_env = subagent_pin_env(requested_model)
         if pin_env:
             await asyncio.to_thread(warn_if_claude_predates_pin)
-        # None inherits the parent environment unchanged (unpinned turns).
-        env = {**os.environ, **pin_env} if pin_env else None
+        # MAE-241: the add-dir CLAUDE.md switch; None inherits the parent
+        # environment unchanged (an unpinned planner call).
+        extra_env = {**pin_env, **self._settings_scope(config).env()}
+        env = {**os.environ, **extra_env} if extra_env else None
 
         start = time.monotonic()
         heartbeat = asyncio.create_task(self._working_heartbeat(start))
@@ -534,7 +551,7 @@ class ClaudeCLIRuntime(AgentRuntime):
                 *args,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
-                cwd=self._cwd if config is None or config.cwd is None else config.cwd,
+                cwd=self._cwd_for(config),
                 env=env,
             )
 

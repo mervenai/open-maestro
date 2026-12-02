@@ -99,8 +99,9 @@ class AgentConfig:
     required_capabilities: RequiredCapabilities | None = None
     extra: dict[str, Any] = field(default_factory=dict)
     # MAE-233: a pure-text call (the chain planner). The runtime exposes no
-    # tools and no MCP servers, and a Claude runtime loads no operator settings
-    # or CLAUDE.md, so the model cannot answer with a tool call.
+    # tools and no MCP servers, and a Claude runtime loads no settings or
+    # CLAUDE.md (every other call still gets the project's CLAUDE.md, MAE-241),
+    # so the model cannot answer with a tool call.
     no_tools: bool = False
     # MAE-235: the agent may commit/push (``allow_git_write: true`` in its
     # frontmatter); otherwise Claude steps deny ``git commit``/``push``/...
