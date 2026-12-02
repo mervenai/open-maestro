@@ -11,6 +11,9 @@ last good plan from ``milestones.yaml.bak``; the GET then answers 200 with
 ``warnings: ["plan_unreadable: ..."]`` (500 ``plan_unreadable`` only when there
 is no readable backup) and ``POST /api/milestones/restore`` puts the backup
 back. ``warnings`` is always present (``[]`` when the plan read cleanly).
+MAE-234 (qa-003 D-25): a plan changed outside Maestro that still validates is
+served as is with ``warnings: ["plan_externally_modified: ..."]``; restore
+reverts it to Maestro's last saved plan.
 
 Mutations go through ``mutations.open_session`` / ``commit`` (drift-guarded)
 and accept that ``etag`` (``If-Match`` header or ``etag`` body field), so a
@@ -201,9 +204,10 @@ async def milestones(request: Request) -> JSONResponse:
 
 def _restore(root: Path) -> dict[str, Any]:
     """Why/What: the restore body, run in a worker thread: 404 ``no_backup``
-    without a backup, 409 ``plan_readable`` when the plan reads cleanly
-    (nothing to restore), 500 ``plan_unreadable`` when the backup is bad too;
-    else the restored plan as the GET body."""
+    without a backup, 409 ``plan_readable`` when the plan reads cleanly and
+    Maestro wrote it (nothing to restore; an externally modified plan, MAE-234,
+    is restored), 500 ``plan_unreadable`` when the backup is bad too; else the
+    restored plan as the GET body."""
     store = MilestoneStore(root)
     if not store.exists():
         raise RefusalError(404, NOT_INITIALIZED, "No milestone plan yet.", code=NOT_INITIALIZED)
@@ -212,9 +216,11 @@ def _restore(root: Path) -> dict[str, Any]:
     except PlanUnreadableError:
         pass
     else:
-        raise RefusalError(
-            409, PLAN_READABLE, "The milestone plan is readable; nothing to restore."
-        )
+        # MAE-234: a plan changed outside Maestro is put back too.
+        if not store.externally_modified:
+            raise RefusalError(
+                409, PLAN_READABLE, "The milestone plan is readable; nothing to restore."
+            )
     try:
         plan = store.restore_backup()
     except FileNotFoundError as exc:
@@ -227,9 +233,10 @@ def _restore(root: Path) -> dict[str, Any]:
 @router.post("/milestones/restore", response_model=None)
 async def restore_milestones(request: Request) -> JSONResponse:
     """Why: MAE-228: the console's recovery path when the plan file is
-    unreadable (an agent wrote invalid YAML), instead of a terminal.
-    What: replaces ``milestones.yaml`` with ``milestones.yaml.bak`` (the bad
-    file is kept as ``milestones.yaml.unreadable-<time>``), emits
+    unreadable (an agent wrote invalid YAML), instead of a terminal; MAE-234:
+    also when it was changed outside Maestro (``plan_externally_modified``).
+    What: replaces ``milestones.yaml`` with ``milestones.yaml.bak`` (the
+    replaced file is kept as ``milestones.yaml.unreadable-<time>``), emits
     ``milestone.updated`` (``restored: true``) and answers 200 with the GET body; 404
     ``no_backup``; 409 ``plan_readable``.
     Test: tests/test_ui_milestones.py::test_restore_puts_the_last_good_plan_back.

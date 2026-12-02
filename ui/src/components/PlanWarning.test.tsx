@@ -100,3 +100,20 @@ describe("shouldRetry", () => {
     expect(shouldRetry(2, new TypeError("Failed to fetch"))).toBe(false);
   });
 });
+
+/* MAE-234 (qa-003 D-25): a valid plan changed outside Maestro (an agent's Edit). */
+describe("externally modified milestone plan", () => {
+  it("gets its own wording and keeps Restore", async () => {
+    const external = "plan_externally_modified: milestones.yaml was changed outside Maestro";
+    mockFetch({
+      ...baseRoutes(),
+      "GET /api/milestones": { status: 200, body: { ...structuredClone(fixtureMilestones), warnings: [external] } },
+    });
+    renderApp("/milestones");
+
+    const banner = await screen.findByRole("alert", { name: "Milestone plan changed outside Maestro" });
+    expect(within(banner).getByText(/was changed outside Maestro, not through the milestone commands/)).toBeInTheDocument();
+    expect(within(banner).queryByText(/could not be read/)).not.toBeInTheDocument();
+    expect(within(banner).getByRole("button", { name: "Restore last good plan" })).toBeEnabled();
+  });
+});

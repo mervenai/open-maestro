@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import shutil
@@ -18,6 +19,14 @@ from open_maestro.milestones.templates import default_software_template
 from open_maestro.project_state import ensure_state_gitignore
 
 logger = logging.getLogger(__name__)
+
+# MAE-234 (b): the load warning for a valid plan that Maestro did not write.
+EXTERNALLY_MODIFIED = "plan_externally_modified"
+
+
+def _text_hash(text: str) -> str:
+    """What: the sha256 hex digest of *text* as UTF-8."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _normalize_project_id(name: str) -> str:
@@ -197,10 +206,21 @@ class MilestoneStore:
     :meth:`restore_backup` puts the backup back. A save after such a load is
     refused, and explicit edits (``mutations.open_session``) load with
     ``fallback=False``: nothing but a restore replaces an unreadable file.
+
+    MAE-234 (qa-003 D-25): a writer agent ``Edit``ed the plan directly, past
+    all of the above. Whenever Maestro writes the plan it records the text's
+    sha256 in ``milestones.yaml.sha256``. A load whose file differs from it
+    was changed outside Maestro: a plan that still validates is served with a
+    ``plan_externally_modified`` warning (``externally_modified``) until
+    Maestro next writes it (a save accepts it, :meth:`restore_backup` reverts
+    it to the backup, which an external edit never refreshes); one that does
+    not validate takes the unreadable path above. A plan with no hash file
+    (saved before MAE-234) gets one on its first clean load.
     """
 
     FILENAME = "milestones.yaml"
     BACKUP_SUFFIX = ".bak"
+    HASH_SUFFIX = ".sha256"
     UNREADABLE_SUFFIX = ".unreadable"
 
     def __init__(self, project_path: str | Path):
@@ -208,12 +228,15 @@ class MilestoneStore:
         self.open_maestro_dir = self.project_path / ".open-maestro"
         self.file_path = self.open_maestro_dir / self.FILENAME
         self.backup_path = self.open_maestro_dir / (self.FILENAME + self.BACKUP_SUFFIX)
+        self.hash_path = self.open_maestro_dir / (self.FILENAME + self.HASH_SUFFIX)
         # Set when a restore or save replaced an unreadable plan: the copy kept
         # of it (``milestones.yaml.unreadable-<timestamp>``).
         self.unreadable_copy: Path | None = None
         # Set by load(): the plan file could not be read and the backup was used.
         self.load_warnings: list[str] = []
         self.read_failed = False
+        # Set by load(): the file validates but is not what Maestro last wrote.
+        self.externally_modified = False
 
     def exists(self) -> bool:
         """Return True if a milestone plan already exists for this project."""
@@ -251,6 +274,7 @@ class MilestoneStore:
 
         self.load_warnings = []
         self.read_failed = False
+        self.externally_modified = False
         try:
             plan, text = _read_plan_file(self.file_path)
         except PlanUnreadableError as exc:
@@ -258,7 +282,44 @@ class MilestoneStore:
                 raise
             return self._load_backup(exc)
         self._refresh_backup(text, only_if_missing=True)
+        self._check_written_by_maestro(text)
         return plan
+
+    def _check_written_by_maestro(self, text: str) -> None:
+        """Why: MAE-234 (b): an agent that edits the plan file directly skips
+        validation and the backup; the operator should know the plan changed.
+        What: compares *text*'s hash with ``milestones.yaml.sha256``; on a
+        mismatch sets ``externally_modified`` and records a
+        ``plan_externally_modified`` warning. Without a hash file it writes
+        one (baseline for a plan saved before MAE-234). Never raises.
+        Test: tests/test_plan_external_edit.py.
+        """
+        try:
+            recorded = self.hash_path.read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            self._record_hash(text)
+            return
+        except OSError as exc:
+            logger.warning("Could not read milestone plan hash %s: %s", self.hash_path, exc)
+            return
+        if recorded == _text_hash(text):
+            return
+        self.externally_modified = True
+        self.load_warnings.append(
+            f"{EXTERNALLY_MODIFIED}: {self.FILENAME} was changed outside Maestro (an agent or "
+            "an editor, not the milestone commands); it still validates, so it is shown as "
+            f"is. Restore puts back Maestro's last saved plan from {self.backup_path.name}; "
+            "the next milestone edit accepts the change."
+        )
+        logger.warning("Milestone plan %s was changed outside Maestro", self.file_path)
+
+    def _record_hash(self, text: str) -> None:
+        """What: writes *text*'s hash to ``milestones.yaml.sha256`` after
+        Maestro wrote *text* as the plan. Never raises."""
+        try:
+            _atomic_write_text(self.hash_path, _text_hash(text) + "\n")
+        except OSError as exc:
+            logger.warning("Could not write milestone plan hash %s: %s", self.hash_path, exc)
 
     def _restore_missing_from_backup(self) -> MilestonePlan | None:
         """Why: MAE-228 review: a deleted ``milestones.yaml`` made
@@ -280,6 +341,7 @@ class MilestoneStore:
             logger.warning("Milestone plan backup %s is unreadable: %s", self.backup_path, exc)
             return None
         _atomic_write_text(self.file_path, text)
+        self._record_hash(text)
         self.load_warnings = [
             f"plan_restored: {self.FILENAME} was missing; restored the last good plan "
             f"from {self.backup_path.name}"
@@ -346,8 +408,10 @@ class MilestoneStore:
         plan, text = _read_plan_file(self.backup_path)
         self._keep_unreadable()
         _atomic_write_text(self.file_path, text)
+        self._record_hash(text)
         self.load_warnings = []
         self.read_failed = False
+        self.externally_modified = False
         return plan
 
     def save(self, plan: MilestonePlan) -> None:
@@ -385,7 +449,9 @@ class MilestoneStore:
             _atomic_write_text(self.file_path, text)
         except Exception as exc:
             raise RuntimeError(f"Failed to save milestone plan to {self.file_path}: {exc}") from exc
+        self._record_hash(text)
         self.read_failed = False
+        self.externally_modified = False
         self.load_warnings = []
         self._refresh_backup(text)
 
