@@ -1,0 +1,9 @@
+{
+  "results": [
+    {
+      "title": "decision-claims-intake-uses-postgres",
+      "permalink": "acme-claims/memory/decision-claims-intake-uses-postgres",
+      "snippet": "Decision: claims intake uses Postgres for the case store."
+    }
+  ]
+}

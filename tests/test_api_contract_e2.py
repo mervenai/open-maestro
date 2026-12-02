@@ -51,6 +51,7 @@ NO_JSON_BODY = {
     ("POST", "/api/auth"),
     ("POST", "/api/interactions/{interaction_id}"),
     ("GET", "/api/events"),
+    ("DELETE", "/api/todos/{todo_id}"),  # 204 (e2 B3.1)
 }
 
 
@@ -138,7 +139,7 @@ def test_event_payload_models_are_in_the_document() -> None:
     returns them; ``ui/app.py`` adds them so ``schema.d.ts`` types them.
     What: every ``event_payloads()`` model is a component, with its references."""
     schemas = json.loads(OPENAPI.read_text(encoding="utf-8"))["components"]["schemas"]
-    assert set(contract.event_payloads()) == {"chain.critic_gate", "critic.decision"}
+    assert {"chain.critic_gate", "critic.decision", "todo.updated"} <= set(contract.event_payloads())
     for model in contract.event_payloads().values():
         assert model.__name__ in schemas
     gate = schemas["CriticGateEvent"]
@@ -367,6 +368,10 @@ REFUSAL_422 = {
     ("post", "/api/interactions/{interaction_id}"),  # invalid_value
     ("post", "/api/runs/{run_id}/critic-gates/{n}/decision"),  # invalid_decision (e2 B1.3)
     ("get", "/api/gates"),  # doc_out_of_scope (e2 B1.3)
+    ("get", "/api/todos"),  # invalid_status (e2 B3.1)
+    ("post", "/api/todos"),  # invalid_todo
+    ("patch", "/api/todos/{todo_id}"),  # invalid_status, invalid_todo
+    ("post", "/api/memory/notes"),  # empty_note, secret_detected (e2 B3.2)
 }
 
 
@@ -425,3 +430,29 @@ async def test_refusal_422_bodies_match_api_error(tmp_path: Path) -> None:
         resp = await client.get("/api/events?since=-1")
     assert resp.status_code == 422 and resp.json()["error"] == "invalid_since"
     assert_matches(contract.ApiError, resp.json())
+
+
+async def test_live_todo_and_memory_responses_match_the_contract(tmp_path: Path) -> None:
+    """Why: the todo routes answer ``JSONResponse`` (for the ``ETag``) and so skip
+    FastAPI's response validation; check them, and the absent-memory answers,
+    against the models (e2 B3)."""
+    init_project(tmp_path)
+    async with console_client(tmp_path) as (client, _app):
+        created = await client.post("/api/todos", json={"title": "a", "tags": ["x"]})
+        assert created.status_code == 201
+        assert_matches(contract.TodoResult, created.json())
+        todo = created.json()["todo"]
+        patched = await client.patch(
+            f"/api/todos/{todo['id']}",
+            json={"status": "done"},
+            headers={"If-Match": f'"{todo["updated_at"]}"'},
+        )
+        assert_matches(contract.TodoResult, patched.json())
+        listed = await client.get("/api/todos?all=true")
+        assert_matches(contract.TodoList, listed.json())
+        status = await client.get("/api/memory/status")
+        assert_matches(contract.MemoryStatus, status.json())
+        assert status.json()["available"] is False  # --no-memory console
+        refused = await client.get("/api/memory/search?q=x")
+        assert refused.status_code == 503
+        assert_matches(contract.ApiError, refused.json())

@@ -128,12 +128,14 @@ def create_app(
         catalog,
         gates,
         interactions,
+        memory,
         milestones,
         project,
         projects,
         prompts,
         runs,
         session,
+        todos,
     )
     from open_maestro.ui.static import DEFAULT_STATIC_DIR, mount_static
 
@@ -193,6 +195,8 @@ def create_app(
         catalog,
         gates,
         session,
+        todos,
+        memory,
     ):
         app.include_router(module.router, responses={**ERROR_RESPONSES, **VALIDATION_RESPONSES})
     _drop_422_without_input(app)

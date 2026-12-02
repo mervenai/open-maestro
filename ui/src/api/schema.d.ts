@@ -202,6 +202,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/memory/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Memory Note
+         * @description Why: MAE-135/AC3: "Remember" from the console, stored via Basic Memory.
+         *     What: ``201 {title, permalink, path, duplicate: false}`` for a new note in
+         *     ``memory/``; ``200`` with ``duplicate: true`` and the existing note when the
+         *     same content is already stored; ``422 empty_note`` / ``secret_detected``
+         *     (checked before memory, so nothing secret reaches ``bm``); ``503``/``504``
+         *     as search.
+         *     Test: tests/test_ui_memory.py::test_remember_stores_in_memory_dir.
+         */
+        post: operations["create_memory_note_api_memory_notes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/memory/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Memory
+         * @description Why: MAE-135/AC3: a note saved from the console is found by its search.
+         *     What: ``{"results": [{title, permalink, snippet}]}`` from
+         *     ``BasicMemoryClient.search``; ``503 memory_unavailable`` (also when ``bm``
+         *     fails), ``504 memory_timeout``, ``422`` for ``q``/``limit`` out of range.
+         *     Test: tests/test_ui_memory.py::test_search_maps_fake_bm_hits.
+         */
+        get: operations["search_memory_api_memory_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/memory/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Memory Status
+         * @description Why: DN-e2-8: the notes panel shows search and "Remember" only when memory is on.
+         *     What: :func:`memory_status`. Test: tests/test_ui_memory.py status cases.
+         */
+        get: operations["get_memory_status_api_memory_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/milestones": {
         parameters: {
             query?: never;
@@ -684,6 +755,69 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/todos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Todos
+         * @description Why: MAE-135: the Todos & Notes screen lists the project's todos.
+         *     What: ``{"todos": [...]}`` in file order: open ones (pending, in progress,
+         *     blocked) by default, every status with ``all=true``, or the given
+         *     ``status`` values (``422 invalid_status`` for an unknown one); ``tag``
+         *     keeps todos with any of those tags. A project without ``todos.json``
+         *     lists none (nothing is created).
+         *     Test: tests/test_ui_todos.py::test_list_defaults_to_open_todos.
+         */
+        get: operations["list_todos_api_todos_get"];
+        put?: never;
+        /**
+         * Create Todo
+         * @description Why: MAE-135: add a todo from the console (as ``/todo add``).
+         *     What: ``201 {"todo"}`` with ``ETag``; ``422 invalid_todo`` for a blank title.
+         *     Test: tests/test_ui_todos.py::test_create_then_list.
+         */
+        post: operations["create_todo_api_todos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/todos/{todo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Todo
+         * @description Why: DN-e2-9: the console mirrors ``/todo delete``.
+         *     What: ``204`` when ``If-Match`` is the todo's ``updated_at``; errors as PATCH.
+         *     Test: tests/test_ui_todos.py::test_delete_needs_the_current_version.
+         */
+        delete: operations["delete_todo_api_todos__todo_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Patch Todo
+         * @description Why: MAE-135/AC2: mark a todo done (or edit it) and ``todos.json`` follows.
+         *     What: applies the keys sent when ``If-Match`` is the todo's ``updated_at``:
+         *     ``200 {"todo"}`` with the new ``ETag``; ``404 unknown_todo``, ``409 drift``
+         *     (``todo``: the current item), ``422 invalid_status`` / ``invalid_todo``
+         *     (blank title), ``428 if_match_required``.
+         *     Test: tests/test_ui_todos.py PATCH cases.
+         */
+        patch: operations["patch_todo_api_todos__todo_id__patch"];
         trace?: never;
     };
 }
@@ -1323,6 +1457,74 @@ export interface components {
             started: string | null;
             /** Surface */
             surface: string | null;
+        };
+        /**
+         * MemoryNote
+         * @description ``POST /api/memory/notes``: the stored note (``201``), or the existing one
+         *     with ``duplicate: true`` (``200``) when identical content is already stored.
+         */
+        MemoryNote: {
+            /** Duplicate */
+            duplicate: boolean;
+            /**
+             * Path
+             * @description Project-relative: ``memory/<slug>.md``.
+             */
+            path: string;
+            /** Permalink */
+            permalink: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * MemoryNoteCreate
+         * @description Body of ``POST /api/memory/notes``. Blank ``content`` is ``422
+         *     empty_note``; content holding a secret is ``422 secret_detected``.
+         */
+        MemoryNoteCreate: {
+            /** Content */
+            content: string;
+            /**
+             * Note Type
+             * @default note
+             * @enum {string}
+             */
+            note_type?: "note" | "decision" | "gotcha" | "milestone";
+        };
+        /**
+         * MemorySearchResult
+         * @description One memory search hit (``BasicMemoryClient.search``).
+         */
+        MemorySearchResult: {
+            /** Permalink */
+            permalink: string;
+            /** Snippet */
+            snippet: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * MemorySearchResults
+         * @description ``GET /api/memory/search?q=&limit=``.
+         */
+        MemorySearchResults: {
+            /** Results */
+            results: components["schemas"]["MemorySearchResult"][];
+        };
+        /**
+         * MemoryStatus
+         * @description ``GET /api/memory/status`` (DN-e2-8). ``available`` only for the Basic
+         *     Memory backend outside demo mode; ``reason`` says why not.
+         */
+        MemoryStatus: {
+            /** Available */
+            available: boolean;
+            /** Backend */
+            backend: ("basic-memory" | "kuzu") | null;
+            /** Project */
+            project: string | null;
+            /** Reason */
+            reason: string | null;
         };
         /**
          * Milestone
@@ -2129,6 +2331,91 @@ export interface components {
             total_weight: number;
         };
         /**
+         * Todo
+         * @description One todo from ``.open-maestro/todos.json`` (the domain ``TodoItem``,
+         *     strict). ``updated_at`` is the item's version: send it back as
+         *     ``If-Match: "<updated_at>"`` on PATCH and DELETE (DN-e2-9).
+         */
+        Todo: {
+            /** Agent Id */
+            agent_id: string | null;
+            /** Created At */
+            created_at: string;
+            /** Description */
+            description: string | null;
+            /** Id */
+            id: string;
+            /** @default pending */
+            status: components["schemas"]["TodoStatus"];
+            /** Tags */
+            tags: string[];
+            /** Title */
+            title: string;
+            /** Turn */
+            turn: number | null;
+            /** Updated At */
+            updated_at: string;
+        };
+        /**
+         * TodoCreate
+         * @description Body of ``POST /api/todos``; a blank ``title`` is ``422 invalid_todo``.
+         */
+        TodoCreate: {
+            /** Description */
+            description?: string | null;
+            /** Tags */
+            tags?: string[] | null;
+            /** Title */
+            title: string;
+        };
+        /**
+         * TodoList
+         * @description ``GET /api/todos``: open todos (pending, in progress, blocked) unless ``all``.
+         */
+        TodoList: {
+            /** Todos */
+            todos: components["schemas"]["Todo"][];
+        };
+        /**
+         * TodoPatch
+         * @description Body of ``PATCH /api/todos/{id}``: only the keys sent change. ``status`` is
+         *     a ``TodoStatus`` value, else ``422 invalid_status``.
+         */
+        TodoPatch: {
+            /** Description */
+            description?: string | null;
+            /** Status */
+            status?: string | null;
+            /** Tags */
+            tags?: string[] | null;
+            /** Title */
+            title?: string | null;
+        };
+        /**
+         * TodoResult
+         * @description ``POST /api/todos`` (201) and ``PATCH /api/todos/{id}`` (200).
+         */
+        TodoResult: {
+            todo: components["schemas"]["Todo"];
+        };
+        /**
+         * TodoStatus
+         * @description Allowed todo statuses.
+         * @enum {string}
+         */
+        TodoStatus: "pending" | "in_progress" | "done" | "blocked" | "cancelled";
+        /**
+         * TodoUpdatedEvent
+         * @description ``todo.updated`` payload (B3.1): the todo's id and its status after the
+         *     change, ``deleted`` when it was removed.
+         */
+        TodoUpdatedEvent: {
+            /** Id */
+            id: string;
+            /** Status */
+            status: components["schemas"]["TodoStatus"] | "deleted";
+        };
+        /**
          * TokenUsage
          * @description Why/What: input/output token counts as the runtime reported them (None = unknown).
          *     Test: TokenUsage(input=1, output=2).model_dump() == {"input": 1, "output": 2}.
@@ -2515,6 +2802,154 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    create_memory_note_api_memory_notes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemoryNoteCreate"];
+            };
+        };
+        responses: {
+            /** @description Identical content was already stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryNote"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryNote"];
+                };
+            };
+            /** @description Invalid request, or a value this route refuses (its own code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    search_memory_api_memory_search_get: {
+        parameters: {
+            query: {
+                q: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemorySearchResults"];
+                };
+            };
+            /** @description Invalid request. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequest"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_memory_status_api_memory_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryStatus"];
                 };
             };
             /** @description Refused: ``{error, detail, ...}``. */
@@ -3443,6 +3878,211 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionReset"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_todos_api_todos_get: {
+        parameters: {
+            query?: {
+                /** @description Repeatable; a TodoStatus value. */
+                status?: string[] | null;
+                /** @description Repeatable; any matching tag. */
+                tag?: string[] | null;
+                /** @description Every status, done and cancelled included. */
+                all?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TodoList"];
+                };
+            };
+            /** @description Invalid request, or a value this route refuses (its own code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    create_todo_api_todos_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TodoCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TodoResult"];
+                };
+            };
+            /** @description Invalid request, or a value this route refuses (its own code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_todo_api_todos__todo_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                todo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequest"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    patch_todo_api_todos__todo_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                todo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TodoPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TodoResult"];
+                };
+            };
+            /** @description Invalid request, or a value this route refuses (its own code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
                 };
             };
             /** @description Refused: ``{error, detail, ...}``. */

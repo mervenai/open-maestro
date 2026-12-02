@@ -1,0 +1,280 @@
+"""Memory notes over the console API (e2 B3.2, MAE-135/AC3; DN-e2-8).
+
+A fake ``bm`` (a Python script in ``tmp_path`` put first on ``PATH``) stands in
+for Basic Memory: it answers ``project list``, keeps written notes in a JSON
+file and searches them, so a note remembered through the console is found by
+the console's search (AC3). Absent memory (no ``bm``, ``none``, ``--no-memory``,
+demo, kuzu) is ``available: false`` and 503, never 500.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("sse_starlette")
+
+import httpx  # noqa: E402
+from ui_console_support import SECRET, console_client, console_context, init_project  # noqa: E402
+
+from open_maestro.memory import BasicMemoryClient, KuzuMemoryClient  # noqa: E402
+from open_maestro.ui import contract  # noqa: E402
+from open_maestro.ui.app import create_app  # noqa: E402
+from open_maestro.ui.routes import memory as route  # noqa: E402
+
+FAKE_BM = r'''#!{python}
+"""Fake bm: project list, tool write / find --meta (notes.json), tool search."""
+import json, os, re, sys, time
+from pathlib import Path
+
+state = Path(os.environ["FAKE_BM_DIR"])
+notes_file = state / "notes.json"
+with (state / "calls.log").open("a") as log:
+    log.write(json.dumps(sys.argv[1:]) + "\n")
+time.sleep(float(os.environ.get("FAKE_BM_SLEEP", "0")))
+args = sys.argv[1:]
+notes = json.loads(notes_file.read_text()) if notes_file.exists() else []
+
+def opt(name):
+    return args[args.index(name) + 1]
+
+if args[:2] == ["project", "list"]:
+    root = os.environ["FAKE_BM_ROOT"]
+    print(json.dumps({{"projects": [{{"name": "proj", "local_path": root}}]}}))
+elif args[:2] == ["tool", "write"]:
+    title = opt("--title")
+    if any(n["title"] == title for n in notes):
+        print("ALREADY_EXISTS: note already exists", file=sys.stderr)
+        sys.exit(1)
+    meta = json.loads(opt("--metadata"))
+    note = {{"title": title, "permalink": "proj/memory/" + title,
+            "file_path": "memory/" + title + ".md", "content": opt("--content"),
+            "type": opt("--note-type"), "memory_hash": meta["memory_hash"]}}
+    notes.append(note)
+    notes_file.write_text(json.dumps(notes))
+    print(json.dumps({{k: note[k] for k in ("title", "permalink", "file_path")}}))
+elif args[:1] == ["find"]:
+    want = opt("--meta").split("=", 1)[1]
+    print(json.dumps({{"results": [n for n in notes if n["memory_hash"] == want]}}))
+elif args[:2] == ["tool", "search"]:
+    query = args[2].lower()
+    hits = [{{"title": n["title"], "permalink": n["permalink"], "matched_chunk": n["content"]}}
+            for n in notes if query in n["content"].lower()]
+    print(json.dumps({{"results": hits[: int(opt("--page-size"))]}}))
+else:
+    print("{{}}")
+'''
+
+
+@pytest.fixture
+def fake_bm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Why/What: a working fake ``bm`` first on PATH; returns its state dir. Test: fixture."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    script = bin_dir / "bm"
+    script.write_text(FAKE_BM.format(python=sys.executable))
+    script.chmod(0o755)
+    state = tmp_path / "bm-state"
+    state.mkdir()
+    root = tmp_path / "proj"
+    root.mkdir()
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.setenv("FAKE_BM_DIR", str(state))
+    monkeypatch.setenv("FAKE_BM_ROOT", str(root))
+    monkeypatch.delenv("MAESTRO_MEMORY_BACKEND", raising=False)
+    return state
+
+
+def _calls(state: Path) -> list[list[str]]:
+    log = state / "calls.log"
+    return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+
+@asynccontextmanager
+async def _console(
+    tmp_path: Path, memory: Any = None, *, demo: bool = False
+) -> AsyncIterator[httpx.AsyncClient]:
+    root = tmp_path / "proj"
+    root.mkdir(exist_ok=True)
+    init_project(root)
+    ctx = console_context(root)
+    ctx.memory = memory
+    ctx.demo = demo
+    async with console_client(root, ctx) as (client, _app):
+        yield client
+
+
+async def _bm_console(tmp_path: Path) -> Any:
+    client = BasicMemoryClient(str(tmp_path / "proj"))
+    assert await client.ensure_initialized()
+    return client
+
+
+async def test_search_maps_fake_bm_hits_and_remember_round_trip(
+    tmp_path: Path, fake_bm: Path
+) -> None:
+    """MAE-135/AC3: a note saved from the console is returned by its search."""
+    memory = await _bm_console(tmp_path)
+    async with _console(tmp_path, memory) as client:
+        status = (await client.get("/api/memory/status")).json()
+        contract.MemoryStatus.model_validate(status)
+        assert status == {
+            "available": True,
+            "backend": "basic-memory",
+            "project": "proj",
+            "reason": None,
+        }
+        saved = await client.post(
+            "/api/memory/notes",
+            json={"content": "Decision: claims intake uses Postgres", "note_type": "decision"},
+        )
+        assert saved.status_code == 201, saved.text
+        contract.MemoryNote.model_validate(saved.json())
+        assert saved.json() == {
+            "title": "decision-claims-intake-uses-postgres",
+            "permalink": "proj/memory/decision-claims-intake-uses-postgres",
+            "path": "memory/decision-claims-intake-uses-postgres.md",
+            "duplicate": False,
+        }
+        found = await client.get("/api/memory/search", params={"q": "postgres", "limit": 5})
+        assert found.status_code == 200
+        contract.MemorySearchResults.model_validate(found.json())
+        assert found.json() == {
+            "results": [
+                {
+                    "title": "decision-claims-intake-uses-postgres",
+                    "permalink": "proj/memory/decision-claims-intake-uses-postgres",
+                    "snippet": "Decision: claims intake uses Postgres",
+                }
+            ]
+        }
+    write = next(c for c in _calls(fake_bm) if c[:2] == ["tool", "write"])
+    assert write[write.index("--directory") + 1] == "memory"
+    assert write[write.index("--note-type") + 1] == "decision"
+    assert json.loads(write[write.index("--metadata") + 1])["source"] == "console"
+    search = next(c for c in _calls(fake_bm) if c[:2] == ["tool", "search"])
+    assert search[search.index("--page-size") + 1] == "5"
+
+
+async def test_remember_identical_content_is_200_duplicate(tmp_path: Path, fake_bm: Path) -> None:
+    memory = await _bm_console(tmp_path)
+    async with _console(tmp_path, memory) as client:
+        body = {"content": "Use the scripted runtime in CI"}
+        first = await client.post("/api/memory/notes", json=body)
+        again = await client.post("/api/memory/notes", json=body)
+    assert first.status_code == 201
+    assert again.status_code == 200
+    assert again.json() == {**first.json(), "duplicate": True}
+
+
+async def test_secret_and_empty_notes_are_422_and_never_reach_bm(
+    tmp_path: Path, fake_bm: Path
+) -> None:
+    memory = await _bm_console(tmp_path)
+    async with _console(tmp_path, memory) as client:
+        secret = await client.post("/api/memory/notes", json={"content": f"key is {SECRET}"})
+        empty = await client.post("/api/memory/notes", json={"content": "  \n "})
+        bad_type = await client.post("/api/memory/notes", json={"content": "x", "note_type": "z"})
+    assert secret.status_code == 422 and secret.json()["error"] == "secret_detected"
+    assert SECRET not in secret.text
+    assert empty.status_code == 422 and empty.json()["error"] == "empty_note"
+    assert bad_type.status_code == 422 and bad_type.json()["error"] == "invalid_request"
+    assert not any(c[:2] == ["tool", "write"] for c in _calls(fake_bm))
+
+
+async def test_search_query_bounds_are_422(tmp_path: Path, fake_bm: Path) -> None:
+    memory = await _bm_console(tmp_path)
+    async with _console(tmp_path, memory) as client:
+        for params in (
+            {"q": ""},
+            {"q": "x" * 201},
+            {"q": "x", "limit": 26},
+            {"q": "x", "limit": 0},
+        ):
+            resp = await client.get("/api/memory/search", params=params)
+            assert resp.status_code == 422, params
+            assert resp.json()["error"] == "invalid_request"
+
+
+async def test_slow_bm_is_504_memory_timeout(
+    tmp_path: Path, fake_bm: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory = await _bm_console(tmp_path)
+    monkeypatch.setattr(route, "SEARCH_TIMEOUT", 0.3)
+    monkeypatch.setattr(route, "WRITE_TIMEOUT", 0.3)
+    monkeypatch.setenv("FAKE_BM_SLEEP", "3")
+    async with _console(tmp_path, memory) as client:
+        search = await client.get("/api/memory/search", params={"q": "x"})
+        note = await client.post("/api/memory/notes", json={"content": "slow"})
+    assert search.status_code == 504 and search.json()["error"] == "memory_timeout"
+    assert note.status_code == 504 and note.json()["error"] == "memory_timeout"
+
+
+async def test_failing_bm_is_503_not_500(
+    tmp_path: Path, fake_bm: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory = await _bm_console(tmp_path)
+
+    async def broken(*_a: Any, **_k: Any) -> Any:
+        raise RuntimeError("bm failed: database is locked")
+
+    monkeypatch.setattr(memory, "_run", broken)
+    async with _console(tmp_path, memory) as client:
+        search = await client.get("/api/memory/search", params={"q": "x"})
+        note = await client.post("/api/memory/notes", json={"content": "x"})
+    for resp in (search, note):
+        assert resp.status_code == 503 and resp.json()["error"] == "memory_unavailable"
+
+
+async def _assert_unavailable(client: httpx.AsyncClient, reason_part: str, backend: Any) -> None:
+    status = (await client.get("/api/memory/status")).json()
+    contract.MemoryStatus.model_validate(status)
+    assert status["available"] is False and status["backend"] == backend
+    assert reason_part in status["reason"]
+    search = await client.get("/api/memory/search", params={"q": "x"})
+    note = await client.post("/api/memory/notes", json={"content": "x"})
+    for resp in (search, note):
+        assert resp.status_code == 503, resp.text
+        assert resp.json()["error"] == "memory_unavailable"
+        contract.ApiError.model_validate(resp.json())
+
+
+async def test_bm_absent_is_unavailable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path / "empty-bin"))
+    monkeypatch.delenv("MAESTRO_MEMORY_BACKEND", raising=False)
+    async with _console(tmp_path, None) as client:
+        await _assert_unavailable(client, "not installed", None)
+
+
+async def test_backend_none_no_memory_demo_and_kuzu_are_unavailable(
+    tmp_path: Path, fake_bm: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _console(tmp_path, None) as client:  # bm installed, --no-memory
+        await _assert_unavailable(client, "--no-memory", None)
+    monkeypatch.setenv("MAESTRO_MEMORY_BACKEND", "none")
+    async with _console(tmp_path, None) as client:
+        await _assert_unavailable(client, "MAESTRO_MEMORY_BACKEND=none", None)
+    monkeypatch.delenv("MAESTRO_MEMORY_BACKEND")
+    memory = await _bm_console(tmp_path)
+    async with _console(tmp_path, memory, demo=True) as client:
+        await _assert_unavailable(client, "Demo mode", None)
+    kuzu = KuzuMemoryClient.__new__(KuzuMemoryClient)
+    async with _console(tmp_path, kuzu) as client:
+        await _assert_unavailable(client, "kuzu", "kuzu")
+    assert not any(c[:2] in (["tool", "write"], ["tool", "search"]) for c in _calls(fake_bm))
+
+
+async def test_no_console_is_unavailable(tmp_path: Path) -> None:
+    app = create_app(tmp_path, token="t", port=8768, static_dir=tmp_path / "static")
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8768") as c:
+        assert (await c.post("/api/auth", json={"token": "t"})).status_code == 204
+        await _assert_unavailable(c, "without turn support", None)

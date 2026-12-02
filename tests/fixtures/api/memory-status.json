@@ -1,0 +1,6 @@
+{
+  "available": false,
+  "backend": null,
+  "project": null,
+  "reason": "Basic Memory is not installed (no `bm` on PATH). Install Basic Memory (`uv tool install basic-memory`) and restart the console."
+}

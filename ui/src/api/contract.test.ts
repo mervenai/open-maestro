@@ -55,6 +55,12 @@ const EXAMPLE_SCHEMAS: Record<string, keyof Schemas | "ApiError"> = {
   models: "ModelCatalog",
   agents: "AgentList",
   "session-reset": "SessionReset",
+  // Todos & Notes (e2 B3).
+  todos: "TodoList",
+  todo: "TodoResult",
+  "memory-status": "MemoryStatus",
+  "memory-search": "MemorySearchResults",
+  "memory-note": "MemoryNote",
   error: "ApiError",
   "invalid-request": "InvalidRequest",
   // Event payloads (e2 B1.2): `event-<name, dots as dashes>`.
@@ -63,6 +69,7 @@ const EXAMPLE_SCHEMAS: Record<string, keyof Schemas | "ApiError"> = {
   "critic-decision": "CriticDecisionResult",
   gates: "GateStatus",
   "event-critic-decision": "CriticDecisionEvent",
+  "event-todo-updated": "TodoUpdatedEvent",
 };
 
 /** `ApiError` is open and not referenced by any route, so it is not in the document. */

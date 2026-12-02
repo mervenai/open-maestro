@@ -1434,6 +1434,161 @@
         "title": "LockStatus",
         "type": "object"
       },
+      "MemoryNote": {
+        "additionalProperties": false,
+        "description": "``POST /api/memory/notes``: the stored note (``201``), or the existing one\nwith ``duplicate: true`` (``200``) when identical content is already stored.",
+        "properties": {
+          "duplicate": {
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "Project-relative: ``memory/<slug>.md``.",
+            "title": "Path",
+            "type": "string"
+          },
+          "permalink": {
+            "title": "Permalink",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "permalink",
+          "path",
+          "duplicate"
+        ],
+        "title": "MemoryNote",
+        "type": "object"
+      },
+      "MemoryNoteCreate": {
+        "description": "Body of ``POST /api/memory/notes``. Blank ``content`` is ``422\nempty_note``; content holding a secret is ``422 secret_detected``.",
+        "properties": {
+          "content": {
+            "maxLength": 20000,
+            "title": "Content",
+            "type": "string"
+          },
+          "note_type": {
+            "default": "note",
+            "enum": [
+              "note",
+              "decision",
+              "gotcha",
+              "milestone"
+            ],
+            "title": "Note Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "MemoryNoteCreate",
+        "type": "object"
+      },
+      "MemorySearchResult": {
+        "additionalProperties": false,
+        "description": "One memory search hit (``BasicMemoryClient.search``).",
+        "properties": {
+          "permalink": {
+            "title": "Permalink",
+            "type": "string"
+          },
+          "snippet": {
+            "title": "Snippet",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "permalink",
+          "snippet"
+        ],
+        "title": "MemorySearchResult",
+        "type": "object"
+      },
+      "MemorySearchResults": {
+        "additionalProperties": false,
+        "description": "``GET /api/memory/search?q=&limit=``.",
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/MemorySearchResult"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "title": "MemorySearchResults",
+        "type": "object"
+      },
+      "MemoryStatus": {
+        "additionalProperties": false,
+        "description": "``GET /api/memory/status`` (DN-e2-8). ``available`` only for the Basic\nMemory backend outside demo mode; ``reason`` says why not.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "backend": {
+            "anyOf": [
+              {
+                "enum": [
+                  "basic-memory",
+                  "kuzu"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "available",
+          "backend",
+          "project",
+          "reason"
+        ],
+        "title": "MemoryStatus",
+        "type": "object"
+      },
       "Milestone": {
         "description": "A single lifecycle milestone inside an epic.",
         "properties": {
@@ -3570,6 +3725,254 @@
         "title": "Summary",
         "type": "object"
       },
+      "Todo": {
+        "additionalProperties": false,
+        "description": "One todo from ``.open-maestro/todos.json`` (the domain ``TodoItem``,\nstrict). ``updated_at`` is the item's version: send it back as\n``If-Match: \"<updated_at>\"`` on PATCH and DELETE (DN-e2-9).",
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TodoStatus",
+            "default": "pending"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "turn": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "status",
+          "tags",
+          "created_at",
+          "updated_at",
+          "agent_id",
+          "turn"
+        ],
+        "title": "Todo",
+        "type": "object"
+      },
+      "TodoCreate": {
+        "description": "Body of ``POST /api/todos``; a blank ``title`` is ``422 invalid_todo``.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "title": {
+            "maxLength": 500,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "TodoCreate",
+        "type": "object"
+      },
+      "TodoList": {
+        "additionalProperties": false,
+        "description": "``GET /api/todos``: open todos (pending, in progress, blocked) unless ``all``.",
+        "properties": {
+          "todos": {
+            "items": {
+              "$ref": "#/components/schemas/Todo"
+            },
+            "title": "Todos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "todos"
+        ],
+        "title": "TodoList",
+        "type": "object"
+      },
+      "TodoPatch": {
+        "description": "Body of ``PATCH /api/todos/{id}``: only the keys sent change. ``status`` is\na ``TodoStatus`` value, else ``422 invalid_status``.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "TodoPatch",
+        "type": "object"
+      },
+      "TodoResult": {
+        "additionalProperties": false,
+        "description": "``POST /api/todos`` (201) and ``PATCH /api/todos/{id}`` (200).",
+        "properties": {
+          "todo": {
+            "$ref": "#/components/schemas/Todo"
+          }
+        },
+        "required": [
+          "todo"
+        ],
+        "title": "TodoResult",
+        "type": "object"
+      },
+      "TodoStatus": {
+        "description": "Allowed todo statuses.",
+        "enum": [
+          "pending",
+          "in_progress",
+          "done",
+          "blocked",
+          "cancelled"
+        ],
+        "title": "TodoStatus",
+        "type": "string"
+      },
+      "TodoUpdatedEvent": {
+        "additionalProperties": false,
+        "description": "``todo.updated`` payload (B3.1): the todo's id and its status after the\nchange, ``deleted`` when it was removed.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TodoStatus"
+              },
+              {
+                "const": "deleted",
+                "type": "string"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "TodoUpdatedEvent",
+        "type": "object"
+      },
       "TokenUsage": {
         "description": "Why/What: input/output token counts as the runtime reported them (None = unknown).\nTest: TokenUsage(input=1, output=2).model_dump() == {\"input\": 1, \"output\": 2}.",
         "properties": {
@@ -4077,6 +4480,196 @@
           }
         },
         "summary": "Answer"
+      }
+    },
+    "/api/memory/notes": {
+      "post": {
+        "description": "Why: MAE-135/AC3: \"Remember\" from the console, stored via Basic Memory.\nWhat: ``201 {title, permalink, path, duplicate: false}`` for a new note in\n``memory/``; ``200`` with ``duplicate: true`` and the existing note when the\nsame content is already stored; ``422 empty_note`` / ``secret_detected``\n(checked before memory, so nothing secret reaches ``bm``); ``503``/``504``\nas search.\nTest: tests/test_ui_memory.py::test_remember_stores_in_memory_dir.",
+        "operationId": "create_memory_note_api_memory_notes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryNoteCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryNote"
+                }
+              }
+            },
+            "description": "Identical content was already stored."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryNote"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Create Memory Note Api Memory Notes Post"
+                }
+              }
+            },
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Create Memory Note"
+      }
+    },
+    "/api/memory/search": {
+      "get": {
+        "description": "Why: MAE-135/AC3: a note saved from the console is found by its search.\nWhat: ``{\"results\": [{title, permalink, snippet}]}`` from\n``BasicMemoryClient.search``; ``503 memory_unavailable`` (also when ``bm``\nfails), ``504 memory_timeout``, ``422`` for ``q``/``limit`` out of range.\nTest: tests/test_ui_memory.py::test_search_maps_fake_bm_hits.",
+        "operationId": "search_memory_api_memory_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 25,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemorySearchResults"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequest"
+                }
+              }
+            },
+            "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Search Memory"
+      }
+    },
+    "/api/memory/status": {
+      "get": {
+        "description": "Why: DN-e2-8: the notes panel shows search and \"Remember\" only when memory is on.\nWhat: :func:`memory_status`. Test: tests/test_ui_memory.py status cases.",
+        "operationId": "get_memory_status_api_memory_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Get Memory Status"
       }
     },
     "/api/milestones": {
@@ -5260,6 +5853,313 @@
           }
         },
         "summary": "Reset Session"
+      }
+    },
+    "/api/todos": {
+      "get": {
+        "description": "Why: MAE-135: the Todos & Notes screen lists the project's todos.\nWhat: ``{\"todos\": [...]}`` in file order: open ones (pending, in progress,\nblocked) by default, every status with ``all=true``, or the given\n``status`` values (``422 invalid_status`` for an unknown one); ``tag``\nkeeps todos with any of those tags. A project without ``todos.json``\nlists none (nothing is created).\nTest: tests/test_ui_todos.py::test_list_defaults_to_open_todos.",
+        "operationId": "list_todos_api_todos_get",
+        "parameters": [
+          {
+            "description": "Repeatable; a TodoStatus value.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Repeatable; a TodoStatus value.",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "Repeatable; any matching tag.",
+            "in": "query",
+            "name": "tag",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Repeatable; any matching tag.",
+              "title": "Tag"
+            }
+          },
+          {
+            "description": "Every status, done and cancelled included.",
+            "in": "query",
+            "name": "all",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Every status, done and cancelled included.",
+              "title": "All",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 List Todos Api Todos Get"
+                }
+              }
+            },
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "List Todos"
+      },
+      "post": {
+        "description": "Why: MAE-135: add a todo from the console (as ``/todo add``).\nWhat: ``201 {\"todo\"}`` with ``ETag``; ``422 invalid_todo`` for a blank title.\nTest: tests/test_ui_todos.py::test_create_then_list.",
+        "operationId": "create_todo_api_todos_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TodoCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Create Todo Api Todos Post"
+                }
+              }
+            },
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Create Todo"
+      }
+    },
+    "/api/todos/{todo_id}": {
+      "delete": {
+        "description": "Why: DN-e2-9: the console mirrors ``/todo delete``.\nWhat: ``204`` when ``If-Match`` is the todo's ``updated_at``; errors as PATCH.\nTest: tests/test_ui_todos.py::test_delete_needs_the_current_version.",
+        "operationId": "delete_todo_api_todos__todo_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "todo_id",
+            "required": true,
+            "schema": {
+              "title": "Todo Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequest"
+                }
+              }
+            },
+            "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Delete Todo"
+      },
+      "patch": {
+        "description": "Why: MAE-135/AC2: mark a todo done (or edit it) and ``todos.json`` follows.\nWhat: applies the keys sent when ``If-Match`` is the todo's ``updated_at``:\n``200 {\"todo\"}`` with the new ``ETag``; ``404 unknown_todo``, ``409 drift``\n(``todo``: the current item), ``422 invalid_status`` / ``invalid_todo``\n(blank title), ``428 if_match_required``.\nTest: tests/test_ui_todos.py PATCH cases.",
+        "operationId": "patch_todo_api_todos__todo_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "todo_id",
+            "required": true,
+            "schema": {
+              "title": "Todo Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TodoPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Patch Todo Api Todos  Todo Id  Patch"
+                }
+              }
+            },
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Patch Todo"
       }
     }
   }
