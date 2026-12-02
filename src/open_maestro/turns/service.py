@@ -358,7 +358,8 @@ class TurnService:
         # that routinely names project files — never clarify those. The
         # console and headless turns serve one project: when its root is the
         # only sensible answer they skip the question and record a notice
-        # (MAE-212, F-1); a URL or several paths still ask (Inbox card).
+        # (MAE-212, F-1), docs-only playbook prompts included (MAE-240); a URL
+        # or several paths still ask (Inbox card).
         if not req.synthesized:
             auto = None if req.surface in _ASKS_REPO_SURFACES else self._record_notice
             user_input, _ = await clarify_repo_path(
