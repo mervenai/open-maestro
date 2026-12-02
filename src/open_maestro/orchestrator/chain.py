@@ -15,7 +15,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from open_maestro.agents.registry import _agent_can_mutate, _current_task
+from open_maestro.agents.registry import (
+    _agent_can_mutate,
+    _current_task,
+    _task_requests_write,
+)
 from open_maestro.config.capabilities import (
     CostLevel,
     TaskProfile,
@@ -26,7 +30,7 @@ from open_maestro.orchestrator.engineer_pick import ENGINEER_ROLE, pick_engineer
 from open_maestro.runtime import quota as quota_mod
 from open_maestro.runtime.base import AgentConfig, AgentResult
 from open_maestro.runtime.permissions import is_read_only, with_state_dir_notice
-from open_maestro.security.policy import SUBAGENT_TOOLS
+from open_maestro.security.policy import SUBAGENT_TOOLS, is_read_only_agent
 
 if TYPE_CHECKING:
     from open_maestro.agents.definition import AgentDefinition
@@ -114,6 +118,10 @@ PLANNER_FALLBACK_NOTICE = (
     "unless the task names a language)"
 )
 _REASON_MAX = 200
+#: ``notice`` text when a read-only step is given the write (MAE-239).
+WRITER_REASSIGNED_NOTICE = (
+    "step {step}: {agent} is read-only; reassigned to {engineer} for the write"
+)
 
 
 @dataclass
@@ -429,6 +437,25 @@ class ChainPlanner:
         first_agent: AgentDefinition | None = None,
         profile: TaskProfile | None = None,
     ) -> HandoffPlan:
+        """Return a chain plan for *prompt* whose writing steps have a writer.
+
+        MAE-239 (D-29): a read-only agent given the write is swapped for the
+        project's engineer (``assign_writers``), with a ``notice``, so the
+        dry-run plan, the confirm sheet and the live log name the final agent.
+        """
+        plan = await self._plan(prompt, first_agent=first_agent, profile=profile)
+        root = self.project_root or Path.cwd()
+        for message in assign_writers(plan, self.registry, root):
+            await self._notice(message)
+        return plan
+
+    async def _plan(
+        self,
+        prompt: str,
+        *,
+        first_agent: AgentDefinition | None = None,
+        profile: TaskProfile | None = None,
+    ) -> HandoffPlan:
         """Return a chain plan for *prompt*.
 
         Tries an LLM-driven planner first; if that fails or returns no usable
@@ -592,10 +619,17 @@ class ChainPlanner:
         no-op without a failure or a bus.
         Test: tests/test_chain_planner_fallback.py failed-planner notice cases.
         """
-        if self.failure is None or self.event_bus is None:
+        if self.failure is None:
             return
-        message = PLANNER_FALLBACK_NOTICE.format(reason=self.failure)
-        await self.event_bus.emit("notice", {"level": "warning", "message": message})
+        await self._notice(PLANNER_FALLBACK_NOTICE.format(reason=self.failure))
+
+    async def _notice(self, message: str) -> None:
+        """Why/What: one warning ``notice`` on the bus (recorded on the run);
+        no-op without a bus (unit tests).
+        Test: ChainPlanner(event_bus=AsyncMock())._notice("x") emits notice "x".
+        """
+        if self.event_bus is not None:
+            await self.event_bus.emit("notice", {"level": "warning", "message": message})
 
     def _pick_default_agent(self) -> AgentDefinition | None:
         agents = self.registry.list()
@@ -659,6 +693,70 @@ def _parse_plan_response(text: str) -> list[HandoffStep]:
     return result
 
 
+def _is_read_only(registry: AgentRegistry, agent_id: str) -> bool:
+    """Why/What: whether the plan's agent is read-only (``is_read_only_agent``);
+    an id the registry does not know is not (the executor reports it).
+    Test: "research" -> True; "engineer" -> False; "ghost" -> False.
+    """
+    try:
+        return is_read_only_agent(registry.get(agent_id))
+    except KeyError:
+        return False
+
+
+def _step_writes(step: HandoffStep, prompt: str) -> bool:
+    """Why: a step whose own purpose asks for a file needs a writer, but a
+    template purpose ("Research and analyze the task: <prompt>") only wraps the
+    prompt; its write request is the chain's (``assign_writers`` rule 2).
+    What: True when the purpose requests a write and does not embed *prompt*.
+    Test: ("Write docs/a.md.", "x") -> True; ("Research: " + p, p) -> False.
+    """
+    task = prompt.strip()
+    if task and task in step.purpose:
+        return False
+    return _task_requests_write(step.purpose)
+
+
+def assign_writers(plan: HandoffPlan, registry: AgentRegistry, root: Path) -> list[str]:
+    """Why: MAE-239 (D-29): the planner gave intake-001's write to read-only
+    ``research``; its writes were denied and the run completed with nothing.
+    What: swaps a read-only step for the project's engineer (``pick_engineer``)
+    when (1) its purpose asks for a write (``_step_writes``), or (2) the prompt
+    asks for one (a playbook "Write the output to …" included) and no step can
+    write: the last step is swapped. Replaces ``plan.steps``; returns one
+    ``WRITER_REASSIGNED_NOTICE`` per swap (none without an engineer).
+    Test: tests/test_chain_writer_assignment.py.
+    """
+    steps = list(plan.steps)
+    engineer: AgentDefinition | None = None
+    notices: list[str] = []
+
+    def swap(index: int) -> None:
+        nonlocal engineer
+        engineer = engineer or pick_engineer(registry, plan.original_prompt, root)
+        if engineer is None:
+            logger.warning("step %d needs a writer but no engineer is registered", index + 1)
+            return
+        notices.append(
+            WRITER_REASSIGNED_NOTICE.format(
+                step=index + 1, agent=steps[index].agent_id, engineer=engineer.id
+            )
+        )
+        steps[index] = replace(steps[index], agent_id=engineer.id)
+
+    for index, step in enumerate(steps):
+        if _is_read_only(registry, step.agent_id) and _step_writes(step, plan.original_prompt):
+            swap(index)
+    if (
+        steps
+        and _task_requests_write(plan.original_prompt)
+        and all(_is_read_only(registry, s.agent_id) for s in steps)
+    ):
+        swap(len(steps) - 1)
+    plan.steps = steps
+    return notices
+
+
 class ChainExecutor:
     """Execute a planned chain of agent steps sequentially."""
 
@@ -698,6 +796,9 @@ class ChainExecutor:
         mcp_servers: dict[str, Any] | None = None,
     ) -> AgentResult:
         """Run each step of *plan* and return grouped output."""
+        # MAE-239: no step runs a write on a read-only agent, whoever planned it.
+        for message in assign_writers(plan, self.registry, Path.cwd()):
+            await self._emit("notice", {"level": "warning", "message": message})
         step_results: list[StepResult] = []
         prior_outputs: list[str] = []
 

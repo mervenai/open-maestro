@@ -203,8 +203,28 @@ _NO_WRITE_HANDOFF_PATTERN = re.compile(
 _ARTIFACT_TARGET_RE = re.compile(r"^Write the output to (.+?)\.\s*$", re.MULTILINE)
 
 
-def _warn_if_artifact_missing(prompt: str, result_text: str, cwd: Path) -> str | None:
-    """Return a warning string when a turn looks like a no-write handoff.
+def expected_artifact(prompt: str) -> str | None:
+    """Why/What: the resolved "Write the output to <target>." path or glob of a
+    playbook prompt; None without one or with an unresolved ``{placeholder}``.
+    Test: "x\\nWrite the output to docs/a.md.\\n" -> "docs/a.md"; "{date}" -> None.
+    """
+    match = _ARTIFACT_TARGET_RE.search(prompt)
+    target = match.group(1).strip() if match else ""
+    return target if target and "{" not in target else None
+
+
+def _artifact_exists(cwd: Path, target: str) -> bool:
+    """Why/What: the target (file, directory or glob) exists under *cwd*.
+    Test: "docs/blueprint*.md" with docs/blueprint-v1.md present -> True."""
+    if any(ch in target for ch in "*?["):
+        return next(cwd.glob(target), None) is not None
+    return (cwd / target).exists()
+
+
+def _warn_if_artifact_missing(
+    prompt: str, result_text: str, cwd: Path, *, expect_written: bool = False
+) -> str | None:
+    """Return a warning string when a turn's artifact was not written.
 
     Playbook prompts end with "Write the output to <path>." — if the result
     reads like a read-only worker handing off to a lead, and the target file
@@ -212,15 +232,16 @@ def _warn_if_artifact_missing(prompt: str, result_text: str, cwd: Path) -> str |
     exactly what to ask for next. Returns None when there is nothing to warn
     about (no target, target written, or result looks like a normal
     completion).
+
+    MAE-239 (D-29): with ``expect_written`` (a completed chain), a missing
+    target warns whatever the result says: "WARNING: expected artifact
+    <target> not written".
     """
-    match = _ARTIFACT_TARGET_RE.search(prompt)
-    if not match:
+    target = expected_artifact(prompt)
+    if target is None or _artifact_exists(cwd, target):
         return None
-    target = match.group(1).strip()
-    if not target or "{" in target:
-        return None
-    if (cwd / target).exists():
-        return None
+    if expect_written:
+        return f"WARNING: {missing_artifact_notice(target)}"
     if not _NO_WRITE_HANDOFF_PATTERN.search(result_text or ""):
         return None
     return (
@@ -252,3 +273,11 @@ def _playbook_agent_hint(prompt_id: str, project_root: Path) -> str:
     """
     template = _playbook_template(prompt_id, project_root)
     return template.agent_hint if template is not None else ""
+
+
+def missing_artifact_notice(target: str) -> str:
+    """Why/What: MAE-239: the run-record notice for a chain that completed
+    without writing its artifact.
+    Test: missing_artifact_notice("docs/a.md") == "expected artifact docs/a.md not written".
+    """
+    return f"expected artifact {target} not written"
