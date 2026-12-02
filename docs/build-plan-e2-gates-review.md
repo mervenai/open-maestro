@@ -1,7 +1,7 @@
 # e2 Gates & Review Build Plan
 
 - **Date:** 2026-12-01
-- **Version:** 0.3.2 (decisions DN-e2-1..17 ratified 2026-12-01; e1.1 closed, e1.2 slice added; see §10)
+- **Version:** 0.3.3 (decisions DN-e2-1..17 ratified 2026-12-01; e1.1 and e1.2 closed, B1.0 is next; see §10)
 - **Status:** Decided (DN-e2-1..17 decided 2026-12-01, owner: product owner via PM; the e1.1 hardening slice, §3.0, is closed (v4.0.1); the e1.2 slice, §3.0, ships before B1.0)
 - **Epic / milestone:** `e2-gates-review` / `build-planning` (playbook prompt `build-001`; the matrix is `build-002`)
 - **Baseline:** `main` at `800d030` (v4.0.0, Phase 1 / e1 complete; QA in `docs/qa/e1-console-mvp-test-report.md`, scan in `docs/security/scan-report-e1-2026-12-01.md`, retro in `docs/findings/e1-console-mvp-retrospective-2026-12-01.md`)
@@ -89,7 +89,7 @@ Sizes: **S** ≈ 1 day or under 300 changed lines; **M** ≈ 2-3 days; **L** ≈
 ```mermaid
 flowchart LR
   E11["e1.1 hardening, v4.0.1 (shipped): MAE-191, 200, 201, 202, 203, 205, 217, 218, 219"]
-  E12["e1.2 hardening: MAE-226 then 225, 228; should-fix 227, 229, 224"]
+  E12["e1.2 hardening, v4.0.2 (shipped): MAE-224..229; follow-ups MAE-233..237 in backlog"]
   E11 --> E12
   subgraph B1["B1 Gates & reviews API (backend)"]
     B10[B1.0 contract] --> B12[B1.2 critic events + record]
@@ -133,7 +133,7 @@ flowchart LR
 
 **Parallel tracks.** After B1.0 merges: B1.1, B1.5, B1.6, B3.1 and B3.2 touch disjoint files and can run at once; B2 runs one PR behind its endpoint against the generated types and the shared example files (DN-e2-10). B4.1's fixture content can be authored during B1. B1.4 is the only PR that changes chain semantics and waits for the spec gate (DN-e2-12).
 
-**Critical path (v0.3.2).** e1.1 (§3.0) shipped as v4.0.1; e1.2 (§3.0) is next: no e2 PR starts until it ships (E11 → E12 → B1.0). DN-e2-17 decided "hardening first". MAE-191 (chain steps honour the pinned runtime; qa-003 D-1, §9) moves into e1.1; the B1.4 pytest proof does not need it (it patches `create_runtime`), but any console-level blocking proof on a scripted runtime and the e2 qa-003 real-runtime check do, and e1.1 delivered it before B1.0. After e1.2: B1.0 → B1.2 → B1.4 (which also waits for B1.1 and the spec gate, DN-e2-12) → B2.3. B1.4a (a `ScriptedRuntime` turn selector keyed by agent id and critic pass, so a fresh instance per step picks the right turn instead of restarting at `_next_turn = 0`) builds on MAE-191; together with lifting the scripted chain-off rule in `ui/routes/runs.py:118-124` for that fixture only, it enables a console-level scripted proof.
+**Critical path (v0.3.3).** e1.1 (§3.0) shipped as v4.0.1 and e1.2 (§3.0) as v4.0.2 (E11 → E12 complete); B1.0 is next. MAE-233..237 are backlog follow-ups from round 4 (MAE-234 recommended before B1.0). DN-e2-17 decided "hardening first". MAE-191 (chain steps honour the pinned runtime; qa-003 D-1, §9) moves into e1.1; the B1.4 pytest proof does not need it (it patches `create_runtime`), but any console-level blocking proof on a scripted runtime and the e2 qa-003 real-runtime check do, and e1.1 delivered it before B1.0. After e1.2 (done): B1.0 → B1.2 → B1.4 (which also waits for B1.1 and the spec gate, DN-e2-12) → B2.3. B1.4a (a `ScriptedRuntime` turn selector keyed by agent id and critic pass, so a fresh instance per step picks the right turn instead of restarting at `_next_turn = 0`) builds on MAE-191; together with lifting the scripted chain-off rule in `ui/routes/runs.py:118-124` for that fixture only, it enables a console-level scripted proof.
 
 ### 3.0 Slice e1.1: "hardening" (patch release, ships before B1.0)
 
@@ -163,7 +163,9 @@ flowchart LR
 
 **Exit criterion.** qa-003 round 4: the record cost is within 5% of the jsonl spend on a handoff run; a read-only step cannot modify project files; the console remains usable after design-001.
 
-**Round 4 result (2026-12-02): PASS — (a) the handoff run's record equals its session-log spend ($0.4216 vs $0.4216, 0.0%), (b) read-only steps run in `dontAsk` mode and their two write attempts were denied, (c) after design-001 every page rendered with the plan warning and Restore recovered the plan.** See `docs/qa/e1-console-mvp-uat-playbook.md` §9 ($2.03, all Haiku; new Medium defects D-24, chain planner fails and silently falls back, and D-25, a writer agent can edit `milestones.yaml` directly; Low D-26..D-28). MAE-229 and MAE-224 were not exercised.
+**Round 4 result (2026-12-02): PASS — (a) the handoff run's record equals its session-log spend ($0.4216 vs $0.4216, 0.0%), (b) read-only steps run in `dontAsk` mode and their two write attempts were denied, (c) after design-001 every page rendered with the plan warning and Restore recovered the plan.** See `docs/qa/e1-console-mvp-uat-playbook.md` §9 ($2.03, all Haiku; new Medium defects D-24, chain planner fails and silently falls back, and D-25, a writer agent can edit `milestones.yaml` directly; Low D-26..D-28). MAE-229 and MAE-224 were not exercised. Released as v4.0.2 (2026-12-02).
+
+**e1.2 follow-ups → backlog (before or during e2 at PM discretion; MAE-234 recommended before B1.0 since B1 writes gate records).** MAE-233 (D-24, Medium: the chain planner fails on a tool call and silently falls back to the template), MAE-234 (D-25, Medium: writer agents can edit `.open-maestro/milestones.yaml` directly), MAE-235 (D-26, Low: a writer subagent ran `git commit` unasked), MAE-236 (D-27, Low: Runs list lacks the "≥" marker on partial usage), MAE-237 (D-28, Low: the terminal "done" line prints the cumulative session cost on resume).
 
 **Exit criterion.** A repeat of qa-003 (`docs/qa/e1-console-mvp-uat-playbook.md`) reaches design-001 on the pinned runtime, with cost visible for chained runs, for a total spend ≤ $5.
 
@@ -410,3 +412,4 @@ D-6..D-12 (MAE-200, MAE-206..211) and findings F-1..F-5 (MAE-195, MAE-201, MAE-2
 | 0.3 | 2026-12-01 | Decisions ratified by the product owner: DN-e2-1..16 accepted as recommended (critic corrections included); DN-e2-17 decided as hardening first. Status `Decided`. New §3.0 slice e1.1 (MAE-191, 200, 201, 202, 203, 205; patch release before B1.0; exit: qa-003 repeat reaches design-001 on the pinned runtime, cost visible, spend ≤ $5); MAE-204 folds into B1.2. Critical path and mermaid graph start at e1.1. OQ-e2-1 closed. Story CSV: MAE-132 AC3-AC5, MAE-134 AC1, MAE-135 AC3 (DN-e2-15); MAE-215 filed for stale `projects.yaml` rows. Design v0.4.3: OQ-1 and OQ-2 closed, §7.5 Esc/timeout at `critic.gate` = reject. |
 | 0.3.1 | 2026-12-01 | §3.0: qa-003 round 2 result (six e1.1 defects PASS; exit criterion FAIL on D-13/MAE-217 and D-14/MAE-218); decision: one more hardening PR (MAE-217, MAE-218, MAE-219), then qa-003 round 3, release v4.0.1 on PASS. Story CSV: MAE-216..223 filed; MAE-191, 200, 202, 203, 205, 206 Done; MAE-201 In Progress (partial). |
 | 0.3.2 | 2026-12-01 | §3.0: released as v4.0.1; new sub-section e1.2 (before B1.0): must-fix MAE-226 then MAE-225, and MAE-228; should-fix MAE-227, MAE-229, MAE-224; exit: qa-003 round 4. Critical path and mermaid: E11 → E12 → B1.0. Story CSV: MAE-217, 218, 219, 220, 222 Done; MAE-224..229 filed from qa-003 round 3 (D-19..D-23 and the claude-sdk model alias). |
+| 0.3.3 | 2026-12-02 | §3.0: qa-003 round 4 PASS (e1.2 exit criterion met), released as v4.0.2; MAE-233..237 filed as backlog follow-ups (D-24..D-28), MAE-234 recommended before B1.0. Critical path and mermaid: E12 complete → B1.0 next. Story CSV: MAE-224..229 Done; MAE-225 notes the corrected 46% hidden share. |
