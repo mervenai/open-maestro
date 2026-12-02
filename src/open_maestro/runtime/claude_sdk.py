@@ -189,7 +189,9 @@ class ClaudeSDKRuntime(AgentRuntime):
         cwd = self._cwd if config is None or config.cwd is None else config.cwd
         # MAE-241: never the operator's settings; the project's CLAUDE.md
         # still loads through an add-dir (runtime.claude_settings).
-        scope = scope_for(cwd, no_tools=config is not None and config.no_tools)
+        # MAE-158: a sealed seat (review persona) loads nothing either.
+        sealed = config is not None and (config.no_tools or config.sealed_tools is not None)
+        scope = scope_for(cwd, no_tools=sealed)
         options_kwargs: dict[str, Any] = {
             "system_prompt": system_prompt or "",
             "cwd": cwd,
@@ -232,6 +234,13 @@ class ClaudeSDKRuntime(AgentRuntime):
             # scope_for, no settings or CLAUDE.md).
             options_kwargs["tools"] = []
             options_kwargs["strict_mcp_config"] = True
+        elif config is not None and config.sealed_tools is not None:
+            # MAE-158: a sealed seat: exactly these tools, no MCP servers (and,
+            # via scope_for, no settings or CLAUDE.md); file tools confined to
+            # the cwd (``claude --restricted``).
+            options_kwargs["tools"] = list(config.sealed_tools)
+            options_kwargs["strict_mcp_config"] = True
+            options_kwargs["extra_args"] = {**options_kwargs["extra_args"], "restricted": None}
         elif config is not None and config.mcp_servers:
             options_kwargs["mcp_servers"] = config.mcp_servers
         if resume_session:

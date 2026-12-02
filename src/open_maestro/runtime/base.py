@@ -106,6 +106,13 @@ class AgentConfig:
     # MAE-235: the agent may commit/push (``allow_git_write: true`` in its
     # frontmatter); otherwise Claude steps deny ``git commit``/``push``/...
     allow_git_write: bool = False
+    # MAE-158: a sealed seat (review personas). The runtime exposes exactly
+    # these built-in tools (Claude ``--tools``; ``--allowedTools`` alone left
+    # ToolSearch/TaskCreate callable under ``dontAsk``), no MCP servers, and a
+    # Claude runtime loads no settings or CLAUDE.md at all (``scope_for``, as
+    # for ``no_tools``) and confines the file tools to ``cwd``
+    # (``--restricted``). None = unsealed.
+    sealed_tools: tuple[str, ...] | None = None
 
 
 class AgentRuntime(ABC):

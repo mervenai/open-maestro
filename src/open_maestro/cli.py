@@ -543,13 +543,18 @@ async def _run_review_command(args: argparse.Namespace) -> int:
     """`maestro --review <doc>`: run the gating personas and print the verdict."""
     from open_maestro.review import blueprint as review_blueprint
     from open_maestro.review.gate import PROFILES, GateLedger
+    from open_maestro.review.staging import StagingError
 
     doc = Path(args.review).expanduser().resolve()
     if not doc.is_file():
         print(f"Review target not found: {doc}", file=sys.stderr)
         return 2
     project = Path.cwd()
-    review = await review_blueprint.deep_review(doc, project_path=project)
+    try:
+        review = await review_blueprint.deep_review(doc, project_path=project)
+    except StagingError as exc:  # MAE-158: the personas' staged copy
+        print(f"Review not run: {exc}", file=sys.stderr)
+        return 2
     print(review.register_text())
     profile = review_blueprint.GATE_PROFILE
     problems = GateLedger().for_project(project).check(doc, profile=profile)

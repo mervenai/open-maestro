@@ -15,7 +15,11 @@ from open_maestro.config.capabilities import TaskProfile
 from open_maestro.config.models import ModelResolver
 from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
-from open_maestro.runtime.permissions import is_read_only, read_only_unenforced_notice
+from open_maestro.runtime.permissions import (
+    is_read_only,
+    read_only_unenforced_notice,
+    tool_guard_unenforced_notice,
+)
 from open_maestro.runtime.stream_printer import bus_event_forwarder, create_printer, pump_stream
 
 if TYPE_CHECKING:
@@ -424,7 +428,9 @@ class KimiCLIRuntime(AgentRuntime):
 
         If the Kimi Agent Client Protocol (ACP) package and ``kimi`` binary are
         available, delegate to the ACP runtime so tool calls are intercepted and
-        guarded.  Otherwise fall back to prompt-based guardrails.
+        guarded.  Otherwise *tool_guard* is NOT enforced: ``blocked_tools`` are
+        only asked for in the system prompt, and a ``notice`` ("tool guard not
+        enforceable on kimi-cli") is emitted to the run record (MAE-158).
         """
         acp_runtime = self._try_acp_runtime(config)
         if acp_runtime is not None and (tool_guard is not None or blocked_tools):
@@ -448,9 +454,12 @@ class KimiCLIRuntime(AgentRuntime):
             merged_config = config
 
         if tool_guard is not None:
-            logger.debug(
-                "Kimi CLI runtime does not support async tool_guard callbacks; "
-                "blocked_tools will be enforced via system prompt only."
+            # MAE-158: say so in the run record, not only in a debug log; a
+            # caller relying on the guard (a review persona) must not assume
+            # it held. Review personas are confined by their staged root.
+            await EventBus().emit(
+                "notice",
+                {"level": "warning", "message": tool_guard_unenforced_notice(self.runtime_name)},
             )
 
         return await self.run(prompt, config=merged_config)

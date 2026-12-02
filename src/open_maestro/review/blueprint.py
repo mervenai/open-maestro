@@ -31,7 +31,15 @@ from pathlib import Path
 from typing import Any
 
 from open_maestro.review.gate import PROFILES, GateLedger
+from open_maestro.review.persona_guard import (
+    ToolGuard,
+    in_excluded_state,
+    persona_state_read_deny,
+    persona_tool_guard,
+    scrub_state_refs,
+)
 from open_maestro.review.personas import render
+from open_maestro.review.staging import StagedReview, staged_review
 from open_maestro.runtime.base import AgentConfig, AgentRuntime
 
 logger = logging.getLogger(__name__)
@@ -335,6 +343,9 @@ class DeepReviewResult:
     # "output", "cost", "is_error"}`` summed over the persona's attempts, so
     # the turn that triggered the review can count what the audit spent.
     persona_usage: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # MAE-158: the temp copy of the project the personas ran in (removed when
+    # the review ends; kept here for debugging a run's paths).
+    staged_root: str | None = None
 
     @property
     def passed(self) -> bool:
@@ -384,22 +395,66 @@ PERSONA_BLOCKED_TOOLS: frozenset[str] = frozenset(
     {"Agent", "Task", "Edit", "Write", "MultiEdit", "NotebookEdit"}
 )
 
+# MAE-158: personas run in a staged copy of the project (``review.staging``)
+# that has no ``.open-maestro/`` and no ``.git/``, so neither the gate ledger
+# nor earlier persona reports are reachable by any tool on any runtime. They
+# get no shell either: ``Read``, ``Grep`` and ``Glob`` only. What remains is
+# defense in depth for the original project (``review.persona_guard``): deny
+# rules on Claude seats, a tool guard on the others.
+PERSONA_ALLOWED_TOOLS: tuple[str, ...] = ("Read", "Grep", "Glob")
+# Runtimes that enforce the deny rules natively. A hooked call on claude-cli
+# would hand the persona to claude-sdk whenever ``ANTHROPIC_API_KEY`` is set,
+# moving it from the CLI's login to API billing.
+_DENY_RULE_RUNTIMES = frozenset({"claude-cli"})
 
-def _persona_config(model: str | None, max_turns: int) -> AgentConfig:
+
+def _persona_config(
+    model: str | None,
+    max_turns: int,
+    *,
+    cwd: Path | None = None,
+    project: Path | None = None,
+) -> AgentConfig:
     """Why: MAE-229: persona calls ran with only ``--max-turns 12``, free to
-    write or delegate.
-    What: the persona's ``AgentConfig``: *model*, *max_turns*,
-    ``PERSONA_BLOCKED_TOOLS`` and ``permission_mode="read-only"``.
-    Test: claude-cli argv for it has ``--permission-mode dontAsk``, no bare
-    ``Bash`` in ``--allowedTools`` and ``--disallowedTools`` with Agent,
-    Edit, Task and Write.
+    write or delegate. MAE-158: fidelity read the gate ledger and earlier
+    persona reports mid-audit, through the shell as well as ``Read``.
+    What: the persona's ``AgentConfig``: *model*, *max_turns*, ``cwd`` = the
+    staged review root, ``allowed_tools`` and ``sealed_tools`` =
+    ``Read``/``Grep``/``Glob`` (no ``Bash`` rule of any kind, no other
+    built-in or MCP tool, no operator settings), ``PERSONA_BLOCKED_TOOLS`` plus ``Bash`` and
+    the state deny rules (absolute ones for *project*) and
+    ``permission_mode="read-only"``.
+    Test: claude-cli argv for it has ``--permission-mode dontAsk``,
+    ``--tools`` and ``--allowedTools`` ``Read,Grep,Glob`` and ``--disallowedTools`` with Agent,
+    Bash, Edit, Task, Write and ``Read(.open-maestro/gates/**)``.
     """
     return AgentConfig(
         model=model,
         max_turns=max_turns,
-        blocked_tools=set(PERSONA_BLOCKED_TOOLS),
+        cwd=str(cwd) if cwd is not None else None,
+        allowed_tools=list(PERSONA_ALLOWED_TOOLS),
+        sealed_tools=PERSONA_ALLOWED_TOOLS,
+        blocked_tools=set(PERSONA_BLOCKED_TOOLS) | {"Bash"} | set(persona_state_read_deny(project)),
         permission_mode="read-only",
     )
+
+
+async def _run_persona(
+    runtime: AgentRuntime,
+    prompt: str,
+    config: AgentConfig,
+    guard: ToolGuard,
+) -> Any:
+    """Why: MAE-158: each seat gets the exclusion its runtime can enforce on
+    top of the staged root.
+    What: claude-cli runs as before (its deny rules hold); every other
+    runtime runs with *guard* as its ``tool_guard``.
+    Test: a seat named claude-cli sees ``run`` only; a ``fake`` seat sees
+    ``run_with_hooks`` with a guard.
+    """
+    if getattr(runtime, "runtime_name", None) in _DENY_RULE_RUNTIMES:
+        return await runtime.run(prompt, config=config)
+    return await runtime.run_with_hooks(prompt, tool_guard=guard, config=config)
 
 
 def _is_max_turns_error(text: str | None) -> bool:
@@ -542,17 +597,25 @@ def _add_persona_usage(
 
 
 def _default_persona_kwargs(doc: Path, project_path: Path) -> dict[str, str]:
-    """Sensible default substitutions for the gating personas."""
+    """Sensible default substitutions for the gating personas.
+
+    Companions exclude the doc itself (MAE-140) and anything that resolves
+    into the excluded review state (MAE-158), e.g. a symlinked report.
+    """
     docs_dir = project_path / "docs"
     me = doc.resolve()
+
+    def companion(p: Path) -> bool:
+        return p.is_file() and p.resolve() != me and not in_excluded_state(p, project_path)
+
     # Companions exclude the doc itself: pointing quote-context's blueprint
     # input at the doc guaranteed an INPUT-1 blocker (MAE-140).
-    blueprints = sorted(p for p in docs_dir.glob("blueprint*.md") if p.resolve() != me)
+    blueprints = sorted(p for p in docs_dir.glob("blueprint*.md") if companion(p))
     prds = sorted(
         p
         for p in list(docs_dir.glob("*PRD*.md"))
         + list((project_path / "requirements").glob("*.md"))
-        if p.is_file() and p.resolve() != me
+        if companion(p)
     )
     questions = "\n".join(
         f"{i}. {q}"
@@ -607,6 +670,51 @@ def _skip_reason(persona_id: str, doc: Path, kwargs: dict[str, str]) -> str | No
     return None
 
 
+def _kwarg_files(extra_kwargs: dict[str, str] | None, project: Path) -> list[Path]:
+    """Why: a caller's companion (``blueprint=...``) must exist in the staged
+    root even when gitignored.
+    What: the caller kwarg values that are existing files under *project*.
+    Test: {"blueprint": "<p>/docs/x.md"} -> [<p>/docs/x.md]; {"prd": "n/a"} -> [].
+    """
+    out: list[Path] = []
+    for value in (extra_kwargs or {}).values():
+        try:
+            path = Path(value)
+            if path.is_file() and path.resolve().is_relative_to(project.resolve()):
+                out.append(path)
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def _path_prefix_re(root: Path) -> re.Pattern[str]:
+    """Why/What: *root* (as given and resolved) as a whole-path-prefix regex.
+    Test: matches "/p" in "/p/a.md" and "/p", not in "/pq/a.md" or "/p.md".
+    """
+    spellings = sorted({str(root.absolute()), str(root.resolve())}, key=len, reverse=True)
+    alternatives = "|".join(re.escape(s) for s in spellings)
+    return re.compile(rf"(?:{alternatives})(?![\w.-])")
+
+
+def _restage_kwargs(
+    extra_kwargs: dict[str, str] | None, project: Path, root: Path
+) -> dict[str, str]:
+    """Why: MAE-158: a caller's paths into the project must point at the stage.
+    What: *extra_kwargs* with the *project* path prefix rewritten to *root*.
+    Test: {"blueprint": "<p>/docs/b.md"} -> {"blueprint": "<root>/docs/b.md"}.
+    """
+    prefix = _path_prefix_re(project)
+    return {k: prefix.sub(lambda _m: str(root), v) for k, v in (extra_kwargs or {}).items()}
+
+
+def _unstage_text(text: str, root: Path, project: Path) -> str:
+    """Why: a report citing the (deleted) staged copy would be unusable later.
+    What: *text* with the staged *root* prefix rewritten to *project*.
+    Test: "<root>/docs/a.md:3" -> "<project>/docs/a.md:3".
+    """
+    return _path_prefix_re(root).sub(lambda _m: str(project.absolute()), text or "")
+
+
 async def deep_review(
     doc: str | Path,
     *,
@@ -636,6 +744,11 @@ async def deep_review(
     personas are then seated only on that runtime (see
     ``_seat_persona_runtime``). Each persona's usage lands in
     ``persona_usage``.
+
+    MAE-158: the personas run with their cwd in a staged copy of *project*
+    (``review.staging``: no ``.open-maestro/``, no ``.git/``), removed when
+    the review ends; ``staged_root`` records where it was. Raises
+    ``StagingError`` when the project is too large to stage.
     """
     doc = Path(doc)
     project = Path(project_path) if project_path else doc.parent
@@ -647,10 +760,56 @@ async def deep_review(
     if ledger is None:
         ledger = GateLedger().for_project(project)
 
-    kwargs = _default_persona_kwargs(doc, project)
-    kwargs.update(extra_kwargs or {})
-
     result = DeepReviewResult(doc=doc)
+    # MAE-158: the personas run in a staged copy of the project; the ledger
+    # and the persisted reports keep the original paths.
+    with staged_review(project, doc, extra=_kwarg_files(extra_kwargs, project)) as staged:
+        result.staged_root = str(staged.root)
+        await _run_gating_personas(
+            result,
+            staged,
+            project,
+            personas=personas,
+            runtime_factory=runtime_factory,
+            seat_models=seat_models,
+            ledger=ledger,
+            extra_kwargs=extra_kwargs,
+            model_exclude=model_exclude,
+            pin=pin,
+        )
+    _persist_persona_reports(result, project)
+    return result
+
+
+async def _run_gating_personas(
+    result: DeepReviewResult,
+    staged: StagedReview,
+    project: Path,
+    *,
+    personas: tuple[str, ...],
+    runtime_factory: Callable[..., AgentRuntime],
+    seat_models: bool,
+    ledger: GateLedger,
+    extra_kwargs: dict[str, str] | None,
+    model_exclude: set[str] | None,
+    pin: tuple[str, str | None] | None,
+) -> None:
+    """Why: the persona loop of :func:`deep_review`, run inside the staged root.
+    What: renders each persona against the staged doc (MAE-158: no prompt
+    names the excluded state, caller inputs included), seats and runs it with
+    ``cwd`` = the staged root, maps staged paths in its report back to
+    *project*, and records verdicts against the original ``result.doc``.
+    Test: tests/test_review_staging.py — the seat's cwd is the staged root and
+    its report names the project path.
+    """
+    doc = result.doc
+    kwargs = scrub_state_refs(
+        {
+            **_default_persona_kwargs(staged.doc, staged.root),
+            **_restage_kwargs(extra_kwargs, project, staged.root),
+        }
+    )
+    guard = persona_tool_guard(project, staged.root)
     used_models: set[str] = set()
     for persona_id in personas:
         from open_maestro.review.personas import PERSONAS
@@ -658,7 +817,7 @@ async def deep_review(
         if persona_id not in PERSONAS:
             result.errors[persona_id] = "unknown persona"
             continue
-        reason = _skip_reason(persona_id, doc, kwargs)
+        reason = _skip_reason(persona_id, staged.doc, kwargs)
         if reason is not None:
             try:
                 ledger.record_skip(doc, persona_id, reason)
@@ -678,12 +837,14 @@ async def deep_review(
                     runtime, seated_model = _seat_persona_runtime(
                         used_models, model_exclude, pin=pin
                     )
-                    cfg = _persona_config(seated_model, PERSONA_MAX_TURNS)
+                    cfg = _persona_config(
+                        seated_model, PERSONA_MAX_TURNS, cwd=staged.root, project=project
+                    )
                 else:
                     # Test/caller-supplied factory: honor it verbatim.
                     runtime = runtime_factory(None)
-                    cfg = _persona_config(None, 1)
-                out = await runtime.run(prompt, config=cfg)
+                    cfg = _persona_config(None, 1, cwd=staged.root, project=project)
+                out = await _run_persona(runtime, prompt, cfg, guard)
                 _add_persona_usage(result, persona_id, runtime, seated_model, out)
                 if out.is_error:
                     quota_reason = out.metadata.get("quota_exhausted")
@@ -718,12 +879,17 @@ async def deep_review(
                             doc,
                             PERSONA_MAX_TURNS * 2,
                         )
-                        cfg = _persona_config(seated_model, PERSONA_MAX_TURNS * 2)
-                        out = await runtime.run(prompt, config=cfg)
+                        cfg = _persona_config(
+                            seated_model,
+                            PERSONA_MAX_TURNS * 2,
+                            cwd=staged.root,
+                            project=project,
+                        )
+                        out = await _run_persona(runtime, prompt, cfg, guard)
                         _add_persona_usage(result, persona_id, runtime, seated_model, out)
                     if out.is_error:
                         raise RuntimeError(out.text[:200])
-                report = out.text
+                report = _unstage_text(out.text, staged.root, project)
                 break
             except Exception as exc:
                 result.errors[persona_id] = str(exc)[:300]
@@ -737,8 +903,6 @@ async def deep_review(
             result.persona_verdicts[persona_id] = ledger.record(doc, persona_id, report)
         except Exception as exc:
             result.errors[persona_id] = f"ledger: {exc}"
-    _persist_persona_reports(result, project)
-    return result
 
 
 def _persist_persona_reports(result: DeepReviewResult, project: Path) -> None:
