@@ -22,6 +22,7 @@ from open_maestro.runtime.permissions import (
     is_read_only,
     read_only_tool_flags,
     to_claude_cli_mode,
+    with_step_denies,
 )
 from open_maestro.runtime.session_cost import CallReduction, reduce_to_call
 from open_maestro.runtime.stream_parse import (
@@ -207,12 +208,14 @@ class ClaudeSDKRuntime(AgentRuntime):
                 config.allowed_tools, config.blocked_tools, config.mcp_servers
             )
             options_kwargs["allowed_tools"] = allowed
-            options_kwargs["disallowed_tools"] = disallowed
+            options_kwargs["disallowed_tools"] = with_step_denies(disallowed, config)
         else:
             if config is not None and config.allowed_tools:
                 options_kwargs["allowed_tools"] = list(config.allowed_tools)
-            if config is not None and config.blocked_tools:
-                options_kwargs["disallowed_tools"] = list(config.blocked_tools)
+            # MAE-234/MAE-235: every step denies writes under .open-maestro/
+            # and, unless the agent allows it, git commit/push.
+            blocked = config.blocked_tools if config is not None else None
+            options_kwargs["disallowed_tools"] = with_step_denies(blocked, config)
         if config is not None and config.permission_mode:
             # MAE-141: the SDK forwards this verbatim to `claude --permission-mode`.
             options_kwargs["permission_mode"] = to_claude_cli_mode(config.permission_mode)

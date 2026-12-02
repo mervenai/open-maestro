@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -25,6 +25,7 @@ from open_maestro.orchestrator import critic as critic_mod
 from open_maestro.orchestrator.engineer_pick import ENGINEER_ROLE, pick_engineer
 from open_maestro.runtime import quota as quota_mod
 from open_maestro.runtime.base import AgentConfig, AgentResult
+from open_maestro.runtime.permissions import is_read_only, with_state_dir_notice
 from open_maestro.security.policy import SUBAGENT_TOOLS
 
 if TYPE_CHECKING:
@@ -900,6 +901,9 @@ class ChainExecutor:
             **agent_config,
             task_profile=profile,
         )
+        if not is_read_only(config):
+            # MAE-234: writers are told Maestro's state is off limits.
+            config = replace(config, system_prompt=with_state_dir_notice(config.system_prompt))
 
         policy = PermissionPolicy(
             mode=permission_mode or "allow",

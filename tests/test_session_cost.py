@@ -466,6 +466,7 @@ async def test_claude_sdk_resume_reports_the_delta(monkeypatch: pytest.MonkeyPat
         resume: str | None = None
         extra_args: dict[str, Any] | None = None
         env: dict[str, str] = field(default_factory=dict)
+        disallowed_tools: list[str] | None = None  # MAE-234: every step sends deny rules
 
     @dataclass
     class Result:

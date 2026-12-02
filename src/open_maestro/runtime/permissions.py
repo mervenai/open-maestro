@@ -223,3 +223,107 @@ def read_only_unenforced_notice(runtime_name: str) -> str:
         f"read-only not enforceable on {runtime_name}: this read-only step was told "
         "not to write, but the runtime cannot refuse file or shell writes."
     )
+
+
+# --- MAE-234 / MAE-235: every Claude agent step, writers included -------------
+#
+# Policy (MAE-234, qa-003 D-25): agents never write under ``.open-maestro/``;
+# the plan and the rest of Maestro's state change only through Maestro's own
+# mutation API (REPL commands, MCP tools, the console), which validates, writes
+# atomically and keeps ``milestones.yaml.bak``. design-001's writer subagent
+# ``Edit``ed ``milestones.yaml`` directly and left it unreadable.
+#
+# Claude Code 2.1.292 rule syntax (https://code.claude.com/docs/en/permissions):
+#
+# * "`Edit` rules apply to all built-in tools that edit files." ``Write``,
+#   ``NotebookEdit`` and ``MultiEdit`` rules with a path are accepted but "don't
+#   match" ("use `Edit(docs/**)` in place of `Write(docs/**)`"). ``Edit`` is the
+#   rule that enforces; the other three are listed so the intent reads plainly.
+# * Paths use gitignore syntax; a deny rule with one directory segment
+#   ("`Read(secrets/**)`") "matches a directory named `secrets` at any depth
+#   under the current directory", so ``Edit(.open-maestro/**)`` covers the
+#   project's state directory from the agent's cwd.
+# * Output redirections and ``tee``/``sed`` targets are checked against the
+#   ``Edit`` rules, so ``> .open-maestro/milestones.yaml`` is refused by the
+#   ``Edit`` deny.
+# * Bash rules "match the whole command text, with `*` standing in for any
+#   text" and "A `*` can go anywhere in the rule"; deny rules "apply when any
+#   subcommand matches". ``Bash(*.open-maestro*)`` therefore refuses any shell
+#   command naming the directory (``cp``, ``mv``, ``python -c ...``), reads
+#   through ``cat`` included; agents read the plan with the ``Read`` tool.
+#   It is not a boundary: "a deny or ask rule covers the invocation Claude
+#   usually produces and isn't a security boundary around the program" (a
+#   script that opens the file itself is not matched). ``MilestoneStore``
+#   detects such an edit after the fact (``plan_externally_modified``).
+# * Subagents run "with your permission rules", so these session rules reach
+#   the writer's Claude Code subagents as well (D-25 was a subagent).
+
+STATE_DIR_NAME = ".open-maestro"
+
+CLAUDE_STATE_DIR_DENY: tuple[str, ...] = (
+    f"Edit({STATE_DIR_NAME}/**)",
+    f"Write({STATE_DIR_NAME}/**)",
+    f"MultiEdit({STATE_DIR_NAME}/**)",
+    f"NotebookEdit({STATE_DIR_NAME}/**)",
+    f"Bash(*{STATE_DIR_NAME}*)",
+)
+
+# MAE-235 (qa-003 D-26): a writer subagent ran ``git add && git commit`` in
+# the client repository unasked. Steps do not change history unless the agent
+# declares ``allow_git_write: true`` (``version-control``, ``ops``). ``:*`` is
+# the trailing-wildcard form ("`Bash(ls:*)` matches the same commands as
+# `Bash(ls *)`", bare command included). ``git -C dir commit`` is written
+# another way and is not matched (same doc caveat as above).
+CLAUDE_GIT_WRITE_DENY: tuple[str, ...] = (
+    "Bash(git commit:*)",
+    "Bash(git push:*)",
+    "Bash(git reset --hard*)",
+    "Bash(git checkout -- *)",
+)
+
+# MAE-234 (c): what a writer step is told, so a denied write is not retried.
+STATE_DIR_NOTICE = "Never edit files under .open-maestro/; use the milestone commands/tools."
+
+
+def allows_git_write(config: AgentConfig | None) -> bool:
+    """Why: MAE-235: only an agent that declares it may commit or push.
+    What: True when ``config.allow_git_write`` is set.
+    Test: AgentConfig(allow_git_write=True) -> True; AgentConfig() or None -> False.
+    """
+    return config is not None and bool(config.allow_git_write)
+
+
+def agent_step_deny_rules(config: AgentConfig | None) -> list[str]:
+    """Why: MAE-234/MAE-235: every Claude step (read-only and writer, chain
+    and single-agent, claude-cli and claude-sdk) gets the same deny rules.
+    What: :data:`CLAUDE_STATE_DIR_DENY`, plus :data:`CLAUDE_GIT_WRITE_DENY`
+    unless :func:`allows_git_write`.
+    Test: agent_step_deny_rules(None) contains "Edit(.open-maestro/**)" and
+    "Bash(git commit:*)"; with allow_git_write=True no ``git`` rule.
+    """
+    rules = list(CLAUDE_STATE_DIR_DENY)
+    if not allows_git_write(config):
+        rules.extend(CLAUDE_GIT_WRITE_DENY)
+    return rules
+
+
+def with_step_denies(disallowed: Iterable[str] | None, config: AgentConfig | None) -> list[str]:
+    """Why: claude-cli and claude-sdk must add the same rules to whatever the
+    step already disallows.
+    What: sorted union of *disallowed* and :func:`agent_step_deny_rules`.
+    Test: with_step_denies(["Agent"], None) is sorted and holds "Agent" and
+    "Bash(*.open-maestro*)".
+    """
+    return sorted(set(disallowed or ()) | set(agent_step_deny_rules(config)))
+
+
+def with_state_dir_notice(system_prompt: str | None) -> str:
+    """Why: MAE-234 (c): a writer step should know the state directory is
+    off limits, not discover it through a denied call.
+    What: *system_prompt* with :data:`STATE_DIR_NOTICE` appended once.
+    Test: applying it twice yields the notice once.
+    """
+    base = system_prompt or ""
+    if STATE_DIR_NOTICE in base:
+        return base
+    return f"{base}\n\n{STATE_DIR_NOTICE}".strip()

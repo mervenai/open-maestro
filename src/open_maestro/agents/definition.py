@@ -33,6 +33,10 @@ class AgentDefinition:
     description: str = ""
     instructions: str = ""
     extra: dict[str, Any] = field(default_factory=dict)
+    # MAE-235: agents whose job is version control (``version-control``,
+    # ``ops``) declare ``allow_git_write: true``; every other agent's Claude
+    # steps deny ``git commit``/``git push``/``git reset --hard``.
+    allow_git_write: bool = False
 
     @property
     def system_prompt(self) -> str:
@@ -72,6 +76,7 @@ class AgentDefinition:
             description=child.description or base.description,
             instructions=merged_instructions,
             extra={**base.extra, **child.extra},
+            allow_git_write=child.allow_git_write or base.allow_git_write,
         )
 
     def to_config(self) -> dict[str, Any]:
@@ -84,6 +89,7 @@ class AgentDefinition:
             "max_turns": self.max_turns,
             "required_capabilities": self.required_capabilities,
             "extra": self.extra,
+            "allow_git_write": self.allow_git_write,
         }
 
     @classmethod
@@ -115,6 +121,7 @@ class AgentDefinition:
             description=meta.get("description", ""),
             instructions=instructions,
             extra=meta.get("extra", {}),
+            allow_git_write=bool(meta.get("allow_git_write", False)),
         )
 
 

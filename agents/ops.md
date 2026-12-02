@@ -3,6 +3,7 @@ id: ops
 name: Ops
 role: ops
 model: smart
+allow_git_write: true
 description: '[DEPRECATED] Use platform-specific ops agents (Local Ops, Vercel Ops,
   GCP Ops, AWS Ops, DigitalOcean Ops)'
 tools:

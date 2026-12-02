@@ -14,6 +14,7 @@ from open_maestro.config.capabilities import (
 from open_maestro.runtime.base import AgentConfig
 from open_maestro.runtime.claude_cli import ClaudeCLIRuntime
 from open_maestro.runtime.kimi_cli import KimiCLIRuntime
+from open_maestro.runtime.permissions import agent_step_deny_rules
 
 
 class TestAgentDefinitionCapabilities:
@@ -99,7 +100,11 @@ class TestClaudeCLIOptionMapping:
         assert "Read,Edit,Bash" in args
         assert "--disallowedTools" in args
         disallowed_index = args.index("--disallowedTools")
-        assert args[disallowed_index + 1] == "WebFetch,Write"
+        # MAE-234/MAE-235: the step deny rules ride along, sorted together.
+        disallowed = args[disallowed_index + 1].split(",")
+        assert {"WebFetch", "Write"} <= set(disallowed)
+        assert set(agent_step_deny_rules(config)) <= set(disallowed)
+        assert disallowed == sorted(disallowed)
 
     def test_permission_mode(self):
         runtime = ClaudeCLIRuntime()

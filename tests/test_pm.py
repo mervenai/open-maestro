@@ -26,6 +26,7 @@ from open_maestro.orchestrator.critic import (
 )
 from open_maestro.orchestrator.pm import ProjectManager
 from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
+from open_maestro.runtime.permissions import STATE_DIR_NOTICE
 from open_maestro.security import clones as clone_guard_mod
 from open_maestro.security.policy import _MUTATING_TOOLS
 from open_maestro.session.store import SessionRecord, SessionStore
@@ -1162,7 +1163,8 @@ class TestReadOnlyPromptNotice:
 
         assert runtime.last_prompt == _BASELINE_USER_PROMPT.replace("{root}", str(self.root))
         assert runtime.last_config is not None
-        assert runtime.last_config.system_prompt == "You build things."
+        # MAE-234 (c): a writer step is told Maestro's state is off limits.
+        assert runtime.last_config.system_prompt == f"You build things.\n\n{STATE_DIR_NOTICE}"
 
     @pytest.mark.parametrize(
         "kwargs",

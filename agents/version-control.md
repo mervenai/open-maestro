@@ -3,6 +3,7 @@ id: version-control
 name: Version Control
 role: ops
 model: smart
+allow_git_write: true
 description: Git operations with commit validation and branch strategy enforcement
 tools:
 - Read
