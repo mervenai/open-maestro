@@ -1,9 +1,9 @@
 # Blocking Critic Gate Specification
 
 - **Date:** 2026-12-02
-- **Version:** 0.2
+- **Version:** 0.2.1
 - **Status:** Decided for build (behaviour from DN-e2-1..5 and DN-e2-16 in the build plan; refinements R1-R3 accepted by the PM on 2026-12-02; two open items in §9, neither blocking)
-- **Cited commit:** every `path:line` below was checked against `main` at **`db536e3`**. Cites name the symbol first and the line second (`chain.py::_run_critic_pass (:1200)`), so a reader on a later commit can still find the code.
+- **Cited commit:** every `path:line` below was checked against `main` at **`5d44ff0`**. Cites name the symbol first and the line second (`chain.py::_run_critic_pass (:1200)`), so a reader on a later commit can still find the code.
 - **Owner:** PM (Operator Console). Decision owner for open items: Product owner.
 - **Story:** MAE-132 (blocking and gate record), with MAE-204 (chain verdict on the record); this document's review-gate PASS is MAE-161's evidence
 - **Related:** `docs/build-plan-e2-gates-review.md` (DN-e2-1..5, DN-e2-16; §3.1 rows B1.2, B1.3, B1.4, B1.4a; §4.1, §4.2, §6), `docs/build-plan-e1-console-mvp.md` (§8: OQ-e1-9, the interaction timeout and the run lock), `docs/ui-operator-console-design-2026-11-26.md` (§7.4 TurnService, §7.5 OperatorIO, §7.9 run records, §13.1, §15), `docs/api/console-contract-e2.md`, `docs/maestro-user-stories.csv` (MAE-132, MAE-204)
@@ -16,7 +16,7 @@
 4. **First open blocker and its fix:** there is no open blocker.
 5. **Changed since v0.1:** re-cited on `db536e3` (after #81); R1-R3 accepted, with the gate counter moved to run level (§5.2); CB-1 and CB-2 resolved; `step`/`total` for step indices and `n` only for the gate number (§2); reject result is `is_error` with `error: critic_rejected`, so the one-shot CLI exits 1 (§4.2); Launch sheet UI re-tagged to B2.3; new non-goal for a planner-chosen `code-critic` step; factual fixes in §5.1 and §5.3. Full list in §10.
 6. **Owners:** document owner: PM. Open decisions: Product owner (both §9 items).
-7. **Final vs conditional:** §1-§8 are **final** (decided behaviour; each code statement tagged **[built]**, true at `db536e3`, or **[planned: B1.x / B2.x]**, the slice that delivers it). §9 is **conditional**: the two open items may change §1 (OQ-e2-2) or the §4.2 step 12 wording (OQ-e1-9). §10 is history.
+7. **Final vs conditional:** §1-§8 are **final** (decided behaviour; each code statement tagged **[built]**, true at `5d44ff0`, or **[planned: B1.x / B2.x]**, the slice that delivers it). §9 is **conditional**: the two open items may change §1 (OQ-e2-2) or the §4.2 step 12 wording (OQ-e1-9). §10 is history.
 8. **Excluded:** no pause on WARN, PASS, the last step, the advisory critics or a planner-chosen `code-critic` step; no prompt in the REPL or one-shot CLI; no auto-revert; no numeric critic confidence; no per-run console toggle; no milestone blocker from a rejected gate (recommended; OQ-e2-2 open). Detail in §1.
 9. **External dependencies:** no external service or network contract. Two in-repo contracts: the `OperatorIO` protocol (`src/open_maestro/turns/io.py::OperatorIO (:72)`) and the console API contract (`docs/api/console-contract-e2.md`, models in `src/open_maestro/ui/contract.py`).
 10. **Corrections:** open a pull request against this file, or comment on the MAE-132 ticket; the PM triages them.
@@ -60,7 +60,7 @@ A chain runs agent steps one after another. After a step that changed source cod
 |---|---|
 | `--critic-blocking` is a process-wide CLI flag, copied into `TurnSettings.critic_blocking` | **[planned: B1.4]** |
 | `--critic-blocking` together with `--no-critic-gate` is an argparse error | **[planned: B1.4]** |
-| The flag is exported as `MAESTRO_CRITIC_BLOCKING=1`, as `--no-critic-gate` already exports `MAESTRO_CRITIC_GATE=off` (`src/open_maestro/cli.py:609-610`) | export **[planned: B1.4]**; the precedent **[built]** |
+| The flag is exported as `MAESTRO_CRITIC_BLOCKING=1`, as `--no-critic-gate` already exports `MAESTRO_CRITIC_GATE=off` (`src/open_maestro/cli.py:614-615`) | export **[planned: B1.4]**; the precedent **[built]** |
 | Consoles spawned from the project switcher inherit it through the environment, because their argv is fixed (`src/open_maestro/ui/consoles.py:108`: `--ui --no-browser --ui-port 0`) | argv **[built]**; inheritance **[planned: B1.4]** |
 | `GET /api/project` gains `critic_mode: "advisory" \| "blocking" \| "off"`; `ProjectInfo` forbids unknown keys, so the field is added to the model (`src/open_maestro/ui/contract.py::ProjectInfo (:222-232)`), then to `docs/api/openapi.json`, `ui/src/api/schema.d.ts` and the `tests/fixtures/api/project.json` example | **[planned: B1.4]** |
 | The demo sets `MAESTRO_CRITIC_GATE=off` (`src/open_maestro/ui/demo/__init__.py:233`), so the demo reads `critic_mode: off` and never pauses | env **[built]**; field **[planned: B1.4]** |
@@ -81,7 +81,7 @@ The hook is awaited with `CriticGateInfo(gate, step, total, agent_id, verdict, f
 - **R2 (accepted):** on `HeadlessIO` with no seeded `critic.gate` answer the hook records `decided_by: auto`, since no person answers; the unseeded `confirm` returns `False` **[built]** (`io.py::HeadlessIO.confirm (:134-135)`), so an unattended headless chain rejects. A seeded answer is a caller's pre-supplied decision and is recorded `operator`.
 - **Never from `TerminalIO`**: its `confirm` is a questionary prompt (`src/open_maestro/turns/terminal_io.py::TerminalIO.confirm (:89-93)`) **[built]**, and the REPL runs the agent under `TerminalRenderer`'s spinner and Esc-Esc reader (`src/open_maestro/interactive.py::TerminalRenderer (:961)`) **[built]**; a prompt there would fight both.
 - **REPL**: `interactive.py` builds `TurnService` with a `TerminalIO` (`interactive.py:1424-1442`) **[built]**; with the flag set it also passes an explicit fail-closed hook that returns `reject` / `auto` and notifies "Chain stopped after step *step*/*total*: critic BLOCK (`--critic-blocking`)" **[planned: B1.4]**.
-- **One-shot CLI**: it builds its own `ProjectManager` outside `TurnService` (`cli.py:990-999`) **[built]**; with the flag set it passes the same fail-closed hook to `ProjectManager(critic_gate_hook=...)` **[planned: B1.4]**.
+- **One-shot CLI**: it builds its own `ProjectManager` outside `TurnService` (`cli.py:995-1004`) **[built]**; with the flag set it passes the same fail-closed hook to `ProjectManager(critic_gate_hook=...)` **[planned: B1.4]**.
 
 ### 4.2 Sequence
 
@@ -97,7 +97,7 @@ All of this is **[planned: B1.4]** unless tagged otherwise.
    - **approve**: emits `chain.step_completed` for the step and runs step *step*+1.
    - **reject**: emits `chain.step_completed` for the step, runs no further step, and returns the synthesized result of steps 1..*step* (their output is kept) with `is_error = True`, `metadata["error"] = "critic_rejected"` and `metadata["critic_rejected"] = {"step", "total", "gate"}`.
 8. The recorder already turns an `is_error` result's `metadata["error"]` into status `failed` with that error text (`src/open_maestro/turns/records.py::RunRecorder._status (:658-665)`) **[built]**, so on every surface the run ends `failed` / `critic_rejected` with its `steps[]` intact.
-9. **One-shot CLI:** it prints the result text (the kept steps and the BLOCK banner), then the session line, and exits `1` because the result `is_error` (`cli.py:1059-1062`, `return 1 if result.is_error else 0`) **[built]**; nothing is prompted. The REPL shows the result and returns to its prompt, as for any failed turn.
+9. **One-shot CLI:** it prints the result text (the kept steps and the BLOCK banner), then the session line, and exits `1` because the result `is_error` (`cli.py:1064-1067`, `return 1 if result.is_error else 0`) **[built]**; nothing is prompted. The REPL shows the result and returns to its prompt, as for any failed turn.
 10. A rejected turn skips `PromptHistoryStore.record` and `advance_milestone_on_prompt`, which today run after any result of a playbook prompt (`service.py::TurnService._run (:654-674)`) **[built]**; the prompt is not marked as run and the milestone does not advance.
 11. A **cancelled** run is not a reject: `WebIO._ask` catches only `TimeoutError` around its wait (`webio.py:208-211`) **[built]**, so a run cancellation propagates as `CancelledError` and the record ends `cancelled` as today.
 12. The run lock stays held for the whole pause, up to the IO's timeout (30 minutes by default; OQ-e1-9, §9).
@@ -202,3 +202,4 @@ Guards:
 |---|---|---|
 | 0.1 | 2026-12-02 | First draft (DN-e2-12), written after the DN-e2-1..5 and DN-e2-16 decisions; code citations checked against `main` at `fc2cbb3`. |
 | 0.2 | 2026-12-02 | After the fidelity critique (WARN) and PM decisions. **Re-cited on `main` at `db536e3`** (after #81, which shifted `chain.py`, `pm.py`, `turns/service.py` and `RunDetail.tsx`), symbol-first; every cite checked by script. R1 accepted (`CriticGateAnswer`; `CriticGateInfo` gains `gate`); R2 accepted (unseeded `HeadlessIO` → `decided_by: auto`); R3 accepted with the critic's correction: the gate counter lives on `ProjectManager` per `handle` call, because a quota fallback re-runs `_execute_once` with a new `ChainExecutor` (§5.2). CB-1 resolved (details in the confirm message; card joins by run and gate number); CB-2 folded into B1.2. Terminology: `step`/`total` for step indices, `n`/`gate` for the gate number only (§2). A reject result is `is_error` with `metadata["error"] = "critic_rejected"`, so the existing recorder path fails the run on every surface and the one-shot CLI exits 1 (§4.2 steps 7-9). Deadline derived from the IO's timeout. Fixes: the recorder appends every event to the NDJSON; the B1.2 payload is the demo shape plus `scope`, `step`, `total`, `review_path`; `at`/`surface` defined; B1.4a wording (the `turn_id` selector exists, chain steps pass no id); MAE-191 is Done. Re-tags: Launch confirm sheet UI → B2.3; Run detail badge link → B2.1. New non-goal: a planner-chosen `code-critic` step never pauses. §7 heading scoped. Status block rewritten; OQ-e1-9 source added to Related. |
+| 0.2.1 | 2026-12-02 | v0.2.1 re-cited on 5d44ff0 for the live review: of the cited lines only `cli.py`'s shifted (+5 lines inside `_run_review_command`, from #80's `StagingError` handling, MAE-158), so three cites moved: `cli.py:609-610` → `:614-615` (`MAESTRO_CRITIC_GATE`), `:990-999` → `:995-1004` (one-shot `ProjectManager`), `:1059-1062` → `:1064-1067` (`return 1 if result.is_error`). No content change. |
