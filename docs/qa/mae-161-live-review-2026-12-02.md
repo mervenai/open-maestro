@@ -6,7 +6,7 @@
 - **Command:** `uv run maestro --review docs/spec-critic-blocking.md`, run from the worktree root after `uv sync --all-extras`. No env overrides; `--review` always uses profile `deep-review` (blind-reader, fidelity, quote-context).
 - **Runtime and model:** `--review` takes no pin. `_run_review_command` calls `deep_review(doc, project_path=cwd)` with `pin=None`, and the global `--runtime`/`--model` flags are not forwarded. So the capability router seated the personas, the same way in both runs: blind-reader on `kimi-cli` / `kimi-code/k3`, fidelity on `openai-sdk` / `deepseek-flash`. A dry seating check before run 1 predicted these seats.
 - **Cost:** Claude **$0.00**: no persona ran on a Claude runtime, and there is no `~/.claude/projects/*maestro-review-ovlnutpx*` or `*g4ddwew4*` session log. Kimi and DeepSeek spend was **not observed**: `--review` writes no run record and logs no usage.
-- **Verdict:** **FAIL** on both runs (the brief allowed one re-run). Run 3 (pinned claude-cli / Haiku, §6) also FAILed, on a persona-runtime defect rather than on spec content. Run 4 (same pin, after MAE-249, §7) FAILed on blind-reader `blocking=2` (spec content); fidelity did not run because the Claude account hit its session limit. Every gating finding is spec content, none is a persona or gate defect (§4). MAE-161 stays open.
+- **Verdict:** **FAIL** on both runs (the brief allowed one re-run). Run 3 (pinned claude-cli / Haiku, §6) also FAILed, on a persona-runtime defect rather than on spec content. Run 4 (same pin, after MAE-249, §7) FAILed on blind-reader `blocking=2` (spec content); fidelity did not run because the Claude account hit its session limit. Every gating finding is spec content, none is a persona or gate defect (§4). **Run 5** (spec v0.2.4, same pin, §8) **PASSed** on 2026-12-03, ledger `5a0160e39ab8262d`: **MAE-161 is MET**.
 
 ## 1. Results per persona
 
@@ -210,3 +210,64 @@ The six MINOR confusions are optional fixes. None is a persona defect.
 - **Persona/gate observation, class (b) only in effect:** the same document on the same model gave `blocking=0` (run 3) and then `blocking=2` (run 4). The thresholds require `blocking == 0` on one sample, so a PASS on v0.2.3 would show only that one sample passed. Consider requiring two blind-reader samples, or adding a rule to the persona that §10 history rows marked superseded are not contradictions.
 - **Also:** an account session limit is recorded as a persona error with no fallback seat. That is correct for a pinned run, but the reason could name the quota cause, as the turn path's quota fallback does.
 - **Next round:** apply the two edits in §7.2 (spec v0.2.4; no `src/` re-cite needed, because no cited file changed), then re-run the pinned command once. That run exercises fidelity, and the MAE-249 retry if fidelity hits the cap.
+
+## 8. Run 5 (spec v0.2.4, pinned claude-cli / Haiku): PASS
+
+- **Date:** 2026-12-03 (Brisbane); the account session limit had reset at 23:00 on 2026-12-02.
+- **Base:** `main` at `6bf26d2` (run 4's record, #92) plus spec v0.2.4 (`docs(spec): critic-blocking spec v0.2.4 — run-4 wording fixes`), branch `docs/MAE-161-run5`. v0.2.4 applies the two BLOCKING fixes from §7.2 and five of the six MINOR ones (the sixth, "R3 accepted" next to "superseded", is fixed by the first BLOCKING fix). Wording only: no behaviour, tag or cite changed, and the cite checker reports `cites checked: 106; mismatches: 0` on `8cb1c0a`. The document changed, so the ledger key is new: `5a0160e39ab8262d`.
+- **Command:** `uv sync --all-extras`, then `uv run maestro --review docs/spec-critic-blocking.md --runtime claude-cli --model claude-haiku` from the worktree root. Record `started 2026-12-02T22:18:39Z`, `ended 22:28:14Z` (575 s). Exit code `0`.
+- **Verdict:** **PASS**. Last stdout lines, verbatim:
+
+```
+Gate: PASS (profile deep-review: blind-reader, fidelity, quote-context)
+  - quote-context: skipped (no companion document)
+review: blind-reader claude-cli/claude-haiku $0.176 · fidelity claude-cli/claude-haiku $0.454 · total $0.630
+```
+
+**MAE-161/AC1 is MET.**
+
+### 8.1 Results per persona (ledger `5a0160e39ab8262d`)
+
+| Persona | Seat | RESULT line (verbatim) | Gate |
+|---|---|---|---|
+| blind-reader | claude-cli / claude-haiku (`claude-haiku-4-5-20251001`) | `RESULT correct=10/10 reconciles=0 confusions=2 blocking=0` | PASS |
+| fidelity | claude-cli / claude-haiku (`claude-haiku-4-5-20251001`), retried at 24 turns | `RESULT blockers=0 should_fix=0 contradictions=0 weakened=0` | PASS |
+| quote-context | none | none | skipped: `no companion document` |
+
+The ledger `.open-maestro/gates/5a0160e39ab8262d.json` has three records: blind-reader `pass` (`correct 10, reconciles 0, confusions 2, blocking 0`, `2026-12-03T08:23:15`), fidelity `pass` (`blockers 0, should_fix 0, contradictions 0, weakened 0`, `08:28:14`) and quote-context `skipped` (`no companion document`, `08:28:14`). The register reports `findings: 0, admitted to register: 0` for both personas.
+
+The two blind-reader confusions are MINOR and do not gate. They are left for a later wording pass:
+- Status item 5 says v0.2.3 was read by "the third and fourth live reviews", but §10 has no row for the third review. Run 3 produced no spec change, so it has no version row.
+- `metadata["critic_rejected"] = {"step", "total", "gate"}` (§4.2 step 7) reads like a Python set literal rather than a dict with those keys.
+
+### 8.2 MAE-249 retry, observed live
+
+Fidelity hit the claude-cli turn cap and the MAE-249 double-budget retry fired. This is the first time it has been seen on a real run.
+- stderr: `WARNING: persona fidelity hit the turn cap on /Users/jj/dev/open-maestro-worktrees/agent-a7fa840e7f132b8e5/docs/spec-critic-blocking.md; retrying with 24 turns`
+- The first attempt (session `8507375c`) ended `done: 13 turn(s), $0.14`. The retry (session `6959ad5d`) ended `done: 81 turn(s), $0.32` and wrote the passing report.
+- Record `notices`: `'fidelity: turns: 13 → retried at 24 (finished in 81)'`.
+- The retry's "81" is the CLI's own turn count, which is higher than the `--max-turns 24` it was given. The retry still finished with a `RESULT` line, so the gate is unaffected. Whether claude-cli counts turns the way the cap expects was not investigated.
+
+### 8.3 Pin, usage and cost
+
+- **Run record** `.open-maestro/runs/01M8WDD7Z9RXDMYMQFTCXN0WCB.yaml`: `surface: cli-review`, `status: completed`, `runtime: claude-cli`, `model: claude-haiku`, `critic_verdict: PASS`, `error: null`, `cost: 0.6296666`, `tokens {input: 278, output: 62901}`, `usage_partial: false`, `permission_denials: []`, top-level `models_seen: [claude-haiku-4-5-20251001]`. The steps:
+  - Step 1: blind-reader, claude-cli / claude-haiku, `models_seen: [claude-haiku-4-5-20251001]`, cost 0.1757, tokens 18 / 28280, verdict `pass`.
+  - Step 2: fidelity, claude-cli / claude-haiku, `models_seen: [claude-haiku-4-5-20251001]`, cost 0.4540 (both attempts), tokens 260 / 34621, verdict `pass`.
+- **Claude session logs:** `~/.claude/projects/-private-var-folders-…-T-maestro-review-lguhe9s6/`, three sessions, last line counted per message (`cost_fixed.py`):
+  - `e2ef2c57` (blind-reader): **$0.1757**; `cost-state` `totalCostUSD 0.1757032`.
+  - `8507375c` (fidelity, first attempt): **$0.1387**; `cost-state` `0.1387086`.
+  - `6959ad5d` (fidelity, retry): **$0.3153**; `cost-state` `0.3152548`.
+  - Total **$0.6297** over 34 messages, all `claude-haiku-4-5-20251001`. This matches the record's `0.6296666` and the usage line's `$0.630`. No other Claude spend in this run: no re-run and no probe. The $4.00 cap was not approached.
+- **Pin:** every step and every session ran on Haiku 4.5. No other model appears in the record or in any session log.
+
+### 8.4 Staging and permissions (MAE-158)
+
+- stderr: `INFO: staged 785 files (11996693 bytes, git) for review at /var/folders/dv/3nsp_y0568b23gy_r12gdh4r0000gn/T/maestro-review-lguhe9s6`. All three sessions ran with that staged root as their cwd.
+- Tool calls: blind-reader made 1 (a `Read` of the staged spec), fidelity's first attempt made 37 and its retry made 80. Every call targeted the staged root, either by path or through a path-less `Grep` that runs in the staged cwd. **No tool call targeted `.open-maestro`.** Each session log mentions `.open-maestro` once, inside the `Read` result of the spec, which cites `.open-maestro/runs/`. Neither report contains `.open-maestro`.
+- Fidelity's first attempt had one tool error (`File does not exist`), a `Read` of `src/open_maestro/orchestrator/cli.py` inside the staged root (the file is `src/open_maestro/cli.py`). The persona then read the right file. The record has `permission_denials: []`.
+- `git status` was clean after the run. Nothing under `.open-maestro/` is committed.
+
+### 8.5 Not observed
+
+- Whether claude-cli's `81` turns on a 24-turn retry means the cap is not applied as expected (§8.2).
+- The blind-reader variance from §7.5 is not resolved by one more PASS. Run 5 is one sample, and MAE-250 tracks sampling blind-reader more than once.

@@ -201,7 +201,7 @@ Delivery follows §3: one story per branch and PR; planning detail for e1.1 is o
 
 **Stories.** MAE-132 (backend), MAE-133 (backend), MAE-134 (backend), MAE-158, MAE-204 (folded into B1.2, DN-e2-17); MAE-161 evidence.
 
-**Spec:** `docs/spec-critic-blocking.md` (v0.2.3; live review run 3 pending. Runs 1 and 2 on v0.2.1/v0.2.2 FAILed on spec findings only (ledgers `597c55dc7f159272` and `1c5129cb87ca2f42`), see `docs/qa/mae-161-live-review-2026-12-02.md` §3; v0.2.3 applies the run-2 fixes and PM decisions D-A (live `critic.gate` card in B1.4 via the existing interaction card) and D-B (gate counter per run); cited at `8cb1c0a`). B1.4 waits for its live `maestro --review` PASS, which is MAE-161's evidence (DN-e2-12).
+**Spec:** `docs/spec-critic-blocking.md` (v0.2.4; live review PASS 2026-12-03, ledger `5a0160e39ab8262d` (run 5, pinned claude-cli / Haiku), see `docs/qa/mae-161-live-review-2026-12-02.md` §8. Runs 1-4 on v0.2.1-v0.2.3 FAILed (§3, §6, §7); v0.2.4 applies run 4's wording fixes; cited at `8cb1c0a`). This PASS is MAE-161's evidence (DN-e2-12), so B1.4's review precondition is met.
 
 | PR | Story | Size | Files (create **C** / modify **M**) | Endpoints | Tests |
 |---|---|---|---|---|---|
