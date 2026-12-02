@@ -1,0 +1,28 @@
+{
+  "batch": {
+    "id": "2026-12-02T17:04:50",
+    "created": "2026-12-02T17:04:50",
+    "source": "design-001 kickoff",
+    "source_run_id": "01M8TS40D2KSXH47FS9NMDDBVX",
+    "questions": [
+      {
+        "id": "1",
+        "register_id": "OQ-1",
+        "prompt": "Question 1?",
+        "recommendation": "Recommend 1.",
+        "blocks": "contract sign-off",
+        "audience": "lead",
+        "options": []
+      },
+      {
+        "id": "2",
+        "register_id": "OQ-2",
+        "prompt": "Question 2?",
+        "recommendation": "Recommend 2.",
+        "blocks": "contract sign-off",
+        "audience": "lead",
+        "options": []
+      }
+    ]
+  }
+}

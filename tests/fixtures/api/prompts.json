@@ -1,0 +1,50 @@
+{
+  "milestone": {
+    "id": "design-blueprint",
+    "name": "Design Blueprint",
+    "epic_id": "default"
+  },
+  "prompts": [
+    {
+      "id": "design-001",
+      "title": "Draft data and API contract",
+      "agent_hint": "analyst",
+      "read_only": false,
+      "after": null,
+      "after_satisfied": true,
+      "tags": [
+        "specify"
+      ],
+      "artifact_target": "docs/contract.md",
+      "text": "Draft the contract for Default Track, focusing on {focus} ({style}).\nWrite the output to docs/contract.md.\n",
+      "inputs": [
+        {
+          "key": "focus",
+          "label": "Which area should the contract cover?",
+          "default": "",
+          "remembered": null
+        },
+        {
+          "key": "style",
+          "label": "API style?",
+          "default": "REST",
+          "remembered": null
+        }
+      ],
+      "history": null
+    },
+    {
+      "id": "design-002",
+      "title": "Review the contract",
+      "agent_hint": null,
+      "read_only": true,
+      "after": "design-001",
+      "after_satisfied": false,
+      "tags": [],
+      "artifact_target": null,
+      "text": "Review the contract.",
+      "inputs": [],
+      "history": null
+    }
+  ]
+}

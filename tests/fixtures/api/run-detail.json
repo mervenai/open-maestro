@@ -1,0 +1,68 @@
+{
+  "id": "01M8TS40D2KSXH47FS9NMDDBVX",
+  "surface": "ui",
+  "dry_run": false,
+  "status": "awaiting_input",
+  "started": "2026-12-02T07:04:50.850677Z",
+  "ended": "2026-12-02T07:04:50.936196Z",
+  "prompt": "Draft the contract for Default Track, focusing on claims (REST).\nWrite the output to docs/contract.md.\n",
+  "prompt_id": "design-001",
+  "epic_id": "default",
+  "milestone_id": "design-blueprint",
+  "agent": "engineer",
+  "runtime": "scripted",
+  "model": "smart",
+  "session_id": "scripted-acme-claims-script",
+  "tokens": {
+    "input": 1200,
+    "output": 340
+  },
+  "cost": 0.0116,
+  "critic_verdict": "WARN",
+  "permission_denials": [],
+  "artifact_warning": null,
+  "awaiting": 2,
+  "error": null,
+  "result_excerpt": "Contract drafted; 2 questions for the lead.\n\n---\nVendor: scripted\nModel: smart\nRuntime: scripted",
+  "steps": [
+    {
+      "index": 1,
+      "agent": "analyst",
+      "runtime": "scripted",
+      "model": "smart",
+      "tokens": {
+        "input": 1200,
+        "output": 340
+      },
+      "cost": 0.0116,
+      "verdict": "WARN",
+      "is_error": false,
+      "models_seen": [],
+      "handoff": true
+    },
+    {
+      "index": 2,
+      "agent": "engineer",
+      "runtime": "scripted",
+      "model": "smart",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      },
+      "cost": 0.0,
+      "verdict": "WARN",
+      "is_error": false,
+      "models_seen": [],
+      "handoff": false
+    }
+  ],
+  "chained": false,
+  "runtime_mismatch": false,
+  "mixed_runtimes": false,
+  "model_swapped": false,
+  "usage_partial": false,
+  "notices": [],
+  "models_seen": [],
+  "subagent_models": null,
+  "result_text": "Contract drafted; 2 questions for the lead.\n\n---\nVendor: scripted\nModel: smart\nRuntime: scripted"
+}

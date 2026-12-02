@@ -13,13 +13,14 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from open_maestro.ui.contract import SessionReset
 from open_maestro.ui.routes.runs import console_unavailable, in_progress_response
 from open_maestro.ui.runs import RunInProgress, RunManager
 
 router = APIRouter(prefix="/api")
 
 
-@router.post("/session/reset", response_model=None)
+@router.post("/session/reset", response_model=SessionReset)
 async def reset_session(request: Request) -> dict[str, Any] | JSONResponse:
     """Why: recover from an unresumable session without a terminal.
     What: 200 ``{reset: true, session_id: <dropped id or null>}``; 409

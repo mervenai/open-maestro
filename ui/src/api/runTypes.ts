@@ -1,96 +1,64 @@
 /**
- * Hand-written API types for the Slice B backend (runs, prompts, Inbox,
- * interactions, catalogue, SSE).
+ * API types for the Slice B endpoints (runs, prompts, Inbox, interactions,
+ * catalogue, SSE).
  *
- * Why: the backend for these screens is being built concurrently; until it
- * exports `openapi.json` these mirror the Slice B contract and
- * `src/open_maestro/turns/records.py` (RunRecord), `awaiting_input.py`
- * (AwaitedQuestion) and `milestones/playbook.py` (PromptTemplate).
- * What: wire shapes ("Wire*") as the server may send them, and the normalized
- * shapes the screens use. Build plan §4.2 and the Slice B brief disagree on a
- * few spellings; `normalize.ts` accepts both and these types allow both.
- * Test: `normalize.test.ts` feeds both spellings; `npm run typecheck` keeps the
- * fixtures honest.
+ * Why: these used to be hand-written and drifted (e1 retro §3 row 6); the
+ * server shapes now come from the committed contract (`docs/api/openapi.json`
+ * -> `schema.d.ts`, DN-e2-10).
+ * What: exact server shapes are aliases into the generated schema. The
+ * `Wire*` types stay hand-written on purpose: `normalize.ts` accepts both the
+ * Slice B brief's and build plan §4.2's spellings (and bare arrays), so they
+ * are wider than the server; `WireShapesAcceptServer` below fails to compile
+ * if the server's canonical shape stops fitting them. The normalized shapes
+ * (`Prompt`, `AwaitingBatch`, `PendingInteraction`...) are the SPA's own.
+ * Test: `normalize.test.ts`; `contract.test.ts` feeds the shared examples
+ * through `normalize.ts`; `npm run typecheck` keeps the fixtures honest.
  */
+import type { components } from "./schema";
+import type { Assert, Equal, Optional } from "./types";
+
+type Schemas = components["schemas"];
 
 export const RUN_STATUSES = ["queued", "running", "awaiting_input", "completed", "failed", "cancelled"] as const;
 export type RunStatus = (typeof RUN_STATUSES)[number];
+/** Fails to compile when the server's `RunStatus` enum and the list above differ. */
+export type RunStatusMatchesServer = Assert<Equal<RunStatus, Schemas["RunStatus"]>>;
 
-export interface TokenUsage {
-  input: number | null;
-  output: number | null;
-}
+export type TokenUsage = Schemas["TokenUsage"];
+export type PermissionDenial = Schemas["PermissionDenial"];
 
-export interface PermissionDenial {
-  tool: string;
-  input_summary: string;
-}
+/**
+ * Fields added to the run record after e1 (MAE-200 steps, MAE-217
+ * models_seen, MAE-219 usage_partial, MAE-227 chained...). The server always
+ * sends them, but Run detail and the Runs list still render a record without
+ * them (tested: "an older record without `chained` reads as a chain").
+ */
+type LateRunFields =
+  | "dry_run"
+  | "epic_id"
+  | "milestone_id"
+  | "steps"
+  | "chained"
+  | "runtime_mismatch"
+  | "mixed_runtimes"
+  | "model_swapped"
+  | "usage_partial"
+  | "notices"
+  | "models_seen"
+  | "subagent_models";
 
-/** Appendix B / `turns/records.py` RunRecord. */
-export interface RunRecord {
-  id: string;
-  surface: "repl" | "ui" | "cli" | "headless";
-  status: RunStatus;
-  started: string;
-  ended: string | null;
-  prompt: string;
-  prompt_id: string | null;
-  epic_id?: string | null;
-  milestone_id?: string | null;
-  agent: string | null;
-  runtime: string | null;
-  model: string | null;
-  session_id: string | null;
-  tokens: TokenUsage | null;
-  cost: number | null;
-  critic_verdict: string | null;
-  permission_denials: PermissionDenial[];
-  artifact_warning: string | null;
-  awaiting: number;
-  error: string | null;
-  result_excerpt: string | null;
-  dry_run?: boolean;
-  /** MAE-200: one entry per chain step / swarm worker, or per call of a handoff or reviewed run (MAE-225); absent on older records. */
-  steps?: RunStep[];
-  /** MAE-227: the turn ran as a chain or swarm (steps table "Chain steps", else "Calls"). */
-  chained?: boolean;
-  /** MAE-200: a pinned turn's step ran off the pin (should never happen; MAE-191 enforces the pin). */
-  runtime_mismatch?: boolean;
-  /** Unpinned turn whose steps were cost-selected onto several runtimes (informational). */
-  mixed_runtimes?: boolean;
-  /** A quota fallback replaced the model mid-turn; runtime/model are the replacement's. */
-  model_swapped?: boolean;
-  /** Some counted call reported no usage: tokens/cost are a lower bound ("≥"). */
-  usage_partial?: boolean;
-  /** Text of every `notice` event the turn emitted, oldest first. */
-  notices?: string[];
-  /** MAE-217: every model the turn spent on (Claude Code subagents included). */
-  models_seen?: string[];
-  /** MAE-217: "unknown" when a subagent ran but its model could not be told. */
-  subagent_models?: string | null;
-}
+/** Appendix B / `turns/records.py` RunRecord (see `LateRunFields`). */
+export type RunRecord = Optional<Schemas["RunRecord"], LateRunFields>;
 
 /**
  * MAE-200 / `turns/records.py` RunStep: what one chain step, swarm worker or
  * counted pass (`agent` = "planner", "swarm.leader", "swarm.aggregate-critic",
- * "swarm.consistency") ran on and spent.
+ * "swarm.consistency") ran on and spent; `handoff` marks MAE-225's analysis call.
  */
-export interface RunStep {
-  index: number;
-  agent: string | null;
-  runtime: string | null;
-  model: string | null;
-  tokens: TokenUsage | null;
-  cost: number | null;
-  verdict?: string | null;
-  is_error?: boolean;
-  /** MAE-225: the read-only analysis call that handed off to the writer (the next row). */
-  handoff?: boolean;
-}
+export type RunStep = Optional<Schemas["RunStep"], "verdict" | "is_error" | "handoff" | "models_seen">;
 
-export interface RunDetailRecord extends RunRecord {
-  result_text: string | null;
-}
+/** `GET /api/runs/{id}`: the record plus `result_text`. */
+export type RunDetailRecord = Optional<Schemas["RunDetail"], LateRunFields>;
 
 /** `{runs:[...]}` (brief) or a bare array (build plan §4.2). */
 export type WireRunList = { runs: RunRecord[] } | RunRecord[];
@@ -100,7 +68,7 @@ export interface WireEventFrame {
   seq?: number;
   run_id?: string | null;
   ts?: string;
-  event?: string;
+  event?: string | null;
   type?: string;
   payload?: Record<string, unknown>;
   [key: string]: unknown;
@@ -108,12 +76,13 @@ export interface WireEventFrame {
 
 export type WireEventList = { events: WireEventFrame[] } | WireEventFrame[];
 
+/** `label`/`question` and `default` are raw playbook YAML: any JSON value (`normalizePrompt` renders text). */
 export interface WirePromptInput {
   key?: string;
   name?: string;
-  label?: string;
-  question?: string;
-  default?: string | null;
+  label?: unknown;
+  question?: unknown;
+  default?: unknown;
   remembered?: string | null;
 }
 
@@ -180,22 +149,10 @@ export interface PromptList {
   prompts: Prompt[];
 }
 
-export interface StartRunBody {
-  text?: string;
-  prompt_id?: string;
-  input_answers?: Record<string, string>;
-  agent_id?: string;
-  model?: string;
-  runtime?: string;
-  chain?: boolean;
-  swarm?: boolean;
-  dry_run?: boolean;
-  read_only?: boolean;
-}
+/** `POST /api/runs` body (`RunBody`: `text` or `prompt_id`, per-turn pins and toggles). */
+export type StartRunBody = Schemas["RunBody"];
 
-export interface StartRunAccepted {
-  run_id: string;
-}
+export type StartRunAccepted = Schemas["RunAccepted"];
 
 /** 409 body of POST /api/runs (brief: run_in_progress; build plan: run_active / run_locked). */
 export interface RunConflictBody {
@@ -248,17 +205,12 @@ export interface AwaitingBatch {
 /** The ruling value that defers a question (server maps it to `awaiting_input.DEFER`). */
 export const DEFER = "DEFER";
 
-export interface RulingsBody {
-  batch_id: string;
-  answers: Record<string, string>;
-}
+export type RulingsBody = Schemas["RulingsBody"];
 
-export interface RulingsAccepted {
-  run_id?: string;
-  queued_behind?: string;
-}
+/** `POST /api/awaiting-input` 202 (`queued_behind` is read for older drafts; the server queues itself). */
+export type RulingsAccepted = Optional<Schemas["RunAccepted"], "run_id"> & { queued_behind?: string };
 
-export type InteractionKind = "confirm" | "select" | "checkbox" | "text";
+export type InteractionKind = Schemas["Interaction"]["kind"];
 
 export interface PendingInteraction {
   id: string;
@@ -283,28 +235,16 @@ export interface WireInteraction {
 
 export type WireInteractionList = { pending: WireInteraction[] } | WireInteraction[];
 
-export interface ModelInfo {
-  id: string;
-  name: string;
-  runtime: string;
-  tier: string;
-  cost_level: string;
-  available?: boolean;
-}
+/** A catalogue model; the pickers treat a missing `available` as available. */
+export type ModelInfo = Optional<Schemas["ModelInfo"], "available">;
 
-export interface AgentInfo {
-  id: string;
-  name: string;
-  role: string;
-}
+export type AgentInfo = Schemas["AgentInfo"];
 
-/** The console's CLI pins (`--runtime` / `--model`); null fields mean the router decides. */
-export interface ConsoleDefault {
-  runtime: string | null;
-  model: string | null;
-  /** MAE-201: the chain toggle's default for a non-read-only turn (`--chain/--no-chain`). */
-  chain: boolean;
-}
+/**
+ * The console's CLI pins (`--runtime` / `--model`; null = the router decides)
+ * and MAE-201's chain toggle default for a non-read-only turn.
+ */
+export type ConsoleDefault = Schemas["ConsoleDefault"];
 
 /** `GET /api/models` normalised: the catalogue plus the console default. */
 export interface ModelCatalog {
@@ -314,3 +254,21 @@ export interface ModelCatalog {
 
 export type WireModels = { models: ModelInfo[]; default?: Partial<ConsoleDefault> | null } | ModelInfo[];
 export type WireAgents = { agents: AgentInfo[] } | AgentInfo[];
+
+/**
+ * Fails to compile if a canonical server response stops fitting the tolerant
+ * `Wire*` type `normalize.ts` reads it through.
+ */
+export type WireShapesAcceptServer = Assert<
+  [
+    Schemas["PromptList"] extends WirePromptList ? true : false,
+    Schemas["RunList"] extends WireRunList ? true : false,
+    Schemas["RunEventList"] extends WireEventList ? true : false,
+    Schemas["AwaitingInput"] extends WireAwaiting ? true : false,
+    Schemas["InteractionList"] extends WireInteractionList ? true : false,
+    Schemas["ModelCatalog"] extends WireModels ? true : false,
+    Schemas["AgentList"] extends WireAgents ? true : false,
+  ] extends true[]
+    ? true
+    : false
+>;

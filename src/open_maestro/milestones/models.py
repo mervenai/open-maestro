@@ -17,7 +17,7 @@ from datetime import date, datetime
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class MilestoneStatus(str, Enum):  # noqa: UP042 - StrEnum changes str()/format() output
@@ -33,6 +33,9 @@ class MilestoneStatus(str, Enum):  # noqa: UP042 - StrEnum changes str()/format(
 class Artifact(BaseModel):
     """A deliverable or document associated with a milestone."""
 
+    #: Response schema (console contract, DN-e2-10): defaulted fields are always sent.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
     path: str
     required: bool = True
     detected: bool = False
@@ -41,6 +44,9 @@ class Artifact(BaseModel):
 
 class Blocker(BaseModel):
     """A recorded impediment to milestone/epic progress."""
+
+    #: Response schema (console contract, DN-e2-10): defaulted fields are always sent.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
     id: str = Field(default_factory=lambda: datetime.now().isoformat())
     description: str
@@ -52,6 +58,9 @@ class Blocker(BaseModel):
 
 class Milestone(BaseModel):
     """A single lifecycle milestone inside an epic."""
+
+    #: Response schema (console contract, DN-e2-10): defaulted fields are always sent.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
     id: str = Field(..., pattern=r"^[a-z0-9_-]+$")
     name: str
@@ -109,6 +118,9 @@ def weighted_completion(milestones: list[Milestone]) -> int:
 class Epic(BaseModel):
     """A parallel workstream / feature track containing lifecycle milestones."""
 
+    #: Response schema (console contract, DN-e2-10): defaulted fields are always sent.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
     id: str = Field(..., pattern=r"^[a-z0-9_-]+$")
     name: str
     order: int = Field(..., ge=1)
@@ -139,6 +151,9 @@ class Epic(BaseModel):
 class Summary(BaseModel):
     """Computed rollup of milestone plan state."""
 
+    #: Response schema (console contract, DN-e2-10): defaulted fields are always sent.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
     overall_completion: int = Field(0, ge=0, le=100)
     # Weight of completed / all non-skipped milestones, over the same set as
     # overall_completion, so "N of M weight done" agrees with it (MAE-205).
@@ -152,6 +167,9 @@ class Summary(BaseModel):
 
 class MilestonePlan(BaseModel):
     """Full milestone plan for a project."""
+
+    #: Response schema (console contract, DN-e2-10): defaulted fields are always sent.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
     project_id: str = Field(..., pattern=r"^[a-z0-9_-]+$")
     project_name: str = ""

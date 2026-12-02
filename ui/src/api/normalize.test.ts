@@ -32,6 +32,27 @@ describe("normalize", () => {
     expect(normalizePrompt({ id: "p", title: "T", inputs: [{ key: "k", default: "d", remembered: null }] }).inputs[0]).toMatchObject({ initial: "d", remembered: false });
   });
 
+  it("renders raw-YAML input labels and defaults as text", () => {
+    const p = normalizePrompt({
+      id: "p",
+      title: "T",
+      inputs: [
+        { key: "when", label: "Start date?", default: "2026-01-01", remembered: null },
+        { key: "repos", label: "Repos?", default: ["a", "b"], remembered: null },
+        { key: "opts", label: "Options?", default: { a: 1 }, remembered: null },
+        { key: "count", label: 42, default: 3, remembered: null },
+        { key: "none", label: "None?", default: null, remembered: null },
+      ],
+    });
+    expect(p.inputs.map((i) => [i.label, i.initial])).toEqual([
+      ["Start date?", "2026-01-01"],
+      ["Repos?", "a,b"],
+      ["Options?", '{"a":1}'],
+      ["42", "3"],
+      ["None?", ""],
+    ]);
+  });
+
   it("derives prerequisites from after / after_satisfied / prerequisites_met", () => {
     expect(normalizePrompt({ id: "p", title: "T" })).toMatchObject({ after: [], afterSatisfied: true });
     expect(normalizePrompt({ id: "p", title: "T", after: "design-001", after_satisfied: false })).toMatchObject({ after: ["design-001"], afterSatisfied: false });

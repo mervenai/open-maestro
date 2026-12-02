@@ -19,6 +19,7 @@ import open_maestro
 from open_maestro.milestones.store import MilestoneStore
 from open_maestro.turns.lock import LockHolder, RunLock, pid_alive
 from open_maestro.ui.auth import error_response
+from open_maestro.ui.contract import Health, ProjectInfo, ProjectInitResult
 from open_maestro.ui.data_handling import data_handling
 from open_maestro.ui.demo import DEMO_PROJECT_NAME
 from open_maestro.ui.init import initialize_project
@@ -57,7 +58,7 @@ def read_lock_status(project_root: Path) -> dict[str, Any] | None:
     }
 
 
-@router.get("/health")
+@router.get("/health", response_model=Health)
 def health() -> dict[str, str]:
     """Why: liveness probe for the launcher, the registry and tests; needs no auth.
     What: ``{"status": "ok", "version": <package version>}``.
@@ -66,7 +67,7 @@ def health() -> dict[str, str]:
     return {"status": "ok", "version": open_maestro.__version__}
 
 
-@router.get("/project")
+@router.get("/project", response_model=ProjectInfo)
 def project(request: Request) -> dict[str, Any]:
     """Why: the shell header and the Initialize prompt need the project identity.
     What: ``{name, path, registry_id, initialized, version, lock, demo}`` for the
@@ -96,7 +97,12 @@ def project(request: Request) -> dict[str, Any]:
     }
 
 
-@router.post("/project/init", status_code=201, response_model=None)
+@router.post(
+    "/project/init",
+    status_code=201,
+    response_model=ProjectInitResult,
+    responses={200: {"model": ProjectInitResult, "description": "Already initialised."}},
+)
 def init_project(request: Request) -> JSONResponse:
     """Why: the Initialize project button starts the milestone lifecycle (MAE-120).
     What: :func:`initialize_project` on the served project (default 8-milestone plan,

@@ -58,7 +58,9 @@ describe("Dashboard", () => {
     const extra = { ...structuredClone(first), id: "e1-export", order: 99 };
     for (const m of extra.milestones) m.status = "not_started";
     plan.epics.push(extra);
-    mockFetch({ ...ok, "GET /api/milestones": { status: 200, body: plan } });
+    // A server from before MAE-205 sends no summary weights (undefined is dropped from the JSON).
+    const older = { ...plan, summary: { ...plan.summary, completed_weight: undefined, total_weight: undefined } };
+    mockFetch({ ...ok, "GET /api/milestones": { status: 200, body: older } });
     renderApp("/");
 
     const kpis = await screen.findByRole("group", { name: "Key figures" });

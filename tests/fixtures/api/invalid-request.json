@@ -1,0 +1,12 @@
+{
+  "error": "invalid_request",
+  "detail": "Invalid request.",
+  "errors": [
+    {
+      "loc": [
+        "body"
+      ],
+      "msg": "Value error, give 'text' or 'prompt_id'"
+    }
+  ]
+}

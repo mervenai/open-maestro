@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
@@ -35,6 +36,7 @@ from open_maestro.milestones.store import MilestoneNotInitialized, MilestoneStor
 from open_maestro.turns.flows import load_prompt_inputs
 from open_maestro.turns.records import RunRecord, RunRecordStore
 from open_maestro.ui.auth import error_response
+from open_maestro.ui.contract import PromptList
 from open_maestro.ui.routes.milestones import NOT_INITIALIZED, PLAN_UNREADABLE
 
 router = APIRouter(prefix="/api")
@@ -133,15 +135,17 @@ def _inputs(template: PromptTemplate, remembered: dict[str, str]) -> list[dict[s
         fields.append(
             {
                 "key": name,
-                "label": item.get("question", name),
-                "default": item.get("default", ""),
+                # Raw YAML: encode as FastAPI did before PromptList (a date
+                # becomes its ISO string), so the response model accepts it.
+                "label": jsonable_encoder(item.get("question", name)),
+                "default": jsonable_encoder(item.get("default", "")),
                 "remembered": remembered.get(name),
             }
         )
     return fields
 
 
-@router.get("/prompts", response_model=None)
+@router.get("/prompts", response_model=PromptList)
 def prompts(request: Request, milestone: str | None = None) -> dict[str, Any] | JSONResponse:
     """Why: the Launch screen lists the milestone's prompts with history (MAE-123).
     What: ``{milestone: {id, name, epic_id} | null, prompts: [...]}`` for

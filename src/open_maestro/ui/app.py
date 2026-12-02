@@ -50,6 +50,29 @@ async def close_console(app: Any) -> None:
         feed.close()
 
 
+def _drop_422_without_input(app: Any) -> None:
+    """Why: the routers document the 422 envelope on every route, but an
+    operation with no parameter and no body (``GET /api/health``,
+    ``POST /api/session/reset``...) cannot answer 422, so the contract should
+    not say it may. (FastAPI includes routers lazily, so this edits the
+    generated document rather than the routes.)
+    What: wraps ``app.openapi`` to remove 422 from those operations.
+    Test: tests/test_api_contract_e2.py::test_422_documents_the_envelopes_each_route_can_send.
+    """
+    generate = app.openapi
+
+    def openapi() -> dict[str, Any]:
+        if app.openapi_schema is None:
+            schema: dict[str, Any] = generate()
+            for item in schema.get("paths", {}).values():
+                for operation in item.values():
+                    if not operation.get("parameters") and "requestBody" not in operation:
+                        operation.get("responses", {}).pop("422", None)
+        return app.openapi_schema  # type: ignore[no-any-return]
+
+    app.openapi = openapi
+
+
 def create_app(
     project_root: Path,
     *,
@@ -78,6 +101,7 @@ def create_app(
 
     import open_maestro
     from open_maestro.ui.auth import AUTH_PATH, AuthState, GuardMiddleware, exchange_token
+    from open_maestro.ui.contract import ERROR_RESPONSES, VALIDATION_RESPONSES
     from open_maestro.ui.routes import (
         awaiting,
         catalog,
@@ -129,16 +153,26 @@ def create_app(
             headers=getattr(exc, "headers", None),
         )
 
-    app.add_api_route(AUTH_PATH, exchange_token, methods=["POST"], status_code=204)
-    app.include_router(project.router)
-    app.include_router(milestones.router)
-    app.include_router(projects.router)
-    app.include_router(prompts.router)
-    app.include_router(runs.router)
-    app.include_router(awaiting.router)
-    app.include_router(interactions.router)
-    app.include_router(catalog.router)
-    app.include_router(session.router)
+    app.add_api_route(
+        AUTH_PATH,
+        exchange_token,
+        methods=["POST"],
+        status_code=204,
+        responses={**ERROR_RESPONSES, **VALIDATION_RESPONSES},
+    )
+    for module in (
+        project,
+        milestones,
+        projects,
+        prompts,
+        runs,
+        awaiting,
+        interactions,
+        catalog,
+        session,
+    ):
+        app.include_router(module.router, responses={**ERROR_RESPONSES, **VALIDATION_RESPONSES})
+    _drop_422_without_input(app)
     mount_static(app, static_dir if static_dir is not None else DEFAULT_STATIC_DIR)
     app.add_middleware(GuardMiddleware, auth=app.state.auth)
     return app

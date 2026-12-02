@@ -13,6 +13,7 @@ export const RUN_FOLLOW = "01JE1D8F2K5MN7PQ3RS6TV9WXY";
 export function record(over: Partial<RunRecord> & Pick<RunRecord, "id">): RunRecord {
   return {
     surface: "ui",
+    dry_run: false,
     status: "completed",
     started: "2026-11-30T09:41:00Z",
     ended: "2026-11-30T09:44:56Z",
@@ -30,6 +31,17 @@ export function record(over: Partial<RunRecord> & Pick<RunRecord, "id">): RunRec
     awaiting: 0,
     error: null,
     result_excerpt: "Wrote docs/jira-stories.csv.",
+    epic_id: "claims-intake",
+    milestone_id: "design-blueprint",
+    steps: [],
+    chained: false,
+    runtime_mismatch: false,
+    mixed_runtimes: false,
+    model_swapped: false,
+    usage_partial: false,
+    notices: [],
+    models_seen: [],
+    subagent_models: null,
     ...over,
   };
 }

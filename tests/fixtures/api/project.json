@@ -1,0 +1,14 @@
+{
+  "name": "acme-claims",
+  "path": "/Users/demo/clients/acme-claims",
+  "registry_id": "acme-claims-1f3c9a2e",
+  "initialized": true,
+  "version": "4.0.2",
+  "lock": null,
+  "demo": false,
+  "data_handling": {
+    "runtime_kind": "local",
+    "providers": [],
+    "pinned": true
+  }
+}

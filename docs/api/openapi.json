@@ -1,0 +1,4459 @@
+{
+  "components": {
+    "schemas": {
+      "AgentInfo": {
+        "additionalProperties": false,
+        "description": "One agent of the console's tiered registry.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "role"
+        ],
+        "title": "AgentInfo",
+        "type": "object"
+      },
+      "AgentList": {
+        "additionalProperties": false,
+        "description": "``GET /api/agents``.",
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/AgentInfo"
+            },
+            "title": "Agents",
+            "type": "array"
+          }
+        },
+        "required": [
+          "agents"
+        ],
+        "title": "AgentList",
+        "type": "object"
+      },
+      "AnswerBody": {
+        "description": "Why/What: ``{\"value\": ...}``; the key is required, ``null`` means Esc.\nTest: {} -> 422.",
+        "properties": {
+          "value": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "AnswerBody",
+        "type": "object"
+      },
+      "ApiError": {
+        "additionalProperties": true,
+        "description": "Why: every refusal shares one envelope (e1 build plan §4.2).\nWhat: ``{error, detail, ...}``; routes add context keys (``path``,\n``holder``, ``required_missing``, ``problems``, ``errors``...), so it is open.\nTest: ApiError.model_validate({\"error\": \"drift\", \"detail\": \"x\", \"path\": \"p\"}).",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "detail"
+        ],
+        "title": "ApiError",
+        "type": "object"
+      },
+      "Artifact": {
+        "description": "A deliverable or document associated with a milestone.",
+        "properties": {
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "detected": {
+            "default": false,
+            "title": "Detected",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "required": {
+            "default": true,
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "required",
+          "detected",
+          "description"
+        ],
+        "title": "Artifact",
+        "type": "object"
+      },
+      "ArtifactCheck": {
+        "additionalProperties": false,
+        "description": "Per-milestone live artifact check (MAE-122).",
+        "properties": {
+          "detected": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Detected",
+            "type": "array"
+          },
+          "required_missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Required Missing",
+            "type": "array"
+          }
+        },
+        "required": [
+          "required_missing",
+          "detected"
+        ],
+        "title": "ArtifactCheck",
+        "type": "object"
+      },
+      "AwaitingBatch": {
+        "additionalProperties": false,
+        "description": "The open awaiting-input marker (``id`` = ``created`` = the marker's ``created_at``).",
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/AwaitingQuestion"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "source_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Run Id"
+          }
+        },
+        "required": [
+          "id",
+          "created",
+          "source",
+          "source_run_id",
+          "questions"
+        ],
+        "title": "AwaitingBatch",
+        "type": "object"
+      },
+      "AwaitingInput": {
+        "additionalProperties": false,
+        "description": "``GET /api/awaiting-input``.",
+        "properties": {
+          "batch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AwaitingBatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "batch"
+        ],
+        "title": "AwaitingInput",
+        "type": "object"
+      },
+      "AwaitingQuestion": {
+        "additionalProperties": false,
+        "description": "One agent question; ``id`` is its 1-based position, ``register_id`` the agent's id.",
+        "properties": {
+          "audience": {
+            "title": "Audience",
+            "type": "string"
+          },
+          "blocks": {
+            "title": "Blocks",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "recommendation": {
+            "title": "Recommendation",
+            "type": "string"
+          },
+          "register_id": {
+            "title": "Register Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "register_id",
+          "prompt",
+          "recommendation",
+          "blocks",
+          "audience",
+          "options"
+        ],
+        "title": "AwaitingQuestion",
+        "type": "object"
+      },
+      "Blocker": {
+        "description": "A recorded impediment to milestone/epic progress.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "epic_id": {
+            "title": "Epic Id",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "milestone_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Milestone Id"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          }
+        },
+        "required": [
+          "id",
+          "description",
+          "epic_id",
+          "milestone_id",
+          "created_at",
+          "resolved_at"
+        ],
+        "title": "Blocker",
+        "type": "object"
+      },
+      "BlockerAdded": {
+        "additionalProperties": false,
+        "description": "``POST /api/milestones/{epic}/{ms}/blockers`` 201.",
+        "properties": {
+          "blocker": {
+            "$ref": "#/components/schemas/Blocker"
+          },
+          "etag": {
+            "title": "Etag",
+            "type": "string"
+          },
+          "milestone_status": {
+            "$ref": "#/components/schemas/MilestoneStatus"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/Summary"
+          }
+        },
+        "required": [
+          "blocker",
+          "milestone_status",
+          "summary",
+          "etag"
+        ],
+        "title": "BlockerAdded",
+        "type": "object"
+      },
+      "BlockerResolution": {
+        "description": "Optional body of ``DELETE .../blockers/{id}``.",
+        "properties": {
+          "etag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Etag"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          }
+        },
+        "title": "BlockerResolution",
+        "type": "object"
+      },
+      "BlockerResolved": {
+        "additionalProperties": false,
+        "description": "``DELETE /api/milestones/{epic}/{ms}/blockers/{id}`` 200.",
+        "properties": {
+          "blocker": {
+            "$ref": "#/components/schemas/Blocker"
+          },
+          "etag": {
+            "title": "Etag",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/Summary"
+          }
+        },
+        "required": [
+          "blocker",
+          "summary",
+          "etag"
+        ],
+        "title": "BlockerResolved",
+        "type": "object"
+      },
+      "CancelAccepted": {
+        "additionalProperties": false,
+        "description": "``POST /api/runs/{id}/cancel`` 202.",
+        "properties": {
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "cancelling",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "status"
+        ],
+        "title": "CancelAccepted",
+        "type": "object"
+      },
+      "ConsoleDefault": {
+        "additionalProperties": false,
+        "description": "The console's ``--runtime``/``--model`` pins (null = the router decides) and\nthe chain toggle's default for a non-read-only turn (MAE-201).",
+        "properties": {
+          "chain": {
+            "title": "Chain",
+            "type": "boolean"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime"
+          }
+        },
+        "required": [
+          "runtime",
+          "model",
+          "chain"
+        ],
+        "title": "ConsoleDefault",
+        "type": "object"
+      },
+      "DataHandling": {
+        "additionalProperties": false,
+        "description": "``GET /api/project`` ``data_handling`` (MAE-207): where a turn's prompts go.",
+        "properties": {
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "providers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "runtime_kind": {
+            "enum": [
+              "local",
+              "paid",
+              "unknown"
+            ],
+            "title": "Runtime Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime_kind",
+          "providers",
+          "pinned"
+        ],
+        "title": "DataHandling",
+        "type": "object"
+      },
+      "EpicView": {
+        "additionalProperties": false,
+        "description": "An ``Epic`` whose milestones are ``MilestoneView``.",
+        "properties": {
+          "id": {
+            "pattern": "^[a-z0-9_-]+$",
+            "title": "Id",
+            "type": "string"
+          },
+          "milestones": {
+            "items": {
+              "$ref": "#/components/schemas/MilestoneView"
+            },
+            "title": "Milestones",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "order": {
+            "minimum": 1.0,
+            "title": "Order",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MilestoneStatus",
+            "default": "not_started"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "order",
+          "status",
+          "milestones",
+          "notes"
+        ],
+        "title": "EpicView",
+        "type": "object"
+      },
+      "FieldError": {
+        "additionalProperties": false,
+        "description": "One rejected field of an invalid request (``loc`` as FastAPI reports it).",
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Loc",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg"
+        ],
+        "title": "FieldError",
+        "type": "object"
+      },
+      "Health": {
+        "additionalProperties": false,
+        "description": "``GET /api/health``.",
+        "properties": {
+          "status": {
+            "const": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "version"
+        ],
+        "title": "Health",
+        "type": "object"
+      },
+      "InitSuggestion": {
+        "additionalProperties": false,
+        "description": "One detector suggestion in ``POST /api/project/init`` (``detected`` is a count).",
+        "properties": {
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "detected": {
+            "title": "Detected",
+            "type": "integer"
+          },
+          "epic_id": {
+            "title": "Epic Id",
+            "type": "string"
+          },
+          "milestone_id": {
+            "title": "Milestone Id",
+            "type": "string"
+          },
+          "missing_required": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Required",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "suggested_status": {
+            "$ref": "#/components/schemas/MilestoneStatus"
+          }
+        },
+        "required": [
+          "epic_id",
+          "milestone_id",
+          "suggested_status",
+          "confidence",
+          "reason",
+          "detected",
+          "missing_required"
+        ],
+        "title": "InitSuggestion",
+        "type": "object"
+      },
+      "Interaction": {
+        "additionalProperties": false,
+        "description": "One open WebIO question. ``choices`` is present for select/checkbox only\n(the route serialises with ``exclude_unset``, so a confirm has no such key).",
+        "properties": {
+          "choices": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/InteractionChoice"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choices"
+          },
+          "created": {
+            "title": "Created",
+            "type": "string"
+          },
+          "default": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "confirm",
+              "select",
+              "checkbox",
+              "text"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          }
+        },
+        "required": [
+          "id",
+          "run_id",
+          "key",
+          "kind",
+          "message",
+          "default",
+          "created"
+        ],
+        "title": "Interaction",
+        "type": "object"
+      },
+      "InteractionChoice": {
+        "additionalProperties": false,
+        "description": "A select/checkbox choice.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "InteractionChoice",
+        "type": "object"
+      },
+      "InteractionList": {
+        "additionalProperties": false,
+        "description": "``GET /api/interactions``.",
+        "properties": {
+          "pending": {
+            "items": {
+              "$ref": "#/components/schemas/Interaction"
+            },
+            "title": "Pending",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pending"
+        ],
+        "title": "InteractionList",
+        "type": "object"
+      },
+      "InvalidRequest": {
+        "additionalProperties": false,
+        "description": "The 422 body of any request that fails validation (``ui/app.py`` handler).",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "error": {
+            "const": "invalid_request",
+            "title": "Error",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/FieldError"
+            },
+            "title": "Errors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "error",
+          "detail",
+          "errors"
+        ],
+        "title": "InvalidRequest",
+        "type": "object"
+      },
+      "JsonValue": {},
+      "LiveServer": {
+        "description": "A running ``maestro --ui`` process serving one project (from ``ui-servers.yaml``).",
+        "properties": {
+          "pid": {
+            "title": "Pid",
+            "type": "integer"
+          },
+          "port": {
+            "title": "Port",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "port",
+          "pid"
+        ],
+        "title": "LiveServer",
+        "type": "object"
+      },
+      "LockStatus": {
+        "additionalProperties": false,
+        "description": "``GET /api/project`` ``lock``: who holds the project's run slot (never taken).",
+        "properties": {
+          "held": {
+            "title": "Held",
+            "type": "boolean"
+          },
+          "pid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pid"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "started": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started"
+          },
+          "surface": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Surface"
+          }
+        },
+        "required": [
+          "held",
+          "pid",
+          "surface",
+          "run_id",
+          "started"
+        ],
+        "title": "LockStatus",
+        "type": "object"
+      },
+      "Milestone": {
+        "description": "A single lifecycle milestone inside an epic.",
+        "properties": {
+          "artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/Artifact"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "blockers": {
+            "items": {
+              "$ref": "#/components/schemas/Blocker"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
+          "client_visible": {
+            "default": true,
+            "title": "Client Visible",
+            "type": "boolean"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "exit_criteria": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Exit Criteria",
+            "type": "array"
+          },
+          "id": {
+            "pattern": "^[a-z0-9_-]+$",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "order": {
+            "minimum": 1.0,
+            "title": "Order",
+            "type": "integer"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MilestoneStatus",
+            "default": "not_started"
+          },
+          "weight": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Weight",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "order",
+          "weight",
+          "client_visible",
+          "status",
+          "progress",
+          "started_at",
+          "completed_at",
+          "artifacts",
+          "exit_criteria",
+          "blockers",
+          "notes"
+        ],
+        "title": "Milestone",
+        "type": "object"
+      },
+      "MilestonePlanView": {
+        "additionalProperties": false,
+        "description": "``GET /api/milestones`` (also the 200 body of restore and acknowledge-external):\nthe plan plus ``gate_advisory`` text, the ``etag`` to send back with mutations\nand ``warnings`` (``plan_unreadable: ...``, ``plan_externally_modified: ...``).",
+        "properties": {
+          "epics": {
+            "items": {
+              "$ref": "#/components/schemas/EpicView"
+            },
+            "title": "Epics",
+            "type": "array"
+          },
+          "etag": {
+            "title": "Etag",
+            "type": "string"
+          },
+          "gate_advisory": {
+            "title": "Gate Advisory",
+            "type": "string"
+          },
+          "last_updated": {
+            "format": "date-time",
+            "title": "Last Updated",
+            "type": "string"
+          },
+          "project_id": {
+            "pattern": "^[a-z0-9_-]+$",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "project_name": {
+            "default": "",
+            "title": "Project Name",
+            "type": "string"
+          },
+          "project_path": {
+            "default": "",
+            "title": "Project Path",
+            "type": "string"
+          },
+          "schema_version": {
+            "default": "2.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/Summary"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "project_id",
+          "project_name",
+          "project_path",
+          "schema_version",
+          "last_updated",
+          "epics",
+          "summary",
+          "gate_advisory",
+          "etag",
+          "warnings"
+        ],
+        "title": "MilestonePlanView",
+        "type": "object"
+      },
+      "MilestoneStatus": {
+        "description": "Allowed milestone/epic statuses.",
+        "enum": [
+          "not_started",
+          "in_progress",
+          "blocked",
+          "completed",
+          "skipped"
+        ],
+        "title": "MilestoneStatus",
+        "type": "string"
+      },
+      "MilestoneView": {
+        "additionalProperties": false,
+        "description": "A ``Milestone`` as ``GET /api/milestones`` serves it: plus the live\n``artifact_check`` and the ``gate_advisory`` lines (in-progress milestones only).",
+        "properties": {
+          "artifact_check": {
+            "$ref": "#/components/schemas/ArtifactCheck"
+          },
+          "artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/Artifact"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "blockers": {
+            "items": {
+              "$ref": "#/components/schemas/Blocker"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
+          "client_visible": {
+            "default": true,
+            "title": "Client Visible",
+            "type": "boolean"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "exit_criteria": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Exit Criteria",
+            "type": "array"
+          },
+          "gate_advisory": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gate Advisory",
+            "type": "array"
+          },
+          "id": {
+            "pattern": "^[a-z0-9_-]+$",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "order": {
+            "minimum": 1.0,
+            "title": "Order",
+            "type": "integer"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MilestoneStatus",
+            "default": "not_started"
+          },
+          "weight": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Weight",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "order",
+          "weight",
+          "client_visible",
+          "status",
+          "progress",
+          "started_at",
+          "completed_at",
+          "artifacts",
+          "exit_criteria",
+          "blockers",
+          "notes",
+          "artifact_check",
+          "gate_advisory"
+        ],
+        "title": "MilestoneView",
+        "type": "object"
+      },
+      "ModelCatalog": {
+        "additionalProperties": false,
+        "description": "``GET /api/models``.",
+        "properties": {
+          "default": {
+            "$ref": "#/components/schemas/ConsoleDefault"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelInfo"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "models",
+          "default"
+        ],
+        "title": "ModelCatalog",
+        "type": "object"
+      },
+      "ModelInfo": {
+        "additionalProperties": false,
+        "description": "One catalogue model, listed under the runtime that would serve it.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "cost_level": {
+            "title": "Cost Level",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "runtime",
+          "tier",
+          "cost_level",
+          "available"
+        ],
+        "title": "ModelInfo",
+        "type": "object"
+      },
+      "NewBlocker": {
+        "description": "Body of ``POST .../blockers``.",
+        "properties": {
+          "description": {
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "etag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Etag"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
+          }
+        },
+        "required": [
+          "description"
+        ],
+        "title": "NewBlocker",
+        "type": "object"
+      },
+      "OpenResult": {
+        "additionalProperties": false,
+        "description": "``POST /api/projects/{id}/open`` body: where to send the browser.",
+        "properties": {
+          "mode": {
+            "enum": [
+              "existing",
+              "spawned"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "pid": {
+            "title": "Pid",
+            "type": "integer"
+          },
+          "port": {
+            "title": "Port",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "mode",
+          "port",
+          "pid"
+        ],
+        "title": "OpenResult",
+        "type": "object"
+      },
+      "PermissionDenial": {
+        "description": "Why/What: one tool call the backend refused, as the Run detail screen shows it.\nTest: PermissionDenial(tool=\"Bash\", input_summary=\"git push\").tool == \"Bash\".",
+        "properties": {
+          "input_summary": {
+            "default": "",
+            "title": "Input Summary",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "input_summary"
+        ],
+        "title": "PermissionDenial",
+        "type": "object"
+      },
+      "PinRequest": {
+        "description": "``POST /api/projects/{id}/pin`` body.",
+        "properties": {
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pinned"
+        ],
+        "title": "PinRequest",
+        "type": "object"
+      },
+      "ProjectInfo": {
+        "additionalProperties": false,
+        "description": "``GET /api/project``: the served project's identity, lock and trust note.",
+        "properties": {
+          "data_handling": {
+            "$ref": "#/components/schemas/DataHandling"
+          },
+          "demo": {
+            "title": "Demo",
+            "type": "boolean"
+          },
+          "initialized": {
+            "title": "Initialized",
+            "type": "boolean"
+          },
+          "lock": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LockStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "registry_id": {
+            "title": "Registry Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "registry_id",
+          "initialized",
+          "version",
+          "lock",
+          "demo",
+          "data_handling"
+        ],
+        "title": "ProjectInfo",
+        "type": "object"
+      },
+      "ProjectInitResult": {
+        "additionalProperties": false,
+        "description": "``POST /api/project/init`` (201 created, 200 already initialised).",
+        "properties": {
+          "already_initialized": {
+            "title": "Already Initialized",
+            "type": "boolean"
+          },
+          "epics": {
+            "title": "Epics",
+            "type": "integer"
+          },
+          "initialized": {
+            "title": "Initialized",
+            "type": "boolean"
+          },
+          "milestones": {
+            "title": "Milestones",
+            "type": "integer"
+          },
+          "overall_completion": {
+            "title": "Overall Completion",
+            "type": "integer"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/InitSuggestion"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "initialized",
+          "already_initialized",
+          "project_id",
+          "epics",
+          "milestones",
+          "overall_completion",
+          "suggestions"
+        ],
+        "title": "ProjectInitResult",
+        "type": "object"
+      },
+      "ProjectItem": {
+        "additionalProperties": false,
+        "description": "A registry entry plus the console serving it right now, if any.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "initialized": {
+            "default": false,
+            "title": "Initialized",
+            "type": "boolean"
+          },
+          "last_opened": {
+            "title": "Last Opened",
+            "type": "string"
+          },
+          "live": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveServer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "missing": {
+            "default": false,
+            "title": "Missing",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "pinned": {
+            "default": false,
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "path",
+          "last_opened",
+          "pinned",
+          "initialized",
+          "missing",
+          "summary",
+          "live"
+        ],
+        "title": "ProjectItem",
+        "type": "object"
+      },
+      "ProjectList": {
+        "additionalProperties": false,
+        "description": "``GET /api/projects`` body.",
+        "properties": {
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectItem"
+            },
+            "title": "Projects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "projects"
+        ],
+        "title": "ProjectList",
+        "type": "object"
+      },
+      "ProjectSummary": {
+        "description": "Milestone progress of one project, computed on read (never stored).",
+        "properties": {
+          "current_milestone": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Current Milestone",
+            "type": "array"
+          },
+          "overall_completion": {
+            "title": "Overall Completion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "overall_completion",
+          "current_milestone"
+        ],
+        "title": "ProjectSummary",
+        "type": "object"
+      },
+      "PromptCard": {
+        "additionalProperties": false,
+        "description": "One prompt card on the Launch screen (``after_satisfied`` false = gated).",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "after_satisfied": {
+            "title": "After Satisfied",
+            "type": "boolean"
+          },
+          "agent_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Hint"
+          },
+          "artifact_target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Target"
+          },
+          "history": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PromptHistory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/PromptInputField"
+            },
+            "title": "Inputs",
+            "type": "array"
+          },
+          "read_only": {
+            "title": "Read Only",
+            "type": "boolean"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "agent_hint",
+          "read_only",
+          "after",
+          "after_satisfied",
+          "tags",
+          "artifact_target",
+          "text",
+          "inputs",
+          "history"
+        ],
+        "title": "PromptCard",
+        "type": "object"
+      },
+      "PromptHistory": {
+        "additionalProperties": false,
+        "description": "When a prompt last ran and how (newest run record with its id).",
+        "properties": {
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          },
+          "run_count": {
+            "title": "Run Count",
+            "type": "integer"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "last_run_at",
+          "status",
+          "cost",
+          "run_count"
+        ],
+        "title": "PromptHistory",
+        "type": "object"
+      },
+      "PromptInputField": {
+        "additionalProperties": false,
+        "description": "One declared prompt input as a Launch form field. ``label`` (the input's\n``question``, else its name) and ``default`` are raw playbook YAML, so any JSON\nvalue may arrive: the route JSON-encodes them as e1 did (a YAML date becomes\nits ISO string; lists, mappings and numbers stay as they are).",
+        "properties": {
+          "default": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "remembered": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remembered"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "default",
+          "remembered"
+        ],
+        "title": "PromptInputField",
+        "type": "object"
+      },
+      "PromptList": {
+        "additionalProperties": false,
+        "description": "``GET /api/prompts?milestone=``.",
+        "properties": {
+          "milestone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PromptMilestone"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prompts": {
+            "items": {
+              "$ref": "#/components/schemas/PromptCard"
+            },
+            "title": "Prompts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "milestone",
+          "prompts"
+        ],
+        "title": "PromptList",
+        "type": "object"
+      },
+      "PromptMilestone": {
+        "additionalProperties": false,
+        "description": "The milestone a ``GET /api/prompts`` answer is for.",
+        "properties": {
+          "epic_id": {
+            "title": "Epic Id",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "epic_id"
+        ],
+        "title": "PromptMilestone",
+        "type": "object"
+      },
+      "RulingsBody": {
+        "description": "Why/What: ``{batch_id, answers: {question id: text | \"DEFER\"}}``.\nTest: missing batch_id -> 422.",
+        "properties": {
+          "answers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Answers",
+            "type": "object"
+          },
+          "batch_id": {
+            "title": "Batch Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "batch_id",
+          "answers"
+        ],
+        "title": "RulingsBody",
+        "type": "object"
+      },
+      "RunAccepted": {
+        "additionalProperties": false,
+        "description": "202 of ``POST /api/runs`` and ``POST /api/awaiting-input``.",
+        "properties": {
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id"
+        ],
+        "title": "RunAccepted",
+        "type": "object"
+      },
+      "RunBody": {
+        "description": "Why: the Launch and Ask screens describe one turn (design Appendix C).\nWhat: ``text`` or ``prompt_id`` (at least one); per-turn pins and toggles.\n``permission_mode`` may only be ``auto`` (D-6). Unknown keys are ignored.\nTest: {} -> 422; {\"text\": \"x\", \"permission_mode\": \"yolo\"} -> 422.",
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "chain": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chain"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "edited": {
+            "default": false,
+            "title": "Edited",
+            "type": "boolean"
+          },
+          "input_answers": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Answers"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "permission_mode": {
+            "anyOf": [
+              {
+                "const": "auto",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permission Mode"
+          },
+          "prefer_local": {
+            "default": false,
+            "title": "Prefer Local",
+            "type": "boolean"
+          },
+          "prompt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Id"
+          },
+          "read_only": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read Only"
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime"
+          },
+          "swarm": {
+            "default": false,
+            "title": "Swarm",
+            "type": "boolean"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "title": "RunBody",
+        "type": "object"
+      },
+      "RunDetail": {
+        "additionalProperties": false,
+        "description": "``GET /api/runs/{id}``: the record plus ``result_text`` (``<id>.md``, null when absent).",
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "artifact_warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Warning"
+          },
+          "awaiting": {
+            "default": 0,
+            "title": "Awaiting",
+            "type": "integer"
+          },
+          "chained": {
+            "default": false,
+            "title": "Chained",
+            "type": "boolean"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "critic_verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Critic Verdict"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "ended": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended"
+          },
+          "epic_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Epic Id"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "milestone_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Milestone Id"
+          },
+          "mixed_runtimes": {
+            "default": false,
+            "title": "Mixed Runtimes",
+            "type": "boolean"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "model_swapped": {
+            "default": false,
+            "title": "Model Swapped",
+            "type": "boolean"
+          },
+          "models_seen": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models Seen",
+            "type": "array"
+          },
+          "notices": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notices",
+            "type": "array"
+          },
+          "permission_denials": {
+            "items": {
+              "$ref": "#/components/schemas/PermissionDenial"
+            },
+            "title": "Permission Denials",
+            "type": "array"
+          },
+          "prompt": {
+            "default": "",
+            "title": "Prompt",
+            "type": "string"
+          },
+          "prompt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Id"
+          },
+          "result_excerpt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Excerpt"
+          },
+          "result_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Text"
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime"
+          },
+          "runtime_mismatch": {
+            "default": false,
+            "title": "Runtime Mismatch",
+            "type": "boolean"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "started": {
+            "format": "date-time",
+            "title": "Started",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus",
+            "default": "running"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/RunStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "subagent_models": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subagent Models"
+          },
+          "surface": {
+            "default": "headless",
+            "enum": [
+              "repl",
+              "cli",
+              "ui",
+              "headless"
+            ],
+            "title": "Surface",
+            "type": "string"
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TokenUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "usage_partial": {
+            "default": false,
+            "title": "Usage Partial",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "surface",
+          "dry_run",
+          "status",
+          "started",
+          "ended",
+          "prompt",
+          "prompt_id",
+          "epic_id",
+          "milestone_id",
+          "agent",
+          "runtime",
+          "model",
+          "session_id",
+          "tokens",
+          "cost",
+          "critic_verdict",
+          "permission_denials",
+          "artifact_warning",
+          "awaiting",
+          "error",
+          "result_excerpt",
+          "steps",
+          "chained",
+          "runtime_mismatch",
+          "mixed_runtimes",
+          "model_swapped",
+          "usage_partial",
+          "notices",
+          "models_seen",
+          "subagent_models",
+          "result_text"
+        ],
+        "title": "RunDetail",
+        "type": "object"
+      },
+      "RunEvent": {
+        "additionalProperties": true,
+        "description": "One line of ``<id>.ndjson`` with its 1-based ``seq``. The payload keys of\neach event type follow ``event``/``run_id`` at the top level, then ``ts``\n(ISO time), so the frame is open (``additionalProperties``). ``ts`` is not\ndeclared so that the serialised key order stays exactly the ndjson line's.\n``event`` and ``run_id`` are optional: a valid-JSON line without them is\nserved as it is in the file (the route excludes unset keys).",
+        "properties": {
+          "event": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq"
+        ],
+        "title": "RunEvent",
+        "type": "object"
+      },
+      "RunEventList": {
+        "additionalProperties": false,
+        "description": "``GET /api/runs/{id}/events``.",
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/RunEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "title": "RunEventList",
+        "type": "object"
+      },
+      "RunList": {
+        "additionalProperties": false,
+        "description": "``GET /api/runs?limit=``: newest first, REPL/CLI/UI runs alike.",
+        "properties": {
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/RunRecord"
+            },
+            "title": "Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs"
+        ],
+        "title": "RunList",
+        "type": "object"
+      },
+      "RunRecord": {
+        "description": "Why: one durable, surface-independent record per turn so the UI can list\nREPL and UI runs alike and usage can be rolled up from them (MAE-129, MAE-136).\nWhat: Appendix B's fields; ``prompt`` is redacted, then capped at 2 KB, on assignment.\nTest: RunRecord(id=\"x\", started=now, prompt=\"a\" * 5000).prompt has 2048 bytes.",
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "artifact_warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Warning"
+          },
+          "awaiting": {
+            "default": 0,
+            "title": "Awaiting",
+            "type": "integer"
+          },
+          "chained": {
+            "default": false,
+            "title": "Chained",
+            "type": "boolean"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "critic_verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Critic Verdict"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "ended": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended"
+          },
+          "epic_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Epic Id"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "milestone_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Milestone Id"
+          },
+          "mixed_runtimes": {
+            "default": false,
+            "title": "Mixed Runtimes",
+            "type": "boolean"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "model_swapped": {
+            "default": false,
+            "title": "Model Swapped",
+            "type": "boolean"
+          },
+          "models_seen": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models Seen",
+            "type": "array"
+          },
+          "notices": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notices",
+            "type": "array"
+          },
+          "permission_denials": {
+            "items": {
+              "$ref": "#/components/schemas/PermissionDenial"
+            },
+            "title": "Permission Denials",
+            "type": "array"
+          },
+          "prompt": {
+            "default": "",
+            "title": "Prompt",
+            "type": "string"
+          },
+          "prompt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Id"
+          },
+          "result_excerpt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Excerpt"
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime"
+          },
+          "runtime_mismatch": {
+            "default": false,
+            "title": "Runtime Mismatch",
+            "type": "boolean"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "started": {
+            "format": "date-time",
+            "title": "Started",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus",
+            "default": "running"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/RunStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "subagent_models": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subagent Models"
+          },
+          "surface": {
+            "default": "headless",
+            "enum": [
+              "repl",
+              "cli",
+              "ui",
+              "headless"
+            ],
+            "title": "Surface",
+            "type": "string"
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TokenUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "usage_partial": {
+            "default": false,
+            "title": "Usage Partial",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "surface",
+          "dry_run",
+          "status",
+          "started",
+          "ended",
+          "prompt",
+          "prompt_id",
+          "epic_id",
+          "milestone_id",
+          "agent",
+          "runtime",
+          "model",
+          "session_id",
+          "tokens",
+          "cost",
+          "critic_verdict",
+          "permission_denials",
+          "artifact_warning",
+          "awaiting",
+          "error",
+          "result_excerpt",
+          "steps",
+          "chained",
+          "runtime_mismatch",
+          "mixed_runtimes",
+          "model_swapped",
+          "usage_partial",
+          "notices",
+          "models_seen",
+          "subagent_models"
+        ],
+        "title": "RunRecord",
+        "type": "object"
+      },
+      "RunStatus": {
+        "description": "Why: the UI and the REPL must agree on one run lifecycle vocabulary.\nWhat: Appendix B's status enum. ``queued`` is reserved for RunManager (MAE-116+).\nTest: RunStatus(\"awaiting_input\") is RunStatus.AWAITING_INPUT.",
+        "enum": [
+          "queued",
+          "running",
+          "awaiting_input",
+          "completed",
+          "failed",
+          "cancelled"
+        ],
+        "title": "RunStatus",
+        "type": "string"
+      },
+      "RunStep": {
+        "description": "Why: MAE-200: a chained or swarm run must say what each step ran on and\nspent, so a Launch on kimi-cli does not read ``claude-cli / claude-haiku,\ncost: null`` (qa-003 D-1, D-7).\nWhat: one chain step, swarm worker (a re-seated worker's failed attempt\nis its own ``is_error`` row) or orchestration pass (``agent`` is\n``planner``, ``swarm.leader``, ``swarm.aggregate-critic`` or\n``swarm.consistency``): 1-based ``index``, ``agent``, the\n``runtime``/``model`` it actually ran on, its ``tokens``/``cost`` (a chain\nstep's critic pass included) and the critic ``verdict`` if any. Unknown\nkeys (``pin_override`` in early MAE-200 records) are ignored.\nTest: RunStep.model_validate({\"index\": 1, \"agent\": \"qa\"}).runtime is None.",
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "handoff": {
+            "default": false,
+            "title": "Handoff",
+            "type": "boolean"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "is_error": {
+            "default": false,
+            "title": "Is Error",
+            "type": "boolean"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "models_seen": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models Seen",
+            "type": "array"
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime"
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TokenUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          }
+        },
+        "required": [
+          "index",
+          "agent",
+          "runtime",
+          "model",
+          "tokens",
+          "cost",
+          "verdict",
+          "is_error",
+          "models_seen",
+          "handoff"
+        ],
+        "title": "RunStep",
+        "type": "object"
+      },
+      "SessionReset": {
+        "additionalProperties": false,
+        "description": "``POST /api/session/reset``: the dropped session id, or null.",
+        "properties": {
+          "reset": {
+            "title": "Reset",
+            "type": "boolean"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          }
+        },
+        "required": [
+          "reset",
+          "session_id"
+        ],
+        "title": "SessionReset",
+        "type": "object"
+      },
+      "StatusChange": {
+        "description": "Body of ``PATCH /api/milestones/{epic}/{ms}``.",
+        "properties": {
+          "etag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Etag"
+          },
+          "force": {
+            "default": false,
+            "title": "Force",
+            "type": "boolean"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "StatusChange",
+        "type": "object"
+      },
+      "StatusChangeResult": {
+        "additionalProperties": false,
+        "description": "``PATCH /api/milestones/{epic}/{ms}`` 200.",
+        "properties": {
+          "etag": {
+            "title": "Etag",
+            "type": "string"
+          },
+          "milestone": {
+            "$ref": "#/components/schemas/Milestone"
+          },
+          "old_status": {
+            "$ref": "#/components/schemas/MilestoneStatus"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/Summary"
+          }
+        },
+        "required": [
+          "milestone",
+          "old_status",
+          "summary",
+          "etag"
+        ],
+        "title": "StatusChangeResult",
+        "type": "object"
+      },
+      "Summary": {
+        "description": "Computed rollup of milestone plan state.",
+        "properties": {
+          "active_blockers": {
+            "items": {
+              "$ref": "#/components/schemas/Blocker"
+            },
+            "title": "Active Blockers",
+            "type": "array"
+          },
+          "client_ready": {
+            "default": false,
+            "title": "Client Ready",
+            "type": "boolean"
+          },
+          "completed_weight": {
+            "default": 0,
+            "title": "Completed Weight",
+            "type": "integer"
+          },
+          "current_milestone_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Current Milestone Ids",
+            "type": "array"
+          },
+          "next_milestone_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Next Milestone Ids",
+            "type": "array"
+          },
+          "overall_completion": {
+            "default": 0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Overall Completion",
+            "type": "integer"
+          },
+          "total_weight": {
+            "default": 0,
+            "title": "Total Weight",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "overall_completion",
+          "completed_weight",
+          "total_weight",
+          "current_milestone_ids",
+          "next_milestone_ids",
+          "active_blockers",
+          "client_ready"
+        ],
+        "title": "Summary",
+        "type": "object"
+      },
+      "TokenUsage": {
+        "description": "Why/What: input/output token counts as the runtime reported them (None = unknown).\nTest: TokenUsage(input=1, output=2).model_dump() == {\"input\": 1, \"output\": 2}.",
+        "properties": {
+          "input": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output"
+          }
+        },
+        "required": [
+          "input",
+          "output"
+        ],
+        "title": "TokenUsage",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Maestro console",
+    "version": "0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/agents": {
+      "get": {
+        "description": "Why: the Ask screen's agent picker (MAE-124).\nWhat: ``{agents: [{id, name, role}]}`` sorted by id; 503 without turn support.\nTest: GET /api/agents -> the console registry's agents.",
+        "operationId": "agents_api_agents_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Agents"
+      }
+    },
+    "/api/auth": {
+      "post": {
+        "description": "Why: turns the single-use URL token into an HttpOnly cookie the SPA cannot read.\nWhat: ``POST /api/auth {\"token\": ...}`` -> 204 + Set-Cookie the first time;\na wrong or already-spent token -> 401 bad_token (existing sessions stay valid).\nTest: wrong token -> 401 without Set-Cookie; right token -> 204 and later 200s;\nthe same token again -> 401.",
+        "operationId": "exchange_token_api_auth_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Exchange Token"
+      }
+    },
+    "/api/awaiting-input": {
+      "get": {
+        "description": "Why: the Inbox shows the agent's open questions (MAE-127).\nWhat: ``{batch: {...} | null}`` (see :func:`batch_json`).\nTest: no marker -> {\"batch\": null}.",
+        "operationId": "awaiting_input_api_awaiting_input_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AwaitingInput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Awaiting Input"
+      },
+      "post": {
+        "description": "Why: rulings go back to the agent in the same session (MAE-127).\nWhat: 202 ``{run_id}`` of the follow-up turn (started now, or queued behind\nthe batch's own source run while it finishes), and the marker is cleared\n(``awaiting.cleared {batch_id}`` on the bus).\n404 ``no_batch``; 409 ``stale_batch`` when ``batch_id`` is not the current\nmarker's, or ``run_in_progress`` while another run holds the slot (the\nmarker stays); 422 ``unknown_question``.\nTest: tests/test_ui_awaiting.py.",
+        "operationId": "post_rulings_api_awaiting_input_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RulingsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Post Rulings Api Awaiting Input Post"
+                }
+              }
+            },
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Post Rulings"
+      }
+    },
+    "/api/events": {
+      "get": {
+        "description": "Why: the live log, the Inbox badge and query invalidation (MAE-125).\nWhat: SSE frames from the EventFeed; ``Last-Event-ID`` wins over ``since``.\nA ``since`` that is not a non-negative integer is 422 ``invalid_since``.\nTest: tests/test_ui_sse.py, tests/test_ui_hardening.py.",
+        "operationId": "events_api_events_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "text/event-stream": {}
+            },
+            "description": "SSE frames."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Events Api Events Get"
+                }
+              }
+            },
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Events"
+      }
+    },
+    "/api/health": {
+      "get": {
+        "description": "Why: liveness probe for the launcher, the registry and tests; needs no auth.\nWhat: ``{\"status\": \"ok\", \"version\": <package version>}``.\nTest: GET /api/health without a cookie -> 200.",
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/api/interactions": {
+      "get": {
+        "description": "Why: the Inbox shows questions a running turn is blocked on.\nWhat: ``{pending: [{id, run_id, key, kind, message, choices?, default, created}]}``.\nTest: an escalation confirm appears here while the turn waits.",
+        "operationId": "interactions_api_interactions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InteractionList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Interactions"
+      }
+    },
+    "/api/interactions/{interaction_id}": {
+      "post": {
+        "description": "Why: unblocks the waiting turn with the operator's answer.\nWhat: 204; 404 ``unknown_interaction``; 409 ``already_resolved`` (answered,\ntimed out or cancelled); 422 ``invalid_value``.\nTest: answering twice -> 204 then 409.",
+        "operationId": "answer_api_interactions__interaction_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "interaction_id",
+            "required": true,
+            "schema": {
+              "title": "Interaction Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Answer Api Interactions  Interaction Id  Post"
+                }
+              }
+            },
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Answer"
+      }
+    },
+    "/api/milestones": {
+      "get": {
+        "description": "Why: the Dashboard KPIs and the board read the plan and its summary.\nWhat: the ``MilestonePlan`` as JSON (``summary`` included) with\n``artifact_check``/``gate_advisory`` per milestone, ``warnings`` and an\n``ETag``; 404 ``not_initialized`` with the expected ``path`` when there is\nno plan. An old-schema or corrupt file answers 200 with the last good plan\nand ``warnings: [\"plan_unreadable: <detail>\"]`` (MAE-228), or 500\n``plan_unreadable`` when there is no readable backup.\nTest: empty project -> 404 and the directory stays empty; initialised ->\nbody[\"summary\"][\"overall_completion\"] equals the store's value; corrupt\nfile with a backup -> 200 and the warning.",
+        "operationId": "milestones_api_milestones_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MilestonePlanView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Milestones"
+      }
+    },
+    "/api/milestones/acknowledge-external": {
+      "post": {
+        "description": "Why: MAE-234 review: a plan changed outside Maestro stays flagged\n(``plan_externally_modified``) even after Maestro saves over it; the\noperator decides. This is \"Keep current plan\" on the console banner.\nWhat: accepts the plan file as it is now (hash, backup), clears the\npending flag (``milestones.yaml.external-*`` copies stay), emits\n``milestone.updated`` (``acknowledged: true``) and answers 200 with the GET\nbody; 409 ``nothing_to_acknowledge`` / ``plan_unreadable``.\nTest: tests/test_plan_external_edit.py::test_acknowledge_endpoint_clears_the_warning.",
+        "operationId": "acknowledge_external_api_milestones_acknowledge_external_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MilestonePlanView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Acknowledge External"
+      }
+    },
+    "/api/milestones/restore": {
+      "post": {
+        "description": "Why: MAE-228: the console's recovery path when the plan file is\nunreadable (an agent wrote invalid YAML), instead of a terminal; MAE-234:\nalso when it was changed outside Maestro (``plan_externally_modified``).\nWhat: replaces ``milestones.yaml`` with ``milestones.yaml.bak`` (the\nreplaced file is kept as ``milestones.yaml.unreadable-<time>``), emits\n``milestone.updated`` (``restored: true``) and answers 200 with the GET body; 404\n``no_backup``; 409 ``plan_readable``.\nTest: tests/test_ui_milestones.py::test_restore_puts_the_last_good_plan_back.",
+        "operationId": "restore_milestones_api_milestones_restore_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MilestonePlanView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Restore Milestones"
+      }
+    },
+    "/api/milestones/{epic_id}/{milestone_id}": {
+      "patch": {
+        "description": "Why: MAE-122 — change a milestone status from the board, persisted via\n``mutations.set_milestone_status``.\nWhat: 200 ``{milestone, old_status, summary, etag}``; 404\n``not_initialized``/``unknown_ref``; 422 ``invalid_status``; 409 ``drift``,\n``artifact_check_failed`` (``required_missing``) or ``review_gate_failed``\n(``problems``) — the gates are skipped with ``force: true``.\nTest: tests/test_ui_milestones.py.",
+        "operationId": "patch_milestone_api_milestones__epic_id___milestone_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "epic_id",
+            "required": true,
+            "schema": {
+              "title": "Epic Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "milestone_id",
+            "required": true,
+            "schema": {
+              "title": "Milestone Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusChangeResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Patch Milestone Api Milestones  Epic Id   Milestone Id  Patch"
+                }
+              }
+            },
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Patch Milestone"
+      }
+    },
+    "/api/milestones/{epic_id}/{milestone_id}/blockers": {
+      "post": {
+        "description": "Why: DN-14 — raise a blocker from the board.\nWhat: 201 ``{blocker, milestone_status, summary, etag}``; errors as PATCH.\nTest: tests/test_ui_milestones.py::test_blocker_round_trip.",
+        "operationId": "post_blocker_api_milestones__epic_id___milestone_id__blockers_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "epic_id",
+            "required": true,
+            "schema": {
+              "title": "Epic Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "milestone_id",
+            "required": true,
+            "schema": {
+              "title": "Milestone Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewBlocker"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockerAdded"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Post Blocker Api Milestones  Epic Id   Milestone Id  Blockers Post"
+                }
+              }
+            },
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Post Blocker"
+      }
+    },
+    "/api/milestones/{epic_id}/{milestone_id}/blockers/{blocker_id}": {
+      "delete": {
+        "description": "Why: DN-14 — resolve a blocker from the board (history is kept).\nWhat: 200 ``{blocker, summary, etag}``; 404 unknown blocker; 409\n``already_resolved``/``drift``.\nTest: tests/test_ui_milestones.py::test_blocker_round_trip.",
+        "operationId": "delete_blocker_api_milestones__epic_id___milestone_id__blockers__blocker_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "epic_id",
+            "required": true,
+            "schema": {
+              "title": "Epic Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "milestone_id",
+            "required": true,
+            "schema": {
+              "title": "Milestone Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "blocker_id",
+            "required": true,
+            "schema": {
+              "title": "Blocker Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/BlockerResolution"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockerResolved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequest"
+                }
+              }
+            },
+            "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Delete Blocker"
+      }
+    },
+    "/api/models": {
+      "get": {
+        "description": "Why: the pickers must default to the console's ``--runtime``/``--model``\npin, not to the first catalogue entry (which would override the pin, e.g.\nrun a premium cloud model on a ``--runtime scripted`` demo console).\nWhat: ``{models: [...], default: {runtime, model}}`` (see\n:func:`model_catalog`); ``default`` holds the console's pins, None when\nunpinned (the router decides) or without turn support. ``default.chain``\n(MAE-201) is the Launch/Ask chain toggle's default for a non-read-only\nturn: the console's ``--chain/--no-chain``, True when not given; False on a\nscripted or demo console, which never chains (#53).\nTest: GET /api/models -> a non-empty list and the console's default.",
+        "operationId": "models_api_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelCatalog"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Models"
+      }
+    },
+    "/api/project": {
+      "get": {
+        "description": "Why: the shell header and the Initialize prompt need the project identity.\nWhat: ``{name, path, registry_id, initialized, version, lock, demo}`` for the\nserved project; ``registry_id`` is its id in the project registry (MAE-119);\n``demo`` is true under ``--ui --demo`` (MAE-130: Demo banner), and then\n``name`` is the fixture's display name. ``data_handling`` (MAE-207) is\n``{runtime_kind: local|paid, providers}`` for the header trust note; a\nserver without turn support runs nothing, so it reads local.\nTest: empty project -> initialized False, lock None, demo False, no files created.",
+        "operationId": "project_api_project_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Project"
+      }
+    },
+    "/api/project/init": {
+      "post": {
+        "description": "Why: the Initialize project button starts the milestone lifecycle (MAE-120).\nWhat: :func:`initialize_project` on the served project (default 8-milestone plan,\n``.open-maestro/.gitignore``, registry entry), then ``{initialized: true,\nalready_initialized, project_id, epics, milestones, overall_completion,\nsuggestions}`` where ``epics``/``milestones`` are counts: 201 when created, 200\nwhen a plan already existed (nothing written). 409 ``project_missing`` if the\ndirectory is gone; 500 ``plan_unreadable`` for a corrupt existing plan.\nTest: empty project -> 201 and GET /api/milestones 200; again -> 200.",
+        "operationId": "init_project_api_project_init_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectInitResult"
+                }
+              }
+            },
+            "description": "Already initialised."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectInitResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Init Project"
+      }
+    },
+    "/api/projects": {
+      "get": {
+        "description": "Why: the picker lists every project the operator has used, with progress.\nWhat: registry entries (pinned first, then newest) plus ``live: {port, pid}``\nwhen a console with a live pid serves that path, else null.\nTest: two registered projects, one deleted -> ``missing`` True for it.",
+        "operationId": "list_projects_api_projects_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "List Projects"
+      }
+    },
+    "/api/projects/{project_id}/open": {
+      "post": {
+        "description": "Why: open another project's console without a terminal (MAE-119 AC 2).\nWhat: ``existing`` with ``http://127.0.0.1:<port>/`` when a live console serves\nthe path (no token: see the module docstring, OQ-e1-2); otherwise spawns one and\nreturns its URL with the token (``spawned``). Opens are serialised per process so\na double click cannot start two consoles. Errors: 404 ``unknown_project``, 409\n``project_missing`` (directory gone), 502 ``spawn_failed``, 504 ``spawn_timeout``\n(both with ``log_tail``).\nTest: tests/test_ui_projects.py (live entry, patched Popen, timeout).",
+        "operationId": "open_project_api_projects__project_id__open_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequest"
+                }
+              }
+            },
+            "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Open Project"
+      }
+    },
+    "/api/projects/{project_id}/pin": {
+      "post": {
+        "description": "Why: favourites sort first in the picker.\nWhat: sets ``pinned`` and returns the updated entry; 404 ``unknown_project``.\nTest: pin one of two projects -> it is listed first.",
+        "operationId": "pin_project_api_projects__project_id__pin_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequest"
+                }
+              }
+            },
+            "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Pin Project"
+      }
+    },
+    "/api/prompts": {
+      "get": {
+        "description": "Why: the Launch screen lists the milestone's prompts with history (MAE-123).\nWhat: ``{milestone: {id, name, epic_id} | null, prompts: [...]}`` for\n``milestone`` (``<milestone_id>`` or ``<epic_id>/<milestone_id>``) or, when\nomitted, the milestone ``/next`` would focus on. 404 ``not_initialized``\n(nothing written) or ``unknown_milestone``; 500 ``plan_unreadable``.\nTest: tests/test_ui_prompts.py.",
+        "operationId": "prompts_api_prompts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "milestone",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Milestone"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequest"
+                }
+              }
+            },
+            "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Prompts"
+      }
+    },
+    "/api/runs": {
+      "get": {
+        "description": "Why: the Runs screen and the Dashboard cost roll-up (MAE-129, MAE-121).\nWhat: ``{runs: [RunRecord...]}`` newest first, REPL/CLI/UI runs alike.\nTest: two runs -> the later one first.",
+        "operationId": "list_runs_api_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequest"
+                }
+              }
+            },
+            "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "List Runs"
+      },
+      "post": {
+        "description": "Why: the Launch and Ask screens start a turn and follow it over SSE.\nWhat: 202 ``{run_id}``; 409 ``run_in_progress`` (with ``holder``) while\nthis console or another process holds the run slot; 404\n``not_initialized`` / ``unknown_prompt``; 422 for a bad body; 503 without\nturn support. Test: tests/test_ui_runs.py.",
+        "operationId": "launch_run_api_runs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Launch Run Api Runs Post"
+                }
+              }
+            },
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Launch Run"
+      }
+    },
+    "/api/runs/{run_id}": {
+      "get": {
+        "description": "Why: Run detail shows the record and the full result (MAE-129).\nWhat: the RunRecord plus ``result_text`` (``<id>.md``, null when absent);\n404 ``unknown_run`` for a missing or invalid id.\nTest: GET /api/runs/..%2Fx -> 404.",
+        "operationId": "get_run_api_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequest"
+                }
+              }
+            },
+            "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Get Run"
+      }
+    },
+    "/api/runs/{run_id}/cancel": {
+      "post": {
+        "description": "Why: Cancel on Run detail (Esc Esc in the REPL, MAE-126).\nWhat: 202 ``{run_id, status: \"cancelling\"}``; 409 ``not_running`` when this\nconsole is not running that id. Test: cancel twice -> the second is 409.",
+        "operationId": "cancel_run_api_runs__run_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequest"
+                }
+              }
+            },
+            "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Cancel Run"
+      }
+    },
+    "/api/runs/{run_id}/events": {
+      "get": {
+        "description": "Why: a finished run's log, without needing the SSE buffer (MAE-129).\nWhat: ``{events: [...]}``: each ``<id>.ndjson`` line (already redacted)\nwith a 1-based ``seq``; unparsable lines are skipped. 404 ``unknown_run``.\nTest: a scripted run's events include run.started and tool.call in order.",
+        "operationId": "run_events_api_runs__run_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunEventList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequest"
+                }
+              }
+            },
+            "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Run Events"
+      }
+    },
+    "/api/session/reset": {
+      "post": {
+        "description": "Why: recover from an unresumable session without a terminal.\nWhat: 200 ``{reset: true, session_id: <dropped id or null>}``; 409\n``run_in_progress`` while this console runs a turn; 503 without turn support.\nTest: tests/test_ui_session.py.",
+        "operationId": "reset_session_api_session_reset_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionReset"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Reset Session"
+      }
+    }
+  }
+}
