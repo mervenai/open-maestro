@@ -148,6 +148,39 @@ describe("Todos & Notes", () => {
     expect(await screen.findByText("Todo deleted · written to todos.json")).toBeInTheDocument();
   });
 
+  it("a row is locked while its write is pending, and a refusal rolls back only that row", async () => {
+    const r = routes();
+    r[`PATCH /api/todos/${ERRORS.id}`] = { status: 409, body: { error: "drift", detail: "changed" } };
+    const spy = mockFetch(r);
+    const user = userEvent.setup();
+    renderApp("/todos");
+    await screen.findByText("Confirm the claims intake SLA");
+
+    // The SLA write hangs: its row is optimistic and locked until the server answers.
+    let release: (res: Response) => void = () => undefined;
+    spy.mockImplementationOnce(() => new Promise<Response>((resolve) => (release = resolve)));
+    await user.click(screen.getByRole("checkbox", { name: "Done: Confirm the claims intake SLA" }));
+    const slaDone = screen.getByRole("checkbox", { name: "Done: Confirm the claims intake SLA" });
+    expect(slaDone).toBeChecked();
+    expect(slaDone).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "Status of Confirm the claims intake SLA" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete Confirm the claims intake SLA" })).toBeDisabled();
+
+    // Another row's write is refused meanwhile: it rolls back, the SLA row keeps its optimistic state.
+    await user.selectOptions(screen.getByRole("combobox", { name: "Status of Draft the error model section" }), "done");
+    expect(await screen.findByText(DRIFT_MESSAGE)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Status of Draft the error model section" })).toHaveValue("in_progress");
+    expect(screen.getByRole("checkbox", { name: "Done: Confirm the claims intake SLA" })).toBeChecked();
+
+    const done = { ...SLA, status: "done", updated_at: "2026-12-03T08:15:42.000001+00:00" };
+    r["GET /api/todos"] = { status: 200, body: { todos: [done, ERRORS] } };
+    release(new Response(JSON.stringify({ todo: done }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    await waitFor(() => {
+      expect(screen.getByRole("checkbox", { name: "Done: Confirm the claims intake SLA" })).toBeEnabled();
+    });
+    expect(screen.getByRole("checkbox", { name: "Done: Confirm the claims intake SLA" })).toBeChecked();
+  });
+
   it("Show done asks for every todo", async () => {
     const spy = mockFetch(routes());
     const user = userEvent.setup();

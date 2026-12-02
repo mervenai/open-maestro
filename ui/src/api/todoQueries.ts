@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { apiFetch } from "./client";
 import type { Todo, TodoCreateRequest, TodoList, TodoPatchRequest, TodoResult } from "./notesTypes";
 
@@ -6,6 +6,8 @@ import type { Todo, TodoCreateRequest, TodoList, TodoPatchRequest, TodoResult } 
 export const todoKeys = {
   all: ["todos"] as const,
   list: (showDone: boolean) => ["todos", { all: showDone }] as const,
+  /** Mutation key of every write to an existing todo (PATCH, DELETE). */
+  write: ["todos", "write"] as const,
 };
 
 /** The 409 code a stale `If-Match` answers (DN-e2-9). */
@@ -30,25 +32,74 @@ export function useTodos(showDone: boolean) {
   });
 }
 
-type Snapshot = [readonly unknown[], TodoList | undefined][];
+/** Where one todo sat in one cached list before an optimistic write. */
+type RowSnapshot = { key: readonly unknown[]; index: number; previous: Todo }[];
 
 /**
- * Why: an optimistic write must touch every cached list (open and all) and be
- * undone exactly if the server refuses it.
- * What: cancels in-flight todo queries, applies `change` to each cached list
- * and returns the previous lists for {@link restore}.
+ * Why: an optimistic write must touch every cached list (open and all), and a
+ * refusal must undo only that row: restoring whole lists would also undo a
+ * write to another row that is still in flight (review of B3).
+ * What: cancels in-flight todo queries, applies `change` to `todo`'s row in
+ * each cached list (`null` removes it) and returns where the row was, for
+ * {@link restoreRow}.
  */
-async function optimistic(qc: QueryClient, change: (todos: Todo[]) => Todo[]): Promise<Snapshot> {
+async function optimistic(qc: QueryClient, todo: Todo, change: (t: Todo) => Todo | null): Promise<RowSnapshot> {
   await qc.cancelQueries({ queryKey: todoKeys.all });
-  const previous = qc.getQueriesData<TodoList>({ queryKey: todoKeys.all });
-  for (const [key, data] of previous) {
-    if (data) qc.setQueryData<TodoList>(key, { todos: change(data.todos) });
+  const snapshot: RowSnapshot = [];
+  for (const [key, data] of qc.getQueriesData<TodoList>({ queryKey: todoKeys.all })) {
+    const index = data?.todos.findIndex((t) => t.id === todo.id) ?? -1;
+    if (!data || index < 0) continue;
+    const previous = data.todos[index] as Todo;
+    snapshot.push({ key, index, previous });
+    const next = change(previous);
+    const todos = [...data.todos];
+    if (next) todos[index] = next;
+    else todos.splice(index, 1);
+    qc.setQueryData<TodoList>(key, { todos });
   }
-  return previous;
+  return snapshot;
 }
 
-function restore(qc: QueryClient, snapshot: Snapshot | undefined): void {
-  for (const [key, data] of snapshot ?? []) qc.setQueryData(key, data);
+/** What: puts each snapshot row back (replaced in place, or re-inserted where it was). */
+function restoreRow(qc: QueryClient, snapshot: RowSnapshot | undefined): void {
+  for (const { key, index, previous } of snapshot ?? []) {
+    qc.setQueryData<TodoList>(key, (data) => {
+      if (!data) return data;
+      if (data.todos.some((t) => t.id === previous.id)) {
+        return { todos: data.todos.map((t) => (t.id === previous.id ? previous : t)) };
+      }
+      const todos = [...data.todos];
+      todos.splice(Math.min(index, todos.length), 0, previous);
+      return { todos };
+    });
+  }
+}
+
+/**
+ * Why: a refetch while another row's write is in flight would replace that
+ * row's optimistic state with the server's old copy (review of B3).
+ * What: invalidates the todo lists only when the settling write is the last
+ * one in flight (it still counts as pending in `onSettled`).
+ * Test: TodosNotes.test "a refusal rolls back only that row".
+ */
+function refetchWhenIdle(qc: QueryClient): Promise<void> | undefined {
+  if (qc.isMutating({ mutationKey: todoKeys.write }) > 1) return undefined;
+  return qc.invalidateQueries({ queryKey: todoKeys.all });
+}
+
+/**
+ * Why: a row's version (`updated_at`) only changes when the server answers, so
+ * a second edit of the same row before then would send a stale `If-Match` and
+ * be refused (review of B3); the screen locks such rows instead.
+ * What: the ids of todos with a PATCH or DELETE in flight.
+ * Test: TodosNotes.test "a row is locked while its write is pending".
+ */
+export function usePendingTodoIds(): Set<string> {
+  const ids = useMutationState({
+    filters: { mutationKey: todoKeys.write, status: "pending" },
+    select: (m) => (m.state.variables as { todo?: Todo } | undefined)?.todo?.id,
+  });
+  return new Set(ids.filter((id): id is string => typeof id === "string"));
 }
 
 function replaceTodo(qc: QueryClient, todo: Todo): void {
@@ -79,52 +130,49 @@ export interface UpdateTodoVars {
  * but never overwrite a change made in the REPL meanwhile.
  * What: `PATCH /api/todos/{id}` with `If-Match: "<updated_at>"`; the row
  * changes at once, the server's todo (new `updated_at`) replaces it on
- * success, a refusal (`409 drift`...) restores the row; lists refetch after.
+ * success, a refusal (`409 drift`...) restores that row only; lists refetch
+ * after. A row with a write in flight is locked ({@link usePendingTodoIds}).
  * Test: TodosNotes.test "mark done" and "drift" cases.
  */
 export function useUpdateTodo() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: todoKeys.write,
     mutationFn: ({ todo, changes }: UpdateTodoVars) =>
       apiFetch<TodoResult>(`/api/todos/${encodeURIComponent(todo.id)}`, { method: "PATCH", json: changes, headers: ifMatch(todo) }),
     onMutate: ({ todo, changes }) =>
-      optimistic(qc, (todos) =>
-        todos.map((t) =>
-          t.id === todo.id
-            ? {
-                ...t,
-                ...(changes.title != null ? { title: changes.title } : {}),
-                ...(changes.description != null ? { description: changes.description } : {}),
-                ...(changes.status != null ? { status: changes.status } : {}),
-                ...(changes.tags != null ? { tags: changes.tags } : {}),
-              }
-            : t,
-        ),
-      ),
+      optimistic(qc, todo, (t) => ({
+        ...t,
+        ...(changes.title != null ? { title: changes.title } : {}),
+        ...(changes.description != null ? { description: changes.description } : {}),
+        ...(changes.status != null ? { status: changes.status } : {}),
+        ...(changes.tags != null ? { tags: changes.tags } : {}),
+      })),
     onSuccess: (result) => {
       replaceTodo(qc, result.todo);
     },
     onError: (_err, _vars, snapshot) => {
-      restore(qc, snapshot);
+      restoreRow(qc, snapshot);
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: todoKeys.all }),
+    onSettled: () => refetchWhenIdle(qc),
   });
 }
 
 /**
  * Why/What: DN-e2-9 — `DELETE /api/todos/{id}` with `If-Match`; the row goes
- * at once and comes back if the server refuses.
+ * at once and comes back (where it was) if the server refuses.
  * Test: TodosNotes.test "deletes a todo".
  */
 export function useDeleteTodo() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (todo: Todo) =>
+    mutationKey: todoKeys.write,
+    mutationFn: ({ todo }: { todo: Todo }) =>
       apiFetch<undefined>(`/api/todos/${encodeURIComponent(todo.id)}`, { method: "DELETE", headers: ifMatch(todo) }),
-    onMutate: (todo) => optimistic(qc, (todos) => todos.filter((t) => t.id !== todo.id)),
-    onError: (_err, _todo, snapshot) => {
-      restore(qc, snapshot);
+    onMutate: ({ todo }) => optimistic(qc, todo, () => null),
+    onError: (_err, _vars, snapshot) => {
+      restoreRow(qc, snapshot);
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: todoKeys.all }),
+    onSettled: () => refetchWhenIdle(qc),
   });
 }

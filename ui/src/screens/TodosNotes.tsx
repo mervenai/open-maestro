@@ -1,7 +1,7 @@
 import { useState, type SubmitEvent } from "react";
 import { ApiError, errorDetail } from "../api/client";
 import { TODO_STATUS_LABELS, TODO_STATUSES, type Todo, type TodoStatus } from "../api/notesTypes";
-import { TODO_DRIFT, useCreateTodo, useDeleteTodo, useTodos, useUpdateTodo } from "../api/todoQueries";
+import { TODO_DRIFT, useCreateTodo, useDeleteTodo, usePendingTodoIds, useTodos, useUpdateTodo } from "../api/todoQueries";
 import { Button } from "../ds/Button";
 import { CodeChip } from "../ds/CodeChip";
 import { DataTable, type Column } from "../ds/DataTable";
@@ -133,6 +133,8 @@ function TitleCell({ todo, editing, onDone }: { todo: Todo; editing: boolean; on
  * What: add form, "Show done" toggle, and a table with a done checkbox, the
  * title (inline edit), a status select and Delete. Writes are optimistic and
  * carry `If-Match: "<updated_at>"`; a 409 drift rolls the row back and toasts.
+ * A row is locked while its own write is in flight (its version is not known
+ * until the server answers).
  * Test: TodosNotes.test todo cases.
  */
 function TodosPanel() {
@@ -140,6 +142,7 @@ function TodosPanel() {
   const todos = useTodos(showDone);
   const update = useUpdateTodo();
   const remove = useDeleteTodo();
+  const pending = usePendingTodoIds();
   const [editing, setEditing] = useState<string | null>(null);
 
   function setStatus(todo: Todo, status: TodoStatus) {
@@ -164,6 +167,7 @@ function TodosPanel() {
           type="checkbox"
           aria-label={`Done: ${t.title}`}
           checked={t.status === "done"}
+          disabled={pending.has(t.id)}
           onChange={(e) => {
             setStatus(t, e.target.checked ? "done" : "pending");
           }}
@@ -190,6 +194,7 @@ function TodosPanel() {
         <select
           aria-label={`Status of ${t.title}`}
           value={t.status}
+          disabled={pending.has(t.id)}
           style={{ width: "auto" }}
           onChange={(e) => {
             setStatus(t, e.target.value as TodoStatus);
@@ -212,6 +217,7 @@ function TodosPanel() {
             size="sm"
             variant="ghost"
             aria-label={`Edit ${t.title}`}
+            disabled={pending.has(t.id)}
             onClick={() => {
               setEditing(t.id);
             }}
@@ -222,8 +228,9 @@ function TodosPanel() {
             size="sm"
             variant="danger"
             aria-label={`Delete ${t.title}`}
+            disabled={pending.has(t.id)}
             onClick={() => {
-              remove.mutate(t, {
+              remove.mutate({ todo: t }, {
                 onSuccess: () => {
                   showToast(`Todo deleted · ${WRITTEN}`);
                 },
