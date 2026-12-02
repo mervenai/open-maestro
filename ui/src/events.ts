@@ -2,6 +2,7 @@ import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react
 import { useEffect } from "react";
 import { queryKeys } from "./api/queries";
 import { runKeys, useAwaitingInput, useInteractions, useRuns } from "./api/runQueries";
+import { todoKeys } from "./api/todoQueries";
 import { parseSseData } from "./lib/events";
 import { isLive } from "./lib/runs";
 import { useConsoleStore } from "./state/store";
@@ -51,6 +52,7 @@ export const LIFECYCLE_EVENTS = [
   "milestone.updated",
   "blocker.added",
   "blocker.resolved",
+  "todo.updated",
   "reset",
 ] as const;
 
@@ -62,7 +64,8 @@ export const SUBSCRIBED_EVENTS: readonly string[] = [...LOG_EVENTS, ...LIFECYCLE
  * runs + project; `run.completed` → runs, project, milestones, prompts,
  * awaiting-input; `milestone.*` and `blocker.*` (#50's names) →
  * milestones, project, prompts;
- * `interaction.*` → interactions; `awaiting.*` → awaiting-input; `reset`
+ * `interaction.*` → interactions; `awaiting.*` → awaiting-input;
+ * `todo.updated` (e2 B3.1) → todos; `reset`
  * (the client fell behind the server's buffer) → every live query. Anything
  * else invalidates nothing.
  * Test: events.test asserts run.completed and interaction.requested keys.
@@ -73,6 +76,7 @@ export function invalidationsFor(name: string): QueryKey[] {
   if (name.startsWith("milestone.") || name.startsWith("blocker.")) return [queryKeys.milestones, queryKeys.project, runKeys.prompts];
   if (name.startsWith("interaction.")) return [runKeys.interactions];
   if (name.startsWith("awaiting.")) return [runKeys.awaiting];
+  if (name === "todo.updated") return [todoKeys.all];
   if (name === "reset") return LIVE_QUERIES;
   return [];
 }

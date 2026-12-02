@@ -97,7 +97,7 @@ export function Shell() {
           <NavItem to="/inbox" icon="inbox" label="Inbox" trailing={<CountBadge count={pending} />} />
           <NavSection label="Phase 2" />
           <PlannedNavItem icon="gates" label="Gates & Review" phase="P2" />
-          <PlannedNavItem icon="todos" label="Todos & Notes" phase="P2" />
+          <NavItem to="/todos" icon="todos" label="Todos & Notes" />
           <NavSection label="Phase 3" />
           <PlannedNavItem icon="admin" label="Admin" phase="P3" />
         </Sidebar>
