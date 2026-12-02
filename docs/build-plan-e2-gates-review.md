@@ -185,6 +185,8 @@ Delivery follows §3: one story per branch and PR; planning detail for e1.1 is o
 
 **Exit criterion.** One rehearsed live demo on Haiku reaches design-001 with no visible defect from the §4-§9 cosmetics; the scripted demo e2e is still green.
 
+**Rehearsal (2026-12-02): FAIL** — design-001 reached and completed live on Haiku with every §4-§9 cosmetic fix visible, but the first attempt's writer refused to write (operator output style, D-31) and Design Blueprint cannot be marked complete after design-001 (D-32); log in `docs/demo/live-rehearsal-script.md` §7.
+
 **Release target.** v4.1.0 (PM recommendation; decide at release). A minor release is recommended because the trust-banner wording and the planner changes are user-visible behaviour; v4.0.3 is the alternative.
 
 ### 3.1 Slice B1: "Gates & reviews API" (backend, size **L**)
