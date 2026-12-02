@@ -30,6 +30,7 @@ from open_maestro.runtime.permissions import (
     is_read_only,
     read_only_tool_flags,
     to_claude_cli_mode,
+    with_step_denies,
 )
 from open_maestro.runtime.session_cost import SessionCostLedger, per_call_report
 from open_maestro.runtime.stream_parse import (
@@ -387,7 +388,10 @@ class ClaudeCLIRuntime(AgentRuntime):
                 if temp_files is not None:
                     temp_files.append(sp_path)
 
-        if config is not None:
+        if config is None:
+            # MAE-234/MAE-235: no agent step writes Maestro's state or commits.
+            args.extend(["--disallowedTools", ",".join(with_step_denies((), None))])
+        else:
             if is_read_only(config):
                 # MAE-228: allowlist + deny rules enforce read-only (see
                 # runtime.permissions): no bare Bash, scoped read-only Bash,
@@ -398,7 +402,7 @@ class ClaudeCLIRuntime(AgentRuntime):
                     config.mcp_servers,
                 )
                 args.extend(["--allowedTools", ",".join(allowed)])
-                args.extend(["--disallowedTools", ",".join(disallowed)])
+                args.extend(["--disallowedTools", ",".join(with_step_denies(disallowed, config))])
             else:
                 self._extend_tool_args(args, config)
 
@@ -428,9 +432,11 @@ class ClaudeCLIRuntime(AgentRuntime):
         """Why: a writer step's tool flags; split out of ``_build_args`` when
         read-only steps got their own rules (MAE-228).
         What: appends ``--allowedTools`` (caller order, plus a per-server MCP
-        wildcard) and ``--disallowedTools`` (sorted) to *args*.
+        wildcard) and ``--disallowedTools`` (sorted: the blocked tools plus
+        the MAE-234/MAE-235 step deny rules, always present) to *args*.
         Test: allowed ["Bash", "Read"] with a ``linear`` MCP server ->
-        ``--allowedTools Bash,Read,mcp__linear__*``.
+        ``--allowedTools Bash,Read,mcp__linear__*``; ``--disallowedTools``
+        holds ``Edit(.open-maestro/milestones.yaml)``.
         """
         if config.allowed_tools:
             # Preserve the caller's tool order (dict.fromkeys dedupes
@@ -450,13 +456,8 @@ class ClaudeCLIRuntime(AgentRuntime):
                         allowed.append(pattern)
             args.extend(["--allowedTools", ",".join(allowed)])
 
-        if config.blocked_tools:
-            args.extend(
-                [
-                    "--disallowedTools",
-                    ",".join(sorted(_filter_claude_tool_names(set(config.blocked_tools)))),
-                ]
-            )
+        blocked = _filter_claude_tool_names(set(config.blocked_tools or ()))
+        args.extend(["--disallowedTools", ",".join(with_step_denies(blocked, config))])
 
     @staticmethod
     def _write_system_prompt(system_prompt: str) -> str | None:

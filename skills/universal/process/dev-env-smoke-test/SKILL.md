@@ -20,7 +20,7 @@ Every task in the build plan silently assumes an environment exists where it can
 ## Target selection
 
 - The target comes from the prompt's `{dev_env}` answer: a preview/deployment URL or a local path. **Remote shared dev / ephemeral per-branch environments are preferred over local** whenever both are reachable — remote carries the real database, auth broker, and service networking. Local environments frequently cannot boot for environmental reasons (no DB, no cross-service auth, VPN-only dependencies); that is an environmental block, not a product failure.
-- Blank answer = discover before acting: check chart values (`values*.yaml`), CI/deploy configs, deploy scripts, recent branches/PRs, and `.open-maestro` history for environment URLs. If candidates are found, state which one you chose and why. If none are found, **stop and report** — never invent a URL.
+- Blank answer = discover before acting: check chart values (`values*.yaml`), CI/deploy configs, deploy scripts, recent branches/PRs, and `.open-maestro/` history for environment URLs (read it with the Read/Grep/Glob tools; shell commands naming `.open-maestro/` are denied). If candidates are found, state which one you chose and why. If none are found, **stop and report** — never invent a URL.
 
 ## Liveness rules (the anti-hang contract)
 

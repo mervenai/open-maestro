@@ -35,6 +35,7 @@ class _Options:
     cwd: str | None = None
     extra_args: dict[str, Any] | None = None
     stderr: Callable[[str], None] | None = None
+    disallowed_tools: list[str] | None = None  # MAE-234: every step sends deny rules
 
 
 @dataclass

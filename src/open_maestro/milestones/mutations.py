@@ -30,7 +30,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from open_maestro.milestones.auto_populate import build_work_epic
-from open_maestro.milestones.models import Blocker, MilestonePlan, MilestoneStatus
+from open_maestro.milestones.models import Blocker, Milestone, MilestonePlan, MilestoneStatus
 from open_maestro.milestones.store import MilestoneStore
 
 # Mirrors the ``Epic.id`` field pattern in models.py; checked up front so the
@@ -238,6 +238,49 @@ def resolve_blocker(
     }
 
 
+def _append_note(milestone: Milestone, day: str, text: str) -> None:
+    """What: appends ``[day] text`` to ``milestone.notes`` (space-separated)."""
+    sep = " " if milestone.notes else ""
+    milestone.notes = f"{milestone.notes}{sep}[{day}] {text}"
+
+
+def add_milestone_note(
+    session: MutationSession,
+    epic_id: str,
+    milestone_id: str,
+    text: str,
+    when: str | date | None = None,
+) -> dict[str, Any]:
+    """Append a dated one-line note to a milestone.
+
+    Why: MAE-234 review: skills told agents to add dated ``notes:`` entries by
+    editing ``milestones.yaml``; agents may not write ``.open-maestro/``, so
+    the MCP server needs a typed way to record a note (validated, drift-guarded,
+    backed up like every other mutation).
+    What: appends ``[YYYY-MM-DD] <text>`` to the milestone's ``notes``; raises
+    ``UnknownRefError`` for an unknown epic/milestone and ``ValueError`` for an
+    empty or multi-line text.
+    Test: add_milestone_note(s, "default", "build-planning", "v1.2 frozen",
+    when="2026-10-24"); commit -> reloaded notes end with "[2026-10-24] v1.2 frozen".
+    """
+    note_text = text.strip()
+    if not note_text or "\n" in note_text:
+        raise ValueError("A milestone note is one non-empty line.")
+    milestone = session.plan.get_milestone(epic_id, milestone_id)
+    if milestone is None:
+        raise UnknownRefError(f"Unknown milestone '{milestone_id}' in epic '{epic_id}'.")
+    day = _parse_day(when).date().isoformat()
+    _append_note(milestone, day, note_text)
+    return {
+        "epic": epic_id,
+        "milestone": milestone_id,
+        "day": day,
+        "memory": (
+            f"{session.plan.project_id}: note on {epic_id}/{milestone_id} ({day}): {note_text}"
+        ),
+    }
+
+
 def set_milestone_status(
     session: MutationSession,
     epic_id: str,
@@ -265,8 +308,7 @@ def set_milestone_status(
         milestone.completed_at = day_dt.date()
     note_text = note.strip() if note else ""
     if note_text:
-        sep = " " if milestone.notes else ""
-        milestone.notes = f"{milestone.notes}{sep}[{day}] {note_text}"
+        _append_note(milestone, day, note_text)
     epic = session.plan.get_epic(epic_id)
     if (
         epic is not None

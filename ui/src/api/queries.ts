@@ -86,6 +86,20 @@ export function useRestorePlan() {
   });
 }
 
+/**
+ * Why: MAE-234 review: a plan changed outside Maestro stays flagged until the
+ * operator decides; "Keep current plan" accepts it.
+ * What: `POST /api/milestones/acknowledge-external`, then refetches every query.
+ * Test: PlanWarning.test "Keep current plan posts acknowledge-external".
+ */
+export function useAcknowledgeExternalPlan() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiFetch<MilestonePlan>("/api/milestones/acknowledge-external", { method: "POST" }),
+    onSettled: () => qc.invalidateQueries(),
+  });
+}
+
 /** Why/What: `GET /api/projects`, the registry with live progress. Test: Projects.test. */
 export function useProjects() {
   return useQuery({

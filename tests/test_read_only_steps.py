@@ -194,7 +194,14 @@ def test_claude_cli_writer_argv_is_unchanged() -> None:
         "Write",
         "mcp__mcp-vector-search__*",
     ]
-    assert "--disallowedTools" not in args
+    # MAE-234/MAE-235: a writer's only disallowed rules are the step denies.
+    assert _flag(args, "--disallowedTools") == agent_step_deny_rules_sorted(writer)
+
+
+def agent_step_deny_rules_sorted(config: AgentConfig | None) -> list[str]:
+    from open_maestro.runtime.permissions import agent_step_deny_rules
+
+    return sorted(agent_step_deny_rules(config))
 
 
 def test_read_only_step_without_allowlist_gets_read_only_bash_and_denies() -> None:
@@ -245,7 +252,7 @@ def test_claude_sdk_writer_options_keep_bash(sdk: types.ModuleType) -> None:
     )
     assert options.permission_mode == "acceptEdits"
     assert options.allowed_tools == ["Bash", "Write"]
-    assert options.disallowed_tools is None
+    assert options.disallowed_tools == agent_step_deny_rules_sorted(None)
 
 
 # -- other runtimes ------------------------------------------------------------

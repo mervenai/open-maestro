@@ -160,6 +160,37 @@ def test_set_milestone_status_with_note(project: Path):
     assert "default/build-planning" in fresh.summary.current_milestone_ids
 
 
+def test_add_milestone_note_appends_a_dated_line(project: Path):
+    """MAE-234 review: notes are recorded through the store, not by editing the file."""
+    session = mutations.open_session(project)
+    mutations.add_milestone_note(session, "default", "build-planning", "first", when="2026-10-24")
+    mutations.add_milestone_note(
+        session, "default", "build-planning", " second ", when="2026-10-25"
+    )
+    mutations.commit(session)
+
+    store = MilestoneStore(project)
+    notes = store.load().get_milestone("default", "build-planning").notes
+    assert notes == "[2026-10-24] first [2026-10-25] second"
+    assert store.load_warnings == []  # written by Maestro: hash and backup current
+    assert store.backup_path.read_text(encoding="utf-8") == store.file_path.read_text(
+        encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize("text", ["", "   ", "two\nlines"])
+def test_add_milestone_note_rejects_empty_or_multiline(project: Path, text: str):
+    session = mutations.open_session(project)
+    with pytest.raises(ValueError, match="one non-empty line"):
+        mutations.add_milestone_note(session, "default", "build-planning", text)
+
+
+def test_add_milestone_note_unknown_milestone(project: Path):
+    session = mutations.open_session(project)
+    with pytest.raises(mutations.UnknownRefError):
+        mutations.add_milestone_note(session, "default", "nope", "x")
+
+
 def test_set_milestone_status_rejects_bad_status(project: Path):
     session = mutations.open_session(project)
     with pytest.raises(mutations.UnknownRefError):
@@ -256,6 +287,17 @@ def test_mcp_set_milestone_status(make_client, project: Path):
     assert plan.get_milestone("default", "build-planning").status == MilestoneStatus.IN_PROGRESS
 
 
+def test_mcp_add_milestone_note(make_client, project: Path):
+    text = _call(
+        make_client(),
+        "add_milestone_note",
+        {"epic_id": "default", "milestone_id": "design-blueprint", "text": "v1.3: OQ-2 closed"},
+    )
+    assert text.startswith("Note added to default/design-blueprint (")
+    notes = MilestoneStore(project).load().get_milestone("default", "design-blueprint").notes
+    assert notes.endswith("] v1.3: OQ-2 closed")
+
+
 def test_mcp_unknown_milestone_returns_error(make_client):
     with pytest.raises(Exception) as exc:
         _call(
@@ -295,6 +337,10 @@ _ALL_TOOL_CALLS = [
         {"epic_id": "default", "milestone_id": "build-planning", "status": "in_progress"},
     ),
     ("add_epic", {"epic_id": "feat-x", "name": "Feature X"}),
+    (
+        "add_milestone_note",
+        {"epic_id": "default", "milestone_id": "build-planning", "text": "v1.2 frozen"},
+    ),
 ]
 
 

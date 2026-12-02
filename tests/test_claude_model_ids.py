@@ -32,6 +32,7 @@ class _Options:
     extra_args: dict[str, Any] | None = None
     env: dict[str, str] = field(default_factory=dict)
     max_turns: int | None = None
+    disallowed_tools: list[str] | None = None  # MAE-234: every step sends deny rules
 
 
 @pytest.fixture

@@ -48,14 +48,14 @@ Use when a task says "create a risk register", "intake-003", or when new risks s
 - Performance, capacity, or rate-limit exposure
 - Timeline or integration-window constraints
 
-## Blocking risks must be visible in milestones.yaml
+## Blocking risks must be visible in the milestone plan
 
-A risk marked `Blocks design? = yes` that is still `Open` is a design gate. Before finishing (or on any change to blocking status), mirror it into `.open-maestro/milestones.yaml` following the decision-register skill's two-list invariant and validation rules: the per-milestone `blockers:` list **and** `summary.active_blockers`, asserted identical. A blocking risk that exists only in the markdown register will be missed by the dashboard and `/next`.
+A risk marked `Blocks design? = yes` that is still `Open` is a design gate. Before finishing (or on any change to blocking status), record it as a blocker on the milestone it gates, per the milestones-authoring skill. A blocking risk that exists only in the markdown register will be missed by the dashboard and `/next`. Do not edit files under `.open-maestro/`: use the maestro MCP tools (`add_blocker`, `resolve_blocker`) when they are in your tool list; otherwise put the proposed blockers in a `## Milestone updates` section at the end of your output and the operator applies them.
 
 ## Definition of done
 
 - [ ] One register table in the shape above; no risks living only in prose
 - [ ] Every row has likelihood, impact (both anchored), owner, mitigation, blocks-design flag, status
 - [ ] `RR-n` IDs stable and sequential; shared-ID collisions resolved by citation, not renumbering
-- [ ] Every blocking risk mirrored into `milestones.yaml` (both blocker lists, consistent)
+- [ ] Every blocking risk recorded as a milestone blocker (maestro MCP tools, or `## Milestone updates` at the end of the output); no file under `.open-maestro/` edited
 - [ ] Severity ordering; no orphaned references from later artifacts

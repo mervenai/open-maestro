@@ -102,6 +102,9 @@ class AgentConfig:
     # tools and no MCP servers, and a Claude runtime loads no operator settings
     # or CLAUDE.md, so the model cannot answer with a tool call.
     no_tools: bool = False
+    # MAE-235: the agent may commit/push (``allow_git_write: true`` in its
+    # frontmatter); otherwise Claude steps deny ``git commit``/``push``/...
+    allow_git_write: bool = False
 
 
 class AgentRuntime(ABC):

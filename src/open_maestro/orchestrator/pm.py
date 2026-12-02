@@ -69,6 +69,7 @@ from open_maestro.runtime.base import (
 )
 from open_maestro.runtime.factory import create_runtime, select_runtime_for_task
 from open_maestro.runtime.latency import record_result
+from open_maestro.runtime.permissions import is_read_only, with_state_dir_notice
 from open_maestro.runtime.session_cost import BASELINE_UNKNOWN_NOTICE, COST_BASELINE_UNKNOWN
 from open_maestro.security import clones as clone_guard_mod
 from open_maestro.security.policy import (
@@ -1394,6 +1395,9 @@ class ProjectManager:
         # MAE-146: read-only turns state up front that writes are blocked.
         if ctx.read_only:
             config = replace(config, system_prompt=_with_read_only_notice(config.system_prompt))
+        elif not is_read_only(config):
+            # MAE-234: writers are told Maestro's state is off limits.
+            config = replace(config, system_prompt=with_state_dir_notice(config.system_prompt))
 
         policy = PermissionPolicy(
             mode=permission_mode or "allow",
