@@ -120,11 +120,12 @@ describe("Todos & Notes", () => {
     await screen.findByText("Draft the error model section");
     // Hold the refetch: until it lands, what the row shows comes from the 409 body alone.
     const serve = spy.getMockImplementation();
+    if (!serve) throw new Error("mockFetch has no implementation");
     let release: (res: Response) => void = () => undefined;
     spy.mockImplementation((input, init) =>
-      (init?.method ?? "GET") === "GET" && String(input).startsWith("/api/todos")
+      (init?.method ?? "GET") === "GET" && typeof input === "string" && input.startsWith("/api/todos")
         ? new Promise<Response>((resolve) => (release = resolve))
-        : serve!(input, init),
+        : serve(input, init),
     );
     await user.selectOptions(screen.getByRole("combobox", { name: "Status of Draft the error model section" }), "done");
     const status = screen.getByRole("combobox", { name: "Status of Draft the error model section" });
