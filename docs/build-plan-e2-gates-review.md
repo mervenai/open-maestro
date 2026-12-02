@@ -187,6 +187,8 @@ Delivery follows §3: one story per branch and PR; planning detail for e1.1 is o
 
 **Rehearsal 1 (2026-12-02): FAIL** — design-001 completed live on Haiku, cosmetics verified, but not repeatable: D-29 (planner→read-only writer), D-31 (operator Claude Code settings inherited), D-32 (Design Blueprint not completable after design-001). PM decision: fix MAE-239/240/241/244 (PR `fix/demo-rehearsal-followups`), restructure the live segment to seed at *Intake complete* and run **plan-001 live → mark Execution Planning complete (% moves) → design-001 offered/started**, re-rehearse, then release v4.1.0. MAE-242/243 → backlog (e2 B2). Log in `docs/demo/live-rehearsal-script.md` §7.
 
+**Rehearsal 2 (2026-12-02): PASS** — restructured live segment ran end to end on Haiku only (plan-001 Chain on, writer reassigned by MAE-239, cost = session logs, Execution Planning marked complete live, Dashboard 15% → 20%, design-001 started and cancelled with "≥"), re-seed repeatable, $0.59 total; condition: window ≥ 1440 px, since at 1280 px the steps table still cuts a column (D-35, Low; D-36, D-37 Low). Log in `docs/demo/live-rehearsal-script.md` §8.
+
 **Release target.** v4.1.0 (PM recommendation; decide at release). A minor release is recommended because the trust-banner wording and the planner changes are user-visible behaviour; v4.0.3 is the alternative.
 
 ### 3.1 Slice B1: "Gates & reviews API" (backend, size **L**)

@@ -85,3 +85,17 @@ def test_seed_script_stops_before_creating_anything_when_maestro_is_missing(
     assert result.returncode == 2
     assert "maestro not found" in result.stderr
     assert not target.exists()
+
+
+def test_seed_script_stops_at_intake_complete_and_leaves_plan_001_for_the_live_demo() -> None:
+    """Rehearsal 2 restructure (build plan §3.0 e1.3): the seed runs intake-001 only;
+    plan-001 is the live run, so the seed must not launch it or mark its milestone."""
+    lines = [ln.strip() for ln in SCRIPT.read_text(encoding="utf-8").splitlines()]
+    launches = [ln for ln in lines if ln.startswith("launch ")]
+    statuses = [ln for ln in lines if ln.startswith("set_status ")]
+
+    assert launches == ["launch intake-001 false"]
+    assert statuses == [
+        "set_status intake-discovery completed",
+        "set_status execution-planning in_progress",
+    ]
