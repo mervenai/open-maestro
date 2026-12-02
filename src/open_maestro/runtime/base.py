@@ -98,6 +98,10 @@ class AgentConfig:
     task_profile: TaskProfile | None = None
     required_capabilities: RequiredCapabilities | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+    # MAE-233: a pure-text call (the chain planner). The runtime exposes no
+    # tools and no MCP servers, and a Claude runtime loads no operator settings
+    # or CLAUDE.md, so the model cannot answer with a tool call.
+    no_tools: bool = False
 
 
 class AgentRuntime(ABC):
