@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 import yaml
+from test_repo_clarify import CODE_NEEDING_PROMPT
 from test_turn_service import (
     CLIENT_KEY,
     MARKER_YAML,
@@ -253,6 +254,93 @@ async def test_auto_answer_returns_the_current_directory_shape(project: Path) ->
         None,
     )
     assert io.keys == [REPO_CLARIFY] and len(seen) == 1
+
+
+def _docs_only(project: Path) -> Path:
+    """Why/What: strips the project's source files so a code-needing playbook
+    prompt takes the docs-only branch (MAE-240). Test: helper."""
+    for path in list(project.rglob("*")):
+        if path.is_file() and repo_clarify._cwd_has_source_files(path.parent, max_depth=0):
+            path.unlink()
+    assert not repo_clarify._cwd_has_source_files(project)
+    return project
+
+
+@pytest.mark.parametrize("surface", ["ui", "headless"])
+async def test_docs_only_playbook_prompt_on_the_console_is_auto_answered(
+    project: Path, surface: str
+) -> None:
+    """Why: MAE-240 (D-30): intake-001 in a docs-only project still opened
+    "Which repository should I analyze?" on the console, because the
+    auto-answer excluded every playbook prompt.
+    What: a code-needing playbook prompt with no source in the project, no URL
+    and no second path runs on the project root without a question, and the
+    run record carries the auto-answer notice. Test: this test.
+    """
+    _docs_only(project)
+    io = StubIO(answers={REPO_CLARIFY: "__other__"})  # would be used if asked
+    calls: list[dict[str, Any]] = []
+    outcome = await _service(project, calls, io=io).run(
+        TurnRequest(
+            text=CODE_NEEDING_PROMPT,
+            runtime="fake",
+            chain=False,
+            surface=surface,
+            from_playbook=True,
+        ),
+        ConversationState(),
+    )
+    assert io.keys == [] and outcome.result is not None and not outcome.cancelled
+    assert "[Clarified repo location" not in calls[0]["prompt"]
+    assert repo_clarify.AUTO_ANSWER_NOTICE in _record_notices(project, outcome.run_id)
+
+
+async def test_docs_only_playbook_prompt_in_the_repl_still_asks(project: Path) -> None:
+    """Why/What: the terminal keeps its question for the docs-only playbook
+    case (MAE-240 changes ui/headless only). Test: this test."""
+    _docs_only(project)
+    io = StubIO()
+    outcome = await _service(project, [], io=io).run(
+        TurnRequest(
+            text=CODE_NEEDING_PROMPT,
+            runtime="fake",
+            chain=False,
+            surface="repl",
+            from_playbook=True,
+        ),
+        ConversationState(),
+    )
+    assert io.keys == [REPO_CLARIFY]
+    assert repo_clarify.AUTO_ANSWER_NOTICE not in _record_notices(project, outcome.run_id)
+
+
+async def test_two_explicit_paths_on_the_console_still_ask(project: Path) -> None:
+    """Why/What: with two candidate repositories the project root is not the
+    only sensible answer, so a ui turn still raises repo.clarify, playbook or
+    not (MAE-240). Test: this test."""
+    for name in ("svc-a", "svc-b"):
+        (project / name).mkdir()
+    seen: list[str] = []
+
+    async def record(message: str) -> None:
+        seen.append(message)
+
+    io = StubIO()
+    paths = " Compare ./svc-a and ./svc-b ."
+    await clarify_repo_path(
+        io, "Analyze the codebase." + paths, [], None, project, on_auto_answer=record
+    )
+    _docs_only(project)
+    await clarify_repo_path(
+        io,
+        CODE_NEEDING_PROMPT + paths,
+        [],
+        None,
+        project,
+        from_playbook=True,
+        on_auto_answer=record,
+    )
+    assert io.keys == [REPO_CLARIFY, REPO_CLARIFY] and seen == []
 
 
 async def test_inner_cancellation_notifies_once_but_esc_esc_does_not(project: Path) -> None:

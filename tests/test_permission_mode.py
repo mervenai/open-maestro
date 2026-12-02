@@ -108,6 +108,10 @@ class _FakeOptions:
     # disallows the edit/delegation tools.
     allowed_tools: list[str] | None = None
     disallowed_tools: list[str] | None = None
+    # MAE-241: every call drops the operator's settings, keeps CLAUDE.md.
+    setting_sources: list[str] | None = None
+    add_dirs: list[str] | None = None
+    env: dict[str, str] | None = None
 
 
 @pytest.mark.parametrize(("maestro_mode", "claude_mode"), sorted(EXPECTED.items()))

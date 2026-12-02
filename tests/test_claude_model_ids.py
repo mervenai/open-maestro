@@ -33,6 +33,8 @@ class _Options:
     env: dict[str, str] = field(default_factory=dict)
     max_turns: int | None = None
     disallowed_tools: list[str] | None = None  # MAE-234: every step sends deny rules
+    setting_sources: list[str] | None = None  # MAE-241: always sent
+    add_dirs: list[str] | None = None  # MAE-241: the project's CLAUDE.md
 
 
 @pytest.fixture

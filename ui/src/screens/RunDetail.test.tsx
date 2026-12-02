@@ -119,6 +119,29 @@ describe("RunDetail", () => {
     expect(screen.getByText(/Some steps ran off the pinned runtime or model/)).toBeInTheDocument();
   });
 
+  it("the steps table scrolls sideways in its own full-width row (MAE-244)", async () => {
+    // D-34: at 1280 px the Calls table's Tokens and Cost columns were clipped.
+    const routes = baseRoutes();
+    routes[`GET /api/runs/${RUN_DONE}`] = {
+      status: 200,
+      body: {
+        ...record({ id: RUN_DONE, status: "completed", runtime: "claude-cli", model: "claude-haiku" }),
+        chained: false,
+        steps: [{ index: 1, agent: "engineer", runtime: "claude-cli", model: "claude-haiku", tokens: { input: 41210, output: 6893 }, cost: 0.3 }],
+        result_text: "done",
+      },
+    };
+    routes[`GET /api/runs/${RUN_DONE}/events`] = { status: 200, body: [] };
+    mockFetch(routes);
+    renderApp(`/runs/${RUN_DONE}`);
+
+    const table = await screen.findByRole("table", { name: "Calls" });
+    const scroller = table.closest(".steps-scroll");
+    expect(scroller).not.toBeNull();
+    expect(scroller?.closest("dd")).toHaveClass("kv-wide");
+    expect(within(table).getByText("41,210 / 6,893")).toBeInTheDocument();
+  });
+
   it("a handoff run lists its calls, the analysis marked handoff (MAE-225, MAE-227)", async () => {
     const routes = baseRoutes();
     routes[`GET /api/runs/${RUN_DONE}`] = {

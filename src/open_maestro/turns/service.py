@@ -82,6 +82,8 @@ from open_maestro.turns.prompting import (
     _store_turn_memory,
     _turn_includes_history,
     _warn_if_artifact_missing,
+    expected_artifact,
+    missing_artifact_notice,
 )
 from open_maestro.turns.records import RunRecorder
 from open_maestro.turns.repo_clarify import clarify_repo_path
@@ -286,6 +288,34 @@ class TurnService:
             await self.io.notify("error", message)
         return TurnOutcome(run_id=rid, error=messages[0])
 
+    async def _artifact_warning(
+        self, prompt: str, task: str, result: AgentResult, *, dry_run: bool
+    ) -> str | None:
+        """Why: MAE-239 (D-29): a chain whose writer never wrote completed
+        silently; the console showed ``completed`` and nothing else.
+        What: a completed (not dry-run) chain/swarm whose current *task* names
+        an artifact that does not exist gets "WARNING: expected artifact <t>
+        not written"; any other turn keeps the no-write-handoff check on the
+        assembled *prompt*. Either warning also emits a warning ``notice`` on
+        the run, so the console shows single-agent handoffs too.
+        Test: tests/test_chain_writer_assignment.py
+        test_chain_turn_without_artifact_gets_warning_and_notice,
+        test_single_agent_handoff_warning_emits_notice.
+        """
+        if dry_run or not _is_orchestrated(result):
+            warning = _warn_if_artifact_missing(prompt, result.text, self.project_root)
+            target = expected_artifact(prompt)
+        else:
+            warning = _warn_if_artifact_missing(
+                task, result.text, self.project_root, expect_written=True
+            )
+            target = expected_artifact(task)
+        if warning is not None and target is not None:
+            await self.bus.emit(
+                "notice", {"level": "warning", "message": missing_artifact_notice(target)}
+            )
+        return warning
+
     async def _record_notice(self, message: str) -> None:
         """Why: an answer the operator did not give must show in the run record.
         What: emits ``notice {level: info, message}`` on the turn bus (the run id
@@ -332,7 +362,8 @@ class TurnService:
         # that routinely names project files — never clarify those. The
         # console and headless turns serve one project: when its root is the
         # only sensible answer they skip the question and record a notice
-        # (MAE-212, F-1); a URL or several paths still ask (Inbox card).
+        # (MAE-212, F-1), docs-only playbook prompts included (MAE-240); a URL
+        # or several paths still ask (Inbox card).
         if not req.synthesized:
             auto = None if req.surface in _ASKS_REPO_SURFACES else self._record_notice
             user_input, _ = await clarify_repo_path(
@@ -590,7 +621,9 @@ class TurnService:
         if isinstance(fallback, dict):
             outcome.runtime = fallback.get("runtime") or pm.runtime.runtime_name
             outcome.model = fallback.get("model") or outcome.model
-        outcome.artifact_warning = _warn_if_artifact_missing(prompt, result.text, self.project_root)
+        outcome.artifact_warning = await self._artifact_warning(
+            prompt, user_input, result, dry_run=dry_run
+        )
 
         if (
             not dry_run

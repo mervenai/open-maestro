@@ -104,6 +104,33 @@ active runtime.  For example, a request for deep architectural reasoning will
 prefer `kimi-code/k3` or `claude-opus-5-5`, while a quick summary will prefer
 `kimi-code/kimi-for-coding` or `gpt-4o-mini`.
 
+### Claude Code settings are not inherited
+
+Every `claude` call Maestro makes (`claude-cli` and `claude-sdk`: steps,
+resumes, forks, critics, review personas) runs with `--setting-sources=`. Your
+`~/.claude/settings.json` output style, hooks, status line and
+`permissions.allow` rules belong to your own sessions, so they never reach an
+agent. Your login and `ANTHROPIC_API_KEY` work as before. The project's
+`CLAUDE.md` still loads: Maestro passes the project directory with `--add-dir`
+and `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`. Your personal
+`~/.claude/CLAUDE.md` does not load. The chain planner loads no settings and
+no `CLAUDE.md`.
+
+MCP servers follow the same rule. Your user-level MCP servers from
+`~/.claude.json` do not load, and Claude Code does not load the project's
+`.mcp.json` by itself. An agent gets those servers only from
+`settings_sources: [project]` (for `.mcp.json`) or from an `--mcp-config`
+that Maestro passes (see
+[MCP server auto-configuration](#mcp-server-auto-configuration)). claude.ai
+connectors (MCP source `claudeai`) are not affected by this flag.
+
+If agents need the project's own `.claude/settings.json` (or
+`.claude/settings.local.json`), opt in through `.open-maestro/config.yaml`:
+
+```yaml
+settings_sources: [project]   # also: local. "user" is ignored.
+```
+
 ## SDK runtimes and tool interception
 
 CLI adapters are limited: they spawn a subprocess and parse the final output.

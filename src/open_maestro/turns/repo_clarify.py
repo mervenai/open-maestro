@@ -405,7 +405,8 @@ async def clarify_repo_path(
     directory") or the operator pressed Esc. *root* is the project.
     ``on_auto_answer`` (set by the web console and headless turns, MAE-212 F-1)
     skips the question only when the project root is the sole sensible answer:
-    no remote URL, at most one candidate path, not a docs-only playbook prompt.
+    no remote URL and at most one candidate path, a docs-only playbook prompt
+    included (MAE-240).
     It is then awaited with :data:`AUTO_ANSWER_NOTICE` and the result is the
     "Current directory" answer, (prompt, None). Every other case still asks.
     Test: a stub select answering a second existing dir returns that path;
@@ -457,14 +458,10 @@ async def clarify_repo_path(
     if len(candidates) == 1 and candidates[0] != cwd and not remote_urls:
         return _clarified(prompt, candidates[0])
 
-    # F-1: nothing but the project root to offer (no URL, no second path, not
-    # a docs-only project pointing elsewhere) -> answer it without asking.
-    if (
-        on_auto_answer is not None
-        and not remote_urls
-        and not from_playbook
-        and len(candidates) <= 1
-    ):
+    # F-1: nothing but the project root to offer (no URL, no second path)
+    # -> answer it without asking. MAE-240 (D-30): a docs-only project's
+    # code-needing playbook prompt too: the console serves that project.
+    if on_auto_answer is not None and not remote_urls and len(candidates) <= 1:
         await on_auto_answer(AUTO_ANSWER_NOTICE)
         return prompt, None
 
