@@ -45,10 +45,15 @@ from open_maestro.milestones.models import (
     Summary,
 )
 from open_maestro.turns.critic_gates import (
+    CRITIC_DECISION_EVENT,
     CRITIC_GATE_EVENT,
+    POST_HOC_DECISIONS,
+    CriticDecision,
     CriticFinding,
     CriticGate,
     CriticGatePayload,
+    DecidedBy,
+    DecisionWord,
 )
 from open_maestro.turns.records import (
     PermissionDenial,
@@ -76,6 +81,10 @@ __all__ = [
     "BlockerResolved",
     "CancelAccepted",
     "ConsoleDefault",
+    "CriticDecision",
+    "CriticDecisionBody",
+    "CriticDecisionEvent",
+    "CriticDecisionResult",
     "CriticFinding",
     "CriticGate",
     "CriticGateEvent",
@@ -84,6 +93,8 @@ __all__ = [
     "EpicView",
     "ERROR_RESPONSES",
     "FieldError",
+    "GateRow",
+    "GateStatus",
     "Health",
     "InitSuggestion",
     "InvalidRequest",
@@ -184,7 +195,8 @@ VALIDATION_RESPONSES: dict[int | str, dict[str, object]] = {
 
 #: The 422 of a route whose handler also refuses a well-formed value with its
 #: own code (``invalid_status``, ``invalid_blocker``, ``unknown_pin``,
-#: ``invalid_since``, ``unknown_question``, ``invalid_value``): either envelope.
+#: ``invalid_since``, ``unknown_question``, ``invalid_value``, ``invalid_decision``,
+#: ``doc_out_of_scope``): either envelope.
 REFUSAL_RESPONSES: dict[int | str, dict[str, object]] = {
     422: {
         # Union, not ``|``: FastAPI takes the response model as a runtime type.
@@ -551,6 +563,84 @@ class CriticGateEvent(CriticGatePayload):
     model_config = ConfigDict(extra="forbid")
 
 
+#: Longest note a post-hoc decision may carry (the 64 KiB body cap is the outer bound).
+DECISION_NOTE_MAX_CHARS = 2000
+
+
+class CriticDecisionBody(BaseModel):
+    """Why: MAE-132/AC3: acknowledge or override an ended run's critic gate,
+    with an optional note (DN-e2-4; spec §5.3).
+    What: ``{decision: "acknowledged" | "overridden", note?: str | null}``.
+    ``decision`` is any string at parse time, so a word outside the two is the
+    route's own ``422 invalid_decision`` (the schema still lists the two); a
+    missing ``decision`` or a note over 2000 characters is ``invalid_request``.
+    Test: CriticDecisionBody(decision="overridden").note is None."""
+
+    decision: str = Field(json_schema_extra={"enum": list(POST_HOC_DECISIONS)})
+    note: str | None = Field(default=None, max_length=DECISION_NOTE_MAX_CHARS)
+
+
+class CriticDecisionResult(_Contract):
+    """``POST /api/runs/{id}/critic-gates/{n}/decision`` 200: the gate with its decisions."""
+
+    gate: CriticGate
+
+
+class CriticDecisionEvent(BaseModel):
+    """``critic.decision`` payload (spec §5.2): one per decision on a gate, on
+    SSE and in ``<id>.ndjson``. Post hoc (B1.3) from the decision endpoint
+    (``acknowledged``/``overridden``, ``decided_by: operator``); live (B1.4)
+    from the chain (``approved``/``rejected``). The record row adds ``at`` and
+    ``surface``; on the wire the frame's ``ts`` is the time."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    n: int
+    decision: DecisionWord
+    note: str | None
+    decided_by: DecidedBy
+
+
+class GateRow(_Contract):
+    """One row of ``GET /api/gates?doc=``. ``kind: persona``: a review-ledger
+    gate (``gate`` is ``persona:<name>``, ``mode: review``, ``result`` is
+    ``pass|fail|skipped|carried|missing``; ``carried_from`` names the sha a
+    ``carry()`` moved it from). ``kind: critic``: one critic gate of a retained
+    run whose ``files`` include the doc (``gate`` is the critic agent,
+    ``result`` its verdict, ``decision`` the latest decision word, ``run_id``
+    and ``n`` locate it, ``at`` is when the run ended, ``sha`` is the doc's
+    current sha and ``current`` says whether the run ended after the doc's
+    last ledger record of those bytes, or after the file's last change when
+    they have none). Keys that do not apply are null."""
+
+    gate: str
+    kind: Literal["persona", "critic"]
+    result: str
+    mode: Literal["review", "advisory", "blocking"]
+    decision: DecisionWord | None
+    run_id: str | None
+    n: int | None
+    at: str | None
+    carried_from: str | None
+    sha: str | None
+    current: bool | None
+
+
+class GateStatus(_Contract):
+    """``GET /api/gates?doc=``: the ledger's verdict on the doc's current bytes
+    (``gate_passed``/``problems`` = ``GateLedger.check(doc, "deep-review")``,
+    as ``maestro --review`` reports) and the merged persona and critic rows.
+    Critic rows come from retained records only (the newest 200 runs)."""
+
+    doc: str
+    sha: str
+    profile: str
+    gate_passed: bool
+    problems: list[str]
+    rows: list[GateRow]
+
+
 # --------------------------------------------------------------------------
 # Inbox: awaiting input and mid-turn interactions
 
@@ -700,6 +790,7 @@ def event_payloads() -> dict[str, type[BaseModel]]:
 
 _EVENT_PAYLOADS: dict[str, type[BaseModel]] = {
     CRITIC_GATE_EVENT: CriticGateEvent,
+    CRITIC_DECISION_EVENT: CriticDecisionEvent,
 }
 
 _EXAMPLES: dict[str, type[BaseModel]] = {
@@ -727,4 +818,8 @@ _EXAMPLES: dict[str, type[BaseModel]] = {
     "invalid-request": InvalidRequest,
     # Event payloads (from B1.2): ``event-<name with dots as dashes>``.
     "event-chain-critic-gate": CriticGateEvent,
+    # e2 B1.3: the decision endpoint, the gates view and the decision event.
+    "critic-decision": CriticDecisionResult,
+    "gates": GateStatus,
+    "event-critic-decision": CriticDecisionEvent,
 }

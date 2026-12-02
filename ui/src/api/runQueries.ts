@@ -11,6 +11,8 @@ import {
   sortRunsNewestFirst,
 } from "./normalize";
 import type {
+  CriticDecisionBody,
+  CriticDecisionResult,
   RulingsAccepted,
   RulingsBody,
   RunDetailRecord,
@@ -133,6 +135,29 @@ export function useCancelRun(id: string) {
     mutationFn: () => apiFetch<unknown>(`/api/runs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: runKeys.runs });
+    },
+  });
+}
+
+/**
+ * Why: MAE-132/AC3 (e2 B1.3): acknowledge or override an ended run's critic
+ * gate, with an optional note, recorded on the run record.
+ * What: `POST /api/runs/{id}/critic-gates/{n}/decision {decision, note?}` →
+ * `{gate}`; 409 `run_in_progress` reaches the caller as an `ApiError`. On
+ * success the run's detail and log (the new `critic.decision` line) refetch.
+ * Test: RunDetail.test "records an acknowledge with a note on an ended run's gate".
+ */
+export function useCriticDecision(runId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ n, ...body }: CriticDecisionBody & { n: number }) =>
+      apiFetch<CriticDecisionResult>(`/api/runs/${encodeURIComponent(runId)}/critic-gates/${String(n)}/decision`, {
+        method: "POST",
+        json: body,
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: runKeys.detail(runId) });
+      void qc.invalidateQueries({ queryKey: runKeys.events(runId) });
     },
   });
 }

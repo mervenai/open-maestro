@@ -15,9 +15,30 @@ tokens:
   input: 31600
   output: 5020
 cost: 0.2268
-critic_verdict: PASS
+critic_verdict: WARN
 permission_denials: []
 artifact_warning: null
 awaiting: 0
 error: null
 result_excerpt: 'Create UX/template spec: wrote docs/template-spec.md.'
+critic_gates:
+- verdict: WARN
+  critic: artifact-critic
+  scope: turn
+  mode: advisory
+  step: null
+  total: null
+  step_agent: research
+  files:
+  - docs/template-spec.md
+  findings:
+  - loc: docs/template-spec.md:6
+    text: P2 — no error state for a file that fails the scan; say what the claimant sees
+  review_path: null
+  n: 1
+  decisions:
+  - decision: acknowledged
+    decided_by: operator
+    note: Scan-failure copy comes from the security team; tracked on the risk register.
+    at: '2026-11-28T15:31:00Z'
+    surface: ui

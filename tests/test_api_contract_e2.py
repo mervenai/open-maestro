@@ -138,7 +138,7 @@ def test_event_payload_models_are_in_the_document() -> None:
     returns them; ``ui/app.py`` adds them so ``schema.d.ts`` types them.
     What: every ``event_payloads()`` model is a component, with its references."""
     schemas = json.loads(OPENAPI.read_text(encoding="utf-8"))["components"]["schemas"]
-    assert set(contract.event_payloads()) == {"chain.critic_gate"}
+    assert set(contract.event_payloads()) == {"chain.critic_gate", "critic.decision"}
     for model in contract.event_payloads().values():
         assert model.__name__ in schemas
     gate = schemas["CriticGateEvent"]
@@ -146,6 +146,16 @@ def test_event_payload_models_are_in_the_document() -> None:
     assert gate["required"] == ["verdict"]
     assert gate["properties"]["findings"]["items"] == {"$ref": "#/components/schemas/CriticFinding"}
     assert gate["properties"]["verdict"]["enum"] == ["PASS", "WARN", "BLOCK"]
+    # e2 B1.3 (spec §5.2): ``{run_id, n, decision, note, decided_by}``, all required.
+    decision = schemas["CriticDecisionEvent"]
+    assert decision["additionalProperties"] is False
+    assert decision["required"] == ["run_id", "n", "decision", "note", "decided_by"]
+    assert decision["properties"]["decision"]["enum"] == [
+        "approved",
+        "rejected",
+        "acknowledged",
+        "overridden",
+    ]
 
 
 def test_emitted_gate_payload_matches_the_event_model() -> None:
@@ -355,6 +365,8 @@ REFUSAL_422 = {
     ("get", "/api/events"),  # invalid_since
     ("post", "/api/awaiting-input"),  # unknown_question
     ("post", "/api/interactions/{interaction_id}"),  # invalid_value
+    ("post", "/api/runs/{run_id}/critic-gates/{n}/decision"),  # invalid_decision (e2 B1.3)
+    ("get", "/api/gates"),  # doc_out_of_scope (e2 B1.3)
 }
 
 
@@ -378,7 +390,7 @@ def _json_schema(response: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_422_documents_the_envelopes_each_route_can_send() -> None:
-    """Why: six routes refuse a well-formed value with their own code (an
+    """Why: eight routes refuse a well-formed value with their own code (an
     ``ApiError``), not the validation envelope; the contract must say so.
     What: those routes' 422 is ``InvalidRequest | ApiError``; other routes with
     input document ``InvalidRequest`` only; routes that take no input no 422."""

@@ -138,7 +138,7 @@ function RunRecordPanel({ rec, status }: { rec: RunDetailRecord; status: RunStat
           <>
             <dt className="kv-wide">Critic gates</dt>
             <dd className="kv-wide">
-              <CriticGateList gates={rec.critic_gates ?? []} />
+              <CriticGateList gates={rec.critic_gates ?? []} runId={rec.id} canDecide={!isLive(rec.status)} />
             </dd>
           </>
         )}

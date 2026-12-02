@@ -443,6 +443,162 @@
         "title": "ConsoleDefault",
         "type": "object"
       },
+      "CriticDecision": {
+        "description": "Why: MAE-132/AC3: an acknowledge or override is recorded on the run\nrecord with who, when and the note (DN-e2-4, spec §5.3); not in the\nGateLedger, whose ``check()`` drives milestone completion.\nWhat: ``{decision, decided_by, note, at, surface}``. A post-hoc override of\na BLOCK changes nothing downstream (OQ-e2-2); it is only recorded.\nDecisions are appended, never edited.\nTest: CriticDecision(decision=\"acknowledged\", at=now, surface=\"ui\").decided_by == \"operator\".",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "decided_by": {
+            "default": "operator",
+            "enum": [
+              "operator",
+              "auto"
+            ],
+            "title": "Decided By",
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "approved",
+              "rejected",
+              "acknowledged",
+              "overridden"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "surface": {
+            "enum": [
+              "repl",
+              "cli",
+              "ui",
+              "headless",
+              "cli-review"
+            ],
+            "title": "Surface",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "decided_by",
+          "note",
+          "at",
+          "surface"
+        ],
+        "title": "CriticDecision",
+        "type": "object"
+      },
+      "CriticDecisionBody": {
+        "description": "Why: MAE-132/AC3: acknowledge or override an ended run's critic gate,\nwith an optional note (DN-e2-4; spec §5.3).\nWhat: ``{decision: \"acknowledged\" | \"overridden\", note?: str | null}``.\n``decision`` is any string at parse time, so a word outside the two is the\nroute's own ``422 invalid_decision`` (the schema still lists the two); a\nmissing ``decision`` or a note over 2000 characters is ``invalid_request``.\nTest: CriticDecisionBody(decision=\"overridden\").note is None.",
+        "properties": {
+          "decision": {
+            "enum": [
+              "acknowledged",
+              "overridden"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "title": "CriticDecisionBody",
+        "type": "object"
+      },
+      "CriticDecisionEvent": {
+        "additionalProperties": false,
+        "description": "``critic.decision`` payload (spec §5.2): one per decision on a gate, on\nSSE and in ``<id>.ndjson``. Post hoc (B1.3) from the decision endpoint\n(``acknowledged``/``overridden``, ``decided_by: operator``); live (B1.4)\nfrom the chain (``approved``/``rejected``). The record row adds ``at`` and\n``surface``; on the wire the frame's ``ts`` is the time.",
+        "properties": {
+          "decided_by": {
+            "enum": [
+              "operator",
+              "auto"
+            ],
+            "title": "Decided By",
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "approved",
+              "rejected",
+              "acknowledged",
+              "overridden"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "n",
+          "decision",
+          "note",
+          "decided_by"
+        ],
+        "title": "CriticDecisionEvent",
+        "type": "object"
+      },
+      "CriticDecisionResult": {
+        "additionalProperties": false,
+        "description": "``POST /api/runs/{id}/critic-gates/{n}/decision`` 200: the gate with its decisions.",
+        "properties": {
+          "gate": {
+            "$ref": "#/components/schemas/CriticGate"
+          }
+        },
+        "required": [
+          "gate"
+        ],
+        "title": "CriticDecisionResult",
+        "type": "object"
+      },
       "CriticFinding": {
         "description": "Why/What: one finding of a critic pass: an optional ``loc`` (``path:line``\nor a path) and its ``text`` (DN-e2-4).\nTest: CriticFinding(text=\"x\").loc is None.",
         "properties": {
@@ -469,7 +625,7 @@
         "type": "object"
       },
       "CriticGate": {
-        "description": "Why: the run record keeps every gate of the run (DN-e2-4), so the Gates\nscreen can list findings and files per gate and later record decisions.\nWhat: a ``CriticGatePayload`` plus ``n``, its 1-based order in the run.\nTest: CriticGate.from_event(1, {\"verdict\": \"WARN\"}).n == 1.",
+        "description": "Why: the run record keeps every gate of the run (DN-e2-4), so the Gates\nscreen can list findings and files per gate and record decisions on it.\nWhat: a ``CriticGatePayload`` plus ``n``, its 1-based order in the run, and\n``decisions`` (oldest first; empty in records written before B1.3).\nTest: CriticGate.from_event(1, {\"verdict\": \"WARN\"}).n == 1.",
         "properties": {
           "critic": {
             "default": "code-critic",
@@ -479,6 +635,13 @@
             ],
             "title": "Critic",
             "type": "string"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/CriticDecision"
+            },
+            "title": "Decisions",
+            "type": "array"
           },
           "files": {
             "items": {
@@ -582,7 +745,8 @@
           "files",
           "findings",
           "review_path",
-          "n"
+          "n",
+          "decisions"
         ],
         "title": "CriticGate",
         "type": "object"
@@ -804,6 +968,181 @@
           "msg"
         ],
         "title": "FieldError",
+        "type": "object"
+      },
+      "GateRow": {
+        "additionalProperties": false,
+        "description": "One row of ``GET /api/gates?doc=``. ``kind: persona``: a review-ledger\ngate (``gate`` is ``persona:<name>``, ``mode: review``, ``result`` is\n``pass|fail|skipped|carried|missing``; ``carried_from`` names the sha a\n``carry()`` moved it from). ``kind: critic``: one critic gate of a retained\nrun whose ``files`` include the doc (``gate`` is the critic agent,\n``result`` its verdict, ``decision`` the latest decision word, ``run_id``\nand ``n`` locate it, ``at`` is when the run ended, ``sha`` is the doc's\ncurrent sha and ``current`` says whether the run ended after the doc's\nlast ledger record of those bytes, or after the file's last change when\nthey have none). Keys that do not apply are null.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "carried_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carried From"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "enum": [
+                  "approved",
+                  "rejected",
+                  "acknowledged",
+                  "overridden"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision"
+          },
+          "gate": {
+            "title": "Gate",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "persona",
+              "critic"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "review",
+              "advisory",
+              "blocking"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "n": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "N"
+          },
+          "result": {
+            "title": "Result",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha"
+          }
+        },
+        "required": [
+          "gate",
+          "kind",
+          "result",
+          "mode",
+          "decision",
+          "run_id",
+          "n",
+          "at",
+          "carried_from",
+          "sha",
+          "current"
+        ],
+        "title": "GateRow",
+        "type": "object"
+      },
+      "GateStatus": {
+        "additionalProperties": false,
+        "description": "``GET /api/gates?doc=``: the ledger's verdict on the doc's current bytes\n(``gate_passed``/``problems`` = ``GateLedger.check(doc, \"deep-review\")``,\nas ``maestro --review`` reports) and the merged persona and critic rows.\nCritic rows come from retained records only (the newest 200 runs).",
+        "properties": {
+          "doc": {
+            "title": "Doc",
+            "type": "string"
+          },
+          "gate_passed": {
+            "title": "Gate Passed",
+            "type": "boolean"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/GateRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "sha": {
+            "title": "Sha",
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc",
+          "sha",
+          "profile",
+          "gate_passed",
+          "problems",
+          "rows"
+        ],
+        "title": "GateStatus",
         "type": "object"
       },
       "Health": {
@@ -3521,6 +3860,76 @@
         "summary": "Events"
       }
     },
+    "/api/gates": {
+      "get": {
+        "description": "Why: one doc's gate picture: ledger personas and the critic gates of the\nruns that touched it, merged at read time (DN-e2-4); the ledger is never\nwritten with critic rows.\nWhat: ``GateStatus`` (``review.listing.gate_status``); 404\n``not_initialized`` / ``unknown_doc``; 422 ``doc_out_of_scope`` (absolute,\n``..``, outside the project, or neither a ``BLUEPRINT_PATTERNS`` doc, a\nmilestone artifact nor a ``.md``). A critic row's ``current`` is\nbest-effort (run end vs the ledger or the file's mtime; a ``git checkout``\nresets mtimes).\nTest: tests/test_ui_gates.py (gates view cases).",
+        "operationId": "gates_api_gates_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "doc",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 1,
+              "title": "Doc",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GateStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Gates Api Gates Get"
+                }
+              }
+            },
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Gates"
+      }
+    },
     "/api/health": {
       "get": {
         "description": "Why: liveness probe for the launcher, the registry and tests; needs no auth.\nWhat: ``{\"status\": \"ok\", \"version\": <package version>}``.\nTest: GET /api/health without a cookie -> 200.",
@@ -4665,6 +5074,93 @@
           }
         },
         "summary": "Cancel Run"
+      }
+    },
+    "/api/runs/{run_id}/critic-gates/{n}/decision": {
+      "post": {
+        "description": "Why: MAE-132/AC3: acknowledge or override a gate of an ended run, with\nwho, when and an optional note on the run record (DN-e2-4).\nWhat: 200 ``{gate}`` with the appended decision (``decided_by: operator``,\n``surface: ui``, ``at`` = now); 404 ``unknown_run`` / ``unknown_gate``;\n409 ``run_in_progress`` (``run_status``) while the record is ``queued`` or\n``running``; 422 ``invalid_decision`` for a word other than\n``acknowledged``/``overridden``. Then ``critic.decision {run_id, n,\ndecision, note, decided_by}`` goes to ``<id>.ndjson`` and the bus.\nTest: tests/test_ui_gates.py.",
+        "operationId": "decide_api_runs__run_id__critic_gates__n__decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "n",
+            "required": true,
+            "schema": {
+              "title": "N",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CriticDecisionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CriticDecisionResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Decide Api Runs  Run Id  Critic Gates  N  Decision Post"
+                }
+              }
+            },
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Decide"
       }
     },
     "/api/runs/{run_id}/events": {

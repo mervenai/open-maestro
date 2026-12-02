@@ -220,6 +220,31 @@ class GateLedger:
                 probs.append(f"{gate}: failed {rec['counts']}")
         return probs
 
+    def history(self, doc: str | Path) -> list[dict]:
+        """Why: the console's gate view reads the ledger (DN-e2-4); routes must
+        not reach into ``_records``, and a persona whose record was moved by
+        ``carry()`` must read ``carried``, not ``missing``.
+        What: the latest record per gate for the current bytes of ``doc``, in
+        the order each gate was first recorded, as copies. A row written by
+        ``carry()`` has ``result: "carried"``, keeps ``carried_from`` and holds
+        the stored result in ``carried_result`` (``pass`` or ``skipped``); every
+        other row is as stored. An empty or unreadable ledger gives ``[]``.
+        Test: tests/test_ui_gates.py (carry -> carried rows; a later fresh record
+        on the same sha replaces the carried one).
+        """
+        latest: dict[str, dict] = {}
+        for rec in self._records(sha(doc)):
+            if isinstance(rec, dict) and isinstance(rec.get("gate"), str):
+                latest[rec["gate"]] = rec
+        rows: list[dict] = []
+        for rec in latest.values():
+            row = dict(rec)
+            if row.get("carried_from"):
+                row["carried_result"] = row.get("result")
+                row["result"] = "carried"
+            rows.append(row)
+        return rows
+
     def status(self, doc: str | Path) -> str:
         h = sha(doc)
         lines = [f"{doc} sha {h}"]

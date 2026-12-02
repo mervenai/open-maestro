@@ -1,0 +1,61 @@
+{
+  "doc": "docs/spec-claims-intake.md",
+  "sha": "1e951e3d851cd395",
+  "profile": "deep-review",
+  "gate_passed": true,
+  "problems": [],
+  "rows": [
+    {
+      "gate": "persona:blind-reader",
+      "kind": "persona",
+      "result": "pass",
+      "mode": "review",
+      "decision": null,
+      "run_id": null,
+      "n": null,
+      "at": "2026-12-02T09:30:11",
+      "carried_from": null,
+      "sha": null,
+      "current": null
+    },
+    {
+      "gate": "persona:fidelity",
+      "kind": "persona",
+      "result": "carried",
+      "mode": "review",
+      "decision": null,
+      "run_id": null,
+      "n": null,
+      "at": "2026-12-02T09:41:02",
+      "carried_from": "8655c7e4fac0c8da",
+      "sha": null,
+      "current": null
+    },
+    {
+      "gate": "persona:quote-context",
+      "kind": "persona",
+      "result": "skipped",
+      "mode": "review",
+      "decision": null,
+      "run_id": null,
+      "n": null,
+      "at": "2026-12-02T09:41:02",
+      "carried_from": null,
+      "sha": null,
+      "current": null
+    },
+    {
+      "gate": "artifact-critic",
+      "kind": "critic",
+      "result": "WARN",
+      "mode": "advisory",
+      "decision": "acknowledged",
+      "run_id": "01M8TS40D2KSXH47FS9NMDDBVX",
+      "n": 1,
+      "at": "2026-12-02T07:05:02Z",
+      "carried_from": null,
+      "sha": "1e951e3d851cd395",
+      "current": false
+    }
+  ]
+}

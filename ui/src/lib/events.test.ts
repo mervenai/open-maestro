@@ -32,6 +32,15 @@ describe("formatEvent", () => {
     expect(formatEvent(f("tool.result", { tool_name: "Bash", is_error: true, summary: "exit 1" }))).toMatchObject({ kind: "warn", msg: "Bash · error · exit 1" });
     expect(formatEvent(f("runtime.permission_denied", { tool_name: "Bash", input_summary: "git push" }))).toMatchObject({ kind: "warn", msg: "denied · Bash · git push" });
     expect(formatEvent(f("chain.critic_gate", { critic: "c", verdict: "BLOCK", finding_count: 1 }))).toMatchObject({ kind: "crit", msg: "BLOCK · c · 1 finding" });
+    // e2 B1.3: a post-hoc decision on a gate (spec §5.2 payload).
+    expect(formatEvent(f("critic.decision", { n: 1, decision: "overridden", decided_by: "operator", note: "accepted risk" }))).toMatchObject({
+      kind: "warn",
+      msg: "overridden · gate 1 · operator · accepted risk",
+    });
+    expect(formatEvent(f("critic.decision", { n: 2, decision: "acknowledged", decided_by: "operator", note: null }))).toMatchObject({
+      kind: "done",
+      msg: "acknowledged · gate 2 · operator",
+    });
     expect(formatEvent(f("run.completed", { status: "awaiting_input", critic_verdict: "WARN", awaiting: 2 }))).toMatchObject({
       kind: "done",
       msg: "status=awaiting_input · critic_verdict=WARN · awaiting=2",

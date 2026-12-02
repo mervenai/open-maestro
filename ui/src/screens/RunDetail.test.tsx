@@ -160,6 +160,75 @@ describe("RunDetail", () => {
     expect(table.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("records an acknowledge with a note on an ended run's gate (B1.3, MAE-132/AC3)", async () => {
+    const gate = {
+      n: 1, verdict: "WARN" as const, critic: "artifact-critic" as const, scope: "turn" as const, mode: "advisory" as const, step: null, total: null,
+      step_agent: "research", files: ["docs/spec.md"], findings: [{ loc: null, text: "no error state" }], review_path: null,
+    };
+    const decision = { decision: "acknowledged" as const, decided_by: "operator" as const, note: "tracked as OQ-7", at: "2026-11-30T10:00:00Z", surface: "ui" as const };
+    const routes = baseRoutes();
+    const detail = { ...record({ id: RUN_DONE, status: "completed", critic_verdict: "WARN" }), critic_gates: [{ ...gate, decisions: [] }], result_text: "done" };
+    routes[`GET /api/runs/${RUN_DONE}`] = { status: 200, body: detail };
+    routes[`GET /api/runs/${RUN_DONE}/events`] = { status: 200, body: [] };
+    const decided = { ...gate, decisions: [decision] };
+    routes[`POST /api/runs/${RUN_DONE}/critic-gates/1/decision`] = { status: 200, body: { gate: decided } };
+    const spy = mockFetch(routes);
+    const user = userEvent.setup();
+    renderApp(`/runs/${RUN_DONE}`);
+
+    await user.type(await screen.findByRole("textbox", { name: "Note for critic gate 1" }), "  tracked as OQ-7 ");
+    routes[`GET /api/runs/${RUN_DONE}`] = { status: 200, body: { ...detail, critic_gates: [decided] } };
+    await user.click(screen.getByRole("button", { name: "Acknowledge" }));
+
+    expect(sentBodies(spy, `POST /api/runs/${RUN_DONE}/critic-gates/1/decision`)).toEqual([{ decision: "acknowledged", note: "tracked as OQ-7" }]);
+    const decisions = await screen.findByRole("list", { name: "Decisions on critic gate 1" });
+    expect(decisions).toHaveTextContent(/acknowledged · operator · ui · .* — tracked as OQ-7/);
+    expect(screen.getByRole("textbox", { name: "Note for critic gate 1" })).toHaveValue("");
+  });
+
+  it("override without a note sends null, and a refusal shows its code (B1.3)", async () => {
+    const routes = baseRoutes();
+    routes[`GET /api/runs/${RUN_DONE}`] = {
+      status: 200,
+      body: {
+        ...record({ id: RUN_DONE, status: "failed", critic_verdict: "BLOCK" }),
+        critic_gates: [{ n: 1, verdict: "BLOCK", critic: "code-critic", scope: "chain", mode: "advisory", step: 1, total: 2, step_agent: "engineer", files: [], findings: [], review_path: null }],
+        result_text: "done",
+      },
+    };
+    routes[`GET /api/runs/${RUN_DONE}/events`] = { status: 200, body: [] };
+    routes[`POST /api/runs/${RUN_DONE}/critic-gates/1/decision`] = { status: 409, body: { error: "run_in_progress", detail: "Run is running." } };
+    const spy = mockFetch(routes);
+    const user = userEvent.setup();
+    renderApp(`/runs/${RUN_DONE}`);
+
+    await user.click(await screen.findByRole("button", { name: "Override" }));
+    expect(sentBodies(spy, `POST /api/runs/${RUN_DONE}/critic-gates/1/decision`)).toEqual([{ decision: "overridden", note: null }]);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Decision refused: run_in_progress");
+  });
+
+  it("a running run lists its gates' decisions but offers no decision form (B1.3)", async () => {
+    const routes = liveRoutes();
+    routes[`GET /api/runs/${RUN_LIVE}`] = {
+      status: 200,
+      body: {
+        ...fixtureLiveRecord,
+        critic_gates: [
+          {
+            n: 1, verdict: "BLOCK", critic: "code-critic", scope: "chain", mode: "blocking", step: 1, total: 2, step_agent: "engineer", files: [], findings: [], review_path: null,
+            decisions: [{ decision: "approved", decided_by: "operator", note: null, at: "2026-11-30T10:00:00Z", surface: "ui" }],
+          },
+        ],
+      },
+    };
+    mockFetch(routes);
+    renderApp(`/runs/${RUN_LIVE}`);
+
+    expect(await screen.findByRole("list", { name: "Decisions on critic gate 1" })).toHaveTextContent("approved · operator · ui");
+    expect(screen.queryByRole("form", { name: "Decide on critic gate 1" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Acknowledge" })).not.toBeInTheDocument();
+  });
+
   it("shows no critic gates section for a run without gates", async () => {
     const routes = baseRoutes();
     routes[`GET /api/runs/${RUN_DONE}`] = { status: 200, body: { ...record({ id: RUN_DONE }), result_text: "done" } };

@@ -31,7 +31,9 @@ The fixture also ships ``gates/<sha>.json`` deep-review ledgers for the final
 bytes of the design blueprint's gated docs (the ``rulings`` turn's blueprint,
 the contract and the spec), so guided-demo step 10 marks the milestone complete
 without Force, and a project ``playbook.yaml`` (the bundled one plus design-001
-``inputs``) so the Launch form shows the remembered answers.
+``inputs``) so the Launch form shows the remembered answers. The past design-003
+run carries one artifact-critic WARN gate with an ``acknowledged`` decision
+(e2 B1.3), so Run detail shows a recorded decision before any demo turn runs.
 
 On exit it restores the working directory and the environment and deletes the
 temporary directory.
@@ -40,6 +42,7 @@ temporary directory.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import tempfile
@@ -76,6 +79,8 @@ TIME_KEYS = frozenset(
         "created_at",
         "resolved_at",
         "last_updated",
+        # A critic gate decision's time (e2 B1.3: the design-003 run's acknowledged WARN).
+        "at",
     }
 )
 #: How long before the demo starts the newest fixture run ended.
@@ -147,8 +152,9 @@ def _shift_tree(node: Any, delta: timedelta) -> Any:
 def _rebase_history(state: Path, now: datetime) -> None:
     """Why: a fixed fixture date goes stale, and a "future" past run would list
     above the demo's own runs (records sort by ``started``).
-    What: shifts every timestamp in the state YAML files by one offset so the
-    newest run record ends ``NEWEST_RUN_AGE`` before ``now``.
+    What: shifts every timestamp in the state YAML files and the review
+    ledgers (``gates/*.json`` ``at``) by one offset so the newest run record
+    ends ``NEWEST_RUN_AGE`` before ``now``.
     Test: tests/test_demo_mode.py::test_copy_fixture_rebases_history_to_now.
     """
     # The playbook holds no timestamps; keep it byte-identical (comments too).
@@ -168,6 +174,12 @@ def _rebase_history(state: Path, now: datetime) -> None:
             yaml.safe_dump(_shift_tree(doc, delta), sort_keys=False, allow_unicode=True),
             encoding="utf-8",
         )
+    # Review-ledger times move too, so a past run and the reviews after it keep
+    # their order (the gates view's ``current``, e2 B1.3). Same layout as
+    # ``GateLedger._append`` writes.
+    for path in sorted((state / "gates").glob("*.json")):
+        records = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps(_shift_tree(records, delta), indent=1), encoding="utf-8")
 
 
 def copy_fixture(dest_parent: Path, *, now: datetime | None = None) -> Path:

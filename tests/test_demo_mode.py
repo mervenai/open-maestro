@@ -159,6 +159,51 @@ def test_copy_fixture_rebases_history_to_now(tmp_path: Path) -> None:
     assert max(r["last_run_at"] for r in history["runs"]).startswith("2027-03-04")
 
 
+def test_fixture_design_003_run_has_an_acknowledged_warn_gate(tmp_path: Path) -> None:
+    """e2 B1.3 (MAE-132/AC3): the demo shows a recorded decision before any
+    turn runs; the decision's ``at`` moves with the rest of the history."""
+    now = datetime(2027, 3, 4, 15, 0, tzinfo=UTC)
+    record = RunRecordStore(demo.copy_fixture(tmp_path, now=now)).get(PAST_IDS[8])
+    assert record is not None and record.prompt_id == "design-003"
+    assert record.critic_verdict == "WARN"
+    (gate,) = record.critic_gates
+    assert (gate.verdict, gate.critic, gate.files) == (
+        "WARN",
+        "artifact-critic",
+        ["docs/template-spec.md"],
+    )
+    (decision,) = gate.decisions
+    assert (decision.decision, decision.decided_by, decision.surface) == (
+        "acknowledged",
+        "operator",
+        "ui",
+    )
+    assert decision.note and record.ended is not None
+    assert decision.at - record.ended == timedelta(minutes=15, seconds=58)
+    assert decision.at < now
+
+
+def test_fixture_review_ledgers_move_with_the_runs(tmp_path: Path) -> None:
+    """e2 B1.3: the ledgers' ``at`` is rebased with the run records, so the
+    design-003 run's gate (Nov 28) stays older than the template-spec review
+    (Nov 30) and the gates view reads it as not ``current``."""
+    from open_maestro.review.listing import gate_status
+
+    now = datetime(2027, 3, 4, 15, 0, tzinfo=UTC)
+    root = demo.copy_fixture(tmp_path, now=now)
+    status = gate_status(root, "docs/template-spec.md")
+    persona_at = [datetime.fromisoformat(r["at"]) for r in status["rows"] if r["kind"] == "persona"]
+    assert persona_at and all(at.year == 2027 for at in persona_at)
+    (critic,) = [r for r in status["rows"] if r["kind"] == "critic"]
+    assert (critic["run_id"], critic["result"], critic["decision"]) == (
+        PAST_IDS[8],
+        "WARN",
+        "acknowledged",
+    )
+    assert critic["current"] is False
+    assert status["gate_passed"] is True
+
+
 def test_fixture_is_small() -> None:
     size = sum(p.stat().st_size for p in demo.FIXTURE_DIR.rglob("*") if p.is_file())
     assert size < 150 * 1024
