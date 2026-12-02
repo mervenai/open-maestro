@@ -159,3 +159,82 @@ async def test_scripted_chain_plays_a_distinct_turn_per_call(
     assert gate["step_agent"] == "engineer"
     assert len(gate["findings"]) == 2
     assert sorted(gate["files"]) == ["src/claims/rules.py", "src/claims/validator.py"]
+
+
+# -- console: #53 lifted only for a script that declares supports_chain -------
+
+
+def _console_project(root: Path, monkeypatch: pytest.MonkeyPatch, script: Path) -> Path:
+    """Why/What: an initialised console project (cwd) that is also a git repo
+    with the fixture's tracked files, the fixture agents plus ``code-critic``,
+    and ``script`` as OPEN_MAESTRO_SCRIPT (delays zeroed). Test: fixture."""
+    from ui_console_support import init_project
+
+    root.mkdir()
+    init_project(root)
+    (root.parent / f"{root.name}-agents" / "code-critic.md").write_text(
+        CODE_CRITIC, encoding="utf-8"
+    )
+    for rel, text in TRACKED.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    _git(root, "init", "-q")
+    _git(root, "add", "src")
+    _git(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "init")
+    monkeypatch.chdir(root)
+    monkeypatch.setenv(SCRIPT_ENV, str(script))
+    monkeypatch.setenv(FAST_ENV, "1")
+    return root
+
+
+async def test_console_chain_runs_on_a_supports_chain_script(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Why: B1.4's console proof of the blocking pause needs a scripted chain
+    on the console; #53 forced chain off for every scripted pin.
+    What: on a ``--runtime scripted`` console whose script declares
+    ``supports_chain``, ``POST /api/runs`` with ``chain: true`` runs the
+    2-step chain: two ``chain.step_completed``, one BLOCK ``chain.critic_gate``
+    for step 1 with two findings, every step on ``scripted``, and the
+    record's gate. Test: this test."""
+    pytest.importorskip("fastapi")
+    pytest.importorskip("sse_starlette")
+    from ui_console_support import console_client, wait_run_done
+
+    project = _console_project(tmp_path / "proj", monkeypatch, CRITIC_BLOCK)
+    async with console_client(project) as (client, app):
+        resp = await client.post("/api/runs", json={"text": PROMPT, "chain": True})
+        assert resp.status_code == 202, resp.text
+        run_id = resp.json()["run_id"]
+        record = await wait_run_done(client, app, run_id)
+        events = (await client.get(f"/api/runs/{run_id}/events")).json()["events"]
+    names = [e["event"] for e in events]
+    assert names.count("chain.step_completed") == 2, names
+    # Persisted events carry their payload keys at the top level.
+    gates = [e for e in events if e["event"] == "chain.critic_gate"]
+    assert [(g["verdict"], g["step"], g["total"]) for g in gates] == [("BLOCK", 1, 2)]
+    assert len(gates[0]["findings"]) == 2
+    started = [e for e in events if e["event"] == "chain.step_started"]
+    assert {s["runtime"] for s in started} == {"scripted"}
+    assert record["runtime"] == "scripted"
+    assert [g["verdict"] for g in record["critic_gates"]] == ["BLOCK"]
+
+
+@pytest.mark.parametrize(("script", "chain"), [(CRITIC_BLOCK, True), (None, False)])
+async def test_models_default_chain_follows_supports_chain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: Path | None, chain: bool
+) -> None:
+    """Why/What: ``GET /api/models`` ``default.chain`` follows the same rule as
+    the launch: True on a scripted console whose script declares
+    ``supports_chain``; False (#53) for a legacy script (minimal.yaml).
+    Test: this test."""
+    pytest.importorskip("fastapi")
+    pytest.importorskip("sse_starlette")
+    from ui_console_support import console_client
+
+    legacy = FIXTURES / "minimal.yaml"
+    project = _console_project(tmp_path / "proj", monkeypatch, script or legacy)
+    async with console_client(project) as (client, _app):
+        body = (await client.get("/api/models")).json()
+    assert body["default"] == {"runtime": "scripted", "model": None, "chain": chain}

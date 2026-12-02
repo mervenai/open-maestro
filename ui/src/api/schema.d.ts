@@ -344,7 +344,8 @@ export interface paths {
          *     unpinned (the router decides) or without turn support. ``default.chain``
          *     (MAE-201) is the Launch/Ask chain toggle's default for a non-read-only
          *     turn: the console's ``--chain/--no-chain``, True when not given; False on a
-         *     scripted or demo console, which never chains (#53).
+         *     scripted or demo console, which never chains (#53), unless its script
+         *     declares ``supports_chain`` (e2 B1.4a, ``chain_forced_off``).
          *     Test: GET /api/models -> a non-empty list and the console's default.
          */
         get: operations["models_api_models_get"];

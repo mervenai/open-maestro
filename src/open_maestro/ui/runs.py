@@ -55,7 +55,7 @@ from open_maestro.events.context import run_id as run_id_var
 from open_maestro.runtime.base import AgentConfig, AgentRuntime
 from open_maestro.runtime.factory import create_runtime
 from open_maestro.runtime.scripted import RUNTIME_NAME as SCRIPTED_RUNTIME
-from open_maestro.runtime.scripted import ScriptedRuntime
+from open_maestro.runtime.scripted import ScriptedRuntime, script_supports_chain
 from open_maestro.turns.context import new_run_id
 from open_maestro.turns.lock import RunLock
 from open_maestro.turns.models import ConversationState, TurnOutcome, TurnRequest
@@ -362,9 +362,14 @@ class RunManager:
             )
         if self.ctx.demo:
             # Demo mode (MAE-130): whatever the body pinned, replay the script;
-            # chain and swarm would build further (real) runtimes and critics.
+            # chain and swarm would build further runtimes and critics, so
+            # chain stays off unless the script answers those calls itself
+            # (``supports_chain``, e2 B1.4a; the packaged demo script does not).
             run.request = dataclasses.replace(
-                run.request, runtime=SCRIPTED_RUNTIME, chain=False, swarm=False
+                run.request,
+                runtime=SCRIPTED_RUNTIME,
+                chain=run.request.chain and script_supports_chain(),
+                swarm=False,
             )
         req = run.request
         if req.prompt_id is not None:
