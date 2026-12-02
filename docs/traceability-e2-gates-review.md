@@ -1,7 +1,7 @@
 # e2 Gates & Review Traceability Matrix
 
 - **Date:** 2026-12-01
-- **Version:** 0.3.3 (2026-12-02, aligned with build plan v0.3.3: e1.1 and e1.2 closed (round 4 PASS, v4.0.2), B1.0 unblocked; v0.3.2: e1.1 closed, e1.2 precedes B1.0; v0.3: decisions DN-e2-1..17 ratified together with build plan v0.3; gaps closed by the decisions and the CSV AC edits; see build plan §10)
+- **Version:** 0.3.4 (2026-12-02, aligned with build plan v0.3.4: demo-prep slice e1.3 (MAE-207, 208, 209, 212, 233..236, 238) runs before B1.0; no AC rows change; v0.3.3: e1.1 and e1.2 closed (round 4 PASS, v4.0.2), B1.0 unblocked; v0.3.2: e1.1 closed, e1.2 precedes B1.0; v0.3: decisions DN-e2-1..17 ratified together with build plan v0.3; gaps closed by the decisions and the CSV AC edits; see build plan §10)
 - **Status:** Draft; baseline at `800d030` (every AC row `Not Started`; D2-5 `Done` by decision, 2026-12-01); code citations re-checked at `main` `1cc9fef` (source identical)
 - **Epic / milestone:** `e2-gates-review` / `build-planning` (playbook prompt `build-002`; row shape and status vocabulary per `skills/universal/quality/traceability-matrix/SKILL.md`, as in `docs/traceability-e1-console-mvp.md`)
 - **Related:** `docs/build-plan-e2-gates-review.md` (build-001: slices B1-B4, PR ids B1.0..B4.2, decisions DN-e2-n, questions OQ-e2-n, exit criteria X-n), `docs/ui-operator-console-design-2026-11-26.md`, `docs/maestro-user-stories.csv`

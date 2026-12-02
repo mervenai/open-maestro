@@ -1,8 +1,8 @@
 # e2 Gates & Review Build Plan
 
 - **Date:** 2026-12-01
-- **Version:** 0.3.3 (decisions DN-e2-1..17 ratified 2026-12-01; e1.1 and e1.2 closed, B1.0 is next; see §10)
-- **Status:** Decided (DN-e2-1..17 decided 2026-12-01, owner: product owner via PM; the e1.1 hardening slice, §3.0, is closed (v4.0.1); the e1.2 slice, §3.0, ships before B1.0)
+- **Version:** 0.3.4 (decisions DN-e2-1..17 ratified 2026-12-01; e1.1 and e1.2 closed; demo-prep slice e1.3 runs before B1.0; see §10)
+- **Status:** Decided (DN-e2-1..17 decided 2026-12-01, owner: product owner via PM; the e1.1 hardening slice, §3.0, is closed (v4.0.1); the e1.2 slice, §3.0, is closed (v4.0.2); the e1.3 demo-prep slice, §3.0, runs before B1.0)
 - **Epic / milestone:** `e2-gates-review` / `build-planning` (playbook prompt `build-001`; the matrix is `build-002`)
 - **Baseline:** `main` at `800d030` (v4.0.0, Phase 1 / e1 complete; QA in `docs/qa/e1-console-mvp-test-report.md`, scan in `docs/security/scan-report-e1-2026-12-01.md`, retro in `docs/findings/e1-console-mvp-retrospective-2026-12-01.md`)
 - **Related:** `docs/ui-operator-console-design-2026-11-26.md` (design v0.4.2: §5.2, §6, §9, §11 Phase 2, §12, §13.1), `docs/build-plan-operator-console-2026-11-27.md` (§7 e2 milestones and story rows), `docs/traceability-e2-gates-review.md` (build-002), `docs/build-plan-e1-console-mvp.md` (format and conventions), `docs/prototypes/operator-console-preview.html` (`vGates`, `vDiff`, `vTodos`: the visual-fidelity target), `docs/playbooks/internal-engineering.yaml`, `docs/maestro-user-stories.csv`
@@ -89,8 +89,10 @@ Sizes: **S** ≈ 1 day or under 300 changed lines; **M** ≈ 2-3 days; **L** ≈
 ```mermaid
 flowchart LR
   E11["e1.1 hardening, v4.0.1 (shipped): MAE-191, 200, 201, 202, 203, 205, 217, 218, 219"]
-  E12["e1.2 hardening, v4.0.2 (shipped): MAE-224..229; follow-ups MAE-233..237 in backlog"]
+  E12["e1.2 hardening, v4.0.2 (shipped): MAE-224..229; follow-ups MAE-233..237"]
+  E13["e1.3 demo-prep (in progress): MAE-207, 208, 209, 212, 233, 234, 235, 236, 238"]
   E11 --> E12
+  E12 --> E13
   subgraph B1["B1 Gates & reviews API (backend)"]
     B10[B1.0 contract] --> B12[B1.2 critic events + record]
     B11[B1.1 MAE-158] --> SPEC[spec-critic-blocking.md + live review PASS, MAE-161]
@@ -114,7 +116,7 @@ flowchart LR
   subgraph B4["B4 Demo 8-9 + e2e"]
     B41[B4.1 fixture + git baseline] --> B42[B4.2 un-skip 08-09]
   end
-  E12 --> B10
+  E13 --> B10
   E12 --> B11
   E12 --> B14a
   E12 --> UAT[e2 qa-003 real-runtime UAT]
@@ -133,7 +135,7 @@ flowchart LR
 
 **Parallel tracks.** After B1.0 merges: B1.1, B1.5, B1.6, B3.1 and B3.2 touch disjoint files and can run at once; B2 runs one PR behind its endpoint against the generated types and the shared example files (DN-e2-10). B4.1's fixture content can be authored during B1. B1.4 is the only PR that changes chain semantics and waits for the spec gate (DN-e2-12).
 
-**Critical path (v0.3.3).** e1.1 (§3.0) shipped as v4.0.1 and e1.2 (§3.0) as v4.0.2 (E11 → E12 complete); B1.0 is next. MAE-233..237 are backlog follow-ups from round 4 (MAE-234 recommended before B1.0). DN-e2-17 decided "hardening first". MAE-191 (chain steps honour the pinned runtime; qa-003 D-1, §9) moves into e1.1; the B1.4 pytest proof does not need it (it patches `create_runtime`), but any console-level blocking proof on a scripted runtime and the e2 qa-003 real-runtime check do, and e1.1 delivered it before B1.0. After e1.2 (done): B1.0 → B1.2 → B1.4 (which also waits for B1.1 and the spec gate, DN-e2-12) → B2.3. B1.4a (a `ScriptedRuntime` turn selector keyed by agent id and critic pass, so a fresh instance per step picks the right turn instead of restarting at `_next_turn = 0`) builds on MAE-191; together with lifting the scripted chain-off rule in `ui/routes/runs.py:118-124` for that fixture only, it enables a console-level scripted proof.
+**Critical path (v0.3.4).** e1.1 (§3.0) shipped as v4.0.1 and e1.2 (§3.0) as v4.0.2 (E11 → E12 complete); the demo-prep slice e1.3 (§3.0) runs next, so the path is E12 → E13 → B1.0. e1.3 pulls in MAE-233..236 from the round 4 follow-ups (MAE-237 stays in backlog). DN-e2-17 decided "hardening first". MAE-191 (chain steps honour the pinned runtime; qa-003 D-1, §9) moves into e1.1; the B1.4 pytest proof does not need it (it patches `create_runtime`), but any console-level blocking proof on a scripted runtime and the e2 qa-003 real-runtime check do, and e1.1 delivered it before B1.0. After e1.3: B1.0 → B1.2 → B1.4 (which also waits for B1.1 and the spec gate, DN-e2-12) → B2.3. B1.4a (a `ScriptedRuntime` turn selector keyed by agent id and critic pass, so a fresh instance per step picks the right turn instead of restarting at `_next_turn = 0`) builds on MAE-191; together with lifting the scripted chain-off rule in `ui/routes/runs.py:118-124` for that fixture only, it enables a console-level scripted proof.
 
 ### 3.0 Slice e1.1: "hardening" (patch release, ships before B1.0)
 
@@ -170,6 +172,20 @@ flowchart LR
 **Exit criterion.** A repeat of qa-003 (`docs/qa/e1-console-mvp-uat-playbook.md`) reaches design-001 on the pinned runtime, with cost visible for chained runs, for a total spend ≤ $5.
 
 Delivery follows §3: one story per branch and PR; planning detail for e1.1 is outside this plan.
+
+#### Slice e1.3 — demo-prep (before B1.0)
+
+**Decision.** Product owner, 2026-12-02: a demo-prep slice runs before e2 B1.0, so a client-facing live demo on a paid runtime is credible. The scripted `--demo` cannot show steps 8-9 until e2, so the demo needs a polished live segment on a real runtime; the cosmetic and planner defects found in qa-003 (§9 and the round 4 follow-ups) would be visible in front of a client.
+
+**Stories (nine).** MAE-207 (D-8: data-handling banner reflects the runtime), MAE-208 (D-9: chain planner skips the implement step for discovery prompts), MAE-209 (D-10: redaction does not hide words after "Basic"), MAE-212 (F-1: no repository question on console turns), MAE-233 (D-24: chain planner fails on a tool call and silently falls back), MAE-234 (D-25: writer agents edit `milestones.yaml` directly), MAE-235 (D-26: writer subagent ran `git commit` unasked), MAE-236 (D-27: Runs list lacks the "≥" marker on partial usage), and the new MAE-238 (seeded live sample project and 10-minute rehearsal script). Status `In Progress` for all nine.
+
+**PRs (two).** `fix/demo-prep-cosmetics` (cosmetic and planner fixes, including MAE-236; in progress) and `fix/MAE-234-plan-protection` (plan protection; in progress). The remaining stories follow the delivery rule in §3, and MAE-238 lands as `scripts/seed_demo_project.sh` plus `docs/demo/live-rehearsal-script.md`.
+
+**Rehearsal task.** QA runs the rehearsal once against the seeded project on claude-cli/Haiku and records observations and actual spend in `docs/demo/live-rehearsal-script.md` (MAE-238 AC).
+
+**Exit criterion.** One rehearsed live demo on Haiku reaches design-001 with no visible defect from the §4-§9 cosmetics; the scripted demo e2e is still green.
+
+**Release target.** v4.1.0 (PM recommendation; decide at release). A minor release is recommended because the trust-banner wording and the planner changes are user-visible behaviour; v4.0.3 is the alternative.
 
 ### 3.1 Slice B1: "Gates & reviews API" (backend, size **L**)
 
@@ -413,3 +429,4 @@ D-6..D-12 (MAE-200, MAE-206..211) and findings F-1..F-5 (MAE-195, MAE-201, MAE-2
 | 0.3.1 | 2026-12-01 | §3.0: qa-003 round 2 result (six e1.1 defects PASS; exit criterion FAIL on D-13/MAE-217 and D-14/MAE-218); decision: one more hardening PR (MAE-217, MAE-218, MAE-219), then qa-003 round 3, release v4.0.1 on PASS. Story CSV: MAE-216..223 filed; MAE-191, 200, 202, 203, 205, 206 Done; MAE-201 In Progress (partial). |
 | 0.3.2 | 2026-12-01 | §3.0: released as v4.0.1; new sub-section e1.2 (before B1.0): must-fix MAE-226 then MAE-225, and MAE-228; should-fix MAE-227, MAE-229, MAE-224; exit: qa-003 round 4. Critical path and mermaid: E11 → E12 → B1.0. Story CSV: MAE-217, 218, 219, 220, 222 Done; MAE-224..229 filed from qa-003 round 3 (D-19..D-23 and the claude-sdk model alias). |
 | 0.3.3 | 2026-12-02 | §3.0: qa-003 round 4 PASS (e1.2 exit criterion met), released as v4.0.2; MAE-233..237 filed as backlog follow-ups (D-24..D-28), MAE-234 recommended before B1.0. Critical path and mermaid: E12 complete → B1.0 next. Story CSV: MAE-224..229 Done; MAE-225 notes the corrected 46% hidden share. |
+| 0.3.4 | 2026-12-02 | §3.0: new sub-section "Slice e1.3 — demo-prep (before B1.0)" (product owner decision 2026-12-02): MAE-207, 208, 209, 212, 233, 234, 235, 236 and the new MAE-238 (seeded live sample project and rehearsal script); two PRs, one QA rehearsal; exit: one rehearsed live demo on Haiku reaches design-001 with no visible cosmetic defect and the scripted demo e2e stays green; release target v4.1.0 (PM recommendation; decide at release). Critical path and mermaid: E12 → E13 → B1.0. Story CSV: those eight stories `In Progress`; MAE-238 filed. |
