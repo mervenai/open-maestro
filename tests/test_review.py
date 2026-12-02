@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from open_maestro.orchestrator import critic as critic_mod
@@ -583,7 +585,10 @@ class TestBlueprint:
         )
         assert review.skipped == {}
         assert review.persona_verdicts["quote-context"][0] == "pass"
-        assert str(base) in rt.prompts[0]
+        # MAE-158: the persona reads the companion at its staged location.
+        staged = Path(review.staged_root)
+        assert str(staged / base.relative_to(tmp_path)) in rt.prompts[0]
+        assert str(tmp_path) not in rt.prompts[0]
 
     async def test_quote_context_skipped_when_only_blueprint_is_the_doc(self, tmp_path):
         # The doc under review is itself the only docs/blueprint*.md: the
@@ -1435,7 +1440,6 @@ class TestStateExclusion:
             ("Read", {"file_path": "docs/blueprint-a.md"}),
             ("Read", {"file_path": "{root}/src/app.py"}),
             ("Grep", {"pattern": ".open-maestro/gates", "path": "src"}),
-            ("Grep", {"pattern": "RESULT", "path": "{root}"}),
             ("Glob", {"pattern": "docs/*.md"}),
             ("Bash", {"command": "sed -n '1p' src/app.py"}),
             ("Read", {"file_path": ".open-maestro-notes/gates.md"}),
@@ -1517,7 +1521,7 @@ class TestStateExclusion:
         )
         (prompt,) = rt.prompts
         assert not any(marker in prompt for marker in STATE_MARKERS)
-        assert str(doc) in prompt
+        assert str(rt.configs[0].cwd) + "/docs/blueprint-a.md" in prompt
 
     def test_grounding_rule_names_the_exclusion(self):
         from open_maestro.review import personas as personas_mod

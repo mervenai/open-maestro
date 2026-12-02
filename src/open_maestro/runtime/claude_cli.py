@@ -416,6 +416,13 @@ class ClaudeCLIRuntime(AgentRuntime):
                 # settings or CLAUDE.md (``scope_for``): the call can only
                 # answer in text, so it cannot end on a tool call.
                 args.extend(["--tools", "", "--strict-mcp-config", "--disable-slash-commands"])
+            elif config.sealed_tools is not None:
+                # MAE-158: exactly these built-in tools, no MCP servers, no
+                # settings or CLAUDE.md (``scope_for``, as for the planner), and
+                # --restricted confines the file tools to the cwd: a live
+                # probe's Grep on an absolute path above the cwd ran otherwise.
+                args.extend(["--tools", ",".join(config.sealed_tools), "--strict-mcp-config"])
+                args.extend(["--disable-slash-commands", "--restricted"])
             elif config.mcp_servers:
                 mcp_path = self._write_mcp_config(config.mcp_servers)
                 if mcp_path:
@@ -437,10 +444,11 @@ class ClaudeCLIRuntime(AgentRuntime):
 
     def _settings_scope(self, config: AgentConfig | None) -> ClaudeSettingsScope:
         """Why/What: MAE-241 settings scope for this call (see ``scope_for``).
-        Test: a no_tools config -> ClaudeSettingsScope() (nothing loaded).
+        Test: a no_tools or sealed_tools config -> ClaudeSettingsScope() (nothing loaded).
         """
-        no_tools = config is not None and config.no_tools
-        return scope_for(self._cwd_for(config), no_tools=no_tools)
+        # MAE-158: a sealed seat (review persona) loads nothing either.
+        sealed = config is not None and (config.no_tools or config.sealed_tools is not None)
+        return scope_for(self._cwd_for(config), no_tools=sealed)
 
     @staticmethod
     def _extend_tool_args(args: list[str], config: AgentConfig) -> None:

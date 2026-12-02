@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from open_maestro.config.capabilities import CapabilityRegistry, TaskProfile
@@ -734,7 +735,11 @@ class OpenAISDKRuntime(AgentRuntime):
                         emitted_tool_indices.add(idx)
 
                     result_text = await self._execute_tool(
-                        tool_name, tool_input, tool_map, tool_guard
+                        tool_name,
+                        tool_input,
+                        tool_map,
+                        tool_guard,
+                        cwd=config.cwd if config is not None else None,
                     )
                     await self._event_bus.emit(
                         "tool.result",
@@ -972,8 +977,14 @@ class OpenAISDKRuntime(AgentRuntime):
         tool_input: dict[str, Any],
         tool_map: dict[str, Any],
         tool_guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]] | None,
+        cwd: str | None = None,
     ) -> str:
-        """Run a single tool, honouring the optional tool_guard."""
+        """Run a single tool, honouring the optional tool_guard.
+
+        MAE-158: with *cwd* (``config.cwd``) set, relative tool paths and the
+        shell run from it, not from Maestro's own working directory.
+        """
+        tool_input = _anchor_tool_input(tool_name, tool_input, cwd)
         allowed = True
         if tool_guard is not None:
             try:
@@ -1041,3 +1052,27 @@ class OpenAISDKRuntime(AgentRuntime):
         if not usage:
             return None
         return getattr(usage, "total_cost", None)
+
+
+def _anchor_tool_input(
+    tool_name: str, tool_input: dict[str, Any], cwd: str | None
+) -> dict[str, Any]:
+    """Why: MAE-158: in-process tools resolved relative paths from Maestro's
+    cwd, so a step's ``config.cwd`` (a review's staged root) did not hold.
+    What: *tool_input* with a relative ``path`` joined to *cwd*, a pathless
+    Grep given *cwd*, and Bash defaulting to ``cwd``; unchanged without *cwd*.
+    Test: ("Read", {"path": "a.md"}, "/s") -> {"path": "/s/a.md"};
+    ("Grep", {"pattern": "x"}, "/s") -> path "/s"; absolute paths unchanged.
+    """
+    if not cwd or not isinstance(tool_input, dict):
+        return tool_input
+    out = dict(tool_input)
+    if tool_name == "Bash":
+        out.setdefault("cwd", cwd)
+        return out
+    path = out.get("path")
+    if isinstance(path, str) and path and not Path(path).expanduser().is_absolute():
+        out["path"] = str(Path(cwd) / path)
+    elif path is None and tool_name == "Grep":
+        out["path"] = cwd
+    return out

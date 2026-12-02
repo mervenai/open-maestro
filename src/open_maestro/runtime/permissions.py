@@ -230,6 +230,19 @@ def read_only_unenforced_notice(runtime_name: str) -> str:
     )
 
 
+def tool_guard_unenforced_notice(runtime_name: str) -> str:
+    """Why: MAE-158: kimi-cli without ACP dropped a caller's ``tool_guard``
+    with only a debug log line.
+    What: the operator-facing notice text naming *runtime_name*.
+    Test: "tool guard not enforceable on kimi-cli" starts
+    tool_guard_unenforced_notice("kimi-cli").
+    """
+    return (
+        f"tool guard not enforceable on {runtime_name}: tool calls in this step "
+        "were not checked; blocked tools were only asked for in the prompt."
+    )
+
+
 # --- MAE-234 / MAE-235: every Claude agent step, writers included -------------
 #
 # Policy (MAE-234, qa-003 D-25): agents never write Maestro's state files
