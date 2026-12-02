@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import shutil
 from typing import Any
 
@@ -46,6 +47,24 @@ _ERROR_CHARS = 300
 #: Seconds a console memory call may take in total (DN-e2-8).
 SEARCH_TIMEOUT = 10.0
 WRITE_TIMEOUT = 15.0
+
+#: High-confidence secret shapes a note is refused for, each with the class the
+#: 422 names (B3 review, PM decision). Deliberately narrower than the event-log
+#: redactor: prose such as ``password: must be 12 chars`` is a normal note.
+SECRET_SHAPES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("an AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("an API key (sk-…)", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}")),
+    ("a GitHub token", re.compile(r"\b(?:ghp_|gho_|ghs_|github_pat_)[A-Za-z0-9_]{20,}")),
+    ("a Slack token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}")),
+    ("a JSON Web Token", re.compile(r"\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.")),
+    ("a private key (PEM block)", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
+    (
+        "a credential (a long value after api_key, secret, token or password)",
+        re.compile(
+            r"(?i)(?:api[_-]?key|secret|token|password)\s*[:=]\s*['\"]?[A-Za-z0-9+/_-]{24,}"
+        ),
+    ),
+)
 
 BACKEND_BASIC = "basic-memory"
 BACKEND_KUZU = "kuzu"
@@ -167,19 +186,20 @@ async def create_memory_note(request: Request, body: MemoryNoteCreate) -> JSONRe
     What: ``201 {title, permalink, path, duplicate: false}`` for a new note in
     ``memory/``; ``200`` with ``duplicate: true`` and the existing note when the
     same content is already stored; ``422 empty_note`` / ``secret_detected``
-    (checked before memory, so nothing secret reaches ``bm``); ``503``/``504``
+    (a :data:`SECRET_SHAPES` match, named in ``detail``; checked before memory,
+    so nothing secret reaches ``bm``); ``503``/``504``
     as search.
     Test: tests/test_ui_memory.py::test_remember_stores_in_memory_dir.
     """
     content = body.content.strip()
     if not content:
         return error_response(422, EMPTY_NOTE, "A note needs some text.")
-    if redact_text(content, max_bytes=None) != content:
+    shape = secret_shape(content)
+    if shape is not None:
         return error_response(
             422,
             SECRET_DETECTED,
-            "The note looks like it holds a secret (an API key, token or password); "
-            "remove it and try again. Nothing was stored.",
+            f"The note looks like {shape}; remove it and try again. Nothing was stored.",
         )
     client = _client(request)
     if client is None:
@@ -204,3 +224,13 @@ async def create_memory_note(request: Request, body: MemoryNoteCreate) -> JSONRe
         "duplicate": note.duplicate,
     }
     return JSONResponse(payload, status_code=200 if note.duplicate else 201)
+
+
+def secret_shape(content: str) -> str | None:
+    """Why: "Remember" must not store a live credential in a committable note, but
+    ordinary prose about passwords and tokens is a normal note (B3 review).
+    What: the class of the first :data:`SECRET_SHAPES` pattern ``content``
+    matches (e.g. ``"an AWS access key"``), else None.
+    Test: tests/test_ui_memory.py::test_secret_gate_refuses_secret_shapes and
+    ::test_secret_gate_accepts_prose_about_secrets."""
+    return next((label for label, pattern in SECRET_SHAPES if pattern.search(content)), None)

@@ -9,9 +9,11 @@ demo, kuzu) is ``available: false`` and 503, never 500.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import sys
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -65,7 +67,24 @@ elif args[:1] == ["find"]:
     want = opt("--meta").split("=", 1)[1]
     print(json.dumps({{"results": [n for n in notes if n["memory_hash"] == want]}}))
 elif args[:2] == ["tool", "search"]:
-    query = args[2].lower()
+    # Parse like click: options take a value, ``--`` ends options, any other
+    # dash-led token is "No such option" (exit 2), else it is the query.
+    rest, query, takes_value = args[2:], None, ("--project", "--page-size")
+    while rest:
+        tok = rest.pop(0)
+        if tok == "--":
+            query = rest.pop(0)
+            break
+        if tok in takes_value:
+            rest.pop(0)
+        elif tok == "--json":
+            pass
+        elif tok.startswith("-"):
+            print("Error: No such option: " + tok, file=sys.stderr)
+            sys.exit(2)
+        else:
+            query = tok
+    query = query.lower()
     hits = [{{"title": n["title"], "permalink": n["permalink"], "matched_chunk": n["content"]}}
             for n in notes if query in n["content"].lower()]
     print(json.dumps({{"results": hits[: int(opt("--page-size"))]}}))
@@ -315,3 +334,137 @@ async def test_whitespace_query_is_422(tmp_path: Path, fake_bm: Path) -> None:
         resp = await client.get("/api/memory/search", params={"q": "   "})
     assert resp.status_code == 422 and resp.json()["error"] == "invalid_request"
     assert not any(c[:2] == ["tool", "search"] for c in _calls(fake_bm))
+
+
+async def test_dash_led_query_is_200_not_memory_down(tmp_path: Path, fake_bm: Path) -> None:
+    """B3 review: ``q=-1`` reached ``bm`` as an option ("No such option") and the
+    console answered 503 memory_unavailable. The query now goes last, after ``--``."""
+    memory = await _bm_console(tmp_path)
+    async with _console(tmp_path, memory) as client:
+        saved = await client.post("/api/memory/notes", json={"content": "retry budget is -1"})
+        assert saved.status_code == 201, saved.text
+        resp = await client.get("/api/memory/search", params={"q": "-1"})
+    assert resp.status_code == 200, resp.text
+    assert [r["title"] for r in resp.json()["results"]] == ["retry-budget-is-1"]
+    search = next(c for c in _calls(fake_bm) if c[:2] == ["tool", "search"])
+    assert search[-2:] == ["--", "-1"]
+
+
+HANGING_BM = """#!/bin/sh
+# Answers ``project list``; any other call records its pid, then becomes
+# ``sleep 30`` (same pid), so a test can check that pid was killed and reaped.
+if [ "$1 $2" = "project list" ]; then
+  printf '{"projects": [{"name": "proj", "local_path": "%s"}]}' "$FAKE_BM_ROOT"
+  exit 0
+fi
+echo $$ >> "$FAKE_BM_DIR/pids"
+exec sleep 30
+"""
+
+
+@pytest.fixture
+def hanging_bm(fake_bm: Path, tmp_path: Path) -> Path:
+    """Why/What: replaces the fake ``bm`` with one that hangs; returns the state dir."""
+    script = tmp_path / "bin" / "bm"
+    script.write_text(HANGING_BM)
+    script.chmod(0o755)
+    return fake_bm
+
+
+def _assert_reaped(state: Path) -> None:
+    pids = [int(p) for p in (state / "pids").read_text().split()]
+    assert pids
+    for pid in pids:  # a killed-but-unreaped zombie would still answer signal 0
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
+
+
+async def test_timed_out_bm_is_killed_and_reaped(
+    tmp_path: Path, hanging_bm: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """B3 review: after a 504 the hung ``bm`` is gone (killed and waited on)."""
+    memory = await _bm_console(tmp_path)
+    monkeypatch.setattr(route, "SEARCH_TIMEOUT", 0.5)
+    monkeypatch.setattr(route, "WRITE_TIMEOUT", 0.5)
+    started = time.monotonic()
+    async with _console(tmp_path, memory) as client:
+        search = await client.get("/api/memory/search", params={"q": "x"})
+        note = await client.post("/api/memory/notes", json={"content": "hangs"})
+    assert search.status_code == 504 and note.status_code == 504
+    assert time.monotonic() - started < 10  # killed, not waited out (sleep 30)
+    _assert_reaped(hanging_bm)
+
+
+async def test_cancelled_run_kills_and_reaps_bm(tmp_path: Path, hanging_bm: Path) -> None:
+    """B3 review: a cancelled request (client gone) must not leave ``bm`` running."""
+    memory = await _bm_console(tmp_path)
+    task = asyncio.create_task(memory._run(["bm", "tool", "search", "--", "x"], timeout=60))
+    pids = hanging_bm / "pids"
+    for _ in range(200):
+        if pids.exists() and pids.read_text().strip():
+            break
+        await asyncio.sleep(0.02)
+    started = time.monotonic()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert time.monotonic() - started < 10  # killed, not waited out (sleep 30)
+    _assert_reaped(hanging_bm)
+
+
+# Secret-shaped strings are assembled at run time so the repo holds no literal
+# that a secret scanner would flag.
+_B64 = "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6"
+REFUSED_NOTES = [
+    ("aws key " + "AKIA" + "IOSFODNN7EXAMPLE", "an AWS access key"),
+    ("key is " + SECRET, "an API key (sk-…)"),
+    ("anthropic " + "sk-" + "ant-api03-" + _B64, "an API key (sk-…)"),
+    ("push with " + "ghp_" + _B64, "a GitHub token"),
+    ("oauth " + "gho_" + _B64, "a GitHub token"),
+    ("app " + "ghs_" + _B64, "a GitHub token"),
+    ("fine-grained " + "github_pat_" + _B64, "a GitHub token"),
+    ("slack " + "xox" + "b-1234567890-abcdefghij", "a Slack token"),
+    ("bearer " + "eyJ" + "hbGciOiJIUzI1NiJ9." + "eyJ" + "zdWIiOiIxIn0.sig", "a JSON Web Token"),
+    ("-----BEGIN " + "RSA PRIVATE KEY-----\nMIIE...", "a private key (PEM block)"),
+    ("-----BEGIN " + "OPENSSH PRIVATE KEY-----", "a private key (PEM block)"),
+    ("OPENAI_API_KEY=" + _B64, "a credential"),
+    ("client_secret: '" + _B64 + "'", "a credential"),
+    ("password = " + _B64, "a credential"),
+    ("Token: " + _B64, "a credential"),
+]
+ACCEPTED_NOTES = [
+    "password: must be 12 chars",
+    "token: refreshed hourly",
+    "api_key = from env",
+    "Rotate the secret: every 90 days",
+    "AWS keys start with AKIA; ours live in the vault",
+    "GitHub tokens look like ghp_ followed by 36 characters",
+    "Use the sk- prefix check in the linter",
+    "-----BEGIN PUBLIC KEY----- blocks are fine to share",
+]
+
+
+async def test_secret_gate_refuses_secret_shapes(tmp_path: Path, fake_bm: Path) -> None:
+    """B3 review (PM decision): high-confidence secret shapes only; the 422
+    names the matched class, never echoes the secret, and nothing reaches bm."""
+    memory = await _bm_console(tmp_path)
+    async with _console(tmp_path, memory) as client:
+        for content, label in REFUSED_NOTES:
+            resp = await client.post("/api/memory/notes", json={"content": content})
+            assert resp.status_code == 422, content
+            body = resp.json()
+            assert body["error"] == "secret_detected", content
+            assert f"looks like {label}" in body["detail"], (content, body)
+            assert content.split()[-1] not in resp.text
+    assert route.secret_shape("aws " + "AKIA" + "IOSFODNN7EXAMPLE") == "an AWS access key"
+    assert not any(c[:2] == ["tool", "write"] for c in _calls(fake_bm))
+
+
+async def test_secret_gate_accepts_prose_about_secrets(tmp_path: Path, fake_bm: Path) -> None:
+    """B3 review: notes that merely talk about passwords, tokens and keys are stored."""
+    memory = await _bm_console(tmp_path)
+    async with _console(tmp_path, memory) as client:
+        for content in ACCEPTED_NOTES:
+            resp = await client.post("/api/memory/notes", json={"content": content})
+            assert resp.status_code == 201, (content, resp.text)
+    assert all(route.secret_shape(c) is None for c in ACCEPTED_NOTES)
