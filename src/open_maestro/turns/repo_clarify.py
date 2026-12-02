@@ -15,6 +15,7 @@ import json
 import re
 import shutil
 import subprocess
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from open_maestro.memory import MemoryClient
@@ -31,6 +32,10 @@ from open_maestro.turns.io import (
     OperatorIO,
     esc_as_none,
 )
+
+# Recorded on a console/headless turn when the repository question is answered
+# without asking (MAE-212 F-1), so the run record shows the choice.
+AUTO_ANSWER_NOTICE = "repository question auto-answered: using project root"
 
 # Strong action verbs that signal a request to perform repo analysis.
 _REPO_ANALYSIS_ACTIONS = {
@@ -391,17 +396,20 @@ async def clarify_repo_path(
     memory: MemoryClient | None,
     root: Path,
     from_playbook: bool = False,
-    ask: bool = True,
+    on_auto_answer: Callable[[str], Awaitable[None]] | None = None,
 ) -> tuple[str, Path | None]:
     """Why: an analysis task whose target repo is ambiguous would analyze the
     wrong tree; ask first (key ``repo.clarify``).
     What: returns (updated_prompt, resolved_path), or (prompt, None) when no
-    clarification is needed or the operator pressed Esc. *root* is the project.
-    ``ask=False`` (the web console and headless turns, which serve exactly one
-    project, MAE-212) never raises the question: where it would ask, it answers
-    "Current directory" itself and returns (prompt, project root).
+    clarification is needed, the answer is the project root ("Current
+    directory") or the operator pressed Esc. *root* is the project.
+    ``on_auto_answer`` (set by the web console and headless turns, MAE-212 F-1)
+    skips the question only when the project root is the sole sensible answer:
+    no remote URL, at most one candidate path, not a docs-only playbook prompt.
+    It is then awaited with :data:`AUTO_ANSWER_NOTICE` and the result is the
+    "Current directory" answer, (prompt, None). Every other case still asks.
     Test: a stub select answering a second existing dir returns that path;
-    ask=False -> (prompt, root) and no IO call.
+    on_auto_answer + "Analyze this codebase" -> (prompt, None), callback awaited, no IO call.
     """
     remote_urls = _extract_remote_urls(prompt)
 
@@ -449,8 +457,16 @@ async def clarify_repo_path(
     if len(candidates) == 1 and candidates[0] != cwd and not remote_urls:
         return _clarified(prompt, candidates[0])
 
-    if not ask:
-        return prompt, cwd
+    # F-1: nothing but the project root to offer (no URL, no second path, not
+    # a docs-only project pointing elsewhere) -> answer it without asking.
+    if (
+        on_auto_answer is not None
+        and not remote_urls
+        and not from_playbook
+        and len(candidates) <= 1
+    ):
+        await on_auto_answer(AUTO_ANSWER_NOTICE)
+        return prompt, None
 
     default = str(cwd)
     choices = [Choice(f"Current directory: {default}", default)]

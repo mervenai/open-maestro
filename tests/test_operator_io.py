@@ -16,6 +16,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+import yaml
 from test_turn_service import (
     CLIENT_KEY,
     MARKER_YAML,
@@ -48,6 +49,7 @@ from open_maestro.turns.io import (
     playbook_input_key,
 )
 from open_maestro.turns.models import ConversationState, TUICancelled, TurnRequest
+from open_maestro.turns.records import RunRecordStore
 from open_maestro.turns.repo_clarify import clarify_repo_path
 from open_maestro.turns.terminal_io import TerminalIO
 
@@ -172,34 +174,85 @@ async def test_esc_at_repo_clarification_continues_unclarified(project: Path) ->
     assert text in calls[0]["prompt"] and "[Clarified repo location" not in calls[0]["prompt"]
 
 
+LOCAL_ANALYSIS = "Analyze the codebase and summarize its architecture."
+
+
+def _record_notices(root: Path, run_id: str) -> list[str]:
+    """Why/What: the ``notices`` the run record kept for ``run_id``. Test: helper."""
+    data = yaml.safe_load((RunRecordStore(root).path(run_id)).read_text(encoding="utf-8"))
+    return list(data.get("notices") or [])
+
+
 @pytest.mark.parametrize("surface", ["ui", "headless"])
-async def test_console_and_headless_turns_never_ask_which_repository(
+async def test_single_candidate_console_turn_skips_the_question_with_a_notice(
     project: Path, surface: str
 ) -> None:
-    """Why: MAE-212 (F-1): the console serves exactly one project, yet every
-    Launch opened with "Which repository should I analyze?".
-    What: a ui/headless turn whose prompt would trigger the question raises no
-    interaction and runs on the project root (prompt as typed). Test: this test.
+    """Why: MAE-212 (F-1): the console serves one project, yet every Launch of
+    a plain analysis prompt opened with "Which repository should I analyze?".
+    What: no URL and no second path -> no interaction, the prompt runs as
+    typed on the project root, and the run record carries the auto-answer
+    notice. Test: this test.
     """
     io = StubIO(answers={REPO_CLARIFY: "__other__"})  # would be used if asked
     calls: list[dict[str, Any]] = []
-    text = f"Analyze the codebase at {REMOTE} ."
     outcome = await _service(project, calls, io=io).run(
-        TurnRequest(text=text, runtime="fake", chain=False, surface=surface),
+        TurnRequest(text=LOCAL_ANALYSIS, runtime="fake", chain=False, surface=surface),
         ConversationState(),
     )
     assert io.keys == [] and outcome.result is not None and not outcome.cancelled
-    assert text in calls[0]["prompt"] and "[Clarified repo location" not in calls[0]["prompt"]
+    assert LOCAL_ANALYSIS in calls[0]["prompt"]
+    assert "[Clarified repo location" not in calls[0]["prompt"]
+    assert repo_clarify.AUTO_ANSWER_NOTICE in _record_notices(project, outcome.run_id)
 
 
-async def test_unasked_clarification_answers_with_the_project_root(project: Path) -> None:
-    """Why/What: ``ask=False`` is the "Current directory" answer without the
-    question: prompt unchanged, the project root returned, no IO call (MAE-212).
-    Test: this test."""
+async def test_remote_url_on_the_console_still_asks(project: Path) -> None:
+    """Why/What: a prompt naming a remote repo offers "Clone remote repo", so a
+    ui turn must still raise repo.clarify (answered on the Inbox card), and no
+    auto-answer notice is recorded (MAE-212 review). Test: this test."""
+    io = StubIO()  # Esc: proceed unclarified
+    calls: list[dict[str, Any]] = []
+    outcome = await _service(project, calls, io=io).run(
+        TurnRequest(
+            text=f"Analyze the codebase at {REMOTE} .", runtime="fake", chain=False, surface="ui"
+        ),
+        ConversationState(),
+    )
+    assert io.keys == [REPO_CLARIFY] and outcome.result is not None
+    assert repo_clarify.AUTO_ANSWER_NOTICE not in _record_notices(project, outcome.run_id)
+
+
+async def test_repl_still_asks_for_a_single_candidate_prompt(project: Path) -> None:
+    """Why/What: the terminal keeps its question (and records no auto-answer)
+    for the same prompt the console answers itself (MAE-212). Test: this test."""
     io = StubIO()
-    prompt = f"Analyze the codebase at {REMOTE} ."
-    result = await clarify_repo_path(io, prompt, [], None, project, ask=False)
-    assert result == (prompt, project.resolve()) and io.keys == []
+    calls: list[dict[str, Any]] = []
+    outcome = await _service(project, calls, io=io).run(
+        TurnRequest(text=LOCAL_ANALYSIS, runtime="fake", chain=False, surface="repl"),
+        ConversationState(),
+    )
+    assert io.keys == [REPO_CLARIFY]
+    assert repo_clarify.AUTO_ANSWER_NOTICE not in _record_notices(project, outcome.run_id)
+
+
+async def test_auto_answer_returns_the_current_directory_shape(project: Path) -> None:
+    """Why/What: the auto-answer is the "Current directory" answer without the
+    question: (prompt, None), the callback awaited with the notice, no IO call;
+    with a remote URL it still asks (MAE-212). Test: this test."""
+    seen: list[str] = []
+
+    async def record(message: str) -> None:
+        seen.append(message)
+
+    io = StubIO()
+    result = await clarify_repo_path(io, LOCAL_ANALYSIS, [], None, project, on_auto_answer=record)
+    assert result == (LOCAL_ANALYSIS, None) and io.keys == []
+    assert seen == [repo_clarify.AUTO_ANSWER_NOTICE]
+    remote = f"Analyze the codebase at {REMOTE} ."
+    assert await clarify_repo_path(io, remote, [], None, project, on_auto_answer=record) == (
+        remote,
+        None,
+    )
+    assert io.keys == [REPO_CLARIFY] and len(seen) == 1
 
 
 async def test_inner_cancellation_notifies_once_but_esc_esc_does_not(project: Path) -> None:

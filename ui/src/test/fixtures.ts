@@ -124,5 +124,5 @@ export const fixtureProject: Project = {
   initialized: true,
   version: "3.9.0",
   lock: null,
-  data_handling: { runtime_kind: "local", providers: [] },
+  data_handling: { runtime_kind: "local", providers: [], pinned: true },
 };

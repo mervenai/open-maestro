@@ -6,7 +6,11 @@ first ``role: engineer`` agent, which in the qa-003 UAT was
 engineer (``python-engineer``, ``php-engineer``, ...) is eligible only when the
 project has that language's source files or the task names the language; the
 choice is ranked by ``AgentRegistry.select(task)``, then the project's dominant
-language, then the generic ``engineer``.
+language (the one with the most source files, a count-based rule: a TS-heavy
+monorepo gets the TypeScript engineer even for "fix the backend api" unless the
+task names another language), then the generic ``engineer``, then any other
+``*-engineer`` without a language. Front-end assets (``static/``, ``public/``,
+minified bundles, ``*.d.ts``) and build output are not counted.
 """
 
 from __future__ import annotations
@@ -42,20 +46,37 @@ LANGUAGES: dict[str, tuple[frozenset[str], tuple[str, ...]]] = {
     "dart": (frozenset({".dart"}), ("dart", "flutter")),
     "phoenix": (frozenset({".ex", ".exs"}), ("elixir", "phoenix")),
     "tauri": (frozenset(), ("tauri",)),
-    "visual-basic": (frozenset({".vb", ".vbs", ".bas", ".frm", ".cls"}), ("visual basic", "vba")),
+    # Not .cls/.bas/.frm: Apex classes and other tools share them (MAE-208 review).
+    "visual-basic": (frozenset({".vb", ".vbs", ".vbp"}), ("visual basic", "vba")),
 }
 _SKIP_DIRS = frozenset(
     {".git", ".hg", ".svn", "node_modules", ".venv", "venv", "env", "__pycache__", ".idea"}
-    | {".vscode", "dist", "build", ".next", "target", "bin", "obj", ".cache", "vendor"}
+    | {".vscode", "dist", ".next", "target", "obj", ".cache", "vendor"}
     | {".open-maestro", ".mypy_cache", ".pytest_cache", ".ruff_cache", "site-packages"}
+    | {"static", "assets", "public"}  # served assets: vendored/bundled JS, not the code
 )
+# Build output, except under ``src/`` where it is source (Rust's ``src/bin``).
+_SKIP_OUTSIDE_SRC = frozenset({"bin", "build"})
+_SOURCE_ROOT = "src"
+# Generated or minified files that would swamp the count.
+_SKIP_SUFFIXES = (".min.js", ".min.mjs", ".min.cjs", ".d.ts", ".d.mts", ".d.cts")
 _MAX_FILES = 5000
+
+
+def _skip_dir(root: Path, parent: Path, name: str) -> bool:
+    """Why: ``bin``/``build`` are output at the top level but source under ``src/``.
+    What: True for dependency/asset dirs, and for ``bin``/``build`` not under ``src/``.
+    Test: (root, root, "bin") -> True; (root, root / "src", "bin") -> False."""
+    if name in _SKIP_DIRS:
+        return True
+    return name in _SKIP_OUTSIDE_SRC and _SOURCE_ROOT not in parent.relative_to(root).parts
 
 
 def project_languages(root: Path, max_files: int = _MAX_FILES) -> list[str]:
     """Why: the fallback engineer must match the code actually in the project.
     What: language keys (see ``LANGUAGES``) found under *root*, most files first;
-    dependency/build dirs are skipped and at most *max_files* files are looked at.
+    dependency/build/asset dirs, minified bundles and ``*.d.ts`` are skipped and
+    at most *max_files* files are looked at.
     Test: a tree with three .py files and one .php -> ["python", "php"].
     """
     by_ext: dict[str, list[str]] = {}
@@ -64,10 +85,12 @@ def project_languages(root: Path, max_files: int = _MAX_FILES) -> list[str]:
             by_ext.setdefault(ext, []).append(lang)
     counts: Counter[str] = Counter()
     seen = 0
-    for _dir, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS]
+    for current, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if not _skip_dir(root, Path(current), d)]
         for name in files:
             seen += 1
+            if name.lower().endswith(_SKIP_SUFFIXES):
+                continue
             for lang in by_ext.get(Path(name).suffix.lower(), ()):
                 counts[lang] += 1
             if seen >= max_files:
@@ -96,7 +119,8 @@ def pick_engineer(registry: AgentRegistry, task: str, root: Path) -> AgentDefini
     ones only for a detected or task-named language), the first that
     ``registry.select(task)`` ranks for a language the task names, else one
     for the project's dominant language, else the generic ``engineer``, else the
-    best-ranked eligible one; None when the registry has no engineer.
+    best-ranked eligible language-less agent whose id contains "engineer"
+    (``data-engineer``, never ``imagemagick``/``data-scientist``); None otherwise.
     Test: tests/test_chain_planner_fallback.py (Python project -> python-engineer).
     """
     engineers = [a for a in registry.list() if a.role.lower() == ENGINEER_ROLE]
@@ -112,4 +136,6 @@ def pick_engineer(registry: AgentRegistry, task: str, root: Path) -> AgentDefini
         if match is not None:
             return match
     generic = next((a for a in eligible if a.id == GENERIC_ENGINEER), None)
-    return generic or (eligible[0] if eligible else None)
+    return generic or next(
+        (a for a in eligible if _language_of(a) is None and GENERIC_ENGINEER in a.id), None
+    )

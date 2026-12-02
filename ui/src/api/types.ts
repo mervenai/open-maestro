@@ -54,10 +54,15 @@ export interface Project {
   data_handling?: DataHandling;
 }
 
-/** `GET /api/project` `data_handling`: a local runtime, or the paid provider(s) a turn may call. */
+/**
+ * `GET /api/project` `data_handling`: a local runtime, the paid provider(s) a
+ * turn may call, or `unknown` when the runtime could not be identified (fails
+ * closed). `pinned` is false when the router picks the runtime per turn.
+ */
 export interface DataHandling {
-  runtime_kind: "local" | "paid";
+  runtime_kind: "local" | "paid" | "unknown";
   providers: string[];
+  pinned?: boolean;
 }
 
 export interface Artifact {

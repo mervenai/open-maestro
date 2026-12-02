@@ -156,7 +156,7 @@ async def test_failed_planner_emits_a_notice_and_uses_the_default_sequence(
     message = notices[0]["message"]
     assert message.startswith("chain planner failed: ")
     assert reason in message
-    assert message.endswith("; using default sequence")
+    assert "; using default sequence (its engineer matches the language with the most" in message
 
 
 async def test_successful_planner_emits_no_notice(registry, tmp_path) -> None:
@@ -192,7 +192,9 @@ async def test_project_manager_routes_the_fallback_notice_to_its_bus(registry) -
         bus.off("notice", handler)
     assert result.metadata.get("chain") is True
     assert [p["message"] for p in seen] == [
-        "chain planner failed: the reply was not a JSON plan; using default sequence"
+        "chain planner failed: the reply was not a JSON plan; using default sequence "
+        "(its engineer matches the language with the most source files, "
+        "unless the task names a language)"
     ]
 
 
@@ -236,3 +238,108 @@ async def test_language_named_in_the_task_is_eligible(registry, tmp_path) -> Non
     )
     plan = await planner.plan("implement the PHP webhook endpoint")
     assert plan.steps[1].agent_id == "php-engineer"
+
+
+# -- review follow-ups: assets, .cls, fallback without "engineer" ------------------
+
+
+def _registry(*agents: AgentDefinition) -> AgentRegistry:
+    return AgentRegistry({a.id: a for a in agents})
+
+
+async def test_apex_cls_project_is_not_visual_basic(registry, tmp_path) -> None:
+    """Why/What: Salesforce Apex uses ``.cls``; it must not elect the VB engineer."""
+    root = _project(tmp_path, *(f"force-app/classes/C{i}.cls" for i in range(5)))
+    planner = ChainPlanner(
+        runtime=RecordingRuntime(is_error=True), registry=registry, project_root=root
+    )
+    plan = await planner.plan("fix the rounding bug")
+    assert plan.steps[1].agent_id == "engineer"
+
+
+async def test_python_backend_with_static_js_gets_python_engineer(tmp_path) -> None:
+    """Why/What: 30 served ``static/`` scripts (and minified bundles, ``.d.ts``)
+    must not outvote three Python modules."""
+    writer = {"tools": ["Write", "Edit", "Bash"]}
+    reg = _registry(
+        _agent("research", "research"),
+        _agent("javascript-engineer", "engineer", **writer),
+        _agent("python-engineer", "engineer", **writer),
+        _agent("code-critic", "qa"),
+    )
+    root = _project(
+        tmp_path,
+        "app/main.py",
+        "app/models.py",
+        "app/views.py",
+        *(f"app/static/js/lib{i}.js" for i in range(30)),
+        *(f"web/vendor{i}.min.js" for i in range(10)),
+        *(f"types/t{i}.d.ts" for i in range(10)),
+        "public/sw.js",
+    )
+    planner = ChainPlanner(runtime=RecordingRuntime(is_error=True), registry=reg, project_root=root)
+    plan = await planner.plan("implement the claims export")
+    assert plan.steps[1].agent_id == "python-engineer"
+
+
+async def test_ts_monorepo_backend_task_stays_typescript_unless_python_is_named(tmp_path) -> None:
+    """Why/What: the count-based rule: the most-files language wins unless the
+    task names one ("backend api" names none)."""
+    writer = {"tools": ["Write", "Edit", "Bash"]}
+    reg = _registry(
+        _agent("research", "research"),
+        _agent("python-engineer", "engineer", **writer),
+        _agent("typescript-engineer", "engineer", **writer),
+        _agent("code-critic", "qa"),
+    )
+    root = _project(
+        tmp_path,
+        *(f"packages/web/src/c{i}.tsx" for i in range(8)),
+        *(f"packages/api/src/r{i}.ts" for i in range(8)),
+        "scripts/seed.py",
+    )
+    planner = ChainPlanner(runtime=RecordingRuntime(is_error=True), registry=reg, project_root=root)
+    assert (await planner.plan("fix the backend api")).steps[1].agent_id == "typescript-engineer"
+    named = await planner.plan("fix the Python backend api")
+    assert named.steps[1].agent_id == "python-engineer"
+
+
+def test_rust_src_bin_is_counted_but_top_level_bin_is_not(tmp_path) -> None:
+    from open_maestro.orchestrator.engineer_pick import project_languages
+
+    root = _project(
+        tmp_path, "src/bin/cli.rs", "src/bin/tool.rs", *(f"bin/gen{i}.py" for i in range(5))
+    )
+    assert project_languages(root) == ["rust"]
+
+
+async def test_without_generic_engineer_the_fallback_is_an_engineer_named_agent(tmp_path) -> None:
+    """Why/What: no ``engineer`` id -> the first language-less ``*engineer*``
+    agent, never imagemagick or data-scientist (role engineer, wrong job)."""
+    writer = {"tools": ["Write", "Edit", "Bash"]}
+    reg = _registry(
+        _agent("research", "research"),
+        _agent("imagemagick", "engineer", **writer),
+        _agent("data-scientist", "engineer", **writer),
+        _agent("refactoring-engineer", "engineer", **writer),
+        _agent("code-critic", "qa"),
+    )
+    root = _project(tmp_path, "README.md")
+    planner = ChainPlanner(runtime=RecordingRuntime(is_error=True), registry=reg, project_root=root)
+    plan = await planner.plan("implement the parser")
+    assert plan.steps[1].agent_id == "refactoring-engineer"
+
+
+async def test_reused_planner_does_not_report_a_stale_failure(registry, tmp_path) -> None:
+    bus = AsyncMock()
+    planner = ChainPlanner(
+        runtime=RecordingRuntime("not json"),
+        registry=registry,
+        event_bus=bus,
+        project_root=tmp_path,
+    )
+    await planner.plan("implement the parser")
+    assert planner.failure is not None
+    planner.runtime = RecordingRuntime('{"steps": [{"agent_id": "research", "purpose": "p"}]}')
+    await planner.plan("implement the parser")
+    assert planner.failure is None

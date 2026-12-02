@@ -88,7 +88,8 @@ from open_maestro.turns.repo_clarify import clarify_repo_path
 
 logger = logging.getLogger(__name__)
 
-# Surfaces where an operator may point an analysis turn at another repository.
+# Surfaces that always ask the repository question; the console and headless
+# turns answer it themselves when the project root is the only option (MAE-212).
 _ASKS_REPO_SURFACES = frozenset({"repl", "cli"})
 
 RuntimeFactory = Callable[..., AgentRuntime]
@@ -285,6 +286,13 @@ class TurnService:
             await self.io.notify("error", message)
         return TurnOutcome(run_id=rid, error=messages[0])
 
+    async def _record_notice(self, message: str) -> None:
+        """Why: an answer the operator did not give must show in the run record.
+        What: emits ``notice {level: info, message}`` on the turn bus (the run id
+        is stamped from the contextvar, so ``RunRecorder`` keeps it).
+        Test: a ui turn auto-answering repo.clarify has the notice in record.notices."""
+        await self.bus.emit("notice", {"level": "info", "message": message})
+
     async def _resolve_input(
         self, req: TurnRequest, state: ConversationState
     ) -> tuple[str, str | None]:
@@ -321,10 +329,12 @@ class TurnService:
         # Playbook prompts queued by /next are already scoped to the current
         # project, so skip the clarification unless they contain an explicit URL
         # or filesystem path. Synthesized awaiting-input rulings are lead prose
-        # that routinely names project files — never clarify those. Only the
-        # terminal surfaces ask: the console and headless turns serve exactly
-        # one project, so the answer is always its root (MAE-212, F-1).
+        # that routinely names project files — never clarify those. The
+        # console and headless turns serve one project: when its root is the
+        # only sensible answer they skip the question and record a notice
+        # (MAE-212, F-1); a URL or several paths still ask (Inbox card).
         if not req.synthesized:
+            auto = None if req.surface in _ASKS_REPO_SURFACES else self._record_notice
             user_input, _ = await clarify_repo_path(
                 self.io,
                 user_input,
@@ -332,7 +342,7 @@ class TurnService:
                 self.memory,
                 root,
                 from_playbook=req.from_playbook,
-                ask=req.surface in _ASKS_REPO_SURFACES,
+                on_auto_answer=auto,
             )
         return user_input, turn_agent_id
 

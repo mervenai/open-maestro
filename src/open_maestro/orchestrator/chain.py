@@ -107,7 +107,11 @@ and do not ask questions: respond with the JSON plan only, in this one reply.
 """  # noqa: E501
 _PLANNER_REPLY_REMINDER = "Respond with the JSON plan only."
 #: ``notice`` text when the LLM plan is unusable and the template runs (MAE-233).
-PLANNER_FALLBACK_NOTICE = "chain planner failed: {reason}; using default sequence"
+PLANNER_FALLBACK_NOTICE = (
+    "chain planner failed: {reason}; using default sequence "
+    "(its engineer matches the language with the most source files, "
+    "unless the task names a language)"
+)
 _REASON_MAX = 200
 
 
@@ -432,6 +436,8 @@ class ChainPlanner:
         Direct-action prompts skip decomposition entirely: planning would
         only scatter them into verification steps (see ``is_direct_action``).
         """
+        # A reused planner must not report the previous plan's failure.
+        self.failure = None
         if is_direct_action(prompt):
             agent = first_agent or self._pick_default_agent()
             if agent is not None:

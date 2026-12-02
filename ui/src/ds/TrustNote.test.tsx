@@ -17,14 +17,33 @@ describe("TrustNote", () => {
     expect(screen.queryByText(/Nothing leaves/)).not.toBeInTheDocument();
   });
 
-  it("lists every provider an unpinned console may call", () => {
-    render(<TrustNote dataHandling={{ runtime_kind: "paid", providers: ["Anthropic", "Moonshot AI"] }} />);
-    expect(screen.getByText(/sent to Anthropic and Moonshot AI under/)).toBeInTheDocument();
+  it("says 'may be sent' for every provider an unpinned console may call", () => {
+    render(
+      <TrustNote
+        dataHandling={{ runtime_kind: "paid", providers: ["Anthropic", "Moonshot AI"], pinned: false }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Prompts and files you select may be sent to Anthropic and Moonshot AI under your own credentials.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("fails closed on an unknown runtime", () => {
+    render(<TrustNote dataHandling={{ runtime_kind: "unknown", providers: [], pinned: true }} />);
+    expect(screen.getByText("Runs with your own credentials; provider not determined.")).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing leaves/)).not.toBeInTheDocument();
+  });
+
+  it("never reads local for a paid kind without a named provider", () => {
+    render(<TrustNote dataHandling={{ runtime_kind: "paid", providers: [] }} />);
+    expect(screen.queryByText(/Nothing leaves/)).not.toBeInTheDocument();
   });
 
   it("makes no locality claim before /api/project loads", () => {
     render(<TrustNote />);
-    expect(screen.getByText("Runs with your own credentials.")).toBeInTheDocument();
+    expect(screen.getByText("Runs with your own credentials; provider not determined.")).toBeInTheDocument();
     expect(screen.queryByText(/Nothing leaves/)).not.toBeInTheDocument();
   });
 });
