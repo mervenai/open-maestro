@@ -7,8 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-02
+
+**Demo-prep (e1.3) and e2 B1.0/B1.1: Maestro agents run without the operator's Claude Code settings, chain steps that write get a writer, agents cannot write Maestro's state files, and the console has a committed API contract.**
 ### Added
 - (e2 B1.0; DN-e2-10) **A committed console API contract.** Every `/api` route now declares a pydantic `response_model` (`src/open_maestro/ui/contract.py`, which re-exports the domain models it reuses: `RunRecord`, `MilestonePlan` and friends), so the FastAPI OpenAPI document is the contract. `scripts/dump_openapi.py` writes it to `docs/api/openapi.json` (sorted keys, `info.version` pinned to `"0"` so release bumps are not drift) and `npm run gen:api` generates `ui/src/api/schema.d.ts`; both are committed, and the CI `ui` job regenerates them and fails on `git diff`. The SPA's `types.ts`/`runTypes.ts` now alias the generated schema (a deliberately tolerated missing field is marked with `Optional<>`), and compile-time guards fail the typecheck if the server's status enums or canonical responses stop fitting the SPA. Shared examples in `tests/fixtures/api/*.json` are validated by `tests/test_api_contract_e2.py` (pydantic, plus live responses of a scripted console) and by `ui/src/api/contract.test.ts` (against `openapi.json`, then through `normalize.ts`). Response bodies are unchanged for all existing responses (captured before and after, plus playbook inputs with a date, list or mapping `default` or a numeric `question`, and run-log lines without `event`/`run_id`, which a first draft of the models turned into 500s). Error envelopes are documented: every operation lists `ApiError` for `4XX`/`5XX`; a route with input lists its 422 as `InvalidRequest` instead of FastAPI's default, or `InvalidRequest | ApiError` on the six routes that also refuse a value with their own code; routes without input list no 422. The pydantic floor is now `>=2.10` (`JsonValue`). How to regenerate, the drift rule and the versioning policy (additive fields fine; renames need a plan DN): `docs/api/console-contract-e2.md`.
+- (MAE-238; e1.3) **A seed script and a rehearsal script for the live demo.** `scripts/seed_demo_project.sh <path>` creates the Acme Claims Portal sample project (brief, `git init`, `--discover-milestones`, then drives a pinned `claude-cli`/Haiku console through Launch intake-001, Mark complete "Intake & Discovery" and Execution Planning in progress, and checks every run record stayed on the pin); `docs/demo/live-rehearsal-script.md` is the pre-flight checklist and the Part A/B walk-through, with the rehearsal 1 and 2 results (§7, §8).
 
 ### Fixed
 - (MAE-243; qa-003 round 3 D-33) **The review gate reads a RESULT line through markdown formatting.** A persona that ended with `**RESULT blockers=0 contradictions=0 …**` was rejected with "report has no 'RESULT k=v ...' line", because the gate matched only a bare `RESULT` at the start of a line. `gate.parse_result` now delegates to `review/result_line.py`: on each line it drops `*` and backticks, strips leading `>`/`-`/`+`/`#`/`1.` markers, surrounding quotes and `_`, and trailing `. , ; : !`, accepts `RESULT` in any case with an optional `:` (`Result:`), and reads `key=<int>` pairs separated by spaces or commas (`n/10` keeps `n`); the last such line wins. A line counts only if it has at least one pair (or starts with a bare uppercase `RESULT `, as before), so prose like "Result: looks good." is not taken for a verdict, and a report without one still fails with the same message. Ledger record shape and ids are unchanged (fixture `tests/fixtures/gates/`). The blind-reader, fidelity and quote-context prompts now also ask for the RESULT line as plain text, with no bold, backticks, quotes, bullet or heading marker.
@@ -24,6 +28,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - (MAE-239; rehearsal-1 D-29) **A chain step that writes gets a writer, and a chain that wrote nothing says so.** The planner gave intake-001's write to read-only `research`; its writes were denied and the run completed silently. A read-only step whose purpose asks to write the prompt's own artifact (naming another path, or a write word alone, is not enough), or the last step when the prompt asks for one and no step can write, is reassigned to the project's engineer with a warning notice ("step N: research is read-only; reassigned to engineer for the write"), at plan time and again in the executor. A completed chain or swarm whose "Write the output to <target>." does not exist gets `artifact_warning` and the notice "expected artifact <target> not written"; a single-agent no-write handoff gets the same notice. A target outside the project (absolute, `~`, `..`) or a list of paths is not checked.
 - (MAE-240; rehearsal-1 D-30) **The console auto-answers the repository question for docs-only projects too.** A code-needing playbook prompt (intake-001) in a project with no source still asked "Which repository should I analyze?" on `ui`/`headless`. The project root is now taken, with the "repository question auto-answered: using project root" notice, unless the prompt names a remote URL or two explicit paths. The REPL still asks.
 - (MAE-244; rehearsal-1 D-34) **Run detail's Calls / Chain steps table is no longer clipped at 1280 px.** The table takes its own full-width row in the run record, inside an `overflow-x: auto` container, so Tokens and Cost are visible or reachable by scrolling.
+
+### Changed
+- (e2 B1.0) The pydantic floor is now `>=2.10` (`JsonValue`), needed by the API contract models.
+
+### Breaking/behaviour
+- Maestro-spawned `claude` processes no longer load the operator's Claude Code settings (output style, hooks, `permissions.allow`, user MCP servers); opt in per project with `settings_sources: [project]` in `.open-maestro/config.yaml` (MAE-241).
+- The header trust note follows the console's runtime (MAE-207); every `/api` route now declares a `response_model` and error envelopes are documented (e2 B1.0), with response bodies unchanged.
+
+### Security
+- MAE-234, MAE-235: agents cannot write Maestro's state files under `.open-maestro/` and do not commit unasked. MAE-241: operator settings isolation (no hooks, `permissions.allow` or user MCP servers reach spawned agents).
+- Release scan: pip-audit (locked dependency set, all extras, `uv export` + `uvx pip-audit`): 0 known vulnerabilities; `npm audit --omit=dev` (ui): 0 vulnerabilities.
+
+### Verification
+- Rehearsal 2 (docs/demo/live-rehearsal-script.md §8): live Part B on claude-cli/Haiku 4.5 with Chain on — plan-001 $0.2000 recorded = $0.2000 in session logs; Execution Planning completed live (15%→20%); re-seed reproducible; 0 Opus/Sonnet/Kimi tokens; $0.59 total.
+
+### Known issues
+- (MAE-245) The Run detail steps table clips at exactly 1280 px; use a window of at least 1440 px for demos.
+- (MAE-246) Benign `find`/`ls` denials are visible in the live log.
+- (MAE-247) Planner row order.
+- (MAE-242) Design Blueprint cannot be completed from the console when its documents are missing.
+- Carried: (MAE-166, High, Security; user action) dashboard key rotation; MAE-215; MAE-230; MAE-231; MAE-204 (in progress, B1.2).
 
 ## [4.0.2] - 2026-12-02
 
