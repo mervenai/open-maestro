@@ -265,6 +265,13 @@ class RunRecord(BaseModel):
         # Records written before e2 may hold the critic's raw APPROVE: read as PASS.
         return normalize_verdict(value)
 
+    @field_validator("started", "ended")
+    @classmethod
+    def _aware(cls, value: datetime | None) -> datetime | None:
+        # A hand-edited or foreign record may hold a naive time: read it as UTC
+        # (what ``_now`` writes), so sorting and comparing never raise (e2 B1.3).
+        return value.replace(tzinfo=UTC) if value and value.tzinfo is None else value
+
 
 def _atomic_write(path: Path, text: str) -> None:
     """Why: a reader (the UI, a second process) must never see a half-written record.

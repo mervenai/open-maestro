@@ -14,6 +14,17 @@ true only when the run ended after the last ledger record of the doc's current
 bytes or, when those bytes have none (edited since any review), after the
 file's last modification; the bytes a run's critic saw are not stored.
 
+In scope: a ``BLUEPRINT_PATTERNS`` doc (persona-gated: milestone exit checks
+these), a milestone artifact of the plan, or any other in-project ``.md`` (the
+artifact critic gates any markdown, ``orchestrator/critic.py``); the last two
+have no persona rows and ``gate_passed`` true, as ``/complete`` checks
+blueprint docs only. Patterns match per path segment (``*`` never crosses
+``/``; ``**`` spans segments).
+
+``current`` is best-effort: a ``git checkout`` resets mtimes and can rewrite a
+doc to bytes a run never saw. TODO(B1.6, MAE-133): compare with the run's
+``git_head`` once records carry it.
+
 Pure (no FastAPI); ``ui/routes/gates.py`` serves it as ``GET /api/gates?doc=``.
 The review listing (``list_reviews``) of build plan B1.5 is not here yet.
 
@@ -27,6 +38,8 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from open_maestro.milestones.store import MilestoneStore
+from open_maestro.orchestrator.critic import ARTIFACT_EXTENSIONS
 from open_maestro.review.blueprint import BLUEPRINT_PATTERNS
 from open_maestro.review.gate import PROFILES, GateLedger, default_store, sha
 from open_maestro.turns.records import DEFAULT_KEEP, RunRecord, RunRecordStore
@@ -44,21 +57,56 @@ class UnknownDoc(LookupError):  # noqa: N818 - reads as a status
     """The doc is in scope but does not exist."""
 
 
-def resolve_doc(root: Path, doc: str) -> tuple[str, Path]:
+def _segments_match(parts: tuple[str, ...], pattern: tuple[str, ...]) -> bool:
+    """Why: ``fnmatch``'s ``*`` crosses ``/``, so ``docs/*spec*.md`` would admit
+    ``docs/a/x-spec.md``. What: glob match one segment at a time; ``**``
+    matches zero or more segments; a trailing ``/`` (a directory) matches no file.
+    Test: (("docs", "a", "x-spec.md"), ("docs", "*spec*.md")) is False."""
+    if not pattern:
+        return not parts
+    if pattern[0] == "**":
+        return any(_segments_match(parts[i:], pattern[1:]) for i in range(len(parts) + 1))
+    return (
+        bool(parts)
+        and fnmatch.fnmatchcase(parts[0], pattern[0])
+        and _segments_match(parts[1:], pattern[1:])
+    )
+
+
+def _matches(clean: str, patterns: list[str] | tuple[str, ...]) -> bool:
+    parts = tuple(clean.split("/"))
+    return any(_segments_match(parts, tuple(p.lstrip("/").split("/"))) for p in patterns)
+
+
+def _artifact_patterns(root: Path) -> list[str]:
+    """Why/What: every milestone's artifact paths/globs in the plan ([] when the
+    plan is unreadable). Test: an initialised project lists "docs/build-plan*.md"."""
+    try:
+        plan = MilestoneStore(root).load(create_if_missing=False)
+    except Exception:  # an unreadable plan narrows the scope; it never 500s
+        return []
+    return [a.path for e in plan.epics for m in e.milestones for a in m.artifacts]
+
+
+def resolve_doc(root: Path, doc: str) -> tuple[str, Path, bool]:
     """Why: ``doc`` comes from a query string; it must not read outside the
     project or name an arbitrary file (security baseline, build plan §7).
-    What: the normalised root-relative POSIX path and the resolved file.
-    Raises ``DocOutOfScope`` for an absolute path, ``..``, a symlink escaping
-    ``root`` or a path matching no ``BLUEPRINT_PATTERNS``; ``UnknownDoc`` when
-    the file does not exist.
+    What: the normalised root-relative POSIX path, the resolved file and
+    whether the doc is persona-gated (matches ``BLUEPRINT_PATTERNS``). In scope:
+    a blueprint doc, a milestone artifact, or any ``.md``; patterns match per
+    segment. Raises ``DocOutOfScope`` for an absolute path, ``..``, a symlink
+    escaping ``root`` or an out-of-scope path; ``UnknownDoc`` when the file
+    does not exist.
     Test: resolve_doc(root, "../x.md") raises DocOutOfScope; "docs/spec-a.md"
-    missing raises UnknownDoc.
+    missing raises UnknownDoc; "README.md" is in scope and not gated.
     """
     rel = PurePosixPath(doc.replace("\\", "/"))
     if "\x00" in doc or rel.is_absolute() or ".." in rel.parts or not rel.parts:
         raise DocOutOfScope(doc)
     clean = rel.as_posix().removeprefix("./")
-    if not any(fnmatch.fnmatch(clean, pattern) for pattern in BLUEPRINT_PATTERNS):
+    gated = _matches(clean, BLUEPRINT_PATTERNS)
+    markdown = PurePosixPath(clean).suffix.lower() in ARTIFACT_EXTENSIONS
+    if not (gated or markdown or _matches(clean, _artifact_patterns(root))):
         raise DocOutOfScope(doc)
     root = root.resolve()
     try:
@@ -70,7 +118,7 @@ def resolve_doc(root: Path, doc: str) -> tuple[str, Path]:
         raise DocOutOfScope(doc)
     if not exists:
         raise UnknownDoc(clean)
-    return clean, path
+    return clean, path, gated
 
 
 def _ledger_time(value: Any) -> datetime | None:
@@ -147,24 +195,27 @@ def gate_status(root: Path, doc: str) -> dict[str, Any]:
     first (ledger order, then missing profile personas), then critic rows from
     retained records, newest run first. ``gate_passed``/``problems`` are
     ``GateLedger.check(doc, "deep-review")``, so they agree with
-    ``maestro --review``; critic rows never change them.
+    ``maestro --review``; critic rows never change them. A doc that is not
+    persona-gated (a milestone artifact or other ``.md``) has critic rows only,
+    ``gate_passed`` true and no problems.
     Test: tests/test_ui_gates.py::test_gates_view_merges_ledger_and_critic_rows.
     """
-    clean, path = resolve_doc(root, doc)
+    clean, path, gated = resolve_doc(root, doc)
     ledger = GateLedger(default_store(root))
     doc_sha = sha(path)
-    history = ledger.history(path)
+    history = ledger.history(path) if gated else []
     times = [t for t in (_ledger_time(r.get("at")) for r in history) if t is not None]
     # No ledger record for these bytes: the doc changed after any review, so a
     # run is current only if it ended after the last change (the file's mtime).
     since = max(times, default=None) or datetime.fromtimestamp(path.stat().st_mtime, UTC)
     records = RunRecordStore(root).list_recent(limit=DEFAULT_KEEP)
-    problems = ledger.check(path, GATE_PROFILE)
+    problems = ledger.check(path, GATE_PROFILE) if gated else []
     return {
         "doc": clean,
         "sha": doc_sha,
         "profile": GATE_PROFILE,
         "gate_passed": not problems,
         "problems": problems,
-        "rows": _persona_rows(history) + _critic_rows(records, clean, doc_sha, since),
+        "rows": (_persona_rows(history) if gated else [])
+        + _critic_rows(records, clean, doc_sha, since),
     }

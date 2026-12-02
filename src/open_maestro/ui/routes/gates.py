@@ -163,9 +163,13 @@ def gates(
     written with critic rows.
     What: ``GateStatus`` (``review.listing.gate_status``); 404
     ``not_initialized`` / ``unknown_doc``; 422 ``doc_out_of_scope`` (absolute,
-    ``..``, outside the project, or not a ``BLUEPRINT_PATTERNS`` doc).
+    ``..``, outside the project, or neither a ``BLUEPRINT_PATTERNS`` doc, a
+    milestone artifact nor a ``.md``). A critic row's ``current`` is
+    best-effort (run end vs the ledger or the file's mtime; a ``git checkout``
+    resets mtimes).
     Test: tests/test_ui_gates.py (gates view cases).
     """
+    # TODO(B1.6, MAE-133): decide ``current`` from the record's ``git_head``, not mtimes.
     root: Path = request.app.state.project_root
     if not MilestoneStore(root).exists():
         return error_response(

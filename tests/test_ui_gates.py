@@ -587,9 +587,10 @@ async def test_a_run_before_an_unreviewed_edit_is_not_current(project: Path) -> 
         ("docs/spec-" + "x" * 300 + ".md", 404, "unknown_doc"),  # ENAMETOOLONG, not a 500
         ("../outside/docs/spec-x.md", 422, "doc_out_of_scope"),
         ("/etc/passwd", 422, "doc_out_of_scope"),
-        ("README.md", 422, "doc_out_of_scope"),
-        ("src/app.py", 422, "doc_out_of_scope"),
+        ("src/app.py", 422, "doc_out_of_scope"),  # not .md, not an artifact
+        ("docs/other.csv", 422, "doc_out_of_scope"),  # "docs/jira*.csv" is not it
         ("docs/spec-missing.md", 404, "unknown_doc"),
+        ("docs/a/x-spec-missing.md", 404, "unknown_doc"),  # any .md is in scope
     ],
 )
 async def test_gates_view_refuses_out_of_scope_and_unknown_docs(
@@ -599,6 +600,75 @@ async def test_gates_view_refuses_out_of_scope_and_unknown_docs(
         resp = await client.get("/api/gates", params={"doc": doc})
     assert resp.status_code == status, resp.text
     assert resp.json()["error"] == error
+
+
+def _write_doc(root: Path, rel: str, text: str = "# Doc\n") -> Path:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    "doc",
+    [
+        "docs/build-plan-e2-gates-review.md",  # milestone artifact "docs/build-plan*.md"
+        "docs/jira-export.csv",  # a non-markdown milestone artifact ("docs/jira*.csv")
+        "README.md",  # any in-project .md: the artifact critic gates markdown
+        "docs/a/x-spec.md",  # "docs/*spec*.md" matches per segment: not a blueprint doc
+    ],
+)
+async def test_gates_view_serves_artifacts_and_any_md_with_critic_rows_only(
+    project: Path, doc: str
+) -> None:
+    """Review follow-up (PR #96): a doc outside ``BLUEPRINT_PATTERNS`` is in
+    scope as a milestone artifact or any ``.md``; it is not persona-gated, so
+    it has no persona rows, ``gate_passed`` true, and its critic rows."""
+    _write_doc(project, doc)
+    seed(project, gates=[{**BLOCK_GATE, "files": ["src/app.py", f"./{doc}"]}, WARN_GATE])
+    async with console_client(project) as (client, _app):
+        resp = await client.get("/api/gates", params={"doc": doc})
+    assert resp.status_code == 200, resp.text
+    status = GateStatus.model_validate(resp.json())
+    assert (status.doc, status.gate_passed, status.problems) == (doc, True, [])
+    assert [(r.kind, r.gate, r.n, r.result) for r in status.rows] == [
+        ("critic", "code-critic", 1, "BLOCK")
+    ]
+
+
+async def test_a_blueprint_doc_keeps_its_persona_rows_beside_any_md(project: Path) -> None:
+    """The persona gate still applies to ``BLUEPRINT_PATTERNS`` docs only."""
+    _write_spec(project, "# Spec\n")
+    _write_doc(project, "notes.md")
+    async with console_client(project) as (client, _app):
+        spec = (await client.get("/api/gates", params={"doc": SPEC})).json()
+        notes = (await client.get("/api/gates", params={"doc": "notes.md"})).json()
+    assert [r["kind"] for r in spec["rows"]] == ["persona"] * 3
+    assert spec["gate_passed"] is False
+    assert (notes["rows"], notes["gate_passed"]) == ([], True)
+
+
+async def test_a_record_with_naive_timestamps_is_read_as_utc(project: Path) -> None:
+    """Review follow-up (PR #96): a hand-edited record whose ``started``/
+    ``ended`` carry no zone is read as UTC: the gates view answers 200 (no
+    TypeError against the aware ``since``) and ``list_recent`` sorts it
+    among aware records."""
+    _write_spec(project, "# Spec\n")
+    seed(project, "01AWARE", gates=[BLOCK_GATE], ended=datetime.now(UTC) - timedelta(hours=3))
+    seed(project, "01NAIVE", gates=[BLOCK_GATE])
+    store = RunRecordStore(project)
+    path = store.path("01NAIVE", ".yaml")
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data["started"], data["ended"] = "2099-01-01T09:00:00", "2099-01-01T10:00:00"
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    assert [r.id for r in store.list_recent()] == ["01NAIVE", "01AWARE"]
+    async with console_client(project) as (client, _app):
+        resp = await client.get("/api/gates", params={"doc": SPEC})
+    assert resp.status_code == 200, resp.text
+    rows = {r["run_id"]: r for r in resp.json()["rows"] if r["kind"] == "critic"}
+    assert rows["01NAIVE"]["at"] == "2099-01-01T10:00:00Z"
+    # Ended before the doc's mtime vs after it (aware vs coerced naive compare).
+    assert (rows["01NAIVE"]["current"], rows["01AWARE"]["current"]) == (True, False)
 
 
 async def test_gates_view_refuses_a_symlink_out_of_the_project(
