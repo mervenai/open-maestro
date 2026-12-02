@@ -183,6 +183,27 @@ def test_fixture_design_003_run_has_an_acknowledged_warn_gate(tmp_path: Path) ->
     assert decision.at < now
 
 
+def test_fixture_review_ledgers_move_with_the_runs(tmp_path: Path) -> None:
+    """e2 B1.3: the ledgers' ``at`` is rebased with the run records, so the
+    design-003 run's gate (Nov 28) stays older than the template-spec review
+    (Nov 30) and the gates view reads it as not ``current``."""
+    from open_maestro.review.listing import gate_status
+
+    now = datetime(2027, 3, 4, 15, 0, tzinfo=UTC)
+    root = demo.copy_fixture(tmp_path, now=now)
+    status = gate_status(root, "docs/template-spec.md")
+    persona_at = [datetime.fromisoformat(r["at"]) for r in status["rows"] if r["kind"] == "persona"]
+    assert persona_at and all(at.year == 2027 for at in persona_at)
+    (critic,) = [r for r in status["rows"] if r["kind"] == "critic"]
+    assert (critic["run_id"], critic["result"], critic["decision"]) == (
+        PAST_IDS[8],
+        "WARN",
+        "acknowledged",
+    )
+    assert critic["current"] is False
+    assert status["gate_passed"] is True
+
+
 def test_fixture_is_small() -> None:
     size = sum(p.stat().st_size for p in demo.FIXTURE_DIR.rglob("*") if p.is_file())
     assert size < 150 * 1024

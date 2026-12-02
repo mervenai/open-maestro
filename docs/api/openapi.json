@@ -972,7 +972,7 @@
       },
       "GateRow": {
         "additionalProperties": false,
-        "description": "One row of ``GET /api/gates?doc=``. ``kind: persona``: a review-ledger\ngate (``gate`` is ``persona:<name>``, ``mode: review``, ``result`` is\n``pass|fail|skipped|carried|missing``; ``carried_from`` names the sha a\n``carry()`` moved it from). ``kind: critic``: one critic gate of a retained\nrun whose ``files`` include the doc (``gate`` is the critic agent,\n``result`` its verdict, ``decision`` the latest decision word, ``run_id``\nand ``n`` locate it, ``at`` is when the run ended, ``sha`` is the doc's\ncurrent sha and ``current`` says whether the run ended after the doc's\nlast ledger record). Keys that do not apply are null.",
+        "description": "One row of ``GET /api/gates?doc=``. ``kind: persona``: a review-ledger\ngate (``gate`` is ``persona:<name>``, ``mode: review``, ``result`` is\n``pass|fail|skipped|carried|missing``; ``carried_from`` names the sha a\n``carry()`` moved it from). ``kind: critic``: one critic gate of a retained\nrun whose ``files`` include the doc (``gate`` is the critic agent,\n``result`` its verdict, ``decision`` the latest decision word, ``run_id``\nand ``n`` locate it, ``at`` is when the run ended, ``sha`` is the doc's\ncurrent sha and ``current`` says whether the run ended after the doc's\nlast ledger record of those bytes, or after the file's last change when\nthey have none). Keys that do not apply are null.",
         "properties": {
           "at": {
             "anyOf": [

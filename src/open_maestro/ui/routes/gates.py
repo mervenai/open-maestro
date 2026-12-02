@@ -30,6 +30,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 
 from open_maestro.events.bus import EventBus
+from open_maestro.events.redact import redact_text
 from open_maestro.milestones.store import MilestoneStore
 from open_maestro.review.listing import DocOutOfScope, UnknownDoc, gate_status
 from open_maestro.turns.critic_gates import (
@@ -112,7 +113,8 @@ async def decide(
             f"Invalid decision {body.decision!r}. Use one of: {allowed}.",
             allowed=list(POST_HOC_DECISIONS),
         )
-    note = (body.note or "").strip() or None
+    # Redacted once here, so the record, the log, the bus and the response agree (MAE-167).
+    note = redact_text((body.note or "").strip(), max_bytes=None) or None
     decision = CriticDecision.model_validate(
         {
             "decision": body.decision,

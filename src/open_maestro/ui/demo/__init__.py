@@ -42,6 +42,7 @@ temporary directory.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import tempfile
@@ -151,8 +152,9 @@ def _shift_tree(node: Any, delta: timedelta) -> Any:
 def _rebase_history(state: Path, now: datetime) -> None:
     """Why: a fixed fixture date goes stale, and a "future" past run would list
     above the demo's own runs (records sort by ``started``).
-    What: shifts every timestamp in the state YAML files by one offset so the
-    newest run record ends ``NEWEST_RUN_AGE`` before ``now``.
+    What: shifts every timestamp in the state YAML files and the review
+    ledgers (``gates/*.json`` ``at``) by one offset so the newest run record
+    ends ``NEWEST_RUN_AGE`` before ``now``.
     Test: tests/test_demo_mode.py::test_copy_fixture_rebases_history_to_now.
     """
     # The playbook holds no timestamps; keep it byte-identical (comments too).
@@ -172,6 +174,12 @@ def _rebase_history(state: Path, now: datetime) -> None:
             yaml.safe_dump(_shift_tree(doc, delta), sort_keys=False, allow_unicode=True),
             encoding="utf-8",
         )
+    # Review-ledger times move too, so a past run and the reviews after it keep
+    # their order (the gates view's ``current``, e2 B1.3). Same layout as
+    # ``GateLedger._append`` writes.
+    for path in sorted((state / "gates").glob("*.json")):
+        records = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps(_shift_tree(records, delta), indent=1), encoding="utf-8")
 
 
 def copy_fixture(dest_parent: Path, *, now: datetime | None = None) -> Path:

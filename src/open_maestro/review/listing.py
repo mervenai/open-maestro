@@ -10,8 +10,9 @@ persona (``GateLedger.history``: carried rows read ``carried``, a profile
 persona with no row reads ``missing``) with one critic row per gate of each
 **retained** run record (the newest ``DEFAULT_KEEP``) whose gate ``files``
 include the doc. Critic rows carry the doc's current ``sha`` and ``current``:
-true only when the run ended after the doc's last ledger record (or the doc
-has none), because the bytes a run's critic saw are not stored.
+true only when the run ended after the last ledger record of the doc's current
+bytes or, when those bytes have none (edited since any review), after the
+file's last modification; the bytes a run's critic saw are not stored.
 
 Pure (no FastAPI); ``ui/routes/gates.py`` serves it as ``GET /api/gates?doc=``.
 The review listing (``list_reviews``) of build plan B1.5 is not here yet.
@@ -54,16 +55,20 @@ def resolve_doc(root: Path, doc: str) -> tuple[str, Path]:
     missing raises UnknownDoc.
     """
     rel = PurePosixPath(doc.replace("\\", "/"))
-    if rel.is_absolute() or ".." in rel.parts or not rel.parts:
+    if "\x00" in doc or rel.is_absolute() or ".." in rel.parts or not rel.parts:
         raise DocOutOfScope(doc)
     clean = rel.as_posix().removeprefix("./")
     if not any(fnmatch.fnmatch(clean, pattern) for pattern in BLUEPRINT_PATTERNS):
         raise DocOutOfScope(doc)
     root = root.resolve()
-    path = (root / clean).resolve()
-    if not path.is_relative_to(root):
+    try:
+        path = (root / clean).resolve()
+        inside, exists = path.is_relative_to(root), path.is_file()
+    except (OSError, ValueError) as exc:  # a name the OS refuses (too long, invalid)
+        raise DocOutOfScope(doc) from exc
+    if not inside:
         raise DocOutOfScope(doc)
-    if not path.is_file():
+    if not exists:
         raise UnknownDoc(clean)
     return clean, path
 
@@ -111,7 +116,7 @@ def _persona_rows(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _critic_rows(
-    records: list[RunRecord], doc: str, doc_sha: str, last_ledger: datetime | None
+    records: list[RunRecord], doc: str, doc_sha: str, since: datetime
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for record in records:
@@ -130,7 +135,7 @@ def _critic_rows(
                     n=gate.n,
                     at=ended.astimezone(UTC).isoformat().replace("+00:00", "Z"),
                     sha=doc_sha,
-                    current=last_ledger is None or ended > last_ledger,
+                    current=ended > since,
                 )
             )
     return rows
@@ -150,6 +155,9 @@ def gate_status(root: Path, doc: str) -> dict[str, Any]:
     doc_sha = sha(path)
     history = ledger.history(path)
     times = [t for t in (_ledger_time(r.get("at")) for r in history) if t is not None]
+    # No ledger record for these bytes: the doc changed after any review, so a
+    # run is current only if it ended after the last change (the file's mtime).
+    since = max(times, default=None) or datetime.fromtimestamp(path.stat().st_mtime, UTC)
     records = RunRecordStore(root).list_recent(limit=DEFAULT_KEEP)
     problems = ledger.check(path, GATE_PROFILE)
     return {
@@ -158,6 +166,5 @@ def gate_status(root: Path, doc: str) -> dict[str, Any]:
         "profile": GATE_PROFILE,
         "gate_passed": not problems,
         "problems": problems,
-        "rows": _persona_rows(history)
-        + _critic_rows(records, clean, doc_sha, max(times, default=None)),
+        "rows": _persona_rows(history) + _critic_rows(records, clean, doc_sha, since),
     }

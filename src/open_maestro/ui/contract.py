@@ -611,7 +611,8 @@ class GateRow(_Contract):
     ``result`` its verdict, ``decision`` the latest decision word, ``run_id``
     and ``n`` locate it, ``at`` is when the run ended, ``sha`` is the doc's
     current sha and ``current`` says whether the run ended after the doc's
-    last ledger record). Keys that do not apply are null."""
+    last ledger record of those bytes, or after the file's last change when
+    they have none). Keys that do not apply are null."""
 
     gate: str
     kind: Literal["persona", "critic"]

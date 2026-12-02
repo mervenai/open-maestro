@@ -378,6 +378,8 @@ class RunRecordStore:
         """
         path = self.path(run_id)
         with self._amend_lock():
+            # ``prune`` takes the same lock, so a record read here is not
+            # deleted before the write below.
             record = self._load(path)
             if record is None:
                 raise RunNotFound(run_id)
@@ -430,6 +432,13 @@ class RunRecordStore:
             return []
         keep_ids = {r.id for r in self.list_recent(limit=keep)}
         removed: list[Path] = []
+        # Under the amend lock, so an amend never rewrites a record pruned
+        # between its read and its write (e2 B1.3).
+        with self._amend_lock():
+            self._unlink_outside(paths, keep_ids, removed)
+        return removed
+
+    def _unlink_outside(self, paths: list[Path], keep_ids: set[str], removed: list[Path]) -> None:
         for path in paths:
             record = self._load(path)
             if record is None or record.id in keep_ids:
@@ -445,7 +454,6 @@ class RunRecordStore:
                     continue
                 except OSError as exc:
                     logger.warning("Failed to prune run file %s: %s", sibling, exc)
-        return removed
 
 
 def _denials(raw: Any) -> list[PermissionDenial]:

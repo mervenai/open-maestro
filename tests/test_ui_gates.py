@@ -201,6 +201,27 @@ async def test_override_a_block_with_and_without_a_note(project: Path) -> None:
     assert (record.status, record.critic_verdict) == (RunStatus.COMPLETED, "BLOCK")
 
 
+async def test_a_secret_in_the_note_is_redacted_everywhere(project: Path) -> None:
+    """MAE-167: the note is operator text; a pasted key must not reach the
+    record, the log, the bus or the response."""
+    secret = "sk-" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4"
+    seed(project)
+    async with console_client(project) as (client, app):
+        before = app.state.feed.last_seq
+        resp = await client.post(
+            decide_url("01SEEDRUN", 1),
+            json={"decision": "overridden", "note": f"rotated {secret} already"},
+        )
+        frames = app.state.feed.replay(before)
+    assert resp.status_code == 200
+    stored = RunRecordStore(project).path("01SEEDRUN").read_text(encoding="utf-8")
+    logged = RunRecordStore(project).path("01SEEDRUN", ".ndjson").read_text(encoding="utf-8")
+    for text in (resp.text, stored, logged, json.dumps(frames)):
+        assert secret not in text
+    (decision,) = resp.json()["gate"]["decisions"]
+    assert decision["note"].startswith("rotated ") and "REDACTED" in decision["note"]
+
+
 @pytest.mark.parametrize("status", ["awaiting_input", "completed", "failed", "cancelled"])
 async def test_every_terminal_status_accepts_a_decision(project: Path, status: str) -> None:
     """DN-e2-4: terminal = anything but queued and running."""
@@ -538,9 +559,32 @@ async def test_gates_view_reports_missing_personas_and_current_critic_rows(
     ]
 
 
+async def test_a_run_before_an_unreviewed_edit_is_not_current(project: Path) -> None:
+    """The doc changed after its review (no ledger record for its bytes): a
+    run that ended before the change is not ``current``; one after it is."""
+    import os
+
+    seed(project, "01OLDER", ended=datetime.now(UTC) - timedelta(hours=2))
+    doc = _write_spec(project, "# Spec, edited after review\n")
+    hour_ago = (datetime.now(UTC) - timedelta(hours=1)).timestamp()
+    os.utime(doc, (hour_ago, hour_ago))
+    seed(project, "01NEWER")
+    async with console_client(project) as (client, _app):
+        body = (await client.get("/api/gates", params={"doc": SPEC})).json()
+    current = {(r["run_id"], r["n"]): r["current"] for r in body["rows"] if r["kind"] == "critic"}
+    assert current == {
+        ("01NEWER", 1): True,
+        ("01NEWER", 2): True,
+        ("01OLDER", 1): False,
+        ("01OLDER", 2): False,
+    }
+
+
 @pytest.mark.parametrize(
     ("doc", "status", "error"),
     [
+        ("docs/spec\x00.md", 422, "doc_out_of_scope"),
+        ("docs/spec-" + "x" * 300 + ".md", 404, "unknown_doc"),  # ENAMETOOLONG, not a 500
         ("../outside/docs/spec-x.md", 422, "doc_out_of_scope"),
         ("/etc/passwd", 422, "doc_out_of_scope"),
         ("README.md", 422, "doc_out_of_scope"),
