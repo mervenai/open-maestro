@@ -19,7 +19,7 @@ import {
   statusLabel,
 } from "../lib/milestones";
 import { elapsedSeconds, fmtClock, fmtCost, fmtInt, fmtWhen } from "../lib/format";
-import { maxKnown } from "../lib/runs";
+import { maxKnown, verdictStatus } from "../lib/runs";
 import { useNow } from "../lib/useNow";
 import { selectInboxBadge, useConsoleStore } from "../state/store";
 import { MilestonesBoundary } from "./MilestonesBoundary";
@@ -121,6 +121,15 @@ function LiveRun() {
           </p>
           <p className="small" style={{ margin: "4px 0 12px" }}>
             {last ? `Last: ${last.prompt_id ?? "free-form"} · ${last.status} · ${fmtWhen(last.started)}` : "No runs recorded yet."}
+            {last && (last.critic_verdict === "WARN" || last.critic_verdict === "BLOCK") && (
+              <>
+                {" "}
+                {/* MAE-204: a run whose critic said WARN/BLOCK is flagged, not buried. */}
+                <Link to={`/runs/${last.id}`} aria-label={`Last run critic ${last.critic_verdict}`}>
+                  <StatusBadge status={verdictStatus(last.critic_verdict)} label={`critic ${last.critic_verdict}`} />
+                </Link>
+              </>
+            )}
           </p>
           <Link className={buttonClass({ variant: "primary" })} to="/launch">
             Launch a prompt

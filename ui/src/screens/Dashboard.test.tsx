@@ -88,6 +88,26 @@ describe("Dashboard", () => {
     expect(within(progress).getByRole("link", { name: "Open board" })).toHaveAttribute("href", "/milestones");
   });
 
+  it("flags the last run when its critic said BLOCK (MAE-204)", async () => {
+    const blocked = record({ id: RUN_LIVE, status: "completed", critic_verdict: "BLOCK", prompt_id: "intake-001" });
+    mockFetch({ ...ok, "GET /api/runs": { status: 200, body: { runs: [blocked] } } });
+    renderApp("/");
+
+    const live = await screen.findByRole("region", { name: "Live run" });
+    const flag = await within(live).findByRole("link", { name: "Last run critic BLOCK" });
+    expect(flag).toHaveAttribute("href", `/runs/${RUN_LIVE}`);
+    expect(within(flag).getByText("critic BLOCK")).toHaveClass("status-badge--block");
+  });
+
+  it("does not flag a last run whose critic passed", async () => {
+    mockFetch({ ...ok, "GET /api/runs": { status: 200, body: { runs: [record({ id: RUN_LIVE, critic_verdict: "PASS" })] } } });
+    renderApp("/");
+
+    const live = await screen.findByRole("region", { name: "Live run" });
+    await within(live).findByText(/^Last: design-004/);
+    expect(within(live).queryByRole("link", { name: /Last run critic/ })).not.toBeInTheDocument();
+  });
+
   it("shows the project header and marks Dashboard as the current page", async () => {
     mockFetch(ok);
     renderApp("/");
