@@ -50,6 +50,14 @@ export interface Project {
   /** Set by `maestro --ui --demo` (Slice C). Absent means false. */
   demo?: boolean;
   active_run_id?: string | null;
+  /** Where turns send prompts (MAE-207); drives the header trust note. */
+  data_handling?: DataHandling;
+}
+
+/** `GET /api/project` `data_handling`: a local runtime, or the paid provider(s) a turn may call. */
+export interface DataHandling {
+  runtime_kind: "local" | "paid";
+  providers: string[];
 }
 
 export interface Artifact {
