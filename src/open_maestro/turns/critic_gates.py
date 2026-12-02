@@ -9,11 +9,13 @@ and a chained run's record no longer loses its verdict (MAE-204).
 What: the verdict vocabulary (``PASS | WARN | BLOCK``; the critic's own
 ``APPROVE`` is normalised to ``PASS`` at the event, record and API boundary,
 DN-e2-5, while terminal text keeps ``APPROVE``), ``normalize_verdict``,
-``verdict_rank``, ``worst_verdict``, and the ``CriticFinding``/``CriticGate`` models. Decisions
-on a gate (``acknowledged``/``overridden``/``approved``/``rejected``) are
-added by B1.3/B1.4.
+``verdict_rank``, ``worst_verdict``, and the ``CriticFinding``/``CriticGate`` models.
+A gate's ``decisions`` (``CriticDecision``) hold the post-hoc
+``acknowledged``/``overridden`` decisions (B1.3, DN-e2-4) and, from B1.4, the
+live ``approved``/``rejected`` answers; each decision is also a
+``critic.decision`` event (spec §5.2).
 
-This module imports pydantic only: ``turns/records.py`` uses it and
+This module imports pydantic and ``turns.models`` only: ``turns/records.py`` uses it and
 ``ui/contract.py`` re-exports it (``turns/`` never imports ``open_maestro.ui``).
 
 Test: tests/test_run_records.py (gates collected from events, APPROVE → PASS
@@ -23,19 +25,31 @@ on read) and tests/test_critic_findings.py.
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from open_maestro.turns.models import Surface
 
 logger = logging.getLogger(__name__)
 
 #: The ``chain.critic_gate`` event: one per critic pass, every critic path.
 CRITIC_GATE_EVENT = "chain.critic_gate"
+#: One per decision on a gate, live (B1.4) or post hoc (B1.3); spec §5.2.
+CRITIC_DECISION_EVENT = "critic.decision"
 
 Verdict = Literal["PASS", "WARN", "BLOCK"]
 CriticScope = Literal["chain", "turn", "swarm"]
 CriticMode = Literal["advisory", "blocking"]
 CriticName = Literal["code-critic", "artifact-critic"]
+#: ``approved``/``rejected``: live answers to a paused gate (B1.4);
+#: ``acknowledged``/``overridden``: post-hoc decisions on an ended run (B1.3).
+DecisionWord = Literal["approved", "rejected", "acknowledged", "overridden"]
+#: The decisions ``POST /api/runs/{id}/critic-gates/{n}/decision`` accepts.
+POST_HOC_DECISIONS: tuple[str, ...] = ("acknowledged", "overridden")
+#: ``operator`` when a person answered; ``auto`` for a timeout, Esc or a fail-closed stop.
+DecidedBy = Literal["operator", "auto"]
 
 _RANK: dict[str, int] = {"PASS": 0, "WARN": 1, "BLOCK": 2}
 _WORDS: dict[str, Verdict] = {"APPROVE": "PASS", "PASS": "PASS", "WARN": "WARN", "BLOCK": "BLOCK"}
@@ -115,10 +129,32 @@ class CriticGatePayload(BaseModel):
         return normalize_verdict(value) or value
 
 
+class CriticDecision(BaseModel):
+    """Why: MAE-132/AC3: an acknowledge or override is recorded on the run
+    record with who, when and the note (DN-e2-4, spec §5.3); not in the
+    GateLedger, whose ``check()`` drives milestone completion.
+    What: ``{decision, decided_by, note, at, surface}``. A post-hoc override of
+    a BLOCK changes nothing downstream (OQ-e2-2); it is only recorded.
+    Decisions are appended, never edited.
+    Test: CriticDecision(decision="acknowledged", at=now, surface="ui").decided_by == "operator".
+    """
+
+    model_config = ConfigDict(extra="ignore", json_schema_serialization_defaults_required=True)
+
+    decision: DecisionWord
+    decided_by: DecidedBy = "operator"
+    note: str | None = None
+    at: datetime
+    # Where it was decided: the run's ``RunRecord.surface`` for a live answer
+    # (B1.4), ``ui`` for a post-hoc decision.
+    surface: Surface
+
+
 class CriticGate(CriticGatePayload):
     """Why: the run record keeps every gate of the run (DN-e2-4), so the Gates
-    screen can list findings and files per gate and later record decisions.
-    What: a ``CriticGatePayload`` plus ``n``, its 1-based order in the run.
+    screen can list findings and files per gate and record decisions on it.
+    What: a ``CriticGatePayload`` plus ``n``, its 1-based order in the run, and
+    ``decisions`` (oldest first; empty in records written before B1.3).
     Test: CriticGate.from_event(1, {"verdict": "WARN"}).n == 1.
     """
 
@@ -126,6 +162,8 @@ class CriticGate(CriticGatePayload):
     model_config = ConfigDict(extra="ignore", json_schema_serialization_defaults_required=True)
 
     n: int
+    # e2 B1.3 (DN-e2-4, additive): records written before it load with [].
+    decisions: list[CriticDecision] = Field(default_factory=list)
 
     @classmethod
     def from_event(cls, n: int, payload: dict[str, Any]) -> CriticGate | None:

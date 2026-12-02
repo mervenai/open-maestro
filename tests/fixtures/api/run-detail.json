@@ -87,7 +87,16 @@
         }
       ],
       "review_path": "docs/reviews/artifact-critic-20261202-070450.md",
-      "n": 1
+      "n": 1,
+      "decisions": [
+        {
+          "decision": "acknowledged",
+          "decided_by": "operator",
+          "note": "Known gap; tracked as OQ-7.",
+          "at": "2026-12-02T07:12:30Z",
+          "surface": "ui"
+        }
+      ]
     }
   ],
   "git_head": null,

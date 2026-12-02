@@ -20,13 +20,15 @@ breaks a turn: write failures are logged and the turn carries on.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import tempfile
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from types import TracebackType
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -46,7 +48,14 @@ from open_maestro.turns.critic_gates import (
 )
 from open_maestro.turns.models import ConversationState, Surface, TurnOutcome, TurnRequest
 
+try:  # POSIX; elsewhere ``amend`` is best-effort without a cross-process lock.
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None  # type: ignore[assignment]
+
 logger = logging.getLogger(__name__)
+
+_T = TypeVar("_T")
 
 #: Events whose payload carries one runtime call's usage (MAE-219).
 _USAGE_EVENTS = frozenset({"runtime.completed", RUNTIME_INTERRUPTED})
@@ -55,6 +64,8 @@ RUNS_DIRNAME = "runs"
 DEFAULT_KEEP = 200
 PROMPT_MAX_BYTES = 2048
 RESULT_EXCERPT_CHARS = 500
+#: Sidecar lock file serialising ``RunRecordStore.amend`` across processes.
+AMEND_LOCK_NAME = ".amend.lock"
 
 
 class RunStatus(StrEnum):
@@ -69,6 +80,29 @@ class RunStatus(StrEnum):
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
+
+
+#: A record in one of these states has been finalized: no recorder will rewrite
+#: it, so ``RunRecordStore.amend`` may (DN-e2-4). ``awaiting_input`` counts: the
+#: turn ended with questions for the operator.
+TERMINAL_STATUSES: frozenset[RunStatus] = frozenset(
+    {RunStatus.AWAITING_INPUT, RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CANCELLED}
+)
+
+
+class RunNotFound(LookupError):  # noqa: N818 - reads as a status
+    """``amend`` on a run id with no readable record."""
+
+
+class RunNotTerminal(RuntimeError):  # noqa: N818 - reads as a status
+    """Why/What: ``amend`` refused: the record is still ``queued``/``running``,
+    so its recorder will rewrite it at finalize (``status`` says which).
+    Test: amend on an opened record raises RunNotTerminal with status running."""
+
+    def __init__(self, run_id: str, status: RunStatus) -> None:
+        super().__init__(f"Run {run_id!r} is {status.value}; it has not ended.")
+        self.run_id = run_id
+        self.status = status
 
 
 class TokenUsage(BaseModel):
@@ -271,8 +305,8 @@ class RunRecordStore:
             raise ValueError(f"Invalid run id {run_id!r}: must be a single file name")
         return self.runs_dir / f"{run_id}{suffix}"
 
-    def _write(self, record: RunRecord) -> Path:
-        path = self.path(record.id)
+    def _write(self, record: RunRecord, path: Path | None = None) -> Path:
+        path = path or self.path(record.id)
         # Also redacts error, artifact_warning and denial summaries (MAE-167).
         data = redact(record.model_dump(mode="json"), max_bytes=None)
         body = yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
@@ -309,6 +343,51 @@ class RunRecordStore:
         self.runs_dir.mkdir(parents=True, exist_ok=True)
         with self.path(run_id, ".ndjson").open("a", encoding="utf-8") as handle:
             handle.write(ndjson_line(event_type, payload))
+
+    @contextlib.contextmanager
+    def _amend_lock(self) -> Iterator[None]:
+        """Why: two amends (two console tabs, a console and a script) must not
+        both read the same record and each write back only its own change.
+        What: an exclusive ``flock`` on ``runs/.amend.lock`` for the block; it
+        holds across processes, not just threads (DN-e2-4: REPL runs finalize
+        in another process). Without ``fcntl`` (Windows) it does not lock.
+        Test: tests/test_ui_gates.py::test_concurrent_amends_lose_nothing.
+        """
+        self.runs_dir.mkdir(parents=True, exist_ok=True)
+        with open(self.runs_dir / AMEND_LOCK_NAME, "a", encoding="utf-8") as lock:
+            if fcntl is not None:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                if fcntl is not None:
+                    fcntl.flock(lock, fcntl.LOCK_UN)
+
+    def amend(self, run_id: str, fn: Callable[[RunRecord], _T]) -> tuple[RunRecord, _T]:
+        """Why: a post-hoc critic decision is appended to an ended run's record
+        (e2 B1.3, DN-e2-4). ``finalize`` rewrites the YAML from the recorder's
+        in-memory record, so an amend of a running record would be lost; and a
+        REPL run finalizes in another process, so an in-process lock cannot help.
+        What: under the cross-process amend lock: re-reads ``<id>.yaml``, raises
+        ``RunNotFound`` (missing or unreadable; ``ValueError`` for an invalid
+        id) or ``RunNotTerminal`` (status not in ``TERMINAL_STATUSES``), calls
+        ``fn(record)`` (which mutates it; raise to abort without writing), then
+        rewrites the record atomically. Returns the record and ``fn``'s value.
+        Test: tests/test_ui_gates.py (two amends in sequence keep both; threads
+        racing keep every change; a running record raises RunNotTerminal).
+        """
+        path = self.path(run_id)
+        with self._amend_lock():
+            record = self._load(path)
+            if record is None:
+                raise RunNotFound(run_id)
+            if record.status not in TERMINAL_STATUSES:
+                raise RunNotTerminal(run_id, record.status)
+            result = fn(record)
+            # To the file it was read from, never the YAML ``id`` (a cloned
+            # repo can ship ``id: ../../x``, as ``prune`` notes).
+            self._write(record, path)
+        return record, result
 
     def get(self, run_id: str) -> RunRecord | None:
         """Why/What: load one record, or None when missing or unreadable.

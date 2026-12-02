@@ -127,7 +127,8 @@
             }
           ],
           "review_path": "docs/reviews/artifact-critic-20261202-070450.md",
-          "n": 1
+          "n": 1,
+          "decisions": []
         }
       ],
       "git_head": null

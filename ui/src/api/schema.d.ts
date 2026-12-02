@@ -106,6 +106,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/gates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Gates
+         * @description Why: one doc's gate picture: ledger personas and the critic gates of the
+         *     runs that touched it, merged at read time (DN-e2-4); the ledger is never
+         *     written with critic rows.
+         *     What: ``GateStatus`` (``review.listing.gate_status``); 404
+         *     ``not_initialized`` / ``unknown_doc``; 422 ``doc_out_of_scope`` (absolute,
+         *     ``..``, outside the project, or not a ``BLUEPRINT_PATTERNS`` doc).
+         *     Test: tests/test_ui_gates.py (gates view cases).
+         */
+        get: operations["gates_api_gates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -583,6 +609,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/critic-gates/{n}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide
+         * @description Why: MAE-132/AC3: acknowledge or override a gate of an ended run, with
+         *     who, when and an optional note on the run record (DN-e2-4).
+         *     What: 200 ``{gate}`` with the appended decision (``decided_by: operator``,
+         *     ``surface: ui``, ``at`` = now); 404 ``unknown_run`` / ``unknown_gate``;
+         *     409 ``run_in_progress`` (``run_status``) while the record is ``queued`` or
+         *     ``running``; 422 ``invalid_decision`` for a word other than
+         *     ``acknowledged``/``overridden``. Then ``critic.decision {run_id, n,
+         *     decision, note, decided_by}`` goes to ``<id>.ndjson`` and the bus.
+         *     Test: tests/test_ui_gates.py.
+         */
+        post: operations["decide_api_runs__run_id__critic_gates__n__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/events": {
         parameters: {
             query?: never;
@@ -831,6 +885,93 @@ export interface components {
             runtime: string | null;
         };
         /**
+         * CriticDecision
+         * @description Why: MAE-132/AC3: an acknowledge or override is recorded on the run
+         *     record with who, when and the note (DN-e2-4, spec §5.3); not in the
+         *     GateLedger, whose ``check()`` drives milestone completion.
+         *     What: ``{decision, decided_by, note, at, surface}``. A post-hoc override of
+         *     a BLOCK changes nothing downstream (OQ-e2-2); it is only recorded.
+         *     Decisions are appended, never edited.
+         *     Test: CriticDecision(decision="acknowledged", at=now, surface="ui").decided_by == "operator".
+         */
+        CriticDecision: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Decided By
+             * @default operator
+             * @enum {string}
+             */
+            decided_by: "operator" | "auto";
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approved" | "rejected" | "acknowledged" | "overridden";
+            /** Note */
+            note: string | null;
+            /**
+             * Surface
+             * @enum {string}
+             */
+            surface: "repl" | "cli" | "ui" | "headless" | "cli-review";
+        };
+        /**
+         * CriticDecisionBody
+         * @description Why: MAE-132/AC3: acknowledge or override an ended run's critic gate,
+         *     with an optional note (DN-e2-4; spec §5.3).
+         *     What: ``{decision: "acknowledged" | "overridden", note?: str | null}``.
+         *     ``decision`` is any string at parse time, so a word outside the two is the
+         *     route's own ``422 invalid_decision`` (the schema still lists the two); a
+         *     missing ``decision`` or a note over 2000 characters is ``invalid_request``.
+         *     Test: CriticDecisionBody(decision="overridden").note is None.
+         */
+        CriticDecisionBody: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "acknowledged" | "overridden";
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * CriticDecisionEvent
+         * @description ``critic.decision`` payload (spec §5.2): one per decision on a gate, on
+         *     SSE and in ``<id>.ndjson``. Post hoc (B1.3) from the decision endpoint
+         *     (``acknowledged``/``overridden``, ``decided_by: operator``); live (B1.4)
+         *     from the chain (``approved``/``rejected``). The record row adds ``at`` and
+         *     ``surface``; on the wire the frame's ``ts`` is the time.
+         */
+        CriticDecisionEvent: {
+            /**
+             * Decided By
+             * @enum {string}
+             */
+            decided_by: "operator" | "auto";
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approved" | "rejected" | "acknowledged" | "overridden";
+            /** N */
+            n: number;
+            /** Note */
+            note: string | null;
+            /** Run Id */
+            run_id: string;
+        };
+        /**
+         * CriticDecisionResult
+         * @description ``POST /api/runs/{id}/critic-gates/{n}/decision`` 200: the gate with its decisions.
+         */
+        CriticDecisionResult: {
+            gate: components["schemas"]["CriticGate"];
+        };
+        /**
          * CriticFinding
          * @description Why/What: one finding of a critic pass: an optional ``loc`` (``path:line``
          *     or a path) and its ``text`` (DN-e2-4).
@@ -845,8 +986,9 @@ export interface components {
         /**
          * CriticGate
          * @description Why: the run record keeps every gate of the run (DN-e2-4), so the Gates
-         *     screen can list findings and files per gate and later record decisions.
-         *     What: a ``CriticGatePayload`` plus ``n``, its 1-based order in the run.
+         *     screen can list findings and files per gate and record decisions on it.
+         *     What: a ``CriticGatePayload`` plus ``n``, its 1-based order in the run, and
+         *     ``decisions`` (oldest first; empty in records written before B1.3).
          *     Test: CriticGate.from_event(1, {"verdict": "WARN"}).n == 1.
          */
         CriticGate: {
@@ -856,6 +998,8 @@ export interface components {
              * @enum {string}
              */
             critic: "code-critic" | "artifact-critic";
+            /** Decisions */
+            decisions: components["schemas"]["CriticDecision"][];
             /** Files */
             files: string[];
             /** Findings */
@@ -995,6 +1139,69 @@ export interface components {
             loc: (string | number)[];
             /** Msg */
             msg: string;
+        };
+        /**
+         * GateRow
+         * @description One row of ``GET /api/gates?doc=``. ``kind: persona``: a review-ledger
+         *     gate (``gate`` is ``persona:<name>``, ``mode: review``, ``result`` is
+         *     ``pass|fail|skipped|carried|missing``; ``carried_from`` names the sha a
+         *     ``carry()`` moved it from). ``kind: critic``: one critic gate of a retained
+         *     run whose ``files`` include the doc (``gate`` is the critic agent,
+         *     ``result`` its verdict, ``decision`` the latest decision word, ``run_id``
+         *     and ``n`` locate it, ``at`` is when the run ended, ``sha`` is the doc's
+         *     current sha and ``current`` says whether the run ended after the doc's
+         *     last ledger record). Keys that do not apply are null.
+         */
+        GateRow: {
+            /** At */
+            at: string | null;
+            /** Carried From */
+            carried_from: string | null;
+            /** Current */
+            current: boolean | null;
+            /** Decision */
+            decision: ("approved" | "rejected" | "acknowledged" | "overridden") | null;
+            /** Gate */
+            gate: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "persona" | "critic";
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "review" | "advisory" | "blocking";
+            /** N */
+            n: number | null;
+            /** Result */
+            result: string;
+            /** Run Id */
+            run_id: string | null;
+            /** Sha */
+            sha: string | null;
+        };
+        /**
+         * GateStatus
+         * @description ``GET /api/gates?doc=``: the ledger's verdict on the doc's current bytes
+         *     (``gate_passed``/``problems`` = ``GateLedger.check(doc, "deep-review")``,
+         *     as ``maestro --review`` reports) and the merged persona and critic rows.
+         *     Critic rows come from retained records only (the newest 200 runs).
+         */
+        GateStatus: {
+            /** Doc */
+            doc: string;
+            /** Gate Passed */
+            gate_passed: boolean;
+            /** Problems */
+            problems: string[];
+            /** Profile */
+            profile: string;
+            /** Rows */
+            rows: components["schemas"]["GateRow"][];
+            /** Sha */
+            sha: string;
         };
         /**
          * Health
@@ -2150,6 +2357,55 @@ export interface operations {
             };
         };
     };
+    gates_api_gates_get: {
+        parameters: {
+            query: {
+                doc: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GateStatus"];
+                };
+            };
+            /** @description Invalid request, or a value this route refuses (its own code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     health_api_health_get: {
         parameters: {
             query?: never;
@@ -3042,6 +3298,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvalidRequest"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    decide_api_runs__run_id__critic_gates__n__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CriticDecisionBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CriticDecisionResult"];
+                };
+            };
+            /** @description Invalid request, or a value this route refuses (its own code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
                 };
             };
             /** @description Refused: ``{error, detail, ...}``. */
