@@ -1,0 +1,74 @@
+# Scripted chain whose per-step critic returns WARN after step 1 (e2 B1.4a):
+# the variant of critic-block.yaml for the proof that a WARN never pauses the
+# chain (docs/spec-critic-blocking.md §8 case 5). Same turns, selectors and
+# replay requirements as critic-block.yaml; only the critic's verdict differs.
+supports_chain: true
+turns:
+  - id: chain-plan
+    for: {planner: true}
+    result:
+      text: >-
+        {"steps": [
+        {"agent_id": "engineer", "purpose": "Implement the claims intake validator in src/claims/"},
+        {"agent_id": "engineer", "purpose": "Summarise the validator for the intake team"}]}
+      tokens_in: 420
+      tokens_out: 64
+      cost: 0.0009
+
+  - id: step-1-engineer
+    for: {agent: engineer, step: 1}
+    events:
+      - type: tool.call
+        payload: {tool_name: Write, tool_input: {file_path: src/claims/validator.py}}
+      - type: tool.result
+        payload: {tool_name: Write, allowed: true, result: "wrote src/claims/validator.py"}
+    write_files:
+      - path: src/claims/validator.py
+        content: |
+          """Claims intake validation (scripted step 1)."""
+
+          from src.claims.rules import CLAIM_CEILING
+
+
+          def validate(claim: dict) -> list[str]:
+              errors = []
+              if not claim.get("policy_number"):
+                  errors.append("policy_number is required")
+              if claim.get("amount", 0) > CLAIM_CEILING:
+                  errors.append("amount exceeds the ceiling")
+              return errors
+      - path: src/claims/rules.py
+        content: |
+          """Claims intake rules (scripted step 1)."""
+
+          CLAIM_CEILING = 250_000
+          REQUIRED_FIELDS = ("policy_number", "amount", "incident_date")
+    result:
+      text: "Implemented src/claims/validator.py and src/claims/rules.py."
+      tokens_in: 2400
+      tokens_out: 610
+      cost: 0.0142
+
+  - id: step-1-critic
+    for: {critic: true, step: 1}
+    result:
+      text: |
+        ## Verdict: WARN
+
+        ## Findings
+        - src/claims/validator.py:9 — policy_number is not checksum-validated yet; track it before release
+        - src/claims/rules.py:3 — CLAIM_CEILING should come from configuration
+      tokens_in: 1800
+      tokens_out: 140
+      cost: 0.0061
+
+  - id: step-2
+    for: {agent: "*", step: 2}
+    events:
+      - type: runtime.text
+        payload: {delta: "Summarising the validator."}
+    result:
+      text: "Summary: validate() checks policy_number and the claim ceiling."
+      tokens_in: 900
+      tokens_out: 120
+      cost: 0.0031

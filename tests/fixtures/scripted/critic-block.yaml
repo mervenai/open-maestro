@@ -1,0 +1,92 @@
+# Scripted chain whose per-step critic BLOCKs after step 1 (e2 B1.4a): the
+# fixture for the B1.4 console proof of the blocking pause
+# (docs/spec-critic-blocking.md §8). Schema: the docstring of
+# src/open_maestro/runtime/scripted.py.
+#
+# Every turn is addressed by a ``for`` selector, so each chain call picks its
+# own turn however many fresh ScriptedRuntime instances the chain builds:
+#   planner                    -> chain-plan
+#   step 1 (engineer)          -> step-1-engineer
+#   critic pass after step 1   -> step-1-critic (BLOCK, two findings)
+#   step 2 (any agent)         -> step-2
+# Step 2 writes nothing, so no critic pass follows it.
+#
+# The per-step critic reviews ``git diff`` against HEAD, so replay this in a git
+# repository where src/claims/validator.py and src/claims/rules.py are
+# committed (tests/test_scripted_chain.py creates them): step 1 rewrites both,
+# and more than one changed code file triggers the review. The prompt must not
+# be a direct action (``is_direct_action``), or the planner is skipped.
+supports_chain: true
+turns:
+  - id: chain-plan
+    for: {planner: true}
+    result:
+      text: >-
+        {"steps": [
+        {"agent_id": "engineer", "purpose": "Implement the claims intake validator in src/claims/"},
+        {"agent_id": "engineer", "purpose": "Summarise the validator for the intake team"}]}
+      tokens_in: 420
+      tokens_out: 64
+      cost: 0.0009
+
+  - id: step-1-engineer
+    for: {agent: engineer, step: 1}
+    events:
+      - type: tool.call
+        payload: {tool_name: Write, tool_input: {file_path: src/claims/validator.py}}
+      - type: tool.result
+        payload: {tool_name: Write, allowed: true, result: "wrote src/claims/validator.py"}
+      - type: tool.call
+        payload: {tool_name: Write, tool_input: {file_path: src/claims/rules.py}}
+      - type: tool.result
+        payload: {tool_name: Write, allowed: true, result: "wrote src/claims/rules.py"}
+    write_files:
+      - path: src/claims/validator.py
+        content: |
+          """Claims intake validation (scripted step 1)."""
+
+          from src.claims.rules import CLAIM_CEILING
+
+
+          def validate(claim: dict) -> list[str]:
+              errors = []
+              if not claim.get("policy_number"):
+                  errors.append("policy_number is required")
+              if claim.get("amount", 0) > CLAIM_CEILING:
+                  errors.append("amount exceeds the ceiling")
+              return errors
+      - path: src/claims/rules.py
+        content: |
+          """Claims intake rules (scripted step 1)."""
+
+          CLAIM_CEILING = 250_000
+          REQUIRED_FIELDS = ("policy_number", "amount", "incident_date")
+    result:
+      text: "Implemented src/claims/validator.py and src/claims/rules.py."
+      tokens_in: 2400
+      tokens_out: 610
+      cost: 0.0142
+
+  - id: step-1-critic
+    for: {critic: true, step: 1}
+    result:
+      text: |
+        ## Verdict: BLOCK
+
+        ## Findings
+        - src/claims/validator.py:9 — policy_number is accepted without the checksum check the intake spec requires
+        - src/claims/rules.py:3 — CLAIM_CEILING is hard-coded and bypasses the configured per-product limit
+      tokens_in: 1800
+      tokens_out: 140
+      cost: 0.0061
+
+  - id: step-2
+    for: {agent: "*", step: 2}
+    events:
+      - type: runtime.text
+        payload: {delta: "Summarising the validator."}
+    result:
+      text: "Summary: validate() checks policy_number and the claim ceiling."
+      tokens_in: 900
+      tokens_out: 120
+      cost: 0.0031
