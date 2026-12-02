@@ -430,7 +430,12 @@ maestro --permission-mode read-only "review the codebase"
 maestro --resume             # list recent sessions
 maestro --resume sess_abc "continue refactoring"
 maestro --fork sess_abc "explore an alternative approach"
+
+# Adversarial review of a design doc (gating personas, pinned to one runtime/model)
+maestro --review docs/blueprint.md --runtime claude-cli --model claude-haiku
 ```
+
+`maestro --review <doc>` seats every review persona on the `--runtime`/`--model` pin when one is given (unpinned, the router picks each seat), prints one `review: <persona> <runtime>/<model> $<cost> · … · total $<sum>` line after the gate verdict, and records the run under `.open-maestro/runs/` (surface `cli-review`, one step per persona) so the console's Runs list shows what the review spent.
 
 ## Guardrails, sessions, and context pressure
 

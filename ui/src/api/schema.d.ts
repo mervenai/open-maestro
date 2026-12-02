@@ -1523,7 +1523,7 @@ export interface components {
              * @default headless
              * @enum {string}
              */
-            surface: "repl" | "cli" | "ui" | "headless";
+            surface: "repl" | "cli" | "ui" | "headless" | "cli-review";
             tokens: components["schemas"]["TokenUsage"] | null;
             /**
              * Usage Partial
@@ -1659,7 +1659,7 @@ export interface components {
              * @default headless
              * @enum {string}
              */
-            surface: "repl" | "cli" | "ui" | "headless";
+            surface: "repl" | "cli" | "ui" | "headless" | "cli-review";
             tokens: components["schemas"]["TokenUsage"] | null;
             /**
              * Usage Partial

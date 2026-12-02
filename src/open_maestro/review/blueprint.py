@@ -302,16 +302,24 @@ def select_deep_review_targets(
     return targets
 
 
+# A finding's first line: "N." / "N)" optionally under a markdown heading or
+# bullet marker (MAE-248).
+_FINDING_MARKER = r"^(?:#{1,6}[ \t]+|[-*][ \t]+)"
+_FINDING_HEAD = r"(?:#{1,6}[ \t]+|[-*][ \t]+)?\d{1,2}[.)]\s"
+
+
 def admission_summary(report_text: str) -> FindingSummary:
     """Apply the admission bar to a persona report.
 
     Findings are numbered-defect blocks ("1. ...", "2. ...") per the persona
-    output contract.  A finding is admitted when it states a failure
-    scenario or names a security/audit/irreversible concern.
+    output contract, also when headed or bulleted ("### 1.", "## 1.",
+    "- 1.": MAE-248, fidelity's headings counted 0).  A finding is admitted
+    when it states a failure scenario or names a security/audit/irreversible
+    concern.
     """
     summary = FindingSummary()
-    blocks = re.split(r"\n(?=\d{1,2}[.)]\s)", report_text)
-    findings = [b for b in blocks if re.match(r"\d{1,2}[.)]\s", b.strip())]
+    blocks = re.split(rf"\n(?={_FINDING_HEAD})", report_text)
+    findings = [b for b in blocks if re.match(_FINDING_HEAD, b.strip())]
     if not findings:  # persona found nothing — nothing to admit
         return summary
     for block in findings:
@@ -319,7 +327,7 @@ def admission_summary(report_text: str) -> FindingSummary:
         head = block[:600]
         if FAILURE_SCENARIO_RE.search(head) or any(m in head.lower() for m in SECURITY_MARKERS):
             summary.admitted += 1
-            first_line = block.strip().splitlines()[0]
+            first_line = re.sub(_FINDING_MARKER, "", block.strip().splitlines()[0])
             summary.admitted_evidence.append(first_line[:120])
         else:
             summary.backlog += 1
