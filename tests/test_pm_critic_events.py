@@ -20,6 +20,7 @@ import open_maestro.review.blueprint as review_bp
 from open_maestro.events.bus import EventBus
 from open_maestro.orchestrator import critic as critic_mod
 from open_maestro.orchestrator.pm import ProjectManager
+from open_maestro.runtime.base import AgentResult
 
 
 @pytest.fixture
@@ -51,6 +52,73 @@ def _isolate(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 def _changes(monkeypatch: pytest.MonkeyPatch, *, source=(), artifacts=()) -> None:
     monkeypatch.setattr(critic_mod, "detect_source_changes", lambda p, ref: list(source))
     monkeypatch.setattr(critic_mod, "detect_artifact_changes", lambda p, ref: list(artifacts))
+    monkeypatch.setattr(critic_mod, "change_baseline", lambda p: {})
+    monkeypatch.setattr(
+        critic_mod, "detect_artifact_changes_since", lambda p, ref, base: list(artifacts)
+    )
+
+
+class FailingCriticRuntime(ArtifactCriticFakeRuntime):
+    """Every critic prompt fails (a timeout, a quota error...)."""
+
+    async def run(self, prompt, config=None):
+        if "Review the" in prompt:
+            self.calls.append(("run", config.model if config else None))
+            return AgentResult(text="critic timed out", is_error=True, metadata={})
+        return await super().run(prompt, config)
+
+
+def test_artifact_changes_since_subtracts_the_baseline(monkeypatch) -> None:
+    """Docs dirty before the chain are not the chain's work (e2 B1.2 review)."""
+    after = [("docs/old.md", 80), ("docs/grown.md", 90), ("docs/new.md", 60), ("src/a.py", 99)]
+    monkeypatch.setattr(critic_mod, "_detect_changes", lambda p, ref: after)
+    base = {"docs/old.md": 80, "docs/grown.md": 20}
+    assert critic_mod.detect_artifact_changes_since(Path("."), "abc", base) == [
+        "docs/grown.md",
+        "docs/new.md",
+    ]
+    monkeypatch.setattr(critic_mod, "_detect_changes", lambda p, ref: [("docs/x.md", 70)])
+    assert critic_mod.change_baseline(Path(".")) == {"docs/x.md": 70}
+
+
+async def test_a_failed_critic_run_emits_no_gate(monkeypatch, gates) -> None:
+    _changes(monkeypatch, source=[("src/app.py", 60)], artifacts=["docs/api/contract.md"])
+    pm = ProjectManager(runtime=FailingCriticRuntime(), registry=_critic_registry())
+
+    await pm.handle("implement and document the endpoint", agent_id="engineer")
+
+    assert gates == []
+
+
+async def test_a_failed_chain_artifact_pass_is_a_counted_row_without_verdict(
+    monkeypatch, gates
+) -> None:
+    _changes(monkeypatch, artifacts=["docs/api/contract.md"])
+
+    result = await _chain_turn(FailingCriticRuntime())
+
+    assert gates == []
+    row = result.metadata["steps"][-1]
+    assert row["agent"] == "chain.artifact-critic"
+    assert row["is_error"] is True and "verdict" not in row
+
+
+async def test_a_read_only_chain_turn_gets_no_artifact_pass(monkeypatch, gates) -> None:
+    _changes(monkeypatch, artifacts=["docs/api/contract.md"])
+    pm = ProjectManager(runtime=ArtifactCriticFakeRuntime(), registry=_critic_registry())
+    with (
+        patch(
+            "open_maestro.runtime.factory.select_runtime_for_task",
+            return_value=("echo", "model-x"),
+        ),
+        patch("open_maestro.runtime.factory.create_runtime", return_value=EchoRuntime("step")),
+    ):
+        result = await pm.handle(
+            "summarise the contract", agent_id="engineer", chain=True, read_only=True
+        )
+
+    assert gates == []
+    assert "Artifact review" not in result.text
 
 
 async def test_turn_code_critic_emits_a_gate(monkeypatch, gates) -> None:

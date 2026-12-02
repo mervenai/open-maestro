@@ -93,9 +93,14 @@ _BARE_VERDICT_RE = re.compile(
 _FINDINGS_HEADING_RE = re.compile(r"^#+\s*Findings\b", re.IGNORECASE)
 _TABLE_SEPARATOR_RE = re.compile(r"^:?-+:?$")
 _LIST_MARKER_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
-_LOC_WITH_LINE_RE = re.compile(r"`?(?P<loc>[\w./\\-]+\.\w+:\d+(?:-\d+)?)`?")
-_LOC_CELL_RE = re.compile(r"^`?(?P<loc>[\w./\\-]+\.\w+(?::\d+(?:-\d+)?)?)`?$")
-_LOC_BACKTICK_RE = re.compile(r"`(?P<loc>[\w./\\-]+\.\w+)`")
+# A path cannot start right after ":" or "/" (so "http://host:8080" is no loc)
+# and is bounded, as is the text searched (``_FINDING_SEARCH_CHARS``), so one
+# huge findings line stays linear.
+_LOC_WITH_LINE_RE = re.compile(r"(?<![:/\w])(?P<loc>[\w./\\-]{1,256}\.\w{1,16}:\d+(?:-\d+)?)")
+_LOC_CELL_RE = re.compile(r"^`?(?P<loc>[\w./\\-]{1,256}\.\w{1,16}(?::\d+(?:-\d+)?)?)`?$")
+_LOC_BACKTICK_RE = re.compile(r"`(?P<loc>[\w./\\-]{1,256}\.\w{1,16})`")
+_LINE_SUFFIX_RE = re.compile(r":\d+(?:-\d+)?$")
+_FINDING_SEARCH_CHARS = 2000
 _NO_FINDINGS_RE = re.compile(r"^(?:none|n/a|no (?:issues|findings)\b.*)\.?$", re.IGNORECASE)
 _FILE_HEADERS = {"file", "path", "location", "loc", "where"}
 _LINE_HEADERS = {"line", "lines"}
@@ -390,6 +395,36 @@ def detect_artifact_changes(project_path: Path, before_ref: str | None) -> list[
     return filter_artifact_changes(_detect_changes(project_path, before_ref))
 
 
+def change_baseline(project_path: Path) -> dict[str, int]:
+    """Why: in a git repo ``_detect_changes`` also counts every uncommitted
+    change, so changes made before a turn (or Maestro's own earlier review
+    files) would look like this turn's work (e2 B1.2 review).
+    What: {path: changed lines} uncommitted right now (outside git: against
+    the mtime snapshot, so normally empty just after ``snapshot_mtimes``).
+    Test: tests/test_pm_critic_events.py::test_artifact_changes_since_subtracts_the_baseline.
+    """
+    return dict(_detect_changes(project_path, None))
+
+
+def detect_artifact_changes_since(
+    project_path: Path, before_ref: str | None, baseline: dict[str, int]
+) -> list[str]:
+    """Why: DN-e2-16's chain artifact critic must review only the docs the
+    chain wrote, as the per-step code critic reviews only its step's delta.
+    What: design artifacts (``filter_artifact_changes``) among the changes
+    since ``before_ref`` minus ``baseline`` (``change_baseline`` taken with it);
+    a path counts only for the lines it grew by. Never raises.
+    Test: a doc 80 lines dirty before and 80 after is not reported; 20 -> 90 is.
+    """
+    current = _detect_changes(project_path, before_ref)
+    delta = [
+        (path, lines - baseline.get(path, 0))
+        for path, lines in current
+        if lines - baseline.get(path, 0) > 0
+    ]
+    return filter_artifact_changes(delta)
+
+
 def parse_verdict(text: str) -> str | None:
     """Why: the record and the gate event need the critic's verdict; a critic
     step that wrote a bare ``VERDICT: BLOCK`` line lost it (MAE-204, CB-2).
@@ -465,7 +500,7 @@ def _row_finding(cells: list[str], header: list[str] | None) -> dict[str, str] |
     loc = None
     if file_idx is not None and cells[file_idx]:
         loc = cells[file_idx].strip("`")
-        if line_idx is not None and cells[line_idx]:
+        if line_idx is not None and cells[line_idx] and not _LINE_SUFFIX_RE.search(loc):
             loc = f"{loc}:{cells[line_idx]}"
     text = " — ".join(c for i, c in enumerate(cells) if i not in loc_idx and c)
     if not text:
@@ -479,7 +514,8 @@ def _line_finding(line: str) -> dict[str, str] | None:
     text = _LIST_MARKER_RE.sub("", line).strip()
     if not text or _NO_FINDINGS_RE.match(text):
         return None
-    match = _LOC_WITH_LINE_RE.search(text) or _LOC_BACKTICK_RE.search(text)
+    head = text[:_FINDING_SEARCH_CHARS]
+    match = _LOC_WITH_LINE_RE.search(head) or _LOC_BACKTICK_RE.search(head)
     return _finding(match.group("loc") if match else None, text)
 
 

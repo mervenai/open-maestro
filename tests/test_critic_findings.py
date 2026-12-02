@@ -74,6 +74,24 @@ class TestParseFindings:
         text = "## Findings\n| Where | What |\n|---|---|\n| `docs/a.md:3` | stale cite |\n"
         assert parse_findings(text) == [{"loc": "docs/a.md:3", "text": "stale cite"}]
 
+    def test_a_url_is_not_a_loc(self) -> None:
+        assert parse_findings("## Findings\n- see http://example.com:8080") == [
+            {"text": "see http://example.com:8080"}
+        ]
+
+    def test_file_column_with_a_line_is_not_doubled(self) -> None:
+        text = "## Findings\n| File | Line | Issue |\n|---|---|---|\n| a.py:12 | 12 | bad |\n"
+        assert parse_findings(text) == [{"loc": "a.py:12", "text": "bad"}]
+
+    def test_a_huge_line_parses_quickly(self) -> None:
+        import time
+
+        line = "x" * 20_000 + " src/app.py:3"
+        started = time.perf_counter()
+        (finding,) = parse_findings(f"## Findings\n- {line}\n")
+        assert time.perf_counter() - started < 0.5
+        assert finding["text"] == line and "loc" not in finding  # loc past the search window
+
     def test_no_findings_section_or_none_row(self) -> None:
         assert parse_findings("## Verdict: APPROVE\n\nNo issues found.") == []
         assert parse_findings("## Findings\n\nNone.\n") == []

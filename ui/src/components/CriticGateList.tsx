@@ -32,8 +32,8 @@ export function CriticGateList({ gates }: { gates: CriticGate[] }) {
           </div>
           {gate.files.length > 0 && (
             <div className="row small" style={{ gap: 4, flexWrap: "wrap", marginTop: 4 }}>
-              {gate.files.map((f) => (
-                <CodeChip key={f}>{f}</CodeChip>
+              {gate.files.map((f, i) => (
+                <CodeChip key={`${String(i)}-${f}`}>{f}</CodeChip>
               ))}
             </div>
           )}

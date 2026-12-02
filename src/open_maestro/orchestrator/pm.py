@@ -768,6 +768,7 @@ class ProjectManager:
             # chain's final step (swarm keeps its own aggregate critic).
             chain_artifact_gate = False
             chain_before_ref: str | None = None
+            chain_baseline: dict[str, int] = {}
             # MAE-191: a pinned turn runs every step, critic and worker on the
             # pin; the planners already use self.runtime and the pinned model.
             # A runtime-only pin picks each step's model on that runtime.
@@ -865,10 +866,15 @@ class ProjectManager:
                     pin=pin,
                     project_root=Path.cwd(),
                 )
-                chain_artifact_gate = self.critic_gate and critic_mod.artifact_gate_enabled()
+                # A read-only turn writes no docs, so it gets no artifact pass.
+                chain_artifact_gate = (
+                    self.critic_gate and not ctx.read_only and critic_mod.artifact_gate_enabled()
+                )
                 if chain_artifact_gate:
                     chain_before_ref = critic_mod.snapshot_head(Path.cwd())
                     critic_mod.snapshot_mtimes(Path.cwd())
+                    # Uncommitted before the chain = not the chain's work.
+                    chain_baseline = critic_mod.change_baseline(Path.cwd())
                 result = await executor.execute(
                     plan,
                     original_prompt=prompt,
@@ -899,7 +905,9 @@ class ProjectManager:
                 ],
             )
             if chain_artifact_gate and not result.is_error:
-                artifacts = critic_mod.detect_artifact_changes(Path.cwd(), chain_before_ref)
+                artifacts = critic_mod.detect_artifact_changes_since(
+                    Path.cwd(), chain_before_ref, chain_baseline
+                )
                 if artifacts:
                     result = await self._run_artifact_critic_pass(
                         ctx,
@@ -1720,6 +1728,10 @@ class ProjectManager:
         result.text += summary
         result.metadata["critic_verdict"] = verdict
         result.metadata["critic_agent"] = critic.id
+        if critic_result.is_error:
+            # A failed critic run reviewed nothing: no gate (as chain and swarm).
+            logger.warning("Critic gate: critic pass failed: %s", critic_result.text)
+            return result
         await self.event_bus.emit(
             CRITIC_GATE_EVENT,
             critic_mod.gate_event(
@@ -1811,8 +1823,10 @@ class ProjectManager:
         if verdict is None:
             verdict = "WARN"
         if scope == "chain":
-            # DN-e2-16: counted in the chain's usage rows (MAE-200).
-            critic_result.metadata["critic_verdict"] = verdict
+            # DN-e2-16: counted in the chain's usage rows (MAE-200); a failed
+            # pass is a counted row with no verdict.
+            if not critic_result.is_error:
+                critic_result.metadata["critic_verdict"] = verdict
             row = pass_result(
                 ARTIFACT_CRITIC_ROW,
                 critic,
@@ -1844,6 +1858,10 @@ class ProjectManager:
         if review_path is not None:
             result.text += f"\nFull review written to {review_path}"
             result.metadata["artifact_critic_review_path"] = str(review_path)
+        if critic_result.is_error:
+            # A failed critic run reviewed nothing: no gate (as chain and swarm).
+            logger.warning("Artifact critic gate: critic pass failed: %s", critic_result.text)
+            return result
         await self.event_bus.emit(
             CRITIC_GATE_EVENT,
             critic_mod.gate_event(
