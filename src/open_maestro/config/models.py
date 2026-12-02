@@ -57,6 +57,40 @@ _FALLBACK_ALIASES: dict[str, dict[str, str]] = {
 }
 
 
+_DEFAULT_MODELS_FILE = Path(__file__).with_name("default_models.yaml")
+
+
+def _packaged_providers() -> dict[str, Any]:
+    """What: the ``providers`` table of the packaged ``default_models.yaml``
+    ({} if unreadable). Test: it has a ``claude-sdk`` entry."""
+    try:
+        data = yaml.safe_load(_DEFAULT_MODELS_FILE.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError) as exc:
+        logger.warning("Could not read %s: %s", _DEFAULT_MODELS_FILE, exc)
+        return {}
+    providers = data.get("providers")
+    return providers if isinstance(providers, dict) else {}
+
+
+_PACKAGED_PROVIDERS: dict[str, Any] = _packaged_providers()
+
+
+def ids_backend(backend: str, providers: dict[str, Any] | None = None) -> str:
+    """Why: MAE-224: claude-sdk drives the ``claude`` binary but had no model ids
+    of its own, so ``claude-haiku`` passed through as the bare alias to
+    ``--model`` and the subagent pin env (claude-cli got the full id).
+    What: the runtime whose model identifiers *backend* uses: the
+    ``providers.<backend>.model_ids_from`` entry (user config first, then the
+    packaged ``default_models.yaml``), else *backend* itself.
+    Test: ids_backend("claude-sdk") == "claude-cli"; ids_backend("kimi-cli") == "kimi-cli".
+    """
+    for table in (providers or {}, _PACKAGED_PROVIDERS):
+        entry = table.get(backend)
+        if isinstance(entry, dict) and isinstance(entry.get("model_ids_from"), str):
+            return str(entry["model_ids_from"])
+    return backend
+
+
 class ModelResolver:
     """Resolve vendor-neutral model aliases to backend-specific identifiers."""
 
@@ -92,6 +126,7 @@ class ModelResolver:
         """
         if alias is None:
             alias = "default"
+        backend = self._ids_backend(backend)
 
         # Try the capability registry first.
         resolved = self._registry.resolve(alias, backend, profile=profile)
@@ -117,6 +152,7 @@ class ModelResolver:
         *exclude* holds model ids or identifiers that must not be selected
         (e.g. quota-exhausted models).
         """
+        backend = self._ids_backend(backend)
         model = self._registry.match(
             backend, profile, required_alias=required_alias, exclude=exclude
         )
@@ -126,6 +162,11 @@ class ModelResolver:
         # Fallback to alias table.
         alias = required_alias or "default"
         return self._fallback.get(backend, {}).get(alias.lower())
+
+    def _ids_backend(self, backend: str) -> str:
+        """What: :func:`ids_backend` with this resolver's ``providers`` config."""
+        providers = self._config.get("providers") if isinstance(self._config, dict) else None
+        return ids_backend(backend, providers if isinstance(providers, dict) else None)
 
     @classmethod
     def from_file(cls, path: str | Path | None = None) -> ModelResolver:

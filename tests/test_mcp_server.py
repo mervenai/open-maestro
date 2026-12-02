@@ -540,3 +540,41 @@ def test_mcp_add_epic_drift_returns_error(make_client, monkeypatch):
     with pytest.raises(Exception) as exc:
         _call(make_client(), "add_epic", {"epic_id": "e1", "name": "One"})
     assert "changed on disk" in repr(exc.value)
+
+
+def _write_unreadable_plan(root: Path, *, keep_backup: bool) -> Path:
+    store = MilestoneStore(root)
+    store.load()  # default plan + backup
+    raw = yaml.safe_load(store.file_path.read_text(encoding="utf-8"))
+    raw["epics"][0]["milestones"][2]["blockers"] = [{"id": "b1", "title": "no description"}]
+    store.file_path.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    if not keep_backup:
+        store.backup_path.unlink()
+    return store.file_path
+
+
+_READ_TOOLS = {"get_state", "list_blockers"}
+_WRITE_TOOL_CALLS = [call for call in _ALL_TOOL_CALLS if call[0] not in _READ_TOOLS]
+
+
+@pytest.mark.parametrize("keep_backup", [True, False])
+@pytest.mark.parametrize(
+    ("tool", "arguments"), _WRITE_TOOL_CALLS, ids=[t for t, _ in _WRITE_TOOL_CALLS]
+)
+def test_mcp_mutators_reply_plan_unreadable(
+    uninit_client, tmp_path: Path, tool: str, arguments: dict, keep_backup: bool
+):
+    """MAE-228 review: an unreadable plan is a normal reply, like NoPlanError."""
+    path = _write_unreadable_plan(tmp_path, keep_backup=keep_backup)
+    before = path.read_bytes()
+    text = _call(uninit_client(), tool, arguments)
+    assert text.startswith(mcp_server.PLAN_UNREADABLE)
+    assert "description" in text
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("tool", ["get_state", "list_blockers"])
+def test_mcp_read_tools_reply_plan_unreadable_without_backup(uninit_client, tmp_path: Path, tool):
+    _write_unreadable_plan(tmp_path, keep_backup=False)
+    text = _call(uninit_client(), tool, {})
+    assert text.startswith(mcp_server.PLAN_UNREADABLE)

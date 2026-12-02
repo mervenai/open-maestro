@@ -347,8 +347,14 @@ async def test_free_form_turn_escalates_through_io_and_applies_permission_mode(
     calls: list[dict[str, Any]] = []
     io = StubIO(approve=True)
     state = ConversationState()
+    # A writer agent: a read-only one (the fixture's research-role analyst, which
+    # this text would route to) runs read-only whatever the request asks (MAE-228).
     req = TurnRequest(
-        text="List three next steps.", prefer_local=True, chain=False, permission_mode="auto"
+        text="List three next steps.",
+        agent_id="engineer",
+        prefer_local=True,
+        chain=False,
+        permission_mode="auto",
     )
 
     outcome = await _service(project, calls, io=io, permission_mode="allow").run(req, state)

@@ -26,7 +26,11 @@ from open_maestro.runtime.base import (
     turn_is_pinned,
 )
 from open_maestro.runtime.claude_version import warn_if_claude_predates_pin
-from open_maestro.runtime.permissions import to_claude_cli_mode
+from open_maestro.runtime.permissions import (
+    is_read_only,
+    read_only_tool_flags,
+    to_claude_cli_mode,
+)
 from open_maestro.runtime.session_cost import SessionCostLedger, per_call_report
 from open_maestro.runtime.stream_parse import (
     claude_model_usage,
@@ -268,7 +272,10 @@ def _filter_claude_tool_names(tool_names: Iterable[str] | None) -> list[str]:
         # meaningful to the Claude CLI even though they are not built-in
         # tools; dropping them silently locked user-configured MCP servers
         # out of --allowedTools/--disallowedTools.
-        if name in _KNOWN_CLAUDE_TOOLS or name.startswith("mcp__"):
+        # A scoped rule such as "Bash(git log:*)" is valid for a known tool
+        # (MAE-228: read-only steps allow and deny Bash by pattern).
+        base = name.split("(", 1)[0] if name.endswith(")") else name
+        if base in _KNOWN_CLAUDE_TOOLS or name.startswith("mcp__"):
             valid.append(name)
         else:
             logger.debug(
@@ -381,31 +388,19 @@ class ClaudeCLIRuntime(AgentRuntime):
                     temp_files.append(sp_path)
 
         if config is not None:
-            if config.allowed_tools:
-                # Preserve the caller's tool order (dict.fromkeys dedupes
-                # deterministically); a plain set() would randomize the CLI
-                # argument on every process.
-                allowed = _filter_claude_tool_names(dict.fromkeys(config.allowed_tools))
-                # An agent-level allowlist must not silently lock out
-                # user-configured MCP servers: widen it with a per-server
-                # pattern for every server maestro is passing along.  (A
-                # global "mcp__*" is rejected by the CLI — patterns must
-                # name the server scope.)
-                if allowed and config.mcp_servers:
-                    servers = config.mcp_servers.get("mcpServers", config.mcp_servers)
-                    for server_name in servers:
-                        pattern = f"mcp__{server_name}__*"
-                        if pattern not in allowed:
-                            allowed.append(pattern)
-                args.extend(["--allowedTools", ",".join(allowed)])
-
-            if config.blocked_tools:
-                args.extend(
-                    [
-                        "--disallowedTools",
-                        ",".join(sorted(_filter_claude_tool_names(set(config.blocked_tools)))),
-                    ]
+            if is_read_only(config):
+                # MAE-228: allowlist + deny rules enforce read-only (see
+                # runtime.permissions): no bare Bash, scoped read-only Bash,
+                # no MCP server wildcard, edit/delegation tools denied.
+                allowed, disallowed = read_only_tool_flags(
+                    _filter_claude_tool_names(dict.fromkeys(config.allowed_tools or ())),
+                    _filter_claude_tool_names(set(config.blocked_tools or ())),
+                    config.mcp_servers,
                 )
+                args.extend(["--allowedTools", ",".join(allowed)])
+                args.extend(["--disallowedTools", ",".join(disallowed)])
+            else:
+                self._extend_tool_args(args, config)
 
             if config.permission_mode:
                 # MAE-141: claude rejects Maestro's names; translate them.
@@ -419,6 +414,41 @@ class ClaudeCLIRuntime(AgentRuntime):
                         temp_files.append(mcp_path)
 
         return args
+
+    @staticmethod
+    def _extend_tool_args(args: list[str], config: AgentConfig) -> None:
+        """Why: a writer step's tool flags; split out of ``_build_args`` when
+        read-only steps got their own rules (MAE-228).
+        What: appends ``--allowedTools`` (caller order, plus a per-server MCP
+        wildcard) and ``--disallowedTools`` (sorted) to *args*.
+        Test: allowed ["Bash", "Read"] with a ``linear`` MCP server ->
+        ``--allowedTools Bash,Read,mcp__linear__*``.
+        """
+        if config.allowed_tools:
+            # Preserve the caller's tool order (dict.fromkeys dedupes
+            # deterministically); a plain set() would randomize the CLI
+            # argument on every process.
+            allowed = _filter_claude_tool_names(dict.fromkeys(config.allowed_tools))
+            # An agent-level allowlist must not silently lock out
+            # user-configured MCP servers: widen it with a per-server
+            # pattern for every server maestro is passing along.  (A
+            # global "mcp__*" is rejected by the CLI — patterns must
+            # name the server scope.)
+            if allowed and config.mcp_servers:
+                servers = config.mcp_servers.get("mcpServers", config.mcp_servers)
+                for server_name in servers:
+                    pattern = f"mcp__{server_name}__*"
+                    if pattern not in allowed:
+                        allowed.append(pattern)
+            args.extend(["--allowedTools", ",".join(allowed)])
+
+        if config.blocked_tools:
+            args.extend(
+                [
+                    "--disallowedTools",
+                    ",".join(sorted(_filter_claude_tool_names(set(config.blocked_tools)))),
+                ]
+            )
 
     @staticmethod
     def _write_system_prompt(system_prompt: str) -> str | None:

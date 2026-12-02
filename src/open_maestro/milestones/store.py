@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import logging
+import os
+import shutil
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import yaml
+from pydantic import ValidationError
 
 from open_maestro.milestones.models import MilestonePlan
 from open_maestro.milestones.templates import default_software_template
@@ -99,31 +103,143 @@ class MilestoneNotInitialized(FileNotFoundError):  # noqa: N818 -- name fixed by
     """
 
 
+class PlanUnreadableError(RuntimeError):
+    """The plan file cannot be read or does not validate (MAE-228).
+
+    Why: callers (the console API, the REPL) must tell an unreadable plan
+    apart from other failures and show *why* it is unreadable.
+    What: a ``RuntimeError`` (so existing handlers still catch it) carrying
+    ``detail`` (the YAML or validation error) and ``path``.
+    Test: a plan whose blocker lacks ``description``, with no backup ->
+    ``load()`` raises this and ``detail`` names ``description``.
+    """
+
+    def __init__(self, path: Path, detail: str) -> None:
+        super().__init__(f"Failed to load milestone plan from {path}: {detail}")
+        self.path = path
+        self.detail = detail
+
+
+class InvalidPlanError(RuntimeError):
+    """A save was refused because the plan does not validate (MAE-228).
+
+    Why: a plan Maestro cannot read back must never replace a good one.
+    What: raised by ``MilestoneStore.save`` before anything is written.
+    Test: save a plan holding a blocker built with ``model_construct`` and no
+    ``description`` -> raises this; the file on disk is unchanged.
+    """
+
+
+def _plan_from_raw(raw: Any, path: Path) -> MilestonePlan:
+    """What: the validated plan for a parsed YAML document, or ``PlanUnreadableError``.
+    Old schema files keep their regenerate hint as the detail."""
+    if not isinstance(raw, dict):
+        raise PlanUnreadableError(path, "the file is not a YAML mapping")
+    schema_version = str(raw.get("schema_version", "1.0"))
+    if schema_version != "2.0" or "milestones" in raw:
+        raise PlanUnreadableError(
+            path,
+            f"Old milestone schema ({schema_version}) detected. "
+            "Run `maestro --sync-milestones` to regenerate from Merven, "
+            "or delete the file to create a fresh schema v2.0 plan.",
+        )
+    try:
+        return MilestonePlan(**_normalize_legacy_milestones(raw))
+    except (ValidationError, TypeError, ValueError) as exc:
+        raise PlanUnreadableError(path, str(exc)) from exc
+
+
+def _read_plan_file(path: Path) -> tuple[MilestonePlan, str]:
+    """What: ``(plan, file text)`` for *path*, or ``PlanUnreadableError``."""
+    try:
+        text = path.read_text(encoding="utf-8")
+        raw = yaml.safe_load(text)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise PlanUnreadableError(path, str(exc)) from exc
+    if raw is None:
+        raise PlanUnreadableError(path, "the file is empty")
+    return _plan_from_raw(raw, path), text
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    """Why: a crash or a concurrent reader (the console reads the plan from
+    several worker threads) must never see a half-written plan.
+    What: writes *text* to a temp file of its own (``mkstemp`` in the same
+    directory), fsyncs it, keeps *path*'s permission bits, then ``os.replace``s
+    it over *path*; on failure only that temp file is removed.
+    Test: after a save no ``*.tmp`` file is left; two threads saving at once
+    both succeed and the file holds one of the two texts.
+    """
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if path.exists():
+            shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 class MilestoneStore:
-    """Load and save milestone plans to ``.open-maestro/milestones.yaml``."""
+    """Load and save milestone plans to ``.open-maestro/milestones.yaml``.
+
+    MAE-228 (qa-003 D-22): a read-only step overwrote the plan with an invalid
+    one and the console answered 500 until the YAML was fixed by hand. Every
+    save now validates first and writes atomically, then copies the plan to
+    ``milestones.yaml.bak`` (the last good plan; a clean load creates it only
+    when missing). A load that cannot read the file returns the backup instead
+    and records a ``plan_unreadable`` warning in ``load_warnings``;
+    :meth:`restore_backup` puts the backup back. A save after such a load is
+    refused, and explicit edits (``mutations.open_session``) load with
+    ``fallback=False``: nothing but a restore replaces an unreadable file.
+    """
 
     FILENAME = "milestones.yaml"
+    BACKUP_SUFFIX = ".bak"
+    UNREADABLE_SUFFIX = ".unreadable"
 
     def __init__(self, project_path: str | Path):
         self.project_path = Path(project_path)
         self.open_maestro_dir = self.project_path / ".open-maestro"
         self.file_path = self.open_maestro_dir / self.FILENAME
+        self.backup_path = self.open_maestro_dir / (self.FILENAME + self.BACKUP_SUFFIX)
+        # Set when a restore or save replaced an unreadable plan: the copy kept
+        # of it (``milestones.yaml.unreadable-<timestamp>``).
+        self.unreadable_copy: Path | None = None
+        # Set by load(): the plan file could not be read and the backup was used.
+        self.load_warnings: list[str] = []
+        self.read_failed = False
 
     def exists(self) -> bool:
         """Return True if a milestone plan already exists for this project."""
         return self.file_path.exists()
 
-    def load(self, *, create_if_missing: bool = True) -> MilestonePlan:
+    def load(self, *, create_if_missing: bool = True, fallback: bool = True) -> MilestonePlan:
         """Load the milestone plan from disk.
 
         If no plan exists and ``create_if_missing`` is True (the default),
         initialize one from the default software template and save it. With
         ``create_if_missing=False`` nothing is written and
         :class:`MilestoneNotInitialized` is raised instead (MAE-115).
+
+        MAE-228: a missing plan with a readable backup is restored from the
+        backup (with a ``plan_restored`` warning), not replaced by the
+        template. When the file cannot be read or does not validate, the last
+        good plan from the backup is returned and ``load_warnings`` /
+        ``read_failed`` say so; with ``fallback=False``, or without a readable
+        backup, :class:`PlanUnreadableError` is raised.
         """
         if not self.exists():
             if not create_if_missing:
                 raise MilestoneNotInitialized(f"No milestone plan at {self.file_path}")
+            restored = self._restore_missing_from_backup()
+            if restored is not None:
+                return restored
             logger.info("No milestone plan found; creating default template at %s", self.file_path)
             plan = default_software_template(
                 project_id=_normalize_project_id(self.project_path.name),
@@ -133,37 +249,145 @@ class MilestoneStore:
             self.save(plan)
             return plan
 
+        self.load_warnings = []
+        self.read_failed = False
         try:
-            raw = yaml.safe_load(self.file_path.read_text(encoding="utf-8")) or {}
-        except Exception as exc:
-            raise RuntimeError(
-                f"Failed to load milestone plan from {self.file_path}: {exc}"
-            ) from exc
+            plan, text = _read_plan_file(self.file_path)
+        except PlanUnreadableError as exc:
+            if not fallback:
+                raise
+            return self._load_backup(exc)
+        self._refresh_backup(text, only_if_missing=True)
+        return plan
 
-        schema_version = str(raw.get("schema_version", "1.0"))
-        if schema_version != "2.0" or "milestones" in raw:
-            raise RuntimeError(
-                f"Old milestone schema ({schema_version}) detected in {self.file_path}. "
-                "Run `maestro --sync-milestones` to regenerate from Merven, "
-                "or delete the file to create a fresh schema v2.0 plan."
-            )
+    def _restore_missing_from_backup(self) -> MilestonePlan | None:
+        """Why: MAE-228 review: a deleted ``milestones.yaml`` made
+        ``load(create_if_missing=True)`` write the default template (and then
+        its backup) over the last good plan.
+        What: when the plan file is missing and the backup validates, writes
+        the backup back as the plan, records a ``plan_restored`` warning and
+        returns the plan; None (nothing written) without a readable backup.
+        Test: save a plan, delete the file, load -> the saved plan, the file
+        equals the backup, one ``plan_restored:`` warning.
+        """
+        self.load_warnings = []
+        self.read_failed = False
+        if not self.backup_path.exists():
+            return None
+        try:
+            plan, text = _read_plan_file(self.backup_path)
+        except PlanUnreadableError as exc:
+            logger.warning("Milestone plan backup %s is unreadable: %s", self.backup_path, exc)
+            return None
+        _atomic_write_text(self.file_path, text)
+        self.load_warnings = [
+            f"plan_restored: {self.FILENAME} was missing; restored the last good plan "
+            f"from {self.backup_path.name}"
+        ]
+        logger.warning(
+            "Milestone plan %s was missing; restored it from %s", self.file_path, self.backup_path
+        )
+        return plan
 
-        raw = _normalize_legacy_milestones(raw)
-        return MilestonePlan(**raw)
+    def _load_backup(self, error: PlanUnreadableError) -> MilestonePlan:
+        """What: the backup plan with a ``plan_unreadable`` warning recorded;
+        re-raises *error* when there is no readable backup."""
+        if not self.backup_path.exists():
+            raise error
+        try:
+            plan, _ = _read_plan_file(self.backup_path)
+        except PlanUnreadableError:
+            logger.warning("Milestone plan backup %s is unreadable too", self.backup_path)
+            raise error from None
+        self.read_failed = True
+        self.load_warnings = [f"plan_unreadable: {error.detail}"]
+        logger.warning(
+            "Milestone plan %s is unreadable; using the last good plan from %s: %s",
+            self.file_path,
+            self.backup_path,
+            error.detail,
+        )
+        return plan
+
+    def _refresh_backup(self, text: str, *, only_if_missing: bool = False) -> None:
+        """What: writes *text* (a plan that validated) to the backup; with
+        ``only_if_missing`` (a load) only when there is none yet, i.e. a plan
+        saved before backups existed, so a read never replaces the last good
+        copy. Never raises."""
+        try:
+            if only_if_missing and self.backup_path.exists():
+                return
+            _atomic_write_text(self.backup_path, text)
+        except OSError as exc:
+            logger.warning("Could not write milestone plan backup %s: %s", self.backup_path, exc)
+
+    def _keep_unreadable(self) -> None:
+        """What: before an unreadable plan file is replaced, keeps a copy of it
+        as ``milestones.yaml.unreadable-<timestamp>`` (a new name per incident,
+        so a later one never overwrites it) in ``unreadable_copy``."""
+        if not self.file_path.exists():
+            return
+        stamp = datetime.now().strftime("%Y%m%dT%H%M%S%f")
+        copy = self.open_maestro_dir / f"{self.FILENAME}{self.UNREADABLE_SUFFIX}-{stamp}"
+        shutil.copyfile(self.file_path, copy)
+        self.unreadable_copy = copy
+
+    def restore_backup(self) -> MilestonePlan:
+        """Why: MAE-228: the console's recovery path for an unreadable plan.
+        What: keeps the current file as ``milestones.yaml.unreadable-<time>``, then
+        atomically replaces it with the backup and returns that plan.
+        ``FileNotFoundError`` without a backup; ``PlanUnreadableError`` when the
+        backup does not validate either (nothing is changed then).
+        Test: corrupt the plan, restore -> the file equals the backup and a
+        fresh load has no warning.
+        """
+        if not self.backup_path.exists():
+            raise FileNotFoundError(f"No milestone plan backup at {self.backup_path}")
+        plan, text = _read_plan_file(self.backup_path)
+        self._keep_unreadable()
+        _atomic_write_text(self.file_path, text)
+        self.load_warnings = []
+        self.read_failed = False
+        return plan
 
     def save(self, plan: MilestonePlan) -> None:
-        """Save the milestone plan to disk."""
+        """Validate, then atomically save the plan and refresh its backup.
+
+        MAE-228: the serialized plan is parsed back exactly as :meth:`load`
+        would; if that fails, ``InvalidPlanError`` is raised and neither the
+        plan nor the backup is touched. After a load that fell back to the
+        backup (``read_failed``), the save is refused with
+        ``PlanUnreadableError``: an automatic update (the after-turn milestone
+        advance, a REPL command) must not silently replace the unreadable file
+        before the operator sees it; :meth:`restore_backup` is the way back.
+        """
+        if self.read_failed:
+            raise PlanUnreadableError(
+                self.file_path,
+                "refusing to overwrite an unreadable plan with an edit of its backup; "
+                "restore the last good plan first (POST /api/milestones/restore)",
+            )
         self.open_maestro_dir.mkdir(parents=True, exist_ok=True)
         plan.last_updated = datetime.now()
         plan.schema_version = "2.0"
-        data = plan.to_dict()
         try:
-            self.file_path.write_text(
-                yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
-                encoding="utf-8",
-            )
+            text = yaml.safe_dump(plan.to_dict(), sort_keys=False, allow_unicode=True)
+            _plan_from_raw(yaml.safe_load(text), self.file_path)
+        except PlanUnreadableError as exc:
+            raise InvalidPlanError(
+                f"Refused to save an invalid milestone plan to {self.file_path}: {exc.detail}"
+            ) from exc
+        except Exception as exc:  # serialization of a model_construct()-ed object, etc.
+            raise InvalidPlanError(
+                f"Refused to save an invalid milestone plan to {self.file_path}: {exc}"
+            ) from exc
+        try:
+            _atomic_write_text(self.file_path, text)
         except Exception as exc:
             raise RuntimeError(f"Failed to save milestone plan to {self.file_path}: {exc}") from exc
+        self.read_failed = False
+        self.load_warnings = []
+        self._refresh_backup(text)
 
     def update(self, plan: MilestonePlan, *, auto_populate: bool = True) -> None:
         """Recompute summary, auto-populate work epics if ready, and save.

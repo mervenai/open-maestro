@@ -311,12 +311,13 @@ def usage_row(index: int, label: str, usage: dict[str, Any]) -> dict[str, Any]:
     """Why: a review persona is not a ``StepResult`` but its spend is real
     (MAE-191 review round 2); it must be a ``steps[]`` row like any pass.
     What: a ``step_record``-shaped row from a ``{"runtime", "model", "input",
-    "output", "cost", "is_error"}`` usage dict, ``agent`` = ``label``.
+    "output", "cost", "is_error"}`` usage dict, ``agent`` = ``label``, with
+    the dict's ``models_seen`` / ``off_pin_models`` (MAE-229).
     Test: usage_row(2, "review.fidelity", {"runtime": "rt", "cost": 0.1,
     "input": 1, "output": None})["tokens"] == {"input": 1, "output": None}.
     """
     tin, tout = usage.get("input"), usage.get("output")
-    return {
+    row: dict[str, Any] = {
         "index": index,
         "agent": label,
         "agent_id": label,
@@ -326,6 +327,9 @@ def usage_row(index: int, label: str, usage: dict[str, Any]) -> dict[str, Any]:
         "cost": usage.get("cost"),
         "is_error": bool(usage.get("is_error")),
     }
+    # MAE-229: a persona row names its models like any chain step.
+    _copy_model_report(usage, row)
+    return row
 
 
 def apply_step_totals(result: AgentResult, entries: list[dict[str, Any]]) -> AgentResult:
@@ -474,6 +478,8 @@ class ChainPlanner:
             # MAE-217: planning never delegates to a subagent (D-17).
             blocked_tools=set(SUBAGENT_TOOLS),
             task_profile=profile,
+            # MAE-228: planning only reads; it runs as a read-only step.
+            permission_mode="read-only",
         )
         try:
             result = await self.runtime.run("\n".join(lines), config=config)
@@ -779,7 +785,12 @@ class ChainExecutor:
         all go through identical runtime/model selection (``_select``: the
         turn's pin when set, MAE-191), policy, and guard handling.
         """
-        from open_maestro.security.policy import PermissionPolicy, evaluate, subagent_block
+        from open_maestro.security.policy import (
+            PermissionPolicy,
+            evaluate,
+            step_permission_mode,
+            subagent_block,
+        )
 
         if selection is None:
             selection = await self._select(agent, profile, idx)
@@ -807,8 +818,11 @@ class ChainExecutor:
 
         agent_config = agent.to_config()
         agent_config["model"] = resolved_model
-        if permission_mode:
-            agent_config["permission_mode"] = permission_mode
+        # MAE-228: a read-only step (research, critic, ...) runs in the
+        # runtime's read-only mode, so it cannot write through Bash either.
+        step_mode = step_permission_mode(agent, permission_mode)
+        if step_mode:
+            agent_config["permission_mode"] = step_mode
         if max_turns is not None:
             agent_config["max_turns"] = max_turns
         if mcp_servers is not None:

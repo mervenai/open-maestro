@@ -76,6 +76,7 @@ from open_maestro.security.policy import (
     SUBAGENT_TOOLS,
     PermissionPolicy,
     evaluate,
+    step_permission_mode,
     subagent_block,
 )
 from open_maestro.session.store import SessionRecord, SessionStore
@@ -432,6 +433,9 @@ class ProjectManager:
             # MAE-217: nor may it delegate to a (writing) subagent.
             merged_blocked.update(SUBAGENT_TOOLS)
             blocked_tools = sorted(merged_blocked)
+            # MAE-228: every step of the turn (single, chain, swarm) runs in
+            # the runtime's read-only mode.
+            permission_mode = "read-only"
 
         # MSTRO-109: during pre-implementation milestones, snapshot nested
         # code-repo clones before the turn and revert any new tracked
@@ -1334,8 +1338,11 @@ class ProjectManager:
         """Run a single agent through the runtime and return its result."""
         agent_config = agent.to_config()
         agent_config["model"] = resolved_model
-        if permission_mode:
-            agent_config["permission_mode"] = permission_mode
+        # MAE-228: a read-only step runs in the runtime's read-only mode (no
+        # Bash writes either), whatever mode the turn asked for.
+        step_mode = step_permission_mode(agent, permission_mode, read_only_turn=ctx.read_only)
+        if step_mode:
+            agent_config["permission_mode"] = step_mode
         if max_turns is not None:
             agent_config["max_turns"] = max_turns
         if mcp_servers is not None:

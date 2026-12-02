@@ -18,15 +18,21 @@ export const queryKeys = {
   projects: ["projects"] as const,
 };
 
+/** Gateway answers that mean "the console is restarting", worth a retry. */
+const TRANSIENT_STATUSES = new Set([502, 503, 504]);
+
 /**
- * Why: 4xx answers (401 session, 404 not_initialized) are states, not
- * transient failures; retrying them only delays the right screen.
- * What: retries network/5xx errors up to twice, never a 4xx.
- * Test: `shouldRetry(0, new ApiError(404, null))` is false;
- * `shouldRetry(0, new TypeError())` is true; `shouldRetry(2, ...)` is false.
+ * Why: an answer from the server (401 session, 404 not_initialized, 500
+ * plan_unreadable) is a state, not a transient failure; retrying it with
+ * backoff kept pages on "Loading…" (qa-003 D-22, MAE-228).
+ * What: retries network failures and 502/503/504 up to twice; never any other
+ * `ApiError`.
+ * Test: `shouldRetry(0, new ApiError(500, {...}))` is false; `shouldRetry(0,
+ * new TypeError())` and `shouldRetry(0, new ApiError(503, null))` are true;
+ * `shouldRetry(2, ...)` is false.
  */
 export function shouldRetry(failureCount: number, error: unknown): boolean {
-  if (error instanceof ApiError && error.status >= 400 && error.status < 500) return false;
+  if (error instanceof ApiError && !TRANSIENT_STATUSES.has(error.status)) return false;
   return failureCount < 2;
 }
 
@@ -61,6 +67,22 @@ export function useMilestones() {
   return useQuery({
     queryKey: queryKeys.milestones,
     queryFn: ({ signal }) => apiFetch<MilestonePlan>("/api/milestones", { signal }),
+  });
+}
+
+/**
+ * Why: MAE-228: the operator's recovery path when the plan file is unreadable.
+ * What: `POST /api/milestones/restore` (the server puts `milestones.yaml.bak`
+ * back), then (on success or refusal) refetches every query, since the plan
+ * feeds most screens.
+ * Test: PlanWarning.test "Restore posts /api/milestones/restore".
+ */
+export function useRestorePlan() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiFetch<MilestonePlan>("/api/milestones/restore", { method: "POST" }),
+    // A refusal (409 plan_readable: fixed elsewhere) also means the banner may be stale.
+    onSettled: () => qc.invalidateQueries(),
   });
 }
 

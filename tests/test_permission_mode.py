@@ -23,7 +23,7 @@ EXPECTED = {
     "allow": "acceptEdits",
     "auto": "auto",
     "yolo": "bypassPermissions",
-    "read-only": "plan",
+    "read-only": "dontAsk",
 }
 
 
@@ -38,7 +38,7 @@ def test_mapping_covers_full_public_vocabulary() -> None:
 
 
 def test_mapping_is_case_insensitive() -> None:
-    assert to_claude_cli_mode("Read-Only") == "plan"
+    assert to_claude_cli_mode("Read-Only") == "dontAsk"
 
 
 @pytest.mark.parametrize("bad", ["", "bypassPermissions", "readonly", "manual"])
@@ -104,6 +104,10 @@ class _FakeOptions:
     extra_args: dict[str, object] | None = None
     permission_mode: str | None = None
     model: str | None = None
+    # MAE-228: a read-only step also gets scoped read-only Bash rules and
+    # disallows the edit/delegation tools.
+    allowed_tools: list[str] | None = None
+    disallowed_tools: list[str] | None = None
 
 
 @pytest.mark.parametrize(("maestro_mode", "claude_mode"), sorted(EXPECTED.items()))

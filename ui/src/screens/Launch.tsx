@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { ApiError, ERROR_CODES } from "../api/client";
+import { ApiError, ERROR_CODES, errorDetail } from "../api/client";
 import { useModels, usePrompts, useStartRun } from "../api/runQueries";
 import type { Prompt } from "../api/runTypes";
 import { LaunchConfirm } from "../components/LaunchConfirm";
@@ -122,7 +122,9 @@ export function Launch() {
       <>
         <PageHeader title="Launch" />
         <div className="notice notice--warn" role="alert">
-          {notInit ? "This project is not initialized, so it has no playbook prompts yet." : "Could not load the playbook prompts (GET /api/prompts)."}
+          {notInit
+            ? "This project is not initialized, so it has no playbook prompts yet."
+            : `Could not load the playbook prompts (GET /api/prompts): ${errorDetail(prompts.error)}`}
         </div>
       </>
     );

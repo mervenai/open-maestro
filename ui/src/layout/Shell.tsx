@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { useMilestones, useProject } from "../api/queries";
+import { PlanWarning } from "../components/PlanWarning";
 import type { LockInfo } from "../api/types";
 import { CountBadge } from "../ds/CountBadge";
 import { DemoBanner } from "../ds/DemoBanner";
@@ -114,6 +115,7 @@ export function Shell() {
             <TrustNote />
           </header>
           <main id="main" ref={mainRef} tabIndex={-1}>
+            <PlanWarning warnings={milestones.data?.warnings} />
             <Outlet />
           </main>
         </div>

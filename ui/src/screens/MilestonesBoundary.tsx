@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ApiError, ERROR_CODES } from "../api/client";
+import { ApiError, ERROR_CODES, errorDetail } from "../api/client";
 import { useMilestones } from "../api/queries";
 import type { MilestonePlan } from "../api/types";
 import { Button } from "../ds/Button";
@@ -31,7 +31,9 @@ export function MilestonesBoundary({ children }: { children: (plan: MilestonePla
     if (err instanceof ApiError && err.status === 401) return null;
     return (
       <div className="notice notice--warn" role="alert">
-        <p>Could not load the milestone plan ({err.message}).</p>
+        <p>
+          Could not load the milestone plan ({err.message}): {errorDetail(err)}
+        </p>
         <div className="row" style={{ marginTop: 8 }}>
           <Button size="sm" onClick={() => void q.refetch()}>
             Retry

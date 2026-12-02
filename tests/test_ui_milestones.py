@@ -375,3 +375,102 @@ async def test_mark_complete_ignores_an_existing_epics_doc(
     assert resp.status_code == 200, resp.text
     assert [e.id for e in _plan(project).epics] == [EPIC]
     assert not (project / "dashboard.html").exists()
+
+
+# -- MAE-228: an unreadable plan never takes the console down ------------------
+
+
+def _corrupt_plan(root: Path) -> bytes:
+    """What D-22's research step did: blockers without description/epic_id."""
+    import yaml
+
+    path = MilestoneStore(root).file_path
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    raw["epics"][0]["milestones"][2]["blockers"] = [{"id": "b1", "title": "unclear"}]
+    path.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    return path.read_bytes()
+
+
+async def test_get_has_no_warnings_for_a_clean_plan(
+    authed: httpx.AsyncClient, project: Path
+) -> None:
+    body = (await authed.get("/api/milestones")).json()
+    assert body["warnings"] == []
+
+
+async def test_corrupt_plan_serves_the_last_good_one_with_a_warning(
+    authed: httpx.AsyncClient, project: Path
+) -> None:
+    good = (await authed.get("/api/milestones")).json()
+    _corrupt_plan(project)
+    resp = await authed.get("/api/milestones")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    (warning,) = body["warnings"]
+    assert warning.startswith("plan_unreadable: ")
+    assert "description" in warning
+    assert [m["id"] for m in body["epics"][0]["milestones"]] == [
+        m["id"] for m in good["epics"][0]["milestones"]
+    ]
+    # Launch reads the plan too: it no longer answers 500.
+    assert (await authed.get("/api/prompts")).status_code == 200
+
+
+async def test_restore_puts_the_last_good_plan_back(
+    authed: httpx.AsyncClient, project: Path, events: list[tuple[str, dict[str, Any]]]
+) -> None:
+    store = MilestoneStore(project)
+    good = store.backup_path.read_bytes()
+    bad = _corrupt_plan(project)
+    resp = await authed.post("/api/milestones/restore")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["warnings"] == []
+    assert store.file_path.read_bytes() == good
+    (copy,) = store.open_maestro_dir.glob("milestones.yaml.unreadable-*")
+    assert copy.read_bytes() == bad
+    assert (await authed.get("/api/milestones")).json()["warnings"] == []
+    assert ("milestone.updated", {"restored": True}) in events
+
+
+async def test_restore_of_a_readable_plan_is_409(authed: httpx.AsyncClient, project: Path) -> None:
+    before = MilestoneStore(project).file_path.read_bytes()
+    resp = await authed.post("/api/milestones/restore")
+    assert resp.status_code == 409
+    assert resp.json()["error"] == "plan_readable"
+    assert MilestoneStore(project).file_path.read_bytes() == before
+
+
+async def test_corrupt_plan_without_backup_is_500_and_restore_404(
+    authed: httpx.AsyncClient, project: Path
+) -> None:
+    MilestoneStore(project).backup_path.unlink()
+    _corrupt_plan(project)
+    resp = await authed.get("/api/milestones")
+    assert resp.status_code == 500
+    assert resp.json()["error"] == "plan_unreadable"
+    restore = await authed.post("/api/milestones/restore")
+    assert restore.status_code == 404
+    assert restore.json()["error"] == "no_backup"
+
+
+async def test_restore_without_a_plan_is_404(authed: httpx.AsyncClient, project: Path) -> None:
+    store = MilestoneStore(project)
+    store.file_path.unlink()
+    resp = await authed.post("/api/milestones/restore")
+    assert resp.status_code == 404
+    assert resp.json()["error"] == "not_initialized"
+
+
+async def test_edits_are_refused_while_the_plan_is_unreadable(
+    authed: httpx.AsyncClient, project: Path
+) -> None:
+    """Code review I5: an edit on the last good plan would silently replace
+    the unreadable file; the board must restore first."""
+    bad = _corrupt_plan(project)
+    resp = await authed.patch(INTAKE, json={"status": "in_progress"})
+    assert resp.status_code == 409
+    assert resp.json()["error"] == "plan_unreadable"
+    assert "restore" in resp.json()["detail"].lower()
+    blocker = await authed.post(f"{INTAKE}/blockers", json={"description": "x"})
+    assert blocker.status_code == 409
+    assert MilestoneStore(project).file_path.read_bytes() == bad

@@ -241,3 +241,57 @@ def subagent_block(agent: AgentDefinition) -> frozenset[str]:
     if _FILE_EDIT_TOOLS & blocked and not usable_edits:
         return SUBAGENT_TOOLS
     return frozenset()
+
+
+def step_permission_mode(
+    agent: AgentDefinition, permission_mode: str | None, *, read_only_turn: bool = False
+) -> str | None:
+    """Why: MAE-228 (qa-003 D-22): a read-only ``research`` step blocked Write
+    and Edit but kept Bash, and wrote four files (one of them Maestro's plan)
+    through heredocs. Policy: a read-only step cannot modify project files by
+    any tool.
+    What: ``"read-only"`` for a read-only turn or a read-only agent: a
+    read-only role (``research``, ``qa`` such as code-critic, reviewers, ...)
+    or a declared tool list with no mutating tool (Bash counts as mutating),
+    whatever mode the turn asked for; each runtime then enforces it (Claude:
+    an allowlist with no bare Bash plus deny rules, see
+    ``runtime.permissions``) or records that it cannot. The QA family
+    (:data:`QA_EXEMPT_AGENT_IDS`) is not read-only. Agents
+    that block Write/Edit but write through Bash or MCP by design (``ops``,
+    ``clerk-ops``, ``imagemagick``, ``ticketing``, ``security``) keep
+    ``permission_mode``: they are not read-only, only edit-restricted.
+    Test: research with "allow" -> "read-only"; qa, imagemagick or an engineer
+    with "allow" -> "allow", with None -> None; an engineer on a read-only
+    turn -> "read-only".
+    """
+    if read_only_turn or is_read_only_agent(agent):
+        return "read-only"
+    return permission_mode
+
+
+# MAE-228 review: agents with role ``qa`` that must run commands (pytest,
+# ``npm test``, curl, Playwright MCP) are not read-only steps: they keep bare
+# Bash and their own Write/Edit rules. They stay subagent-blocked
+# (:func:`subagent_block` goes by role). ``code-critic`` (also role ``qa``)
+# only reads and stays read-only.
+QA_EXEMPT_AGENT_IDS: frozenset[str] = frozenset({"qa", "api-qa", "web-qa", "real-user"})
+
+
+def is_read_only_agent(agent: AgentDefinition) -> bool:
+    """Why/What: MAE-228: True for a read-only role (this module's or the
+    registry's list) or a declared tool list with no usable mutating tool,
+    except the QA family (:data:`QA_EXEMPT_AGENT_IDS`), which runs tests.
+    An agent that declares no tools is not read-only (it may use every tool).
+    Test: research, code-critic -> True; qa, web-qa -> False; tools [Read,
+    Grep] -> True; tools [Read, Bash] with Write blocked (imagemagick) ->
+    False; no tool list -> False.
+    """
+    from open_maestro.agents.registry import _READ_ONLY_ROLES as _REGISTRY_READ_ONLY
+    from open_maestro.agents.registry import _agent_can_mutate
+
+    if agent.id.lower() in QA_EXEMPT_AGENT_IDS:
+        return False
+    role = agent.role.lower()
+    if role in _READ_ONLY_ROLES or role in _REGISTRY_READ_ONLY:
+        return True
+    return bool(agent.tools) and not _agent_can_mutate(agent)

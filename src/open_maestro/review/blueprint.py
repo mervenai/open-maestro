@@ -377,6 +377,30 @@ class DeepReviewResult:
 # instead of being recorded as errored.
 PERSONA_MAX_TURNS = 12
 
+# MAE-229 (qa-003 D-23): personas only read the document and the files it
+# cites, so they run as read-only steps: no edits, no delegation to a Claude
+# Code subagent, and (MAE-228) the runtime's read-only mode for shell writes.
+PERSONA_BLOCKED_TOOLS: frozenset[str] = frozenset(
+    {"Agent", "Task", "Edit", "Write", "MultiEdit", "NotebookEdit"}
+)
+
+
+def _persona_config(model: str | None, max_turns: int) -> AgentConfig:
+    """Why: MAE-229: persona calls ran with only ``--max-turns 12``, free to
+    write or delegate.
+    What: the persona's ``AgentConfig``: *model*, *max_turns*,
+    ``PERSONA_BLOCKED_TOOLS`` and ``permission_mode="read-only"``.
+    Test: claude-cli argv for it has ``--permission-mode dontAsk``, no bare
+    ``Bash`` in ``--allowedTools`` and ``--disallowedTools`` with Agent,
+    Edit, Task and Write.
+    """
+    return AgentConfig(
+        model=model,
+        max_turns=max_turns,
+        blocked_tools=set(PERSONA_BLOCKED_TOOLS),
+        permission_mode="read-only",
+    )
+
 
 def _is_max_turns_error(text: str | None) -> bool:
     """True when an error string means the seat was cut off by its turn cap."""
@@ -489,9 +513,12 @@ def _add_persona_usage(
     result: DeepReviewResult, persona_id: str, runtime: AgentRuntime, model: str | None, out: Any
 ) -> None:
     """Why: persona runs are paid for; the triggering turn must count them.
+    MAE-229: the persona's step row must also name the models it used.
     What: adds *out*'s tokens/cost to ``result.persona_usage[persona_id]``
-    (None stays None until a value is reported) and records where it ran.
-    Test: two attempts with cost 0.1 and None -> cost 0.1.
+    (None stays None until a value is reported), records where it ran, and
+    merges the runtime's ``models_seen`` / ``off_pin_models`` report.
+    Test: two attempts with cost 0.1 and None -> cost 0.1; a runtime reporting
+    models_seen ["claude-haiku-4-5"] -> the row's models_seen is that list.
     """
     row = result.persona_usage.setdefault(
         persona_id, {"input": None, "output": None, "cost": None, "is_error": False}
@@ -506,6 +533,12 @@ def _add_persona_usage(
         if value is not None:
             row[key] = (row[key] or 0) + value
     row["is_error"] = bool(out.is_error)
+    meta = getattr(out, "metadata", None) or {}
+    seen = meta.get("models_seen") or []
+    if seen:
+        row["models_seen"] = sorted(set(row.get("models_seen") or []) | set(seen))
+    if meta.get("off_pin_models"):
+        row["off_pin_models"] = {**(row.get("off_pin_models") or {}), **meta["off_pin_models"]}
 
 
 def _default_persona_kwargs(doc: Path, project_path: Path) -> dict[str, str]:
@@ -645,11 +678,11 @@ async def deep_review(
                     runtime, seated_model = _seat_persona_runtime(
                         used_models, model_exclude, pin=pin
                     )
-                    cfg = AgentConfig(model=seated_model, max_turns=PERSONA_MAX_TURNS)
+                    cfg = _persona_config(seated_model, PERSONA_MAX_TURNS)
                 else:
                     # Test/caller-supplied factory: honor it verbatim.
                     runtime = runtime_factory(None)
-                    cfg = AgentConfig(max_turns=1)
+                    cfg = _persona_config(None, 1)
                 out = await runtime.run(prompt, config=cfg)
                 _add_persona_usage(result, persona_id, runtime, seated_model, out)
                 if out.is_error:
@@ -685,7 +718,7 @@ async def deep_review(
                             doc,
                             PERSONA_MAX_TURNS * 2,
                         )
-                        cfg = AgentConfig(model=seated_model, max_turns=PERSONA_MAX_TURNS * 2)
+                        cfg = _persona_config(seated_model, PERSONA_MAX_TURNS * 2)
                         out = await runtime.run(prompt, config=cfg)
                         _add_persona_usage(result, persona_id, runtime, seated_model, out)
                     if out.is_error:
@@ -812,7 +845,8 @@ async def resolution_pack(
         f"Artifact: {review.doc}\n\n{register}"
     )
     runtime = runtime_factory(None)
-    out = await runtime.run(prompt, config=AgentConfig(max_turns=3))
+    # MAE-229: the pack is returned as text and written by Maestro.
+    out = await runtime.run(prompt, config=_persona_config(None, 3))
     if out.is_error or not out.text.strip():
         raise RuntimeError(f"resolution pack generation failed: {out.text[:200]}")
     if output_path is None:

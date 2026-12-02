@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import functools
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, ParamSpec
 
 from open_maestro.milestones import MilestoneStatus
 from open_maestro.milestones.detector import MilestoneDetector
@@ -16,7 +18,53 @@ from open_maestro.milestones.playbook import (
     load_playbook,
 )
 from open_maestro.milestones.prompt_history import PromptHistoryStore
-from open_maestro.milestones.store import MilestoneStore
+from open_maestro.milestones.store import MilestoneStore, PlanUnreadableError
+
+_P = ParamSpec("_P")
+
+
+def plan_unreadable_message(exc: PlanUnreadableError) -> str:
+    """Why: MAE-228 review: a REPL command on an unreadable plan printed a
+    traceback; the operator needs the reason and the way back.
+    What: a short message naming the file, the YAML/validation detail and
+    the restore path.
+    Test: the message for PlanUnreadableError(path, "description missing")
+    contains "milestone plan cannot be read" and "description missing".
+    """
+    return (
+        f"The milestone plan cannot be read ({exc.path}): {exc.detail}\n"
+        "Fix the file, or restore the last good plan with the console's "
+        "'Restore last good plan' button (POST /api/milestones/restore)."
+    )
+
+
+def format_load_warnings(store: MilestoneStore) -> str:
+    """Why: MAE-228 review: a plan served from the backup (or restored from
+    it) must say so in the REPL, and only then (the goldens stay unchanged).
+    What: one ``Warning: <warning>`` line per ``store.load_warnings`` entry,
+    each newline-terminated; ``""`` when there are none.
+    Test: a store with no warnings -> ""; ["plan_unreadable: x"] ->
+    "Warning: plan_unreadable: x\n".
+    """
+    return "".join(f"Warning: {warning}\n" for warning in store.load_warnings)
+
+
+def _plan_errors_as_message(fn: Callable[_P, str]) -> Callable[_P, str]:
+    """Why/What: MAE-228 review: a slash command answers an unreadable plan
+    (a failed load, or a save refused after a fallback load) with
+    :func:`plan_unreadable_message` instead of raising.
+    Test: /complete on a plan whose blocker lacks ``description`` returns the
+    message and leaves the file unchanged.
+    """
+
+    @functools.wraps(fn)
+    def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> str:
+        try:
+            return fn(*args, **kwargs)
+        except PlanUnreadableError as exc:
+            return plan_unreadable_message(exc)
+
+    return wrapper
 
 
 def _single_prerequisite_ran(
@@ -213,6 +261,7 @@ def gate_advisory(project_path: Path) -> str:
     return _advisory(project_path) + _diagram(project_path)
 
 
+@_plan_errors_as_message
 def handle_next_command(project_path: Path, include_prompts: bool = True) -> str:
     """Suggest the next concrete action based on milestone state.
 
@@ -286,6 +335,7 @@ def handle_next_command(project_path: Path, include_prompts: bool = True) -> str
     return "\n".join(lines)
 
 
+@_plan_errors_as_message
 def handle_complete_command(project_path: Path, args: list[str]) -> str:
     """Mark a milestone as completed (with optional force override)."""
     if not args:
@@ -337,6 +387,7 @@ def handle_complete_command(project_path: Path, args: list[str]) -> str:
     return f"Marked '{milestone.name}' in {epic_id} as completed."
 
 
+@_plan_errors_as_message
 def handle_blocker_command(project_path: Path, args: list[str]) -> str:
     """Record a blocker against a milestone."""
     if len(args) < 2:
@@ -362,6 +413,7 @@ def handle_blocker_command(project_path: Path, args: list[str]) -> str:
     return f"Recorded blocker on '{milestone.name}' in {epic_id}: {reason}"
 
 
+@_plan_errors_as_message
 def handle_track_command(project_path: Path, args: list[str]) -> str:
     """Update the status of a milestone inside an epic.
 
@@ -401,6 +453,7 @@ def handle_track_command(project_path: Path, args: list[str]) -> str:
     return f"Updated milestone '{milestone.name}' in {epic_id} to {status.value}."
 
 
+@_plan_errors_as_message
 def handle_prompts_command(project_path: Path, args: list[str]) -> str:
     """List all playbook prompts for a milestone.
 
@@ -516,6 +569,7 @@ def format_prompt_context(project_path: Path) -> str:
     return "\n".join(lines)
 
 
+@_plan_errors_as_message
 def handle_add_epic_command(project_path: Path, args: list[str]) -> str:
     """Add a work epic from the REPL: ``/add-epic <epic-id> <name> [--order N]``.
 

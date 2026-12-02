@@ -20,6 +20,7 @@ from open_maestro.config.models import ModelResolver
 from open_maestro.events.bus import EventBus
 from open_maestro.mcp.client import MCPClient
 from open_maestro.runtime.base import AgentResult, AgentRuntime
+from open_maestro.runtime.permissions import is_read_only
 from open_maestro.runtime.quota import classify_quota_error
 from open_maestro.runtime.tools import ToolRegistry, parse_tool_input
 
@@ -450,14 +451,27 @@ class OpenAISDKRuntime(AgentRuntime):
                 allowed = set(config.allowed_tools)
             if config.blocked_tools:
                 blocked = set(config.blocked_tools)
+            if is_read_only(config):
+                # MAE-228: tools run in-process here, so a read-only step simply
+                # gets no tool that writes or runs a shell.
+                from open_maestro.security.policy import _MUTATING_TOOLS
+
+                blocked |= _MUTATING_TOOLS
 
         tools = self._tool_registry.filter(allowed=allowed, blocked=blocked)
         if extra_tools:
-            tools = tools + [
+            extra = [
                 tool
                 for tool in extra_tools
                 if (allowed is None or tool.name in allowed) and tool.name not in blocked
             ]
+            if is_read_only(config):
+                # MAE-228: no mutating MCP tool (index_project, write_file, ...).
+                from open_maestro.mcp.policy import readonly_mcp_tool_names
+
+                vetted = set(readonly_mcp_tool_names(config.mcp_servers if config else None))
+                extra = [tool for tool in extra if tool.name in vetted]
+            tools = tools + extra
         schemas = [tool.to_openai_schema() for tool in tools]
         mapping = {tool.name: tool for tool in tools}
         return schemas, mapping
