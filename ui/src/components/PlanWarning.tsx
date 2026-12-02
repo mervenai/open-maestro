@@ -1,5 +1,5 @@
 import { errorDetail } from "../api/client";
-import { useRestorePlan } from "../api/queries";
+import { useAcknowledgeExternalPlan, useRestorePlan } from "../api/queries";
 import { Button } from "../ds/Button";
 import { CodeChip } from "../ds/CodeChip";
 
@@ -15,11 +15,15 @@ const EXTERNAL_PREFIX = "plan_externally_modified: ";
  * What: nothing without warnings; else a warning notice (on every page, from
  * the Shell) naming the read error, with "Restore last good plan" posting
  * `POST /api/milestones/restore`; a failed restore is shown inline.
+ * An externally modified plan (MAE-234) also offers "Keep current plan"
+ * (`POST /api/milestones/acknowledge-external`): the warning stays, even after
+ * Maestro saves over the edit, until the operator keeps or restores.
  * Test: PlanWarning.test.tsx (banner on /, /milestones, /launch; restore;
- * failed restore; an externally modified plan gets its own wording).
+ * failed restore; an externally modified plan gets its own wording and Keep).
  */
 export function PlanWarning({ warnings }: { warnings: string[] | undefined }) {
   const restore = useRestorePlan();
+  const keep = useAcknowledgeExternalPlan();
   if (!warnings?.length) return null;
   const external = !warnings.some((w) => w.startsWith(PREFIX)) && warnings.some((w) => w.startsWith(EXTERNAL_PREFIX));
   return (
@@ -32,8 +36,8 @@ export function PlanWarning({ warnings }: { warnings: string[] | undefined }) {
       {external ? (
         <p>
           <CodeChip>.open-maestro/milestones.yaml</CodeChip> was changed outside Maestro, not through the milestone commands. It
-          still validates, so the console shows it as is. Restoring puts back Maestro's last saved plan; the next milestone edit
-          accepts the change.
+          still validates, so the console shows it as is. Keep it, or restore the plan from before the change; a Maestro save in
+          the meantime keeps the changed file as <CodeChip>milestones.yaml.external-&lt;time&gt;</CodeChip>.
         </p>
       ) : (
         <p>
@@ -58,8 +62,20 @@ export function PlanWarning({ warnings }: { warnings: string[] | undefined }) {
         >
           {restore.isPending ? "Restoring…" : "Restore last good plan"}
         </Button>
+        {external && (
+          <Button
+            size="sm"
+            disabled={keep.isPending || restore.isPending}
+            onClick={() => {
+              keep.mutate();
+            }}
+          >
+            {keep.isPending ? "Keeping…" : "Keep current plan"}
+          </Button>
+        )}
       </div>
       {restore.isError && <p className="small">{errorDetail(restore.error)}</p>}
+      {keep.isError && <p className="small">{errorDetail(keep.error)}</p>}
     </div>
   );
 }

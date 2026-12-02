@@ -116,4 +116,52 @@ describe("externally modified milestone plan", () => {
     expect(within(banner).queryByText(/could not be read/)).not.toBeInTheDocument();
     expect(within(banner).getByRole("button", { name: "Restore last good plan" })).toBeEnabled();
   });
+
+  it("offers Keep current plan only for an outside change", async () => {
+    mockFetch({ ...baseRoutes(), "GET /api/milestones": { status: 200, body: withWarning() } });
+    renderApp("/milestones");
+    const banner = await screen.findByRole("alert", { name: "Milestone plan unreadable" });
+    expect(within(banner).queryByRole("button", { name: "Keep current plan" })).not.toBeInTheDocument();
+  });
+
+  it("Keep current plan posts acknowledge-external and the banner goes away", async () => {
+    const external = "plan_externally_modified: milestones.yaml was changed outside Maestro";
+    const clean = { ...structuredClone(fixtureMilestones), warnings: [] };
+    const routes: MockRoutes = {
+      ...baseRoutes(),
+      "GET /api/milestones": { status: 200, body: { ...structuredClone(fixtureMilestones), warnings: [external] } },
+      "POST /api/milestones/acknowledge-external": { status: 200, body: clean },
+    };
+    const spy = mockFetch(routes);
+    const user = userEvent.setup();
+    renderApp("/milestones");
+
+    const banner = await screen.findByRole("alert", { name: "Milestone plan changed outside Maestro" });
+    expect(within(banner).getByRole("button", { name: "Restore last good plan" })).toBeEnabled();
+    routes["GET /api/milestones"] = { status: 200, body: clean };
+    await user.click(within(banner).getByRole("button", { name: "Keep current plan" }));
+
+    expect(sentBodies(spy, "POST /api/milestones/acknowledge-external")).toHaveLength(1);
+    expect(sentBodies(spy, "POST /api/milestones/restore")).toHaveLength(0);
+    await waitFor(() => {
+      expect(screen.queryByRole("alert", { name: "Milestone plan changed outside Maestro" })).not.toBeInTheDocument();
+    });
+  });
+
+  it("a refused Keep is shown in the banner", async () => {
+    const external = "plan_externally_modified: milestones.yaml was changed outside Maestro";
+    mockFetch({
+      ...baseRoutes(),
+      "GET /api/milestones": { status: 200, body: { ...structuredClone(fixtureMilestones), warnings: [external] } },
+      "POST /api/milestones/acknowledge-external": {
+        status: 409,
+        body: { error: "nothing_to_acknowledge", detail: "nothing to acknowledge" },
+      },
+    });
+    const user = userEvent.setup();
+    renderApp("/milestones");
+    const banner = await screen.findByRole("alert", { name: "Milestone plan changed outside Maestro" });
+    await user.click(within(banner).getByRole("button", { name: "Keep current plan" }));
+    expect(await within(banner).findByText("nothing to acknowledge")).toBeInTheDocument();
+  });
 });

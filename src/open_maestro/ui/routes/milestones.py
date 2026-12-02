@@ -13,7 +13,9 @@ is no readable backup) and ``POST /api/milestones/restore`` puts the backup
 back. ``warnings`` is always present (``[]`` when the plan read cleanly).
 MAE-234 (qa-003 D-25): a plan changed outside Maestro that still validates is
 served as is with ``warnings: ["plan_externally_modified: ..."]``; restore
-reverts it to Maestro's last saved plan.
+reverts it to Maestro's last saved plan. A Maestro save over such an edit keeps
+it as ``milestones.yaml.external-<time>`` and the warning stays until ``POST
+/api/milestones/acknowledge-external`` ("Keep current plan") or a restore.
 
 Mutations go through ``mutations.open_session`` / ``commit`` (drift-guarded)
 and accept that ``etag`` (``If-Match`` header or ``etag`` body field), so a
@@ -50,6 +52,7 @@ from open_maestro.milestones.mutations import (
 from open_maestro.milestones.store import (
     MilestoneNotInitialized,
     MilestoneStore,
+    NothingToAcknowledgeError,
     PlanUnreadableError,
 )
 from open_maestro.ui.auth import error_response
@@ -66,6 +69,7 @@ REVIEW_GATE_FAILED = "review_gate_failed"
 ALREADY_RESOLVED = "already_resolved"
 NO_BACKUP = "no_backup"
 PLAN_READABLE = "plan_readable"
+NOTHING_TO_ACKNOWLEDGE = "nothing_to_acknowledge"
 
 EVENT_MILESTONE_UPDATED = "milestone.updated"
 EVENT_BLOCKER_ADDED = "blocker.added"
@@ -245,6 +249,45 @@ async def restore_milestones(request: Request) -> JSONResponse:
     return await _run(
         lambda: _restore(root),
         lambda r: (EVENT_MILESTONE_UPDATED, {"restored": True}),
+    )
+
+
+def _acknowledge(root: Path) -> dict[str, Any]:
+    """Why/What: the acknowledge body, run in a worker thread: 404 without a
+    plan, 409 ``plan_unreadable`` when the file does not validate (restore
+    instead), 409 ``nothing_to_acknowledge`` without an outside change; else
+    the accepted plan as the GET body."""
+    store = MilestoneStore(root)
+    try:
+        plan = store.acknowledge_external()
+    except MilestoneNotInitialized as exc:
+        raise RefusalError(404, NOT_INITIALIZED, str(exc), code=NOT_INITIALIZED) from exc
+    except PlanUnreadableError as exc:
+        raise RefusalError(
+            409,
+            PLAN_UNREADABLE,
+            f"{exc.detail} Restore the last good plan instead (POST /api/milestones/restore).",
+        ) from exc
+    except NothingToAcknowledgeError as exc:
+        raise RefusalError(409, NOTHING_TO_ACKNOWLEDGE, str(exc)) from exc
+    return _plan_body(root, plan, store.file_path.stat().st_mtime, [])
+
+
+@router.post("/milestones/acknowledge-external", response_model=None)
+async def acknowledge_external(request: Request) -> JSONResponse:
+    """Why: MAE-234 review: a plan changed outside Maestro stays flagged
+    (``plan_externally_modified``) even after Maestro saves over it; the
+    operator decides. This is "Keep current plan" on the console banner.
+    What: accepts the plan file as it is now (hash, backup), clears the
+    pending flag (``milestones.yaml.external-*`` copies stay), emits
+    ``milestone.updated`` (``acknowledged: true``) and answers 200 with the GET
+    body; 409 ``nothing_to_acknowledge`` / ``plan_unreadable``.
+    Test: tests/test_plan_external_edit.py::test_acknowledge_endpoint_clears_the_warning.
+    """
+    root: Path = request.app.state.project_root
+    return await _run(
+        lambda: _acknowledge(root),
+        lambda r: (EVENT_MILESTONE_UPDATED, {"acknowledged": True}),
     )
 
 
