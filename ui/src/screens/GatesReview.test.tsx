@@ -279,18 +279,29 @@ describe("Gates & Review", () => {
     expect(screen.getByRole("region", { name: "Run review" })).toHaveTextContent("The review gate passed on these bytes.");
   });
 
-  it("deep link ?run= shows that run's gates, picks the doc its gate touched and highlights the run", async () => {
+  it("deep link ?run= picks the doc its gate touched and highlights the run in the panel", async () => {
     mockFetch(gateRoutes());
     renderApp(`/gates?run=${RUN_BLOCK}`);
-    const runCard = await screen.findByRole("region", { name: /^Run 01JE1F3K8M2N/ });
-    // Every gate of the run, including gate 1 on another file.
-    expect(await within(runCard).findByRole("listitem", { name: "Critic gate 1" })).toBeInTheDocument();
-    expect(within(runCard).getByRole("listitem", { name: "Critic gate 2" })).toBeInTheDocument();
-    expect(await screen.findByRole("combobox", { name: "Document" })).toHaveValue(DOC);
     const panel = await screen.findByRole("region", { name: "Critic gates" });
+    expect(screen.getByRole("combobox", { name: "Document" })).toHaveValue(DOC);
     const focused = await within(panel).findByRole("region", { name: `Critic gates of run ${RUN_BLOCK}` });
     expect(focused).toHaveAttribute("aria-current", "true");
     expect(within(panel).getByRole("region", { name: `Critic gates of run ${RUN_DONE}` })).not.toHaveAttribute("aria-current");
+    // The panel lists it, so no separate run card (one decision form per gate).
+    expect(screen.getAllByRole("region", { name: `Critic gates of run ${RUN_BLOCK}` })).toHaveLength(1);
+    expect(screen.queryByRole("region", { name: /^Run 01JE1F3K8M2N/ })).not.toBeInTheDocument();
+  });
+
+  it("deep link ?run= to a run whose gates name only code files shows its gates in a run card", async () => {
+    const routes = gateRoutes();
+    routes[`GET /api/runs/${RUN_LIVE}`] = { status: 200, body: detail(RUN_LIVE, [otherGate]) };
+    mockFetch(routes);
+    renderApp(`/gates?run=${RUN_LIVE}`);
+    const runCard = await screen.findByRole("region", { name: /^Run 01JE1C4M7P2Q/ });
+    const gate = await within(runCard).findByRole("listitem", { name: "Critic gate 1" });
+    expect(gate).toHaveTextContent("src/other.ts");
+    expect(within(gate).getByRole("button", { name: "Acknowledge" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Document" })).toHaveValue(DOC);
   });
 
   it("refetches the panel on critic.decision and chain.critic_gate frames", async () => {

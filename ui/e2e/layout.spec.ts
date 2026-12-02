@@ -6,7 +6,7 @@
  */
 import { expect, SCREENS, test } from "./fixtures";
 
-const NARROW = SCREENS.filter((s) => s.path !== "/ask"); // the six screens of §9's walkthrough
+const NARROW = SCREENS.filter((s) => s.path !== "/ask"); // the walkthrough screens (design §9)
 
 test.describe("400 px viewport", () => {
   test.use({ viewport: { width: 400, height: 860 } });

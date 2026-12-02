@@ -85,7 +85,7 @@ function DocPanel({ doc, focusRun }: { doc: string; focusRun: string | null }) {
 
 /**
  * Why: a `?run=` deep link from Run detail (B2.1) must show that run's gates
- * even when no doc is named or its gates name only code files.
+ * even when its gates name only code files (or another doc is picked).
  * What: every gate of the run with decisions (and the form once it ended).
  * Test: GatesReview.test deep-link case.
  */
@@ -129,10 +129,11 @@ function DocPicker({ docs, value, onChange }: { docs: GateDoc[]; value: string |
   );
 }
 
-/** Why/What: the run's gate files in order, for picking a doc from a `?run=` link. Test: deep-link case. */
-function useRunDocs(runId: string | null): string[] {
+/** Why/What: the run's gate files in order (null until the record loads), for a `?run=` link. Test: deep-link cases. */
+function useRunDocs(runId: string | null): string[] | null {
   const run = useRun(runId);
-  return (run.data?.critic_gates ?? []).flatMap((g) => g.files.map((f) => f.replace(/^\.\//, "")));
+  if (!run.data) return null;
+  return (run.data.critic_gates ?? []).flatMap((g) => g.files.map((f) => f.replace(/^\.\//, "")));
 }
 
 /**
@@ -142,8 +143,9 @@ function useRunDocs(runId: string | null): string[] {
  * (DN-e2-7) and, in B1.6, the artifact diff.
  * What: tabs "Gates & review" and "Artifacts" (placeholder until B1.6). The
  * doc comes from `?doc=`, else the first gate file of `?run=` that the picker
- * lists, else the first listed doc. `?run=` also shows that run's gates on
- * top and highlights it in the doc's critic panel. Live: `critic.decision`,
+ * lists, else the first listed doc. `?run=` highlights that run in the doc's
+ * critic panel, or, when no gate of the run touched the doc, shows the run's
+ * gates in a card on top. Live: `critic.decision`,
  * `chain.critic_gate` and `run.completed` frames refetch these queries
  * (`events.ts`). Empty state: "No critic verdict yet" with a link to Launch.
  * Test: GatesReview.test.
@@ -155,7 +157,9 @@ export function GatesReview() {
   const runParam = params.get("run");
   const runDocs = useRunDocs(runParam);
   const listed = docs.data ?? [];
-  const doc = params.get("doc") ?? runDocs.find((f) => listed.some((d) => d.doc === f)) ?? listed[0]?.doc ?? null;
+  const doc = params.get("doc") ?? runDocs?.find((f) => listed.some((d) => d.doc === f)) ?? listed[0]?.doc ?? null;
+  // The run's own card only when the doc panel does not already list it.
+  const showRunCard = runParam !== null && runDocs !== null && (doc === null || !runDocs.includes(doc));
 
   const pick = (next: string) => {
     const p = new URLSearchParams(params);
@@ -196,7 +200,7 @@ export function GatesReview() {
         </div>
       ) : (
         <div role="tabpanel" id="gates-panel-gates" aria-labelledby="gates-tab-gates">
-          {runParam && <RunCard runId={runParam} />}
+          {showRunCard && <RunCard runId={runParam} />}
           {docs.isPending ? (
             <p className="loading">Loading reviewed docs…</p>
           ) : docs.isError ? (
