@@ -961,3 +961,70 @@ class TestPartialUsage:
         assert aggregate_steps([entry])["usage_partial"] is True
         entry.pop("partial")
         assert aggregate_steps([entry])["usage_partial"] is False
+
+
+class RecordingBus:
+    """Duck-typed event bus that keeps every (event, payload) the chain emits."""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[str, dict]] = []
+
+    async def emit(self, event_type: str, payload: dict) -> None:
+        self.events.append((event_type, dict(payload)))
+
+    def payloads(self, name: str) -> list[dict]:
+        return [p for e, p in self.events if e == name]
+
+
+async def _characterize(gate_registry):
+    """A 2-step chain (engineer, researcher) whose critic BLOCKs step 1."""
+    runtime = GateRuntime()
+    bus = RecordingBus()
+    with patch(
+        "open_maestro.orchestrator.chain.critic_mod.detect_source_changes",
+        side_effect=[[], [("src/app.py", 80)]],
+    ):
+        result = await _run_chain(
+            gate_registry,
+            [
+                HandoffStep(agent_id="engineer", purpose="implement the parser"),
+                HandoffStep(agent_id="researcher", purpose="summarise"),
+            ],
+            runtime,
+            event_bus=bus,
+        )
+    return result, runtime, bus
+
+
+class TestChainCharacterization:
+    """Written against ``main`` before any B1.2/B1.4 change (build plan X-4, §6)."""
+
+    async def test_no_hook_output_identical(self, gate_registry):
+        result, runtime, bus = await _characterize(gate_registry)
+        assert result.text == (
+            "# Chain result (2 step(s))\n\n"
+            "## Engineer (engineer)\nRuntime: echo | Model: model-x\n\n"
+            "step output\n\n---\n⚠️ CODE REVIEW BLOCK (code-critic)\n"
+            "- hardcoded secret in src/app.py:12\n\n"
+            "## Researcher (research)\nRuntime: echo | Model: model-x\n\nstep output\n"
+        )
+        assert runtime.step_calls == 2
+        assert len(runtime.critic_calls) == 1
+        order = [(e, p.get("step")) for e, p in bus.events if e.startswith("chain.step")]
+        assert order == [
+            ("chain.step_started", 1),
+            ("chain.step_completed", 1),
+            ("chain.step_started", 2),
+            ("chain.step_completed", 2),
+        ]
+        assert result.metadata["critic_verdict"] == "BLOCK"
+        assert [s.get("verdict") for s in result.metadata["steps"]] == ["BLOCK", None]
+
+    async def test_critic_gate_event_payload_today(self, gate_registry):
+        _result, _runtime, bus = await _characterize(gate_registry)
+        names = [e for e, _ in bus.events]
+        # The gate is emitted after the critic pass and before step 1 completes.
+        assert names.index("chain.critic_gate") < names.index("chain.step_completed")
+        assert bus.payloads("chain.critic_gate") == [
+            {"verdict": "BLOCK", "step_agent": "engineer", "files": ["src/app.py"]}
+        ]
