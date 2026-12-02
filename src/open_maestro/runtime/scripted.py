@@ -85,14 +85,21 @@ step set and matching beats one of them, which beats ``'*'``); the first
 defined id of a ``turn_id`` list; then the next *plain* turn (no ``for``, no
 ``id``). Ties between equally specific turns and the plain turns advance one
 cursor per script shared by every instance in the process (a tie past its end
-repeats its last turn; :func:`reset_cursors` starts over). A call nothing
-answers gets an error result (``metadata["error"] == "scripted_no_turn"``)
-naming the ``for`` block to add, never a replay of turn 0.
+repeats its last turn; :func:`reset_cursors` starts over, and the console
+calls it at the start of every scripted run). A call nothing answers gets an
+error result (``metadata["error"] == "scripted_no_turn"``) naming the ``for``
+block to add, never a replay of turn 0. As for an id-selected turn, a
+``for``-matched turn replays its side effects only on the first call of a
+runtime instance (the chain builds a fresh one per step and critic pass; the
+planner's runtime is the turn's own). Parallel swarm workers that tie on a
+selector take turns in the order they call, so give each worker an ``agent``
+and ``step`` selector.
 """
 
 from __future__ import annotations
 
 import asyncio
+import functools
 import os
 import time
 from dataclasses import dataclass, field
@@ -358,7 +365,19 @@ def script_supports_chain(path: Path | None = None) -> bool:
             return False
         path = Path(env)
     try:
-        return load_script(path).supports_chain
+        stat = path.stat()
+    except OSError:
+        return False
+    # Read on every launch and every GET /api/models: parse once per version.
+    return _supports_chain_cached(str(path), stat.st_mtime_ns, stat.st_size)
+
+
+@functools.lru_cache(maxsize=16)
+def _supports_chain_cached(path: str, _mtime_ns: int, _size: int) -> bool:
+    """Why/What: :func:`script_supports_chain` for one version of a file (the
+    mtime and size are the cache key only). Test: via script_supports_chain."""
+    try:
+        return load_script(Path(path)).supports_chain
     except ScriptError:
         return False
 

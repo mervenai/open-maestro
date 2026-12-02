@@ -55,7 +55,11 @@ from open_maestro.events.context import run_id as run_id_var
 from open_maestro.runtime.base import AgentConfig, AgentRuntime
 from open_maestro.runtime.factory import create_runtime
 from open_maestro.runtime.scripted import RUNTIME_NAME as SCRIPTED_RUNTIME
-from open_maestro.runtime.scripted import ScriptedRuntime, script_supports_chain
+from open_maestro.runtime.scripted import (
+    ScriptedRuntime,
+    reset_cursors,
+    script_supports_chain,
+)
 from open_maestro.turns.context import new_run_id
 from open_maestro.turns.lock import RunLock
 from open_maestro.turns.models import ConversationState, TurnOutcome, TurnRequest
@@ -372,6 +376,11 @@ class RunManager:
                 swarm=False,
             )
         req = run.request
+        if req.runtime == SCRIPTED_RUNTIME:
+            # e2 B1.4a: a chain-aware script's shared cursor spans the calls of
+            # one turn (planner, steps, critic passes); each launch replays the
+            # script from the start, as a fresh legacy runtime does.
+            reset_cursors()
         if req.prompt_id is not None:
             self.state.current_epic_id = epic_id
             self.state.current_milestone_id = milestone_id

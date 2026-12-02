@@ -161,6 +161,51 @@ async def test_scripted_chain_plays_a_distinct_turn_per_call(
     assert sorted(gate["files"]) == ["src/claims/rules.py", "src/claims/validator.py"]
 
 
+async def test_swarm_passes_carry_their_role_not_step_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Why: the swarm's aggregate critic, leader digest and consistency pass
+    call ``_run_agent(idx=0)``; labelled ``step 0`` they could never match a
+    selector (``step`` is 1-based) and the critic looked like a step (B1.4a
+    review). What: on the scripted runtime the aggregate critic is answered by
+    a ``for: {critic: true}`` turn, and an ``idx=0`` agent call (no step) by
+    ``for: {agent: <id>}``. Test: this test."""
+    from open_maestro.config.capabilities import TaskProfile
+    from open_maestro.orchestrator.swarm import SwarmExecutor
+
+    script = tmp_path / "swarm.yaml"
+    script.write_text(
+        "turns:\n"
+        "  - {for: {critic: true}, result: {text: '## Verdict: WARN'}}\n"
+        "  - {for: {agent: engineer}, result: {text: leader digest}}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(SCRIPT_ENV, str(script))
+    monkeypatch.setenv(FAST_ENV, "1")
+    executor = SwarmExecutor(registry=_registry(), pin=RuntimePin("scripted"))
+    passes: list[Any] = []
+    await executor._aggregate_critic(
+        original_prompt=PROMPT,
+        changes=[("src/claims/validator.py", 60)],
+        base_profile=None,
+        blocked_tools=None,
+        allowed_tools=None,
+        permission_mode=None,
+        deny_dangerous=False,
+        max_turns=None,
+        mcp_servers=None,
+        passes=passes,
+    )
+    assert [p.result.text for p in passes] == ["## Verdict: WARN"]
+    engineer = _registry().get("engineer")
+    _runtime, config, result = await executor._run_agent(
+        engineer, "digest", idx=0, profile=TaskProfile()
+    )
+    assert (config.call_site.role, config.call_site.step) == ("step", None)
+    assert result.text == "leader digest"
+
+
 # -- console: #53 lifted only for a script that declares supports_chain -------
 
 
@@ -219,6 +264,32 @@ async def test_console_chain_runs_on_a_supports_chain_script(
     assert {s["runtime"] for s in started} == {"scripted"}
     assert record["runtime"] == "scripted"
     assert [g["verdict"] for g in record["critic_gates"]] == ["BLOCK"]
+
+
+async def test_each_console_run_replays_a_chain_script_from_the_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Why: the shared cursor lives for the process; without a reset a second
+    console launch of a chain-aware script found its plain turns used up and
+    failed with ``scripted_no_turn`` (B1.4a review).
+    What: two launches on a ``supports_chain`` script with one plain turn both
+    complete with that turn's text. Test: this test."""
+    pytest.importorskip("fastapi")
+    pytest.importorskip("sse_starlette")
+    from ui_console_support import console_client, wait_run_done
+
+    script = tmp_path / "plain.yaml"
+    script.write_text(
+        "supports_chain: true\nturns:\n  - {result: {text: once}}\n", encoding="utf-8"
+    )
+    project = _console_project(tmp_path / "proj", monkeypatch, script)
+    statuses = []
+    async with console_client(project) as (client, app):
+        for _ in range(2):
+            body = {"text": "hello", "chain": False}
+            run_id = (await client.post("/api/runs", json=body)).json()["run_id"]
+            statuses.append((await wait_run_done(client, app, run_id))["status"])
+    assert statuses == ["completed", "completed"]
 
 
 @pytest.mark.parametrize(("script", "chain"), [(CRITIC_BLOCK, True), (None, False)])

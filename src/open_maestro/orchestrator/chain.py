@@ -987,7 +987,7 @@ class ChainExecutor:
         all go through identical runtime/model selection (``_select``: the
         turn's pin when set, MAE-191), policy, and guard handling.
         ``call_site`` (e2 B1.4a) tells a replaying runtime which call this is;
-        default: step ``idx`` by ``agent``.
+        default: step ``idx`` by ``agent`` (no step for ``idx`` 0).
         """
         from open_maestro.security.policy import (
             PermissionPolicy,
@@ -1049,7 +1049,8 @@ class ChainExecutor:
         config = AgentConfig(
             **agent_config,
             task_profile=profile,
-            call_site=call_site or CallSite(ROLE_STEP, agent.id, idx),
+            # idx 0 = an orchestration pass (swarm leader, consistency), no step.
+            call_site=call_site or CallSite(ROLE_STEP, agent.id, idx or None),
         )
         if not is_read_only(config):
             # MAE-234: writers are told Maestro's state is off limits.
