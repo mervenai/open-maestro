@@ -785,6 +785,14 @@ class TestCriticGates:
         data = await _record_with_gates(tmp_path, [_gate("BLOCK")], meta_verdict="APPROVE")
         assert data["critic_verdict"] == "BLOCK"
 
+    async def test_a_gateless_block_is_not_outranked_by_a_milder_gate(self, tmp_path: Path) -> None:
+        """MAE-204: a planner-chosen critic step emits no gate (spec v0.2 §1); its
+        BLOCK reaches the result metadata via the step rows and must survive a
+        WARN gate from another step's critic pass."""
+        data = await _record_with_gates(tmp_path, [_gate("WARN")], meta_verdict="BLOCK")
+        assert [g["verdict"] for g in data["critic_gates"]] == ["WARN"]
+        assert data["critic_verdict"] == "BLOCK"
+
     async def test_metadata_verdict_without_a_gate_is_kept(self, tmp_path: Path) -> None:
         """The demo's ``rulings`` turn sets ``critic_verdict: PASS`` with no gate event."""
         data = await _record_with_gates(tmp_path, [], meta_verdict="PASS")

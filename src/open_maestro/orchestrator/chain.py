@@ -931,21 +931,6 @@ class ChainExecutor:
                 result=result,
             )
             entry = step_record(idx, step_result)
-            if agent.id == "code-critic" and entry.get("verdict"):
-                # MAE-204: a critic *step* the planner chose is a gate too, so
-                # its verdict reaches the record's critic_gates (DN-e2-5).
-                await self._emit(
-                    CRITIC_GATE_EVENT,
-                    critic_mod.gate_event(
-                        verdict=entry["verdict"],
-                        scope="chain",
-                        step=idx,
-                        total=len(plan.steps),
-                        step_agent=agent.id,
-                        files=[],
-                        review_text=result.text,
-                    ),
-                )
             entries.append(entry)
             totals = aggregate_steps(entries)
             completed: dict[str, Any] = {

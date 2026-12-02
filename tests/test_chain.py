@@ -1112,13 +1112,14 @@ class TestChainCriticGateEvents:
                 runtime,
                 event_bus=bus,
             )
+        # Spec v0.2 §1: a planner-chosen critic *step* is a step, not a critic
+        # pass: it emits no gate; only step 1's critic pass does.
         gates = bus.payloads("chain.critic_gate")
         assert [(g["verdict"], g["step"], g["step_agent"]) for g in gates] == [
             ("WARN", 1, "engineer"),
-            ("BLOCK", 2, "code-critic"),
         ]
-        assert gates[1]["findings"] == []  # no Findings heading in the step's text
-        # _synthesize keeps the worst verdict for the record (MAE-204).
+        # Its bare "VERDICT: BLOCK" (CB-2) reaches the step row, and _synthesize
+        # keeps the worst verdict for the record (MAE-204).
         assert result.metadata["critic_verdict"] == "BLOCK"
         assert [s.get("verdict") for s in result.metadata["steps"]] == ["WARN", "BLOCK"]
         completed = bus.payloads("chain.step_completed")

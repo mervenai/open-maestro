@@ -589,7 +589,7 @@
       },
       "CriticGateEvent": {
         "additionalProperties": false,
-        "description": "``chain.critic_gate`` payload (e2 B1.2, DN-e2-5), on SSE and in\n``<id>.ndjson`` after the frame keys (``seq``, ``event``, ``run_id``, ``ts``).\nOne event per critic pass, every path: ``scope`` is ``chain`` (a chain\nstep's code critic, a planner-chosen critic step, or the artifact critic\nafter the final step), ``turn`` (single-agent code or artifact critic) or\n``swarm`` (the aggregate critic). ``verdict`` is ``PASS|WARN|BLOCK``\n(``APPROVE`` normalised). ``step``/``total`` only on chain-step gates,\n``review_path`` only for the artifact critic. Not a route response, so it\nis added to the OpenAPI components by ``ui/app.py``.",
+        "description": "``chain.critic_gate`` payload (e2 B1.2, DN-e2-5), on SSE and in\n``<id>.ndjson`` after the frame keys (``seq``, ``event``, ``run_id``, ``ts``).\nOne event per critic pass, every path: ``scope`` is ``chain`` (a chain\nstep's code critic, or the artifact critic after the final step; a\nplanner-chosen ``code-critic`` step is a step, not a pass, and emits\nnone), ``turn`` (single-agent code or artifact critic) or\n``swarm`` (the aggregate critic). ``verdict`` is ``PASS|WARN|BLOCK``\n(``APPROVE`` normalised). ``step``/``total`` only on chain-step gates,\n``review_path`` only for the artifact critic. Not a route response, so it\nis added to the OpenAPI components by ``ui/app.py``.",
         "properties": {
           "critic": {
             "default": "code-critic",

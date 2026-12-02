@@ -540,8 +540,9 @@ class CriticGateEvent(CriticGatePayload):
     """``chain.critic_gate`` payload (e2 B1.2, DN-e2-5), on SSE and in
     ``<id>.ndjson`` after the frame keys (``seq``, ``event``, ``run_id``, ``ts``).
     One event per critic pass, every path: ``scope`` is ``chain`` (a chain
-    step's code critic, a planner-chosen critic step, or the artifact critic
-    after the final step), ``turn`` (single-agent code or artifact critic) or
+    step's code critic, or the artifact critic after the final step; a
+    planner-chosen ``code-critic`` step is a step, not a pass, and emits
+    none), ``turn`` (single-agent code or artifact critic) or
     ``swarm`` (the aggregate critic). ``verdict`` is ``PASS|WARN|BLOCK``
     (``APPROVE`` normalised). ``step``/``total`` only on chain-step gates,
     ``review_path`` only for the artifact critic. Not a route response, so it
