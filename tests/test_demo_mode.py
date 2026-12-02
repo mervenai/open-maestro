@@ -289,6 +289,33 @@ async def test_design_001_then_rulings(demo_console: tuple[httpx.AsyncClient, An
     assert blueprint["artifact_check"]["required_missing"] == []
 
 
+async def test_design_001_critic_gate_is_recorded(
+    demo_console: tuple[httpx.AsyncClient, Any, Path],
+) -> None:
+    """e2 B1.2 (DN-e2-11 (2)): the scripted WARN is a ``critic_gates`` row with
+    its 2 findings and file, so demo step 8 needs no extra fixture; the
+    ``rulings`` turn keeps its metadata-only PASS (no gate event)."""
+    client, app, _root = demo_console
+    record = await _run(client, app, {"prompt_id": "design-001"})
+    (gate,) = record["critic_gates"]
+    assert (gate["n"], gate["verdict"], gate["critic"], gate["mode"]) == (
+        1,
+        "WARN",
+        "artifact-critic",
+        "advisory",
+    )
+    assert gate["files"] == [BLUEPRINT]
+    assert [f["loc"] for f in gate["findings"]] == [f"{BLUEPRINT}:12", f"{BLUEPRINT}:20"]
+    batch = (await client.get("/api/awaiting-input")).json()["batch"]
+    resp = await client.post(
+        "/api/awaiting-input",
+        json={"batch_id": batch["id"], "answers": {"1": "REST + OpenAPI 3.1", "2": "DEFER"}},
+    )
+    await app.state.runs.wait_idle(timeout=15)
+    follow = (await client.get(f"/api/runs/{resp.json()['run_id']}")).json()
+    assert follow["critic_gates"] == [] and follow["critic_verdict"] == "PASS"
+
+
 async def test_demo_forces_scripted_even_when_pinned(
     demo_console: tuple[httpx.AsyncClient, Any, Path],
 ) -> None:

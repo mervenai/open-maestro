@@ -133,6 +133,41 @@ def test_openapi_json_is_current_and_version_pinned() -> None:
     assert json.loads(committed)["info"]["version"] == "0"
 
 
+def test_event_payload_models_are_in_the_document() -> None:
+    """Why: from B1.2 event payloads are contract models (DN-e2-10), but no route
+    returns them; ``ui/app.py`` adds them so ``schema.d.ts`` types them.
+    What: every ``event_payloads()`` model is a component, with its references."""
+    schemas = json.loads(OPENAPI.read_text(encoding="utf-8"))["components"]["schemas"]
+    assert set(contract.event_payloads()) == {"chain.critic_gate"}
+    for model in contract.event_payloads().values():
+        assert model.__name__ in schemas
+    gate = schemas["CriticGateEvent"]
+    assert gate["additionalProperties"] is False
+    assert gate["required"] == ["verdict"]
+    assert gate["properties"]["findings"]["items"] == {"$ref": "#/components/schemas/CriticFinding"}
+    assert gate["properties"]["verdict"]["enum"] == ["PASS", "WARN", "BLOCK"]
+
+
+def test_emitted_gate_payload_matches_the_event_model() -> None:
+    """Why: the event the orchestrator emits and the contract model must not drift.
+    What: ``critic.gate_event`` output validates (strict) and round-trips."""
+    from open_maestro.orchestrator.critic import gate_event
+
+    for kwargs in (
+        {"scope": "chain", "step": 1, "total": 2},
+        {"scope": "turn", "critic": "artifact-critic", "review_path": "docs/r.md"},
+        {"scope": "swarm"},
+    ):
+        payload = gate_event(
+            verdict="APPROVE",
+            step_agent=None,
+            files=["src/a.py"],
+            review_text="## Findings\n- x in src/a.py:1\n- y",
+            **kwargs,
+        )
+        assert_matches(contract.CriticGateEvent, payload)
+
+
 def test_dump_is_deterministic() -> None:
     """Why: the drift check is a byte diff; two dumps must be identical."""
     dump = _dump_script()
@@ -176,7 +211,7 @@ async def test_live_responses_match_the_contract(
     and resolved, a run with its events, the awaiting batch, the rulings
     follow-up, the run list, models and a session reset."""
     init_project(tmp_path)
-    script = write_script(tmp_path, [design_turn(), RULINGS_TURN, ASK_TURN])
+    script = write_script(tmp_path, [design_turn(critic_gate=True), RULINGS_TURN, ASK_TURN])
     monkeypatch.setenv("OPEN_MAESTRO_SCRIPT", str(script))
     monkeypatch.setenv("OPEN_MAESTRO_SCRIPT_FAST", "1")
     async with console_client(tmp_path) as (client, app):
@@ -201,8 +236,18 @@ async def test_live_responses_match_the_contract(
         await check(contract.BlockerResolved, "DELETE", f"{base}/blockers/{added['blocker']['id']}")
         run = await check(contract.RunAccepted, "POST", "/api/runs", json=DESIGN_LAUNCH)
         await wait_run_done(client, app, run["run_id"])
-        await check(contract.RunDetail, "GET", f"/api/runs/{run['run_id']}")
-        await check(contract.RunEventList, "GET", f"/api/runs/{run['run_id']}/events")
+        detail = await check(contract.RunDetail, "GET", f"/api/runs/{run['run_id']}")
+        # B1.2: the scripted gate is a record row; its event matches the event model.
+        assert [(g["n"], g["verdict"]) for g in detail["critic_gates"]] == [(1, "WARN")]
+        assert detail["critic_gates"][0]["findings"][1] == {"loc": None, "text": "no error model"}
+        events = await check(contract.RunEventList, "GET", f"/api/runs/{run['run_id']}/events")
+        (gate,) = [e for e in events["events"] if e.get("event") == "chain.critic_gate"]
+        frame_keys = {"seq", "event", "run_id", "ts"}
+        assert_matches(
+            contract.CriticGateEvent, {k: v for k, v in gate.items() if k not in frame_keys}
+        )
+        (done,) = [e for e in events["events"] if e.get("event") == "run.completed"]
+        assert done["critic_gate_count"] == 1 and done["critic_verdict"] == "WARN"
         awaiting = await check(contract.AwaitingInput, "GET", "/api/awaiting-input")
         follow = await check(
             contract.RunAccepted,

@@ -731,3 +731,125 @@ def test_records_without_steps_still_load(tmp_path: Path) -> None:
     assert loaded.steps == [] and loaded.runtime_mismatch is False
     assert loaded.notices == [] and not loaded.usage_partial and not loaded.mixed_runtimes
     assert [r.id for r in store.list_recent()] == ["OLD1"]
+
+
+def _gate(verdict: str, **extra: Any) -> dict[str, Any]:
+    return {
+        "verdict": verdict,
+        "critic": "code-critic",
+        "scope": "chain",
+        "mode": "advisory",
+        "step_agent": "engineer",
+        "files": ["src/app.py"],
+        "findings": [{"loc": "src/app.py:12", "text": "hardcoded secret"}],
+        **extra,
+    }
+
+
+async def _record_with_gates(
+    tmp_path: Path, gates: list[dict[str, Any]], *, meta_verdict: str | None = None
+) -> dict[str, Any]:
+    from open_maestro.turns.records import RunRecorder
+
+    bus = EventBus()
+    store = RunRecordStore(tmp_path)
+    meta = {"critic_verdict": meta_verdict} if meta_verdict else {}
+    with RunRecorder(store, bus, RunRecord(id="G1")) as recorder:
+        for payload in gates:
+            await bus.emit("chain.critic_gate", {"run_id": "G1", **payload})
+        await bus.emit("chain.critic_gate", {"run_id": "OTHER", **_gate("BLOCK")})
+        recorder.outcome = TurnOutcome(
+            run_id="G1", result=AgentResult(text="ok", metadata=meta), executed=True
+        )
+    return yaml.safe_load(store.path("G1").read_text(encoding="utf-8"))
+
+
+class TestCriticGates:
+    """e2 B1.2: ``critic_gates[]`` on the record (DN-e2-4) and the verdict (DN-e2-5, MAE-204)."""
+
+    async def test_gates_are_collected_from_events_in_order(self, tmp_path: Path) -> None:
+        data = await _record_with_gates(
+            tmp_path, [_gate("WARN", step=1, total=2), _gate("APPROVE", step=2, total=2)]
+        )
+        gates = data["critic_gates"]
+        assert [(g["n"], g["verdict"], g["step"]) for g in gates] == [
+            (1, "WARN", 1),
+            (2, "PASS", 2),
+        ]
+        assert gates[0]["findings"] == [{"loc": "src/app.py:12", "text": "hardcoded secret"}]
+        assert gates[0]["files"] == ["src/app.py"]
+        assert "run_id" not in gates[0]
+        assert data["critic_verdict"] == "WARN"  # the worst gate
+
+    async def test_a_block_gate_wins_over_milder_metadata(self, tmp_path: Path) -> None:
+        data = await _record_with_gates(tmp_path, [_gate("BLOCK")], meta_verdict="APPROVE")
+        assert data["critic_verdict"] == "BLOCK"
+
+    async def test_metadata_verdict_without_a_gate_is_kept(self, tmp_path: Path) -> None:
+        """The demo's ``rulings`` turn sets ``critic_verdict: PASS`` with no gate event."""
+        data = await _record_with_gates(tmp_path, [], meta_verdict="PASS")
+        assert data["critic_gates"] == []
+        assert data["critic_verdict"] == "PASS"
+
+    async def test_metadata_approve_is_written_as_pass(self, tmp_path: Path) -> None:
+        data = await _record_with_gates(tmp_path, [], meta_verdict="APPROVE")
+        assert data["critic_verdict"] == "PASS"
+
+    async def test_a_malformed_gate_event_is_skipped(self, tmp_path: Path) -> None:
+        data = await _record_with_gates(tmp_path, [{"verdict": "maybe"}, _gate("WARN")])
+        assert [(g["n"], g["verdict"]) for g in data["critic_gates"]] == [(1, "WARN")]
+
+    async def test_gates_survive_a_cancelled_run(self, tmp_path: Path) -> None:
+        from open_maestro.turns.records import RunRecorder
+
+        bus = EventBus()
+        store = RunRecordStore(tmp_path)
+        with pytest.raises(asyncio.CancelledError):
+            with RunRecorder(store, bus, RunRecord(id="C1")):
+                await bus.emit("chain.critic_gate", {"run_id": "C1", **_gate("BLOCK")})
+                raise asyncio.CancelledError
+        data = yaml.safe_load(store.path("C1").read_text(encoding="utf-8"))
+        assert data["status"] == "cancelled"
+        assert data["critic_verdict"] == "BLOCK"
+        assert len(data["critic_gates"]) == 1
+
+    def test_record_written_before_e2_normalises_approve_on_read(self, tmp_path: Path) -> None:
+        store = RunRecordStore(tmp_path)
+        store.runs_dir.mkdir(parents=True)
+        legacy = {
+            "id": "OLD2",
+            "status": "completed",
+            "started": "2026-11-30T19:50:09.730258Z",
+            "critic_verdict": "APPROVE",
+            "steps": [{"index": 1, "agent": "code-critic", "verdict": "approve"}],
+        }
+        path = store.path("OLD2")
+        path.write_text(yaml.safe_dump(legacy), encoding="utf-8")
+        loaded = store.get("OLD2")
+        assert loaded is not None
+        assert loaded.critic_verdict == "PASS"
+        assert loaded.steps[0].verdict == "PASS"
+        assert loaded.critic_gates == [] and loaded.git_head is None
+        # Normalised on read, never rewritten.
+        assert yaml.safe_load(path.read_text(encoding="utf-8"))["critic_verdict"] == "APPROVE"
+
+    def test_an_unknown_stored_verdict_reads_as_null(self, tmp_path: Path) -> None:
+        assert RunRecord(id="X", critic_verdict="maybe").critic_verdict is None
+
+    def test_scripted_demo_payload_round_trips(self) -> None:
+        """The design-001 ``chain.critic_gate`` of the demo script is a valid gate."""
+        from open_maestro.turns.critic_gates import CriticGate
+
+        script = Path(__file__).resolve().parent.parent / "src/open_maestro/ui/demo/script.yaml"
+        turns = yaml.safe_load(script.read_text(encoding="utf-8"))["turns"]
+        (payload,) = [
+            e["payload"]
+            for t in turns
+            for e in t.get("events", [])
+            if e["type"] == "chain.critic_gate"
+        ]
+        gate = CriticGate.from_event(1, payload)
+        assert gate is not None
+        dumped = gate.model_dump(mode="json", exclude_unset=True)
+        assert dumped == {**payload, "n": 1}
+        assert gate.verdict == "WARN" and len(gate.findings) == 2

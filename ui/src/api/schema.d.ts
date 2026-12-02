@@ -830,6 +830,125 @@ export interface components {
             runtime: string | null;
         };
         /**
+         * CriticFinding
+         * @description Why/What: one finding of a critic pass: an optional ``loc`` (``path:line``
+         *     or a path) and its ``text`` (DN-e2-4).
+         *     Test: CriticFinding(text="x").loc is None.
+         */
+        CriticFinding: {
+            /** Loc */
+            loc?: string | null;
+            /** Text */
+            text: string;
+        };
+        /**
+         * CriticGate
+         * @description Why: the run record keeps every gate of the run (DN-e2-4), so the Gates
+         *     screen can list findings and files per gate and later record decisions.
+         *     What: a ``CriticGatePayload`` plus ``n``, its 1-based order in the run.
+         *     Test: CriticGate.from_event(1, {"verdict": "WARN"}).n == 1.
+         */
+        CriticGate: {
+            /**
+             * Critic
+             * @default code-critic
+             * @enum {string}
+             */
+            critic: "code-critic" | "artifact-critic";
+            /** Files */
+            files: string[];
+            /** Findings */
+            findings: components["schemas"]["CriticFinding"][];
+            /**
+             * Mode
+             * @default advisory
+             * @enum {string}
+             */
+            mode: "advisory" | "blocking";
+            /** N */
+            n: number;
+            /** Review Path */
+            review_path: string | null;
+            /**
+             * Scope
+             * @default turn
+             * @enum {string}
+             */
+            scope: "chain" | "turn" | "swarm";
+            /** Step */
+            step: number | null;
+            /** Step Agent */
+            step_agent: string | null;
+            /** Total */
+            total: number | null;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "PASS" | "WARN" | "BLOCK";
+        };
+        /**
+         * CriticGateEvent
+         * @description ``chain.critic_gate`` payload (e2 B1.2, DN-e2-5), on SSE and in
+         *     ``<id>.ndjson`` after the frame keys (``seq``, ``event``, ``run_id``, ``ts``).
+         *     One event per critic pass, every path: ``scope`` is ``chain`` (a chain
+         *     step's code critic, a planner-chosen critic step, or the artifact critic
+         *     after the final step), ``turn`` (single-agent code or artifact critic) or
+         *     ``swarm`` (the aggregate critic). ``verdict`` is ``PASS|WARN|BLOCK``
+         *     (``APPROVE`` normalised). ``step``/``total`` only on chain-step gates,
+         *     ``review_path`` only for the artifact critic. Not a route response, so it
+         *     is added to the OpenAPI components by ``ui/app.py``.
+         */
+        CriticGateEvent: {
+            /**
+             * Critic
+             * @default code-critic
+             * @enum {string}
+             */
+            critic?: "code-critic" | "artifact-critic";
+            /** Files */
+            files?: string[];
+            /** Findings */
+            findings?: components["schemas"]["CriticFinding"][];
+            /**
+             * Mode
+             * @default advisory
+             * @enum {string}
+             */
+            mode?: "advisory" | "blocking";
+            /**
+             * Review Path
+             * @default null
+             */
+            review_path?: string | null;
+            /**
+             * Scope
+             * @default turn
+             * @enum {string}
+             */
+            scope?: "chain" | "turn" | "swarm";
+            /**
+             * Step
+             * @default null
+             */
+            step?: number | null;
+            /**
+             * Step Agent
+             * @default null
+             */
+            step_agent?: string | null;
+            /**
+             * Total
+             * @default null
+             */
+            total?: number | null;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "PASS" | "WARN" | "BLOCK";
+        };
+        /**
          * DataHandling
          * @description ``GET /api/project`` ``data_handling`` (MAE-207): where a turn's prompts go.
          */
@@ -1452,8 +1571,10 @@ export interface components {
             chained: boolean;
             /** Cost */
             cost: number | null;
+            /** Critic Gates */
+            critic_gates: components["schemas"]["CriticGate"][];
             /** Critic Verdict */
-            critic_verdict: string | null;
+            critic_verdict: ("PASS" | "WARN" | "BLOCK") | null;
             /**
              * Dry Run
              * @default false
@@ -1465,6 +1586,8 @@ export interface components {
             epic_id: string | null;
             /** Error */
             error: string | null;
+            /** Git Head */
+            git_head: string | null;
             /** Id */
             id: string;
             /** Milestone Id */
@@ -1590,8 +1713,10 @@ export interface components {
             chained: boolean;
             /** Cost */
             cost: number | null;
+            /** Critic Gates */
+            critic_gates: components["schemas"]["CriticGate"][];
             /** Critic Verdict */
-            critic_verdict: string | null;
+            critic_verdict: ("PASS" | "WARN" | "BLOCK") | null;
             /**
              * Dry Run
              * @default false
@@ -1603,6 +1728,8 @@ export interface components {
             epic_id: string | null;
             /** Error */
             error: string | null;
+            /** Git Head */
+            git_head: string | null;
             /** Id */
             id: string;
             /** Milestone Id */
@@ -1682,8 +1809,8 @@ export interface components {
          *     cost: null`` (qa-003 D-1, D-7).
          *     What: one chain step, swarm worker (a re-seated worker's failed attempt
          *     is its own ``is_error`` row) or orchestration pass (``agent`` is
-         *     ``planner``, ``swarm.leader``, ``swarm.aggregate-critic`` or
-         *     ``swarm.consistency``): 1-based ``index``, ``agent``, the
+         *     ``planner``, ``swarm.leader``, ``swarm.aggregate-critic``,
+         *     ``swarm.consistency`` or ``chain.artifact-critic``): 1-based ``index``, ``agent``, the
          *     ``runtime``/``model`` it actually ran on, its ``tokens``/``cost`` (a chain
          *     step's critic pass included) and the critic ``verdict`` if any. Unknown
          *     keys (``pin_override`` in early MAE-200 records) are ignored.
@@ -1714,7 +1841,7 @@ export interface components {
             runtime: string | null;
             tokens: components["schemas"]["TokenUsage"] | null;
             /** Verdict */
-            verdict: string | null;
+            verdict: ("PASS" | "WARN" | "BLOCK") | null;
         };
         /**
          * SessionReset
