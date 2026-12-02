@@ -231,10 +231,21 @@ class TestSearch:
             ("file.csv", "docs/file.csv", "a,b"),
         ]
         search = next(c for c in calls if c[:3] == ["bm", "tool", "search"])
-        assert search[3] == "postgres"
+        assert search[-2:] == ["--", "postgres"]
         assert search[search.index("--page-size") + 1] == "5"
         assert search[search.index("--project") + 1] == "probe"
         assert "--json" in search
+
+    async def test_query_goes_last_after_double_dash(self, tmp_path, monkeypatch):
+        """B3 review: a dash-led query (``-foo``) must not parse as a bm option."""
+        client, calls = _client(tmp_path, monkeypatch, {"tool search": '{"results": []}'})
+        await client.search("-foo", limit=3)
+        await client.recall("--project evil", limit=3)
+        searches = [c for c in calls if c[:3] == ["bm", "tool", "search"]]
+        assert [c[-2:] for c in searches] == [["--", "-foo"], ["--", "--project evil"]]
+        for argv in searches:
+            assert argv.index("--") == len(argv) - 2  # every option precedes the query
+            assert argv[argv.index("--project") + 1] == "probe"
 
     async def test_search_truncates_long_snippets(self, tmp_path, monkeypatch):
         payload = {"results": [{"title": "t", "permalink": "p", "content": "word " * 200}]}

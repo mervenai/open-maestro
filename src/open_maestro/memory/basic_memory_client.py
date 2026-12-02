@@ -186,20 +186,7 @@ class BasicMemoryClient:
         name = await self._resolve_project_name(register=False)
         if name is None:
             return []
-        stdout = await self._run(
-            [
-                "bm",
-                "tool",
-                "search",
-                prompt,
-                "--project",
-                name,
-                "--page-size",
-                str(limit),
-                "--json",
-            ],
-            timeout=_SEARCH_TIMEOUT,
-        )
+        stdout = await self._run(_search_args(prompt, name, limit), timeout=_SEARCH_TIMEOUT)
         try:
             data = json.loads(stdout)
         except json.JSONDecodeError:
@@ -217,7 +204,7 @@ class BasicMemoryClient:
     ) -> list[SearchHit]:
         """Why: the console's notes panel needs titles and permalinks; ``recall``
         returns bare text (DN-e2-8).
-        What: ``bm tool search <query> --project <p> --page-size <limit> --json``
+        What: ``bm tool search --project <p> --page-size <limit> --json -- <query>``
         mapped to :class:`SearchHit` (``permalink`` falls back to ``entity`` then
         ``file_path``; ``snippet`` is ``matched_chunk`` or ``content``,
         whitespace-collapsed, at most 280 chars). [] when the project is not
@@ -229,18 +216,7 @@ class BasicMemoryClient:
         if name is None:
             return []
         stdout = await self._run(
-            [
-                "bm",
-                "tool",
-                "search",
-                query,
-                "--project",
-                name,
-                "--page-size",
-                str(limit),
-                "--json",
-            ],
-            timeout=timeout or _SEARCH_TIMEOUT,
+            _search_args(query, name, limit), timeout=timeout or _SEARCH_TIMEOUT
         )
         try:
             data = json.loads(stdout)
@@ -411,6 +387,26 @@ class BasicMemoryClient:
         if process.returncode != 0:
             raise RuntimeError(f"bm failed: {stderr.strip() or stdout.strip()}")
         return stdout.strip()
+
+
+def _search_args(query: str, project: str, limit: int) -> list[str]:
+    """Why: a query is user text; as a bare positional, ``-foo`` parses as an
+    unknown option ("No such option") and memory reads as down (B3 review).
+    What: the ``bm tool search`` argv with every option first and the query
+    last, after ``--`` (bm 1.0.0 parses ``-- "-foo"`` as the query).
+    Test: tests/test_basic_memory.py::TestSearch::test_query_goes_last_after_double_dash."""
+    return [
+        "bm",
+        "tool",
+        "search",
+        "--project",
+        project,
+        "--page-size",
+        str(limit),
+        "--json",
+        "--",
+        query,
+    ]
 
 
 def _snippet(text: str) -> str:
