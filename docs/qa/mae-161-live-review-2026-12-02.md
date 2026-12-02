@@ -6,7 +6,7 @@
 - **Command:** `uv run maestro --review docs/spec-critic-blocking.md`, run from the worktree root after `uv sync --all-extras`. No env overrides; `--review` always uses profile `deep-review` (blind-reader, fidelity, quote-context).
 - **Runtime and model:** `--review` takes no pin. `_run_review_command` calls `deep_review(doc, project_path=cwd)` with `pin=None`, and the global `--runtime`/`--model` flags are not forwarded. So the capability router seated the personas, the same way in both runs: blind-reader on `kimi-cli` / `kimi-code/k3`, fidelity on `openai-sdk` / `deepseek-flash`. A dry seating check before run 1 predicted these seats.
 - **Cost:** Claude **$0.00**: no persona ran on a Claude runtime, and there is no `~/.claude/projects/*maestro-review-ovlnutpx*` or `*g4ddwew4*` session log. Kimi and DeepSeek spend was **not observed**: `--review` writes no run record and logs no usage.
-- **Verdict:** **FAIL** on both runs (the brief allowed one re-run). Run 3 (pinned claude-cli / Haiku, §6) also FAILed, on a persona-runtime defect rather than on spec content. Every gating finding is spec content, none is a persona or gate defect (§4). MAE-161 stays open.
+- **Verdict:** **FAIL** on both runs (the brief allowed one re-run). Run 3 (pinned claude-cli / Haiku, §6) also FAILed, on a persona-runtime defect rather than on spec content. Run 4 (same pin, after MAE-249, §7) FAILed on blind-reader `blocking=2` (spec content); fidelity did not run because the Claude account hit its session limit. Every gating finding is spec content, none is a persona or gate defect (§4). MAE-161 stays open.
 
 ## 1. Results per persona
 
@@ -152,3 +152,61 @@ Suggested fix, for a follow-up story: keep `subtype` and `terminal_reason` in th
 ### 6.5 Next round
 
 Fix the claude-cli turn-cap detection described in §6.2. Then re-run the pinned command once on spec v0.2.3, unchanged. Blind-reader has already passed v0.2.3 on Haiku with zero confusions, so only fidelity is still missing.
+
+## 7. Run 4 (spec v0.2.3, pinned claude-cli / Haiku, after MAE-249): FAIL on spec content
+
+- **Base:** `main` at `f766906` (MAE-249, #91), worktree branch `docs/MAE-161-run4`. The spec is byte-identical to run 3: `git diff e97601f f766906 -- docs/spec-critic-blocking.md` is empty and the ledger key is the same, `e4e2153ff6db9dc4`. #91 changed five files under `src/` (`review/blueprint.py`, `review/run_record.py`, `runtime/base.py`, `runtime/claude_cli.py`, `runtime/claude_sdk.py`), and the spec cites none of them.
+- **Command:** `uv run maestro --review docs/spec-critic-blocking.md --runtime claude-cli --model claude-haiku`, from the worktree root. Started `2026-12-02T09:55:12Z`, ended `09:58:47Z` (215 s).
+- **Verdict:** **FAIL**. Blind-reader failed with `blocking=2`. Fidelity errored before its first model turn because the Claude account hit its session limit: `error: 'fidelity: You''ve hit your session limit · resets 11pm (Australia/Brisbane)'`. Blind-reader's result fails the gate whatever fidelity would have returned, and blocking finding 2 is a real spec gap that a re-run cannot fix. So the run was **not repeated** on the unchanged spec. MAE-161 stays open.
+- **Variance:** on the same document and model, run 3's blind-reader returned `confusions=0 blocking=0`, and run 4's returned `confusions=8 blocking=2`. One blind-reader sample on Haiku is not a stable signal (§7.5).
+
+### 7.1 Results per persona (ledger `e4e2153ff6db9dc4`)
+
+| Persona | Seat | RESULT line (verbatim) | Gate |
+|---|---|---|---|
+| blind-reader | claude-cli / claude-haiku (`claude-haiku-4-5-20251001`) | `RESULT correct=10/10 reconciles=0 confusions=8 blocking=2` | FAIL (blocking=2) |
+| fidelity | claude-cli / claude-haiku (no model turn) | none (no report written) | ERROR (account session limit), so the gate also reports `fidelity: not run on this version` |
+| quote-context | none | none | skipped: `no companion document` |
+
+The ledger in the run-4 worktree has two records: record 0, blind-reader `fail` (`correct 10, reconciles 0, confusions 8, blocking 2`, at `2026-12-02T19:58:47`), and record 1, quote-context `skipped` (`no companion document`, same time). There is no fidelity record. Run 3's records were written in run 3's own worktree, so this ledger file holds only run 4's records.
+
+### 7.2 Findings that gate (blind-reader, both BLOCKING)
+
+Both are class (a), spec wording. The changes below are suggested edits only. They have not been applied and the review has not been re-run.
+
+1. **Gate counter scope in the §10 v0.2 row.** The v0.2 history row still states the superseded rule, "the gate counter lives on `ProjectManager` per `handle` call (R3 counter superseded by 0.2.2: per run, D-B)". The reader set it against §5.2 and the 0.2.2 row ("restarts per run, not per `handle` call") and marked it BLOCKING, as the persona rule allows: "Mark each one BLOCKING if it would change a reader's understanding of a verdict, count, severity, status, owner, decision or what changed". Runs 1 and 2 also flagged R3's counter. v0.2.3's added "superseded" marker did not stop it. *Minimal edit:* in the v0.2 row, replace that clause with "R3 accepted with the critic's correction: the gate counter lives on `ProjectManager`, not `ChainExecutor`, because a quota fallback re-runs `_execute_once` with a new `ChainExecutor` (§5.2; its per-run scope is v0.2.2 and D-B)". Then drop the now-unneeded **Superseded:** sentence from status item 5, and reword the 0.2.3 row's "the v0.2 row's 'per `handle` call' is marked superseded" to "the v0.2 row no longer states a per-`handle` scope". Trade-off: this edits a history row. The alternative is to keep stating the superseded rule and accept that it keeps drawing a BLOCKING from the reader.
+2. **Where a gate's `n` comes from.** §5.1 gives the B1.2 `chain.critic_gate` payload without `n`. §5.3 gives the record row `CriticGate` with `n` first and never says who sets it. §5.2 says the ProjectManager counter feeds `CriticGateInfo.gate` and `critic.decision`'s `n`. B1.2 (PR #86, open) has the recorder set it: "`RunRecorder` keeps each `chain.critic_gate` of a run as a `CriticGate` row (`n` = its 1-based order)". *Minimal edit:* in §5.3, after the `CriticGate` field list, add "`n` is the gate's 1-based order among the run's `chain.critic_gate` events, assigned by the recorder; the event carries no `n`". In §5.2, after "which goes into `CriticGateInfo.gate` and the live `critic.decision`'s `n`", add "; it counts the same events as the recorder's `n` (§5.3), so the two agree".
+
+The six MINOR confusions are optional fixes. None is a persona defect.
+- "after all work is done" (line 38) and the artifact critic "after the chain's final step" (§5.1) do not say how the artifact critic and the swarm aggregate critic are ordered.
+- Status item 5's "step 10 re-tagged" does not name the old tag.
+- The `critic: code-critic | artifact-critic` payload values do not cover the single-agent or swarm critics.
+- "R3 accepted" next to "superseded" (fixed by edit 1).
+- The post-hoc endpoint on an `awaiting_input` run does not say how it interacts with a pending live decision.
+- The rationale for normalising `APPROVE` to `PASS` on read is not given.
+
+### 7.3 Pin, retry, usage and cost
+
+- **Run record** `.open-maestro/runs/01M8V2VYNDWP8EG6NAFTETYZWN.yaml`: `surface: cli-review`, `status: failed`, `runtime: claude-cli`, `model: claude-haiku`, `critic_verdict: FAIL`, `cost: 0.1466047`, `tokens {input: 18, output: 23026}`, `usage_partial: false`, `notices: []`, `permission_denials: []`, top-level `models_seen: [claude-haiku-4-5-20251001]`. The steps:
+  - Step 1: blind-reader, claude-cli / claude-haiku, `models_seen: [claude-haiku-4-5-20251001]`, cost 0.1466, tokens 18 / 23026, verdict `fail`.
+  - Step 2: fidelity, claude-cli / claude-haiku, `models_seen: []`, cost 0.0, verdict `error`, `is_error: true`.
+- **MAE-249 behaviour seen live:** the record says `status: failed` when a persona errors (run 3's said `completed`). The top-level `models_seen` is filled in (run 3's was `[]`). The error reason is no longer empty (run 3's was `'fidelity: '`). The persona double-budget retry was **not exercised**. Fidelity did not stop on a turn cap, so `notices` correctly holds no `turns: … → retried at 24` entry.
+- **Claude session logs:** `~/.claude/projects/-private-var-folders-…-T-maestro-review-lq4pragk/`, two sessions, last line counted per message (`cost_fixed.py`):
+  - `c6c1472e` (blind-reader): **$0.1466**, 2 messages, all `claude-haiku-4-5-20251001`. Its `cost-state` line gives `totalCostUSD 0.1466047`.
+  - `d69b107a` (fidelity): one `<synthetic>` message carrying "session limit · resets 11pm (Australia/Brisbane)", no tool calls, `cost-state` `totalCostUSD 0`.
+  - Total **$0.1466**, which matches the record. No other Claude spend: no re-run and no probe.
+
+### 7.4 Staging and permissions (MAE-158)
+
+- The review was staged at `maestro-review-lq4pragk`, the project dir name of both sessions. The `INFO: staged …` stderr line was not captured.
+- Blind-reader made one tool call, a `Read` of the staged spec, inside the staged root. Fidelity made no tool calls.
+- The blind-reader session log mentions `.open-maestro` once, inside the `Read` result of the spec, which cites `.open-maestro/runs/`. No tool call targeted `.open-maestro`. `blind-reader.md` contains `.open-maestro` 0 times.
+- The record has `permission_denials: []`, and the session logs hold no tool errors.
+- `git status` was clean after the run. Nothing under `.open-maestro/` is committed.
+
+### 7.5 Not observed, and next round
+
+- **Not observed:** fidelity's verdict on v0.2.3, the MAE-249 retry firing on a real turn cap, the process exit code and stdout/stderr (the agent that ran the command was interrupted), and the staging file count.
+- **Persona/gate observation, class (b) only in effect:** the same document on the same model gave `blocking=0` (run 3) and then `blocking=2` (run 4). The thresholds require `blocking == 0` on one sample, so a PASS on v0.2.3 would show only that one sample passed. Consider requiring two blind-reader samples, or adding a rule to the persona that §10 history rows marked superseded are not contradictions.
+- **Also:** an account session limit is recorded as a persona error with no fallback seat. That is correct for a pinned run, but the reason could name the quota cause, as the turn path's quota fallback does.
+- **Next round:** apply the two edits in §7.2 (spec v0.2.4; no `src/` re-cite needed, because no cited file changed), then re-run the pinned command once. That run exercises fidelity, and the MAE-249 retry if fidelity hits the cap.
