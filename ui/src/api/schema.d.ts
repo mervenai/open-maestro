@@ -217,7 +217,8 @@ export interface paths {
          *     What: ``201 {title, permalink, path, duplicate: false}`` for a new note in
          *     ``memory/``; ``200`` with ``duplicate: true`` and the existing note when the
          *     same content is already stored; ``422 empty_note`` / ``secret_detected``
-         *     (checked before memory, so nothing secret reaches ``bm``); ``503``/``504``
+         *     (a :data:`SECRET_SHAPES` match, named in ``detail``; checked before memory,
+         *     so nothing secret reaches ``bm``); ``503``/``504``
          *     as search.
          *     Test: tests/test_ui_memory.py::test_remember_stores_in_memory_dir.
          */
