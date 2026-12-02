@@ -223,7 +223,7 @@ async def test_review_record_marks_missing_usage_and_gate_fail(
     ) in out.splitlines()
     [rec] = RunRecordStore(tmp_path).list_recent()
     assert rec.critic_verdict == "FAIL"
-    assert rec.status is RunStatus.COMPLETED
+    assert rec.status is RunStatus.FAILED  # MAE-249: a failed gate is a failed run
     assert rec.usage_partial is True
     assert rec.mixed_runtimes is True
     assert rec.runtime is None

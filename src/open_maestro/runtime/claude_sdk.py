@@ -16,7 +16,13 @@ from typing import TYPE_CHECKING, Any
 from open_maestro.config.capabilities import TaskProfile
 from open_maestro.config.models import ModelResolver
 from open_maestro.events.bus import EventBus
-from open_maestro.runtime.base import AgentResult, AgentRuntime
+from open_maestro.runtime.base import (
+    RESULT_SUBTYPE,
+    STOP_REASON,
+    AgentResult,
+    AgentRuntime,
+    error_subtype_marker,
+)
 from open_maestro.runtime.claude_cli import _flag_session_not_found, subagent_pin_env
 from open_maestro.runtime.claude_settings import scope_for
 from open_maestro.runtime.permissions import (
@@ -344,6 +350,10 @@ class ClaudeSDKRuntime(AgentRuntime):
         text = self._extract_text(events)
         if is_error and final is not None:
             text = "\n".join([text, *self._result_error_lines(final), *stderr_lines]).strip()
+        # MAE-249: the subtype (error_max_turns) is how a turn cap shows.
+        subtype = getattr(final, RESULT_SUBTYPE, None)
+        if not text:
+            text = error_subtype_marker(self.runtime_name, subtype, is_error) or text
         usage = getattr(final, "usage", None) or {}
         result = AgentResult(
             text=text,
@@ -357,6 +367,12 @@ class ClaudeSDKRuntime(AgentRuntime):
             tokens_used=usage.get("total_tokens"),
             metadata={"event_count": len(events)},
         )
+        for key, value in (
+            (RESULT_SUBTYPE, subtype),
+            (STOP_REASON, getattr(final, STOP_REASON, None)),
+        ):
+            if value is not None:
+                result.metadata[key] = value
         # MAE-226: a resumed (or forked) session reports cumulative cost.
         how = reduce_to_call(
             result,
