@@ -922,6 +922,8 @@ class ProjectManager:
                         max_turns=max_turns,
                         mcp_servers=mcp_servers,
                         scope="chain",
+                        # The docs were written by the chain's final step.
+                        step_agent=plan.steps[-1].agent_id if plan.steps else None,
                     )
 
         # 8. Dry run: return the plan without invoking the runtime.
@@ -1726,12 +1728,13 @@ class ProjectManager:
         if findings:
             summary += "\n" + "\n".join(findings)
         result.text += summary
-        result.metadata["critic_verdict"] = verdict
         result.metadata["critic_agent"] = critic.id
         if critic_result.is_error:
-            # A failed critic run reviewed nothing: no gate (as chain and swarm).
+            # A failed critic run reviewed nothing: no gate and no recorded
+            # verdict (as chain and swarm); the terminal line is unchanged.
             logger.warning("Critic gate: critic pass failed: %s", critic_result.text)
             return result
+        result.metadata["critic_verdict"] = verdict
         await self.event_bus.emit(
             CRITIC_GATE_EVENT,
             critic_mod.gate_event(
@@ -1760,6 +1763,7 @@ class ProjectManager:
         max_turns: int | None,
         mcp_servers: dict[str, Any] | None,
         scope: str = "turn",
+        step_agent: str | None = None,
     ) -> AgentResult:
         """Dispatch the code-critic agent to adversarially review design artifacts.
 
@@ -1770,7 +1774,8 @@ class ProjectManager:
         (``critic: artifact-critic``, advisory, DN-e2-5). With ``scope="chain"``
         (DN-e2-16: once after a chain's final step) the pass is a counted
         ``chain.artifact-critic`` row of the chain's ``steps`` instead of
-        marking the totals partial.
+        marking the totals partial, and the gate's ``step_agent`` is the
+        chain's last step (*step_agent*), not the router's first pick.
         """
         try:
             critic = self.registry.get("code-critic")
@@ -1868,7 +1873,7 @@ class ProjectManager:
                 verdict=verdict,
                 critic="artifact-critic",
                 scope=scope,
-                step_agent=ctx.selected_agent.id,
+                step_agent=step_agent or ctx.selected_agent.id,
                 files=artifacts,
                 review_text=critic_result.text,
                 review_path=_project_relative(review_path),

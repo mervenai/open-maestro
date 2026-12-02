@@ -92,6 +92,47 @@ class TestParseFindings:
         assert time.perf_counter() - started < 0.5
         assert finding["text"] == line and "loc" not in finding  # loc past the search window
 
+    def test_findings_under_severity_subheadings(self) -> None:
+        """A deeper heading (### P0) stays inside ## Findings (e2 B1.2 review)."""
+        text = (
+            "## Findings\n### P0\n- a.py:1 bad\n### P1\n- b.py:2 worse\n"
+            "### P2\n- nit in c.md\n## Verdict: BLOCK\n- not a finding d.py:4\n"
+        )
+        assert parse_findings(text) == [
+            {"loc": "a.py:1", "text": "a.py:1 bad"},
+            {"loc": "b.py:2", "text": "b.py:2 worse"},
+            {"text": "nit in c.md"},
+        ]
+
+    def test_a_same_or_higher_heading_ends_the_section(self) -> None:
+        text = "### Findings\n- a.py:1 bad\n### Notes\n- b.py:2\n"
+        assert parse_findings(text) == [{"loc": "a.py:1", "text": "a.py:1 bad"}]
+        text = "### Findings\n- a.py:1 bad\n# Summary\n- b.py:2\n"
+        assert parse_findings(text) == [{"loc": "a.py:1", "text": "a.py:1 bad"}]
+
+    def test_table_without_leading_pipes(self) -> None:
+        text = (
+            "## Findings\n"
+            "Severity | File | Line | Issue\n"
+            "---|---|---|---\n"
+            "P0 | src/a.py | 3 | crash\n"
+            "P1 | docs/b.md | 7 | stale cite\n"
+            "\n"
+            "- trailing note in c.py:9\n"
+        )
+        assert parse_findings(text) == [
+            {"loc": "src/a.py:3", "text": "P0 — crash"},
+            {"loc": "docs/b.md:7", "text": "P1 — stale cite"},
+            {"loc": "c.py:9", "text": "trailing note in c.py:9"},
+        ]
+
+    def test_aligned_separator_and_horizontal_rule(self) -> None:
+        text = "## Findings\nFile | Issue\n:--- | ---:\na.py:1 | bad\n---\n- b.py:2 x\n"
+        assert parse_findings(text) == [
+            {"loc": "a.py:1", "text": "bad"},
+            {"loc": "b.py:2", "text": "b.py:2 x"},
+        ]
+
     def test_no_findings_section_or_none_row(self) -> None:
         assert parse_findings("## Verdict: APPROVE\n\nNo issues found.") == []
         assert parse_findings("## Findings\n\nNone.\n") == []
@@ -111,12 +152,40 @@ class TestParseVerdict:
         assert parse_verdict("Verdict - WARN (two HIGH findings)") == "WARN"
         assert parse_verdict("> verdict: approve") == "APPROVE"
 
+    def test_list_marker_bold_and_final_prefixes(self) -> None:
+        assert parse_verdict("- **Verdict:** BLOCK") == "BLOCK"
+        assert parse_verdict("1. Verdict: BLOCK") == "BLOCK"
+        assert parse_verdict("Final verdict: BLOCK") == "BLOCK"
+        assert parse_verdict("* Overall verdict - warn") == "WARN"
+
+    def test_template_echo_is_not_a_verdict(self) -> None:
+        assert parse_verdict("Verdict: APPROVE | WARN | BLOCK") is None
+        assert parse_verdict("- Verdict: APPROVE, WARN or BLOCK") is None
+        # The echo is skipped; a later real verdict line still counts.
+        assert parse_verdict("Verdict: APPROVE | WARN | BLOCK\n\nVerdict: WARN") == "WARN"
+
     def test_heading_wins_over_an_earlier_bare_line(self) -> None:
         assert parse_verdict("Verdict: WARN\n\n## Verdict: BLOCK") == "BLOCK"
 
     def test_prose_mention_is_not_a_verdict(self) -> None:
         assert parse_verdict("The verdict is BLOCK if anything is CRITICAL.") is None
         assert parse_verdict("no verdict here") is None
+
+
+def test_one_verdict_rank_for_chain_and_record() -> None:
+    from open_maestro.orchestrator.chain import worst_verdict as chain_worst
+    from open_maestro.turns.critic_gates import verdict_rank, worst_verdict
+
+    assert [verdict_rank(v) for v in ("approve", "PASS", "warn", "BLOCK", "maybe")] == [
+        0,
+        0,
+        1,
+        2,
+        1,
+    ]
+    for verdicts in (["APPROVE", "WARN"], ["PASS", "BLOCK", None], ["approve"]):
+        assert normalize_verdict(chain_worst(verdicts)) == worst_verdict(verdicts)
+    assert chain_worst(["APPROVE"]) == "APPROVE"  # the chain keeps the critic's word
 
 
 def test_normalize_verdict() -> None:

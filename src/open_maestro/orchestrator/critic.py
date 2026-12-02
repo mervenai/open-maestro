@@ -86,11 +86,18 @@ _VERDICT_RE = re.compile(r"##\s*Verdict:\s*(?P<verdict>APPROVE|WARN|BLOCK)", re.
 # CB-2 / MAE-204 (qa-003 round 3 D-4): a critic step that writes a bare
 # "VERDICT: BLOCK" line (no "## Verdict:" heading), possibly bold or quoted.
 # Line-anchored, so prose such as "the verdict is BLOCK if..." never matches.
+# A list marker ("- ", "1. ") and a "Final"/"Overall" qualifier may precede it
+# ("- **Verdict:** BLOCK", "Final verdict: BLOCK"). A line naming more than one
+# verdict word is a template echo ("Verdict: APPROVE | WARN | BLOCK"), never a
+# verdict (``_VERDICT_WORD_RE`` counts them).
 _BARE_VERDICT_RE = re.compile(
-    r"^[ \t>*_#]*verdict[ \t*_]*[:\-–—][ \t*_]*(?P<verdict>APPROVE|PASS|WARN|BLOCK)\b",
+    r"^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?[ \t>*_#]*(?:(?:final|overall)[ \t]+)?"
+    r"verdict[ \t*_]*[:\-–—][ \t*_]*(?P<verdict>APPROVE|PASS|WARN|BLOCK)\b.*$",
     re.IGNORECASE | re.MULTILINE,
 )
-_FINDINGS_HEADING_RE = re.compile(r"^#+\s*Findings\b", re.IGNORECASE)
+_VERDICT_WORD_RE = re.compile(r"\b(?:APPROVE|PASS|WARN|BLOCK)\b", re.IGNORECASE)
+_FINDINGS_HEADING_RE = re.compile(r"^(?P<level>#+)\s*Findings\b", re.IGNORECASE)
+_HEADING_RE = re.compile(r"^(?P<level>#{1,6})(?:\s|$)")
 _TABLE_SEPARATOR_RE = re.compile(r"^:?-+:?$")
 _LIST_MARKER_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
 # A path cannot start right after ":" or "/" (so "http://host:8080" is no loc)
@@ -101,6 +108,7 @@ _LOC_CELL_RE = re.compile(r"^`?(?P<loc>[\w./\\-]{1,256}\.\w{1,16}(?::\d+(?:-\d+)
 _LOC_BACKTICK_RE = re.compile(r"`(?P<loc>[\w./\\-]{1,256}\.\w{1,16})`")
 _LINE_SUFFIX_RE = re.compile(r":\d+(?:-\d+)?$")
 _FINDING_SEARCH_CHARS = 2000
+_RULE_RE = re.compile(r"^([-*_])(?:[ \t]*\1){2,}$")  # a markdown horizontal rule
 _NO_FINDINGS_RE = re.compile(r"^(?:none|n/a|no (?:issues|findings)\b.*)\.?$", re.IGNORECASE)
 _FILE_HEADERS = {"file", "path", "location", "loc", "where"}
 _LINE_HEADERS = {"line", "lines"}
@@ -283,7 +291,41 @@ def _detect_changes_nogit(project_path: Path) -> list[tuple[str, int]]:
     return sorted(changes.items())
 
 
-def _detect_changes(project_path: Path, before_ref: str | None) -> list[tuple[str, int]]:
+def _untracked_docs(project_path: Path) -> dict[str, int]:
+    """Why: agents do not stage, so a doc a chain newly created stays untracked
+    and ``git diff --stat`` never lists it; the chain artifact critic would not
+    review it (e2 B1.2 review, HIGH).
+    What: {path: line count} of untracked, non-ignored markdown files
+    (``git ls-files --others --exclude-standard``), paths relative to
+    *project_path*. {} on any failure (not a repo, no git).
+    Test: tests/test_critic_untracked.py::test_untracked_new_doc_is_detected.
+    """
+    try:
+        out = subprocess.run(
+            ["git", "ls-files", "--others", "--exclude-standard", "-z"],
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except Exception as exc:
+        logger.debug("critic gate: untracked docs failed: %s", exc)
+        return {}
+    if out.returncode != 0:
+        return {}
+    docs: dict[str, int] = {}
+    for rel in filter(None, out.stdout.split("\0")):
+        if Path(rel).suffix.lower() not in ARTIFACT_EXTENSIONS:
+            continue
+        text = _read_gate_file(Path(project_path) / rel)
+        if text is not None:
+            docs[rel] = len(text.splitlines())
+    return docs
+
+
+def _detect_changes(
+    project_path: Path, before_ref: str | None, *, untracked_docs: bool = False
+) -> list[tuple[str, int]]:
     """Return [(path, changed-lines)] for ALL files changed this turn.
 
     Shared plumbing behind ``detect_source_changes`` and
@@ -292,6 +334,9 @@ def _detect_changes(project_path: Path, before_ref: str | None) -> list[tuple[st
     measured against it, and uncommitted (staged + unstaged) changes are
     measured against the resulting HEAD. Outside a git repo (MSTRO-127) the
     mtime snapshot taken at turn start is the "before" anchor instead.
+    With ``untracked_docs`` (the chain artifact path only; the source-code
+    gate keeps its git-diff-only view) untracked markdown files count too,
+    each for its full line count. Outside git the mtime scan already sees them.
     Returns [] when detection fails — the gate must never crash a turn.
     """
     if not in_git_repo(project_path):
@@ -320,6 +365,9 @@ def _detect_changes(project_path: Path, before_ref: str | None) -> list[tuple[st
         logger.debug("critic gate: detect changes failed: %s", exc)
         return []
 
+    if untracked_docs:
+        for path, lines in _untracked_docs(project_path).items():
+            changes.setdefault(path, lines)
     return list(changes.items())
 
 
@@ -399,11 +447,13 @@ def change_baseline(project_path: Path) -> dict[str, int]:
     """Why: in a git repo ``_detect_changes`` also counts every uncommitted
     change, so changes made before a turn (or Maestro's own earlier review
     files) would look like this turn's work (e2 B1.2 review).
-    What: {path: changed lines} uncommitted right now (outside git: against
-    the mtime snapshot, so normally empty just after ``snapshot_mtimes``).
-    Test: tests/test_pm_critic_events.py::test_artifact_changes_since_subtracts_the_baseline.
+    What: {path: changed lines} uncommitted right now, untracked docs
+    included at their line count (outside git: against the mtime snapshot,
+    so normally empty just after ``snapshot_mtimes``).
+    Test: tests/test_pm_critic_events.py::test_artifact_changes_since_subtracts_the_baseline;
+    tests/test_critic_untracked.py (real git repo; non-git -> {}).
     """
-    return dict(_detect_changes(project_path, None))
+    return dict(_detect_changes(project_path, None, untracked_docs=True))
 
 
 def detect_artifact_changes_since(
@@ -412,11 +462,13 @@ def detect_artifact_changes_since(
     """Why: DN-e2-16's chain artifact critic must review only the docs the
     chain wrote, as the per-step code critic reviews only its step's delta.
     What: design artifacts (``filter_artifact_changes``) among the changes
-    since ``before_ref`` minus ``baseline`` (``change_baseline`` taken with it);
-    a path counts only for the lines it grew by. Never raises.
+    since ``before_ref`` (untracked docs included) minus ``baseline``
+    (``change_baseline`` taken with it); a path counts only for the lines it
+    grew by, so an untracked doc that existed before the chain is subtracted.
+    Never raises.
     Test: a doc 80 lines dirty before and 80 after is not reported; 20 -> 90 is.
     """
-    current = _detect_changes(project_path, before_ref)
+    current = _detect_changes(project_path, before_ref, untracked_docs=True)
     delta = [
         (path, lines - baseline.get(path, 0))
         for path, lines in current
@@ -429,13 +481,20 @@ def parse_verdict(text: str) -> str | None:
     """Why: the record and the gate event need the critic's verdict; a critic
     step that wrote a bare ``VERDICT: BLOCK`` line lost it (MAE-204, CB-2).
     What: the ``## Verdict: APPROVE|WARN|BLOCK`` heading's word; failing that,
-    the first line that starts with ``Verdict:`` (or a dash, bold or quoted)
-    followed by APPROVE/PASS/WARN/BLOCK. Upper-case, as written (``APPROVE``
-    stays ``APPROVE`` for the terminal); None when absent.
-    Test: parse_verdict("VERDICT: BLOCK") == "BLOCK"; ("the verdict is BLOCK") is None.
+    the first line that starts with ``Verdict:`` (bold, quoted, after a list
+    marker, or as ``Final verdict:``) followed by APPROVE/PASS/WARN/BLOCK and
+    naming no other verdict word (a template echo is skipped). Upper-case, as
+    written (``APPROVE`` stays ``APPROVE`` for the terminal); None when absent.
+    Test: parse_verdict("VERDICT: BLOCK") == "BLOCK"; ("the verdict is BLOCK") is None;
+    ("Verdict: APPROVE | WARN | BLOCK") is None.
     """
-    match = _VERDICT_RE.search(text) or _BARE_VERDICT_RE.search(text)
-    return match.group("verdict").upper() if match else None
+    match = _VERDICT_RE.search(text)
+    if match:
+        return match.group("verdict").upper()
+    for bare in _BARE_VERDICT_RE.finditer(text):
+        if len(_VERDICT_WORD_RE.findall(bare.group(0))) == 1:
+            return bare.group("verdict").upper()
+    return None
 
 
 def extract_findings(text: str, max_lines: int = 6) -> list[str]:
@@ -460,15 +519,27 @@ def extract_findings(text: str, max_lines: int = 6) -> list[str]:
 
 
 def _findings_section(text: str) -> list[str]:
-    """Non-blank stripped lines under the first ``Findings`` heading, up to the next heading."""
+    """Why: a critic may group findings under ``### P0``/``### P1`` sub-headings
+    (the artifact brief asks for P0/P1/P2); stopping at any heading lost them all
+    (e2 B1.2 review).
+    What: non-blank stripped lines under the first ``Findings`` heading, up to
+    the next heading of the same or a higher level; deeper sub-headings are
+    skipped, their content kept.
+    Test: tests/test_critic_findings.py::test_findings_under_severity_subheadings.
+    """
     lines = text.splitlines()
     for idx, line in enumerate(lines):
-        if _FINDINGS_HEADING_RE.match(line.strip()):
+        match = _FINDINGS_HEADING_RE.match(line.strip())
+        if match:
+            level = len(match.group("level"))
             section: list[str] = []
             for row in lines[idx + 1 :]:
                 stripped = row.strip()
-                if stripped.startswith("#"):
-                    break
+                heading = _HEADING_RE.match(stripped)
+                if heading:
+                    if len(heading.group("level")) <= level:
+                        break
+                    continue
                 if stripped:
                     section.append(stripped)
             return section
@@ -480,6 +551,10 @@ def _cells(row: str) -> list[str]:
 
 
 def _is_separator(row: str) -> bool:
+    """A markdown table separator row by shape (``---|:--:``), leading pipe or
+    not; a bare ``---`` (no ``|``) is a horizontal rule, not a separator."""
+    if "|" not in row:
+        return False
     cells = [c.replace(" ", "") for c in _cells(row)]
     return bool(cells) and all(_TABLE_SEPARATOR_RE.match(c) for c in cells)
 
@@ -511,6 +586,8 @@ def _row_finding(cells: list[str], header: list[str] | None) -> dict[str, str] |
 def _line_finding(line: str) -> dict[str, str] | None:
     """One list item or plain line as ``{loc?, text}``; ``loc`` is the first
     ``path:line`` in it, else the first back-quoted path."""
+    if _RULE_RE.match(line):
+        return None
     text = _LIST_MARKER_RE.sub("", line).strip()
     if not text or _NO_FINDINGS_RE.match(text):
         return None
@@ -525,21 +602,28 @@ def parse_findings(text: str) -> list[dict[str, str]]:
     a markdown table's header and separator included, for the REPL summary.
     What: every finding under the ``## Findings`` heading (up to the next
     heading), uncapped, as ``{"loc"?: str, "text": str}``: table rows (header
-    and separator rows skipped), list items and plain lines. "None"/"No
-    issues found" lines are not findings.
-    Test: a 9-row table yields 9 findings and no header or separator row.
+    and separator rows skipped), list items and plain lines. A table is found
+    by its separator row's shape, so tables without leading pipes parse too:
+    the line before a separator is the header, and ``|`` lines after it are
+    rows until a line without ``|``. "None"/"No issues found" lines are not
+    findings.
+    Test: a 9-row table yields 9 findings and no header or separator row;
+    tests/test_critic_findings.py::test_table_without_leading_pipes.
     """
     section = _findings_section(text)
     findings: list[dict[str, str]] = []
     header: list[str] | None = None
+    in_table = False
     for idx, line in enumerate(section):
-        if line.startswith("|"):
-            if _is_separator(line):
-                continue
-            nxt = section[idx + 1] if idx + 1 < len(section) else ""
-            if nxt.startswith("|") and _is_separator(nxt):
-                header = _cells(line)
-                continue
+        if _is_separator(line):
+            in_table = True
+            continue
+        nxt = section[idx + 1] if idx + 1 < len(section) else ""
+        if "|" in line and _is_separator(nxt):
+            header = _cells(line)
+            continue
+        in_table = in_table and "|" in line
+        if in_table or line.startswith("|"):
             found = _row_finding(_cells(line), header)
         else:
             found = _line_finding(line)

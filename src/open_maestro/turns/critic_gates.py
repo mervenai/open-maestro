@@ -9,7 +9,7 @@ and a chained run's record no longer loses its verdict (MAE-204).
 What: the verdict vocabulary (``PASS | WARN | BLOCK``; the critic's own
 ``APPROVE`` is normalised to ``PASS`` at the event, record and API boundary,
 DN-e2-5, while terminal text keeps ``APPROVE``), ``normalize_verdict``,
-``worst_verdict``, and the ``CriticFinding``/``CriticGate`` models. Decisions
+``verdict_rank``, ``worst_verdict``, and the ``CriticFinding``/``CriticGate`` models. Decisions
 on a gate (``acknowledged``/``overridden``/``approved``/``rejected``) are
 added by B1.3/B1.4.
 
@@ -51,6 +51,16 @@ def normalize_verdict(value: Any) -> Verdict | None:
     if not isinstance(value, str):
         return None
     return _WORDS.get(value.strip().upper())
+
+
+def verdict_rank(value: Any) -> int:
+    """Why: one severity order for every verdict comparison (the chain's
+    ``worst_verdict`` and the record's), so the two can never disagree.
+    What: PASS/APPROVE 0, WARN 1, BLOCK 2; an unknown word ranks as WARN (the
+    chain's default for an unparsed verdict).
+    Test: verdict_rank("approve") == 0; ("BLOCK") == 2; ("maybe") == 1.
+    """
+    return _RANK[normalize_verdict(value) or "WARN"]
 
 
 def worst_verdict(verdicts: list[Any]) -> Verdict | None:

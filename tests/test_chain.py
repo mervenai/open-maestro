@@ -1021,6 +1021,7 @@ class TestChainCharacterization:
         assert [s.get("verdict") for s in result.metadata["steps"]] == ["BLOCK", None]
 
     async def test_critic_gate_event_payload_today(self, gate_registry):
+        """Only what ``main`` emitted before B1.2: passes there and here."""
         _result, _runtime, bus = await _characterize(gate_registry)
         names = [e for e, _ in bus.events]
         # The gate is emitted after the critic pass and before step 1 completes.
@@ -1029,15 +1030,6 @@ class TestChainCharacterization:
         # The pre-B1.2 keys keep their values; B1.2 only adds keys (DN-e2-5).
         today = {"verdict": "BLOCK", "step_agent": "engineer", "files": ["src/app.py"]}
         assert {k: payload[k] for k in today} == today
-        assert payload == {
-            **today,
-            "critic": "code-critic",
-            "scope": "chain",
-            "mode": "advisory",
-            "step": 1,
-            "total": 2,
-            "findings": [{"loc": "src/app.py:12", "text": "hardcoded secret in src/app.py:12"}],
-        }
 
 
 class ApproveRuntime(GateRuntime):
@@ -1075,6 +1067,22 @@ class CriticStepRuntime(GateRuntime):
 class TestChainCriticGateEvents:
     """B1.2: the chain's gates carry findings, step and total (MAE-132/AC1),
     and the worst verdict survives ``_synthesize`` (MAE-204)."""
+
+    async def test_critic_gate_event_full_payload(self, gate_registry):
+        """The full DN-e2-5 payload (``main`` emitted only verdict/step_agent/files)."""
+        _result, _runtime, bus = await _characterize(gate_registry)
+        (payload,) = bus.payloads("chain.critic_gate")
+        assert payload == {
+            "verdict": "BLOCK",
+            "critic": "code-critic",
+            "scope": "chain",
+            "mode": "advisory",
+            "step": 1,
+            "total": 2,
+            "step_agent": "engineer",
+            "files": ["src/app.py"],
+            "findings": [{"loc": "src/app.py:12", "text": "hardcoded secret in src/app.py:12"}],
+        }
 
     async def test_approve_is_pass_on_the_event_and_findings_are_uncapped(self, gate_registry):
         runtime = ApproveRuntime()

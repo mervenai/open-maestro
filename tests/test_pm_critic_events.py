@@ -10,15 +10,18 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from test_chain import EchoRuntime
 from test_pm import ArtifactCriticFakeRuntime, CriticFakeRuntime, _critic_registry
 
 import open_maestro.review.blueprint as review_bp
+from open_maestro.agents.definition import AgentDefinition
+from open_maestro.agents.registry import AgentRegistry
 from open_maestro.events.bus import EventBus
 from open_maestro.orchestrator import critic as critic_mod
+from open_maestro.orchestrator.chain import ChainPlanner, HandoffPlan, HandoffStep
 from open_maestro.orchestrator.pm import ProjectManager
 from open_maestro.runtime.base import AgentResult
 
@@ -71,13 +74,13 @@ class FailingCriticRuntime(ArtifactCriticFakeRuntime):
 def test_artifact_changes_since_subtracts_the_baseline(monkeypatch) -> None:
     """Docs dirty before the chain are not the chain's work (e2 B1.2 review)."""
     after = [("docs/old.md", 80), ("docs/grown.md", 90), ("docs/new.md", 60), ("src/a.py", 99)]
-    monkeypatch.setattr(critic_mod, "_detect_changes", lambda p, ref: after)
+    monkeypatch.setattr(critic_mod, "_detect_changes", lambda p, ref, **kw: after)
     base = {"docs/old.md": 80, "docs/grown.md": 20}
     assert critic_mod.detect_artifact_changes_since(Path("."), "abc", base) == [
         "docs/grown.md",
         "docs/new.md",
     ]
-    monkeypatch.setattr(critic_mod, "_detect_changes", lambda p, ref: [("docs/x.md", 70)])
+    monkeypatch.setattr(critic_mod, "_detect_changes", lambda p, ref, **kw: [("docs/x.md", 70)])
     assert critic_mod.change_baseline(Path(".")) == {"docs/x.md": 70}
 
 
@@ -220,3 +223,112 @@ async def test_chain_artifact_critic_respects_the_kill_switch(monkeypatch, gates
 
     assert gates == []
     assert "Artifact review" not in result.text
+
+
+async def test_a_failed_turn_critic_records_no_verdict(monkeypatch, gates) -> None:
+    """A critic run that failed reviewed nothing: no gate, no WARN on the record."""
+    _changes(monkeypatch, source=[("src/app.py", 60)])
+    pm = ProjectManager(runtime=FailingCriticRuntime(), registry=_critic_registry())
+
+    result = await pm.handle("implement the endpoint", agent_id="engineer")
+
+    assert gates == []
+    assert "critic_verdict" not in result.metadata
+    assert "Code review (code-critic): WARN" in result.text  # terminal line unchanged
+
+
+def _two_agent_registry() -> AgentRegistry:
+    writer = AgentDefinition(
+        id="tech-writer", name="Tech Writer", role="documentation", tools=["Read", "Write"]
+    )
+    return AgentRegistry({a.id: a for a in [*_critic_registry().list(), writer]})
+
+
+async def test_chain_artifact_gate_names_the_last_step_agent(monkeypatch, gates) -> None:
+    """The docs come from the chain's final step, not the router's first pick."""
+    _changes(monkeypatch, artifacts=["docs/api/contract.md"])
+    plan = HandoffPlan(
+        steps=[
+            HandoffStep(agent_id="engineer", purpose="implement"),
+            HandoffStep(agent_id="tech-writer", purpose="document"),
+        ],
+        original_prompt="draft the data contract",
+    )
+    monkeypatch.setattr(ChainPlanner, "plan", AsyncMock(return_value=plan))
+    pm = ProjectManager(runtime=ArtifactCriticFakeRuntime(), registry=_two_agent_registry())
+    with (
+        patch(
+            "open_maestro.runtime.factory.select_runtime_for_task",
+            return_value=("echo", "model-x"),
+        ),
+        patch("open_maestro.runtime.factory.create_runtime", return_value=EchoRuntime("step")),
+    ):
+        await pm.handle("draft the data contract", agent_id="engineer", chain=True)
+
+    (gate,) = [g for g in gates if g["critic"] == "artifact-critic"]
+    assert gate["step_agent"] == "tech-writer"
+
+
+async def test_pinned_chain_runs_the_artifact_critic_on_the_pin(monkeypatch, gates) -> None:
+    _changes(monkeypatch, artifacts=["docs/api/contract.md"])
+    runtime = ArtifactCriticFakeRuntime()
+    pm = ProjectManager(runtime=runtime, registry=_critic_registry())
+    with (
+        patch(
+            "open_maestro.runtime.factory.select_runtime_for_task",
+            return_value=("echo", "model-x"),
+        ),
+        patch("open_maestro.runtime.factory.create_runtime", return_value=EchoRuntime("step")),
+    ):
+        result = await pm.handle(
+            "draft the data contract",
+            agent_id="engineer",
+            model="fake-model",
+            chain=True,
+            pin_runtime=True,
+        )
+
+    row = result.metadata["steps"][-1]
+    assert row["agent"] == "chain.artifact-critic"
+    assert (row["runtime"], row["model"], row["verdict"]) == ("fake", "fake-model", "WARN")
+    assert ("run", "fake-model") in runtime.calls
+    (gate,) = [g for g in gates if g["critic"] == "artifact-critic"]
+    assert gate["scope"] == "chain"
+
+
+class DocWritingRuntime(EchoRuntime):
+    """A chain step that writes an 80-line doc and stages nothing."""
+
+    async def run(self, prompt, config=None):
+        doc = Path.cwd() / "docs" / "new.md"
+        doc.parent.mkdir(parents=True, exist_ok=True)
+        doc.write_text("".join(f"line {i}\n" for i in range(80)), encoding="utf-8")
+        return await super().run(prompt, config)
+
+
+async def test_non_git_chain_reviews_the_doc_it_wrote(monkeypatch, gates, tmp_path) -> None:
+    """Outside git, the mtime baseline finds the chain's new doc; no crash."""
+    assert not critic_mod.in_git_repo(tmp_path)
+    old = tmp_path / "docs" / "old.md"
+    old.parent.mkdir(parents=True)
+    old.write_text("".join(f"old {i}\n" for i in range(80)), encoding="utf-8")
+    critic_mod.reset_mtimes_snapshot(tmp_path)
+    pm = ProjectManager(runtime=ArtifactCriticFakeRuntime(), registry=_critic_registry())
+    try:
+        with (
+            patch(
+                "open_maestro.runtime.factory.select_runtime_for_task",
+                return_value=("echo", "model-x"),
+            ),
+            patch(
+                "open_maestro.runtime.factory.create_runtime",
+                return_value=DocWritingRuntime("step"),
+            ),
+        ):
+            result = await pm.handle("draft the data contract", agent_id="engineer", chain=True)
+    finally:
+        critic_mod.reset_mtimes_snapshot(tmp_path)
+
+    (gate,) = [g for g in gates if g["critic"] == "artifact-critic"]
+    assert gate["files"] == ["docs/new.md"]  # the pre-existing doc is not the chain's
+    assert result.metadata["steps"][-1]["agent"] == "chain.artifact-critic"

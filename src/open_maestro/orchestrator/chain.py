@@ -36,7 +36,7 @@ from open_maestro.runtime import quota as quota_mod
 from open_maestro.runtime.base import AgentConfig, AgentResult
 from open_maestro.runtime.permissions import is_read_only, with_state_dir_notice
 from open_maestro.security.policy import SUBAGENT_TOOLS, is_read_only_agent
-from open_maestro.turns.critic_gates import CRITIC_GATE_EVENT
+from open_maestro.turns.critic_gates import CRITIC_GATE_EVENT, verdict_rank
 from open_maestro.turns.prompting import expected_artifact
 
 if TYPE_CHECKING:
@@ -185,9 +185,6 @@ class _Selection:
     error: str | None = None
 
 
-_VERDICT_RANK = {"APPROVE": 0, "PASS": 0, "WARN": 1, "BLOCK": 2}
-
-
 def worst_verdict(verdicts: list[str | None]) -> str | None:
     """Why: a chained run has one record-level critic verdict (D-4) though
     several steps may have been reviewed.
@@ -198,7 +195,7 @@ def worst_verdict(verdicts: list[str | None]) -> str | None:
     known = [v.upper() for v in verdicts if v]
     if not known:
         return None
-    return max(known, key=lambda v: _VERDICT_RANK.get(v, 1))
+    return max(known, key=verdict_rank)
 
 
 def _sum_known(values: list[Any]) -> Any:
