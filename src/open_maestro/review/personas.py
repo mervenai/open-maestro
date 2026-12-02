@@ -66,7 +66,8 @@ statements that disagree (quote them). Mark each one BLOCKING if it would change
 understanding of a verdict, count, severity, status, owner, decision or what changed; otherwise MINOR.
 End with one line exactly in this form:
 RESULT correct=<n>/10 reconciles=<n> confusions=<n> blocking=<n>
-(correct = questions you could answer with high or medium confidence without finding a conflict.)"""
+(correct = questions you could answer with high or medium confidence without finding a conflict.)
+Write the RESULT line as plain text on its own line: no bold, backticks, quotes, bullet or heading marker."""
     ),
     result_keys=("correct", "reconciles", "confusions", "blocking"),
 )
@@ -118,7 +119,8 @@ Check and report:
 Output: numbered defects, each with severity (blocker / should-fix / nit), the exact doc text, the source text
 or code line, and a one-line correction. Then a one-paragraph verdict. End with one line exactly:
 RESULT blockers=<n> should_fix=<n> contradictions=<n> weakened=<n>
-(weakened counts only should-fix or blocker items where substance was lost, not nits.)"""
+(weakened counts only should-fix or blocker items where substance was lost, not nits.)
+Write the RESULT line as plain text on its own line: no bold, backticks, quotes, bullet or heading marker."""
     ),
     result_keys=("blockers", "should_fix", "contradictions", "weakened"),
 )
@@ -148,7 +150,8 @@ $prd, and the prototype $prototype (grep it, it is large).
 Output: numbered list: finding id, severity (blocker / should-fix / nit), doc text, evidence with line numbers,
 corrected wording. Then a one-paragraph verdict. End with one line exactly:
 RESULT blockers=<n> should_fix=<n> framing=<n>
-(framing counts only should-fix or blocker items about framing, not nits.)"""
+(framing counts only should-fix or blocker items about framing, not nits.)
+Write the RESULT line as plain text on its own line: no bold, backticks, quotes, bullet or heading marker."""
     ),
     result_keys=("blockers", "should_fix", "framing"),
 )

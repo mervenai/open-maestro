@@ -93,14 +93,14 @@ def sha(path: str | Path) -> str:
 
 
 def parse_result(text: str) -> dict[str, int] | None:
-    """Extract the counts from the last ``RESULT k=v ...`` line, or None."""
-    matches = RESULT_RE.findall(text)
-    if not matches:
-        return None
-    out: dict[str, int] = {}
-    for k, v in re.findall(r"(\w+)=(\d+)(?:/\d+)?", matches[-1]):
-        out[k] = int(v)
-    return out
+    """Extract the counts from the last ``RESULT k=v ...`` line, or None.
+
+    Markdown around the line (bold, backticks, quotes, ``>``/list/heading markers,
+    ``Result:``, commas) is tolerated (MAE-243); rules in ``review/result_line.py``.
+    """
+    from open_maestro.review.result_line import parse_result_line
+
+    return parse_result_line(text)
 
 
 def verdict(gate: str, counts: dict[str, int]) -> tuple[str, list[str]]:

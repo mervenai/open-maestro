@@ -117,6 +117,98 @@ class TestGateParsing:
         }
 
 
+FIDELITY_COUNTS = {"blockers": 0, "should_fix": 1, "contradictions": 0, "weakened": 0}
+GATES_FIXTURE = Path(__file__).parent / "fixtures" / "gates"
+
+
+class TestResultLineFormatting:
+    """MAE-243: markdown around the RESULT line must not hide it from the gate."""
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "RESULT blockers=0 should_fix=1 contradictions=0 weakened=0",
+            "**RESULT blockers=0 should_fix=1 contradictions=0 weakened=0**",
+            "**RESULT** blockers=0 should_fix=1 contradictions=0 weakened=0",
+            "__RESULT blockers=0 should_fix=1 contradictions=0 weakened=0__",
+            "_RESULT blockers=0 should_fix=1 contradictions=0 weakened=0_",
+            "`RESULT blockers=0 should_fix=1 contradictions=0 weakened=0`",
+            "RESULT `blockers=0` `should_fix=1` `contradictions=0` `weakened=0`",
+            '"RESULT blockers=0 should_fix=1 contradictions=0 weakened=0"',
+            "> RESULT blockers=0 should_fix=1 contradictions=0 weakened=0",
+            "> **RESULT blockers=0 should_fix=1 contradictions=0 weakened=0**",
+            "- RESULT blockers=0 should_fix=1 contradictions=0 weakened=0",
+            "1. RESULT blockers=0 should_fix=1 contradictions=0 weakened=0",
+            "## RESULT blockers=0 should_fix=1 contradictions=0 weakened=0",
+            "  RESULT blockers=0 should_fix=1 contradictions=0 weakened=0",
+            "RESULT blockers=0 should_fix=1 contradictions=0 weakened=0.",
+            "Result: blockers=0 should_fix=1 contradictions=0 weakened=0",
+            "result blockers=0 should_fix=1 contradictions=0 weakened=0",
+            "RESULT blockers=0, should_fix=1, contradictions=0, weakened=0",
+            "**Result:** `blockers=0, should_fix=1, contradictions=0, weakened=0`.",
+        ],
+    )
+    def test_formatted_variants_parse_to_the_same_counts(self, line):
+        assert gate.parse_result(f"Verdict paragraph.\n\n{line}\n") == FIDELITY_COUNTS
+
+    def test_last_matching_line_wins_across_formats(self):
+        text = "**RESULT blockers=2 should_fix=0**\nprose\n> Result: blockers=0, should_fix=1"
+        assert gate.parse_result(text) == {"blockers": 0, "should_fix": 1}
+
+    def test_prose_mentioning_result_is_not_a_result_line(self):
+        text = "RESULT blockers=0 should_fix=0\nResult: the document reads well."
+        assert gate.parse_result(text) == {"blockers": 0, "should_fix": 0}
+        assert gate.parse_result("Results: blockers were found.") is None
+        assert gate.parse_result("The RESULT blockers=0 line is below.") is None
+
+    def test_missing_result_line_still_fails_with_the_same_message(self, tmp_path):
+        doc = tmp_path / "b.md"
+        doc.write_text("x")
+        ledger = gate.GateLedger(tmp_path / "gates")
+        with pytest.raises(gate.GateError) as err:
+            ledger.record(doc, "fidelity", "**Verdict:** fine.\nResult: looks good.")
+        assert str(err.value) == "report has no 'RESULT k=v ...' line (see persona 'fidelity')"
+
+    def test_bold_report_records_same_counts_as_plain(self, tmp_path):
+        doc = tmp_path / "b.md"
+        doc.write_text("x")
+        plain = gate.GateLedger(tmp_path / "plain")
+        bold = gate.GateLedger(tmp_path / "bold")
+        line = "RESULT blockers=0 should_fix=1 contradictions=0 weakened=0"
+        plain.record(doc, "fidelity", line)
+        bold.record(doc, "fidelity", f"**{line}**")
+        h = gate.sha(doc)
+        strip_at = [{k: v for k, v in r.items() if k != "at"} for r in plain._records(h)]
+        assert strip_at == [{k: v for k, v in r.items() if k != "at"} for r in bold._records(h)]
+
+    def test_existing_ledger_fixture_unchanged(self, tmp_path):
+        """A ledger written before MAE-243 keeps its id, bytes and verdict."""
+        doc = GATES_FIXTURE / "doc.md"
+        ledger_file = GATES_FIXTURE / "ledger" / "abd74026fdb625e6.json"
+        assert gate.sha(doc) == "abd74026fdb625e6"
+        ledger = gate.GateLedger(GATES_FIXTURE / "ledger")
+        old = ledger._records(gate.sha(doc))
+        assert ledger.check(doc, "deep-review") == []
+        assert old[1]["counts"] == FIDELITY_COUNTS
+        # Appending from a formatted report re-serialises the old records byte-identically.
+        store = tmp_path / "ledger"
+        store.mkdir()
+        before = ledger_file.read_text()
+        (store / ledger_file.name).write_text(before)
+        gate.GateLedger(store).record(
+            doc, "fidelity", "**RESULT blockers=0 should_fix=1 contradictions=0 weakened=0**"
+        )
+        after = (store / ledger_file.name).read_text()
+        assert after.startswith(before[: before.rindex("}") + 1])
+        new = gate.GateLedger(store)._records(gate.sha(doc))
+        assert new[:3] == old
+        assert new[3]["counts"] == FIDELITY_COUNTS and set(new[3]) == set(old[1])
+
+    @pytest.mark.parametrize("persona_id", ["blind-reader", "fidelity", "quote-context"])
+    def test_gating_personas_ask_for_a_plain_result_line(self, persona_id):
+        assert "plain text" in PERSONAS[persona_id].template.template
+
+
 class TestGateLedger:
     def test_record_and_check_pass(self, tmp_path):
         doc = tmp_path / "blueprint.md"
