@@ -181,6 +181,17 @@ describe("Todos & Notes", () => {
     expect(screen.getByRole("checkbox", { name: "Done: Confirm the claims intake SLA" })).toBeChecked();
   });
 
+  it("an open title edit cannot be saved while the row's other write is pending", async () => {
+    const spy = mockFetch(routes());
+    const user = userEvent.setup();
+    renderApp("/todos");
+    await screen.findByText("Confirm the claims intake SLA");
+    await user.click(screen.getByRole("button", { name: "Edit Confirm the claims intake SLA" }));
+    spy.mockImplementationOnce(() => new Promise<Response>(() => undefined)); // the status PATCH hangs
+    await user.selectOptions(screen.getByRole("combobox", { name: "Status of Confirm the claims intake SLA" }), "blocked");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
   it("Show done asks for every todo", async () => {
     const spy = mockFetch(routes());
     const user = userEvent.setup();

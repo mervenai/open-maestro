@@ -65,7 +65,7 @@ function AddTodo() {
   );
 }
 
-function TitleCell({ todo, editing, onDone }: { todo: Todo; editing: boolean; onDone: () => void }) {
+function TitleCell({ todo, editing, locked, onDone }: { todo: Todo; editing: boolean; locked: boolean; onDone: () => void }) {
   const update = useUpdateTodo();
   const [draft, setDraft] = useState(todo.title);
   if (!editing) {
@@ -90,6 +90,7 @@ function TitleCell({ todo, editing, onDone }: { todo: Todo; editing: boolean; on
       onSubmit={(e) => {
         e.preventDefault();
         const text = draft.trim();
+        if (locked) return; // the row's version is not known until its pending write answers
         if (!text || text === todo.title) {
           onDone();
           return;
@@ -117,7 +118,7 @@ function TitleCell({ todo, editing, onDone }: { todo: Todo; editing: boolean; on
           setDraft(e.target.value);
         }}
       />
-      <Button type="submit" size="sm" variant="primary" disabled={!draft.trim()}>
+      <Button type="submit" size="sm" variant="primary" disabled={locked || !draft.trim()}>
         Save
       </Button>
       <Button size="sm" variant="ghost" onClick={onDone}>
@@ -181,6 +182,7 @@ function TodosPanel() {
         <TitleCell
           todo={t}
           editing={editing === t.id}
+          locked={pending.has(t.id)}
           onDone={() => {
             setEditing(null);
           }}

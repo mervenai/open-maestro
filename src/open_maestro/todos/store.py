@@ -174,9 +174,9 @@ class TodoStore:
         tmp = self.path.parent / f".todos.{os.getpid()}.{uuid.uuid4().hex}.tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
         try:
-            with contextlib.suppress(FileNotFoundError):
-                os.fchmod(fd, self.path.stat().st_mode & 0o7777)
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:  # owns fd from here: always closed
+                with contextlib.suppress(FileNotFoundError):
+                    os.fchmod(f.fileno(), self.path.stat().st_mode & 0o7777)
                 json.dump(data, f, indent=2)
                 f.flush()
                 os.fsync(f.fileno())
