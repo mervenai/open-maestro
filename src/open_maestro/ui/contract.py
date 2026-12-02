@@ -897,9 +897,9 @@ def event_payloads() -> dict[str, type[BaseModel]]:
 
 
 _EVENT_PAYLOADS: dict[str, type[BaseModel]] = {
+    "todo.updated": TodoUpdatedEvent,
     CRITIC_GATE_EVENT: CriticGateEvent,
     CRITIC_DECISION_EVENT: CriticDecisionEvent,
-    "todo.updated": TodoUpdatedEvent,
 }
 
 _EXAMPLES: dict[str, type[BaseModel]] = {
@@ -928,6 +928,7 @@ _EXAMPLES: dict[str, type[BaseModel]] = {
     "memory-status": MemoryStatus,
     "memory-search": MemorySearchResults,
     "memory-note": MemoryNote,
+    "event-todo-updated": TodoUpdatedEvent,
     "error": ApiError,
     "invalid-request": InvalidRequest,
     # Event payloads (from B1.2): ``event-<name with dots as dashes>``.
@@ -936,5 +937,4 @@ _EXAMPLES: dict[str, type[BaseModel]] = {
     "critic-decision": CriticDecisionResult,
     "gates": GateStatus,
     "event-critic-decision": CriticDecisionEvent,
-    "event-todo-updated": TodoUpdatedEvent,
 }

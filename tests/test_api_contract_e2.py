@@ -360,6 +360,10 @@ async def test_run_events_tolerate_a_frame_without_event_or_run_id(
 
 #: Routes whose handler also answers 422 with its own ``{error: <code>, ...}``.
 REFUSAL_422 = {
+    ("get", "/api/todos"),  # invalid_status (e2 B3.1)
+    ("post", "/api/todos"),  # invalid_todo
+    ("patch", "/api/todos/{todo_id}"),  # invalid_status, invalid_todo
+    ("post", "/api/memory/notes"),  # empty_note, secret_detected (e2 B3.2)
     ("patch", "/api/milestones/{epic_id}/{milestone_id}"),  # invalid_status
     ("post", "/api/milestones/{epic_id}/{milestone_id}/blockers"),  # invalid_blocker
     ("post", "/api/runs"),  # unknown_pin
@@ -368,10 +372,6 @@ REFUSAL_422 = {
     ("post", "/api/interactions/{interaction_id}"),  # invalid_value
     ("post", "/api/runs/{run_id}/critic-gates/{n}/decision"),  # invalid_decision (e2 B1.3)
     ("get", "/api/gates"),  # doc_out_of_scope (e2 B1.3)
-    ("get", "/api/todos"),  # invalid_status (e2 B3.1)
-    ("post", "/api/todos"),  # invalid_todo
-    ("patch", "/api/todos/{todo_id}"),  # invalid_status, invalid_todo
-    ("post", "/api/memory/notes"),  # empty_note, secret_detected (e2 B3.2)
 }
 
 
