@@ -18,22 +18,10 @@ Use when the user says any of: "sync blockers", "cross-check decisions", "align 
 
 ## The maestro project-state model (know this first)
 
-- `.open-maestro/milestones.yaml` is the single source of truth for the dashboard. The blueprint/decision markdown files are **never read by the dashboard** — they reach it only through manual transcription into `milestones.yaml`.
-- **The two-list invariant:** blockers exist in TWO places in `milestones.yaml`:
-  1. per-milestone `blockers:` lists under each epic/milestone
-  2. a flattened `summary.active_blockers:` list (under `summary:`, alongside `overall_completion`, `current_milestone_ids`, `client_ready`)
-  The dashboard's "Active Blockers" section reads **only the summary list**. Editing one list and not the other is the single most common failure mode — the two drift silently. Always edit both, then assert the sets are identical.
-- **The invariant compares ACTIVE blockers only.** A per-milestone entry with `resolved_at:` set is resolved history: it stays in the per-milestone list (never deleted) and must NOT appear in `summary.active_blockers`. Maestro recomputes the summary from per-milestone entries where `resolved_at` is null (`models.py`), so a resolved entry mirrored into the summary is just as much a drift as a missing active one.
+- `.open-maestro/milestones.yaml` is the single source of truth for the dashboard. The blueprint/decision markdown files are **never read by the dashboard** — they reach it only as blocker and note changes recorded in the plan.
+- **Agents never edit files under `.open-maestro/`.** Maestro writes the plan: it validates, keeps a backup, and recomputes `summary.active_blockers` (what the dashboard's "Active Blockers" section reads) from the per-milestone blockers on every save, so the two lists cannot drift. Record changes with the maestro MCP tools (`add_blocker`, `resolve_blocker`, `set_milestone_status`, `add_milestone_note`) when they are in your tool list; otherwise put them in a `## Milestone updates` section at the end of your output (format in the milestones-authoring skill) and the operator applies them. Read the plan with the `Read` tool or `get_state`.
+- **Resolved blockers stay as history.** A per-milestone entry with `resolved_at:` set stays in its list (never deleted) and drops off `summary.active_blockers`.
 - The dashboard is a static export: `maestro --export-dashboard html > dashboard.html` (stdout redirect). Nothing regenerates it automatically.
-
-## Before writing anything
-
-1. **Check for a live session in the project** — a running `maestro --interactive` holds state in memory and can clobber your edits on its next save:
-   ```bash
-   for pid in $(pgrep -f "maestro --interactive"); do lsof -p $pid 2>/dev/null | awk -v p=$pid '$4=="cwd"{print p" cwd: "$NF}'; done
-   ```
-   If one is running in the target project, stop and ask whether to wait or proceed. A background watcher (`while kill -0 <pid> 2>/dev/null; do sleep 30; done`) lets you apply the sync the moment it exits.
-2. **Back up first** (these projects are often not git repos): `cp milestones.yaml milestones.yaml.bak-<yyyymmdd>-<label>`.
 
 ## Cross-check protocol (source priority)
 
@@ -42,18 +30,17 @@ Conflicts resolve upward — the higher source wins:
 1. **Blueprint header** — "Status" + blocking-items lists near the top are the current contract (e.g. "vX.Y blocking items that remain OPEN").
 2. **Change reports** — `docs/*change-report*.md` disposition tables ("Answer (verbatim)" / "Disposition") are the record of what a stakeholder answer closed or left open.
 3. **Design decisions doc** — the "Freeze Gate Summary" table (latest version section) with per-ID Status/Conditions columns.
-4. **`milestones.yaml`** — lowest priority; this is what you fix.
+4. **The milestone plan** (`milestones.yaml`) — lowest priority; this is what the sync corrects.
 
-Method: build the target blocker set from sources 1–3, diff against both lists in source 4, then apply.
+Method: build the target blocker set from sources 1–3, diff it against the plan's active blockers (read with `Read` or `get_state`), then record each difference as above.
 
 ## Edit discipline
 
-- **Never remove a blocker on prose alone.** Every removal needs a dated decision source (change-report row, freeze-gate row, or quoted stakeholder answer). Record removals/additions with dates in the milestone `notes` changelog — nothing is silently lost.
+- **Never remove a blocker on prose alone.** Every removal needs a dated decision source (change-report row, freeze-gate row, or quoted stakeholder answer). Record removals/additions as dated milestone notes — nothing is silently lost.
 - **Superseded decisions stay visible.** An option that was decided then replaced (e.g. an architecture reversal) is closed with status `Superseded` and a pointer to what replaced it — don't delete it; someone will re-propose it otherwise.
 - **An Open row is not a substitute for asking.** When the person who can answer is in the room — the project lead in the maestro REPL — ask directly (the kickoff agent ends its turn with the questions, each tagged [lead] or [client/M3]) and record the row only after the answer lands. The lead routinely rules provisionally on [client/M3] questions — recommendation accepted as `Decided` with the not-yet-ratified marker (`[INTERNAL decision — not M3-ratified]`); the external confirmation, when it arrives, flips the marker without reopening the row. Open rows with an owner and a recommendation are for questions the lead declines to rule.
-- **Notes hygiene.** Per-epic milestone notes must not contradict closed gates (classic survivors: withdrawn components like a "MassTransit consumer", or gates listed as open that are closed). Bump the version-date sentence in every epic note on each version change.
-- **Atomic edits with assertions.** Apply with exact-match replace and per-edit occurrence counts (`text.count(old) == expected` before replacing); abort without writing on any mismatch. Never YAML round-trip the file (it rewrites every line); edit text and `yaml.safe_load` only to validate afterward.
-- After writing, validate: YAML parses; per-milestone **active** blockers (no `resolved_at`) flattened == `summary.active_blockers` (count and content); no duplicate blocker IDs; `last_updated` bumped.
+- **Notes hygiene.** Per-epic milestone notes must not contradict closed gates (classic survivors: withdrawn components like a "MassTransit consumer", or gates listed as open that are closed). Bump the version-date sentence in every epic note on each version change (recorded like any other plan change: `add_milestone_note`, or a `note:` line under `## Milestone updates`).
+- **One change per line.** Each blocker added or resolved, and each note, is one dated line (MCP call or `## Milestone updates` entry) with its decision source.
 
 ## Dashboard regeneration + verification (final step, never skip)
 

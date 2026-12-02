@@ -61,7 +61,9 @@ milestone_prompts:
         Flag any risks that should block the design phase until resolved.
         Follow the risk-register skill for the register shape, the RR-n ID discipline
         (shared with the design-phase open-items register), and the rule that blocking
-        risks must be mirrored into .open-maestro/milestones.yaml.
+        risks must be recorded as milestone blockers (maestro MCP tools when
+        available, else a "## Milestone updates" section at the end of your
+        output; never edit files under .open-maestro/).
 
     - id: intake-004
       title: Create the epic breakdown
@@ -141,10 +143,13 @@ milestone_prompts:
         - For UI-facing values (enums, states, actions), take them from the highest-authority source available: a ratified maintainer decision (a locked decision in the design doc or a D-n entry) beats a prototype/bundle/actual UI code, which beats the PRD; if PRD and prototype disagree and neither is ratified, use the prototype and note the discrepancy.
         Give every open question a stable register ID (DT-n / OQ-n / RR-n,
         never renumbered) in an open design tasks table with owner and
-        blocking status. Before finishing, mirror every blocking open item
-        into .open-maestro/milestones.yaml (design-blueprint blockers plus a
-        dated notes entry) — the dashboard and later design steps read the
-        milestone file, not this document. Follow the blueprint-contract
+        blocking status. Before finishing, record every blocking open item
+        as a design-blueprint blocker plus one dated note — the dashboard and
+        later design steps read the milestone plan, not this document. Never
+        edit files under .open-maestro/: use the maestro MCP tools when
+        available, else list the proposed blockers and note in a
+        "## Milestone updates" section at the end of your output for the
+        operator to apply. Follow the blueprint-contract
         skill for the document shape and citation discipline, and the
         decision-register skill for the decision trail: append a dated entry
         to the design-decisions.md revision log (create the section if
@@ -228,7 +233,8 @@ milestone_prompts:
         blueprint-contract skill's design-signoff section for the checklist
         shape, the freeze language, and the mandatory decision-trail update
         (design-decisions.md revision log + freeze-gate rows, decision-register
-        CSV, milestones.yaml blockers via the two-list invariant).
+        CSV, milestone-plan blockers recorded per the milestones-authoring
+        skill, never by editing .open-maestro/).
 
   build-planning:
     - id: build-001

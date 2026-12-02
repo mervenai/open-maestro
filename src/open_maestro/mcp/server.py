@@ -230,6 +230,26 @@ async def set_milestone_status(
 
 
 @mcp.tool()
+async def add_milestone_note(epic_id: str, milestone_id: str, text: str) -> str:
+    """Append a dated one-line note to a milestone (version bumps, gates
+    closed/opened, provenance), with a doc pointer; narrative belongs in the
+    decision register or design-decisions doc. Use this instead of editing
+    .open-maestro/milestones.yaml. Replies `not_initialized: ...` (not an
+    error) and writes nothing when the project has no milestone plan."""
+    root = _project_root()
+    try:
+        session = mutations.open_session(root)
+    except mutations.NoPlanError as exc:
+        return _not_initialized(exc)
+    except PlanUnreadableError as exc:
+        return _plan_unreadable(exc)
+    result = mutations.add_milestone_note(session, epic_id, milestone_id, text)
+    mutations.commit(session)
+    await _record_memory(root, result["memory"])
+    return f"Note added to {result['epic']}/{result['milestone']} ({result['day']})."
+
+
+@mcp.tool()
 async def add_epic(
     epic_id: str,
     name: str,

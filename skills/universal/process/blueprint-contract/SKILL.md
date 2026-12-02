@@ -61,7 +61,7 @@ Bump the version on every material revision; archive the prior version to `docs/
 
 A new contract version changes the project's decision state. The dashboard, later prompts, and the client read the trail — **not** this document. Before finishing, update all three trail artifacts:
 
-1. **`.open-maestro/milestones.yaml`** — add/update a `blockers:` entry under design-blueprint for each **blocking** open item (register ID + one-line description), add a dated `notes:` entry (version, headline decisions, gates closed/opened), and follow the decision-register skill's two-list invariant and validation rules (per-milestone lists AND `summary.active_blockers`, asserted identical).
+1. **The milestone plan** — record a blocker on design-blueprint for each **blocking** open item (register ID + one-line description), resolve the blockers this version closes, and add one dated note (version, headline decisions, gates closed/opened), per the milestones-authoring skill. Do not edit files under `.open-maestro/`: use the maestro MCP tools (`add_blocker`, `resolve_blocker`, `add_milestone_note`) when they are in your tool list; otherwise put the proposed blockers and notes in a `## Milestone updates` section at the end of your output and the operator applies them.
 2. **`docs/design-decisions.md`** — append a dated entry to the Revision Log (create the section if the doc doesn't have one: prior ADR docs end at a "Freeze gate summary" — add `## Revision Log` above it or at the end), and update the Freeze Gate Summary table: every ID this contract opens, closes, or changes gets its Status/Conditions row revised. Never leave the freeze-gate table describing a pre-contract state.
 3. **`docs/decision-register-vX.Y.csv`** — create it if absent, else add rows, following the decision-register skill: one row per decision, stable register IDs, strict status enum (the Status cell carries one enum word only — exact match, no dates/deciders/prose; see the decision-register skill), open rows first with client-facing questions, closed rows with date + decider. This CSV is the client-feedback artifact; it only exists if a step produces it.
 
@@ -75,7 +75,7 @@ The sign-off step is the only step that may declare the design frozen. Its outpu
 - **Findings**: cross-artifact consistency and auth-tracing findings ordered P0/P1/P2 with quoted evidence; each `DECISION NEEDED` finding gets a `D-n` proposal per the decision-register skill's ADR format.
 - **Freeze statement**: which contract version is frozen, what unfreezes it (the conditions list), and the single sentence of client-facing summary.
 
-Sign-off triggers the same propagation step as a contract revision (above): revision-log entry, freeze-gate summary rows for every ID opened/closed, decision-register CSV rows, and `milestones.yaml` blockers under the two-list invariant. Unfreezing (a later revision) is recorded the same way — never silently.
+Sign-off triggers the same propagation step as a contract revision (above): revision-log entry, freeze-gate summary rows for every ID opened/closed, decision-register CSV rows, and the milestone-plan blockers and note (recorded as in step 1 of the propagation, never by editing `.open-maestro/`). Unfreezing (a later revision) is recorded the same way — never silently.
 
 After sign-off, the design-006 step assembles `docs/client-design-approval.md` (per the client-design-approval skill) — the readable brief the client approver actually reads. This sign-off's conditions table is its conditions-of-approval source, and the returned record becomes register row `APPROVAL-1`. Only this sign-off may say "frozen"; the approval doc says "approved".
 
@@ -86,6 +86,6 @@ After sign-off, the design-006 step assembles `docs/client-design-approval.md` (
 - [ ] Every load-bearing claim has a re-verified `file:line` citation; mismatch flags in place
 - [ ] UI-facing values follow the authority ladder; discrepancies recorded
 - [ ] Open-items register: stable IDs, owners, blocking flags
-- [ ] Decision trail propagated: milestones.yaml (both blocker lists) + design-decisions.md revision log & freeze-gate rows + decision-register CSV
-- [ ] `milestones.yaml` YAML validates, both blocker lists consistent
+- [ ] Decision trail propagated: milestone-plan blockers and note (maestro MCP tools, or `## Milestone updates` at the end of the output) + design-decisions.md revision log & freeze-gate rows + decision-register CSV
+- [ ] No file under `.open-maestro/` edited
 - [ ] Sources-checked table records every file read with mtime/SHA

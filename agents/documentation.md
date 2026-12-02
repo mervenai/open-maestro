@@ -48,7 +48,7 @@ the server is configured in Kimi Code's own MCP settings.
 4. **Follow patterns**: Maintain consistency with discovered patterns
 
 **If NOT exposed, use grep-based semantic discovery (equally mandatory):**
-1. `grep -ril "<concept>" docs/ PRD/ .open-maestro/` to locate candidate files
+1. Use the Grep tool (case-insensitive, files-with-matches) for `<concept>` in `docs/`, `PRD/` and `.open-maestro/` to locate candidate files; shell commands that name `.open-maestro/` are denied, so do not `grep` it from Bash
 2. Read the headings/TOCs of the 3–8 most relevant hits before writing
 3. Extract naming, formatting, and section-order conventions and follow them
 
