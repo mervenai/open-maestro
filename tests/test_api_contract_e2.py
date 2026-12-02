@@ -139,7 +139,8 @@ def test_event_payload_models_are_in_the_document() -> None:
     returns them; ``ui/app.py`` adds them so ``schema.d.ts`` types them.
     What: every ``event_payloads()`` model is a component, with its references."""
     schemas = json.loads(OPENAPI.read_text(encoding="utf-8"))["components"]["schemas"]
-    assert {"chain.critic_gate", "critic.decision", "todo.updated"} <= set(contract.event_payloads())
+    expected = {"chain.critic_gate", "critic.decision", "todo.updated"}
+    assert expected <= set(contract.event_payloads())
     for model in contract.event_payloads().values():
         assert model.__name__ in schemas
     gate = schemas["CriticGateEvent"]
