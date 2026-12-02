@@ -1,5 +1,6 @@
 import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { gateKeys } from "./api/gateQueries";
 import { queryKeys } from "./api/queries";
 import { runKeys, useAwaitingInput, useInteractions, useRuns } from "./api/runQueries";
 import { todoKeys } from "./api/todoQueries";
@@ -46,6 +47,7 @@ export const LIFECYCLE_EVENTS = [
   "notice",
   "interaction.requested",
   "interaction.resolved",
+  "critic.decision",
   "awaiting.updated",
   "awaiting.written",
   "awaiting.cleared",
@@ -72,7 +74,10 @@ export const SUBSCRIBED_EVENTS: readonly string[] = [...LOG_EVENTS, ...LIFECYCLE
  */
 export function invalidationsFor(name: string): QueryKey[] {
   if (name === "run.started") return [runKeys.runs, queryKeys.project];
-  if (name === "run.completed") return [runKeys.runs, queryKeys.project, queryKeys.milestones, runKeys.prompts, runKeys.awaiting];
+  if (name === "run.completed") return [runKeys.runs, queryKeys.project, queryKeys.milestones, runKeys.prompts, runKeys.awaiting, gateKeys.all];
+  // e2 B2: a decision or a new critic gate changes the Gates & Review panel; a decision also the run's record.
+  if (name === "critic.decision") return [gateKeys.all, runKeys.runs];
+  if (name === "chain.critic_gate") return [gateKeys.all];
   if (name.startsWith("milestone.") || name.startsWith("blocker.")) return [queryKeys.milestones, queryKeys.project, runKeys.prompts];
   if (name.startsWith("interaction.")) return [runKeys.interactions];
   if (name.startsWith("awaiting.")) return [runKeys.awaiting];
@@ -82,7 +87,7 @@ export function invalidationsFor(name: string): QueryKey[] {
 }
 
 /** Queries refetched after a reconnect or a `reset`: what may have changed while we were away. */
-const LIVE_QUERIES: QueryKey[] = [runKeys.runs, runKeys.awaiting, runKeys.interactions, queryKeys.project, queryKeys.milestones, runKeys.prompts];
+const LIVE_QUERIES: QueryKey[] = [runKeys.runs, runKeys.awaiting, runKeys.interactions, queryKeys.project, queryKeys.milestones, runKeys.prompts, gateKeys.all];
 
 function invalidate(qc: QueryClient, keys: QueryKey[]): void {
   for (const queryKey of keys) void qc.invalidateQueries({ queryKey });

@@ -4,6 +4,7 @@ import { PageHeader } from "./ds/PageHeader";
 import { Shell } from "./layout/Shell";
 import { Ask } from "./screens/Ask";
 import { Dashboard } from "./screens/Dashboard";
+import { GatesReview } from "./screens/GatesReview";
 import { Inbox } from "./screens/Inbox";
 import { Launch } from "./screens/Launch";
 import { Milestones } from "./screens/Milestones";
@@ -51,6 +52,7 @@ export function App() {
           <Route path="ask" element={<Ask />} />
           <Route path="runs" element={<Runs />} />
           <Route path="runs/:id" element={<RunDetail />} />
+          <Route path="gates" element={<GatesReview />} />
           <Route path="inbox" element={<Inbox />} />
           <Route path="todos" element={<TodosNotes />} />
           <Route path="*" element={<NotFound />} />

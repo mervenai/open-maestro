@@ -1,0 +1,11 @@
+/* Gates & Review (e2 B2): the screen's few local rules; tokens from ds/tokens.css. */
+.gate-picker { display: flex; flex-direction: column; gap: 4px; max-width: 100%; margin-bottom: 4px; }
+.gate-picker select { max-width: 100%; min-width: 0; }
+.gate-sub { font-size: 0.9rem; margin: 16px 0 4px; }
+.gate-run { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md); min-width: 0; }
+.gate-run.is-current { border-color: var(--teal); background: color-mix(in srgb, var(--teal-soft) 35%, transparent); }
+.gate-runs { gap: 10px; }
+.gate-report { margin-top: 8px; min-width: 0; }
+.gate-report-text { font-family: var(--font-mono); font-size: 0.76rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow: auto; margin: 0; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md); }
+.review-command { font-family: var(--font-mono); font-size: 0.8rem; flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md); user-select: all; }
+.critic-gates li, .gate-personas li { min-width: 0; overflow-wrap: anywhere; }

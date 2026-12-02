@@ -1,0 +1,227 @@
+import { useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import { ApiError } from "../api/client";
+import { useGateDocs, useGateStatus, type GateDoc } from "../api/gateQueries";
+import { useRun } from "../api/runQueries";
+import { CodeChip } from "../ds/CodeChip";
+import { MonoText } from "../ds/MonoText";
+import { PageHeader } from "../ds/PageHeader";
+import { StatusBadge } from "../ds/StatusBadge";
+import { shortId } from "../lib/format";
+import { CriticPanel, RunGates } from "./gates/CriticPanel";
+import { docLabel } from "./gates/gateText";
+import { PersonaReviews } from "./gates/PersonaReviews";
+import { ReviewCommand } from "./gates/ReviewCommand";
+import "./gates/gates.css";
+
+type Tab = "gates" | "artifacts";
+
+function errorCode(err: unknown): string {
+  return err instanceof ApiError ? (err.code ?? `HTTP ${String(err.status)}`) : "request failed";
+}
+
+/**
+ * Why: the selected doc's whole gate picture (MAE-132, MAE-133).
+ * What: `GET /api/gates?doc=`: the doc and its sha, the ledger verdict
+ * (problems listed when not passed), the persona reviews (persona-gated docs
+ * only), the critic gates by run, and the review command box (DN-e2-7).
+ * Loading, error (with the refusal code) and not-gated states.
+ * Test: GatesReview.test.
+ */
+function DocPanel({ doc, focusRun }: { doc: string; focusRun: string | null }) {
+  const status = useGateStatus(doc);
+  if (status.isPending) return <p className="loading">Loading gates for {doc}…</p>;
+  if (status.isError) {
+    return (
+      <p className="err-line" role="alert">
+        Could not load the gates of <CodeChip>{doc}</CodeChip>: {errorCode(status.error)}
+      </p>
+    );
+  }
+  const s = status.data;
+  const personas = s.rows.filter((r) => r.kind === "persona");
+  const gated = personas.length > 0;
+  return (
+    <>
+      <section className="card section-gap" aria-labelledby="doc-gate-title">
+        <div className="card-title">
+          <h2 id="doc-gate-title">Review gate</h2>
+        </div>
+        <div className="row small" style={{ gap: 8, flexWrap: "wrap" }}>
+          <CodeChip>{s.doc}</CodeChip>
+          <span className="muted">
+            sha <MonoText>{s.sha}</MonoText>
+          </span>
+          {gated ? (
+            <StatusBadge status={s.gate_passed ? "pass" : "block"} label={s.gate_passed ? "Gate passed" : "Gate not passed"} />
+          ) : (
+            <span className="muted">Not persona-gated: critic gates only.</span>
+          )}
+        </div>
+        {s.problems.length > 0 && (
+          <ul className="small" aria-label="Gate problems" style={{ margin: "8px 0 0", paddingLeft: 18 }}>
+            {s.problems.map((p) => (
+              <li key={p}>{p}</li>
+            ))}
+          </ul>
+        )}
+        {gated && (
+          <>
+            <h3 className="gate-sub">Persona reviews</h3>
+            <PersonaReviews doc={s.doc} rows={personas} />
+          </>
+        )}
+      </section>
+      <section className="card section-gap" aria-labelledby="critic-gates-title">
+        <div className="card-title">
+          <h2 id="critic-gates-title">Critic gates</h2>
+        </div>
+        <CriticPanel rows={s.rows} focusRun={focusRun} />
+      </section>
+      {gated && <ReviewCommand doc={s.doc} gatePassed={s.gate_passed} />}
+    </>
+  );
+}
+
+/**
+ * Why: a `?run=` deep link from Run detail (B2.1) must show that run's gates
+ * even when no doc is named or its gates name only code files.
+ * What: every gate of the run with decisions (and the form once it ended).
+ * Test: GatesReview.test deep-link case.
+ */
+function RunCard({ runId }: { runId: string }) {
+  return (
+    <section className="card section-gap" aria-labelledby="run-gates-title">
+      <div className="card-title">
+        <h2 id="run-gates-title">
+          Run <MonoText>{shortId(runId)}</MonoText>
+        </h2>
+      </div>
+      <RunGates runId={runId} rows={[]} ns={null} />
+    </section>
+  );
+}
+
+/**
+ * Why: the doc picker (e2 B2): which docs have gates to look at.
+ * What: a select of `GET /api/gates/docs` (label: path, open BLOCKs, gate
+ * state, critic gate count); changing it rewrites `?doc=` and keeps `?run=`.
+ * Test: GatesReview.test "switches docs from the picker".
+ */
+function DocPicker({ docs, value, onChange }: { docs: GateDoc[]; value: string | null; onChange: (doc: string) => void }) {
+  return (
+    <label className="field gate-picker">
+      Document
+      <select
+        value={value ?? ""}
+        onChange={(e) => {
+          onChange(e.target.value);
+        }}
+      >
+        {value !== null && !docs.some((d) => d.doc === value) && <option value={value}>{value}</option>}
+        {docs.map((d) => (
+          <option key={d.doc} value={d.doc}>
+            {docLabel(d)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** Why/What: the run's gate files in order, for picking a doc from a `?run=` link. Test: deep-link case. */
+function useRunDocs(runId: string | null): string[] {
+  const run = useRun(runId);
+  return (run.data?.critic_gates ?? []).flatMap((g) => g.files.map((f) => f.replace(/^\.\//, "")));
+}
+
+/**
+ * Why: MAE-132 / MAE-133, build plan §3.2 B2.1: one screen for critic verdicts
+ * (findings, files, decisions, Acknowledge / Override on ended runs) and the
+ * persona reviews of the project's gated docs, with the review command
+ * (DN-e2-7) and, in B1.6, the artifact diff.
+ * What: tabs "Gates & review" and "Artifacts" (placeholder until B1.6). The
+ * doc comes from `?doc=`, else the first gate file of `?run=` that the picker
+ * lists, else the first listed doc. `?run=` also shows that run's gates on
+ * top and highlights it in the doc's critic panel. Live: `critic.decision`,
+ * `chain.critic_gate` and `run.completed` frames refetch these queries
+ * (`events.ts`). Empty state: "No critic verdict yet" with a link to Launch.
+ * Test: GatesReview.test.
+ */
+export function GatesReview() {
+  const [params, setParams] = useSearchParams();
+  const [tab, setTab] = useState<Tab>("gates");
+  const docs = useGateDocs();
+  const runParam = params.get("run");
+  const runDocs = useRunDocs(runParam);
+  const listed = docs.data ?? [];
+  const doc = params.get("doc") ?? runDocs.find((f) => listed.some((d) => d.doc === f)) ?? listed[0]?.doc ?? null;
+
+  const pick = (next: string) => {
+    const p = new URLSearchParams(params);
+    p.set("doc", next);
+    setParams(p, { replace: true });
+  };
+
+  const tabButton = (id: Tab, label: string) => (
+    <button
+      type="button"
+      role="tab"
+      id={`gates-tab-${id}`}
+      aria-selected={tab === id}
+      aria-controls={`gates-panel-${id}`}
+      onClick={() => {
+        setTab(id);
+      }}
+    >
+      {label}
+    </button>
+  );
+
+  return (
+    <>
+      <PageHeader title="Gates & Review" sub="Critic verdicts and persona reviews of the project's docs. Decisions are recorded on the run; reviews run from the terminal." />
+      <div className="tabs" role="tablist" aria-label="Gates & Review views">
+        {tabButton("gates", "Gates & review")}
+        {tabButton("artifacts", "Artifacts")}
+      </div>
+      {tab === "artifacts" ? (
+        <div role="tabpanel" id="gates-panel-artifacts" aria-labelledby="gates-tab-artifacts" className="card">
+          <div className="empty">
+            <p>
+              <b style={{ color: "var(--ink)" }}>Artifacts — coming in B1.6</b>
+            </p>
+            <p className="small">The diff of what a run changed (MAE-134) lands with the artifact capture.</p>
+          </div>
+        </div>
+      ) : (
+        <div role="tabpanel" id="gates-panel-gates" aria-labelledby="gates-tab-gates">
+          {runParam && <RunCard runId={runParam} />}
+          {docs.isPending ? (
+            <p className="loading">Loading reviewed docs…</p>
+          ) : docs.isError ? (
+            <p className="err-line" role="alert">
+              Could not list the reviewed docs: {errorCode(docs.error)}
+            </p>
+          ) : listed.length === 0 && doc === null ? (
+            <div className="card section-gap">
+              <div className="empty">
+                <p>
+                  <b style={{ color: "var(--ink)" }}>No critic verdict yet</b>
+                </p>
+                <p className="small">
+                  Gates appear when a run's critic reviews a doc or a blueprint is in <CodeChip>docs/</CodeChip>. <Link to="/launch">Go to Launch</Link>
+                </p>
+              </div>
+            </div>
+          ) : (
+            <>
+              <DocPicker docs={listed} value={doc} onChange={pick} />
+              {doc !== null && <DocPanel key={doc} doc={doc} focusRun={runParam} />}
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
