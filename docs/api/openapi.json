@@ -970,6 +970,69 @@
         "title": "FieldError",
         "type": "object"
       },
+      "GateDoc": {
+        "additionalProperties": false,
+        "description": "One doc of ``GET /api/gates/docs`` (e2 B2, the Gates & Review doc\npicker): a blueprint artifact on disk or an in-scope doc named in a\nretained run's critic gate ``files``. ``reviewed``: the ledger has a row\nfor the current ``sha``; ``gate_passed``: ``GateLedger.check(doc,\n\"deep-review\")`` (true when not ``gated``); ``critic_gates``: gates of\nretained runs that touched it; ``open_blocks``: BLOCK gates without a\ndecision.",
+        "properties": {
+          "critic_gates": {
+            "title": "Critic Gates",
+            "type": "integer"
+          },
+          "doc": {
+            "title": "Doc",
+            "type": "string"
+          },
+          "gate_passed": {
+            "title": "Gate Passed",
+            "type": "boolean"
+          },
+          "gated": {
+            "title": "Gated",
+            "type": "boolean"
+          },
+          "open_blocks": {
+            "title": "Open Blocks",
+            "type": "integer"
+          },
+          "reviewed": {
+            "title": "Reviewed",
+            "type": "boolean"
+          },
+          "sha": {
+            "title": "Sha",
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc",
+          "gated",
+          "sha",
+          "reviewed",
+          "gate_passed",
+          "critic_gates",
+          "open_blocks"
+        ],
+        "title": "GateDoc",
+        "type": "object"
+      },
+      "GateDocList": {
+        "additionalProperties": false,
+        "description": "``GET /api/gates/docs``: open BLOCKs first, then gates not passed, then by path.",
+        "properties": {
+          "docs": {
+            "items": {
+              "$ref": "#/components/schemas/GateDoc"
+            },
+            "title": "Docs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "docs"
+        ],
+        "title": "GateDocList",
+        "type": "object"
+      },
       "GateRow": {
         "additionalProperties": false,
         "description": "One row of ``GET /api/gates?doc=``. ``kind: persona``: a review-ledger\ngate (``gate`` is ``persona:<name>``, ``mode: review``, ``result`` is\n``pass|fail|skipped|carried|missing``; ``carried_from`` names the sha a\n``carry()`` moved it from). ``kind: critic``: one critic gate of a retained\nrun whose ``files`` include the doc (``gate`` is the critic agent,\n``result`` its verdict, ``decision`` the latest decision word, ``run_id``\nand ``n`` locate it, ``at`` is when the run ended, ``sha`` is the doc's\ncurrent sha and ``current`` says whether the run ended after the doc's\nlast ledger record of those bytes, or after the file's last change when\nthey have none). Keys that do not apply are null.",
@@ -2063,6 +2126,46 @@
           "input_summary"
         ],
         "title": "PermissionDenial",
+        "type": "object"
+      },
+      "PersonaReport": {
+        "additionalProperties": false,
+        "description": "``GET /api/gates/report?doc=&persona=`` (e2 B2, MAE-133): the persona's\nreport under ``.open-maestro/reviews/<doc-stem>-<sha>/<persona>.md`` for the\ndoc's current bytes, or for the ``sha`` a ``carried`` row was moved from.\n``text`` is model-written markdown, redacted, cut at 256 KiB\n(``truncated``); the console renders it as text, never as HTML.",
+        "properties": {
+          "doc": {
+            "title": "Doc",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "persona": {
+            "title": "Persona",
+            "type": "string"
+          },
+          "sha": {
+            "title": "Sha",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "doc",
+          "persona",
+          "sha",
+          "path",
+          "text",
+          "truncated"
+        ],
+        "title": "PersonaReport",
         "type": "object"
       },
       "PinRequest": {
@@ -4331,6 +4434,126 @@
           }
         },
         "summary": "Gates"
+      }
+    },
+    "/api/gates/docs": {
+      "get": {
+        "description": "Why: the Gates & Review screen's doc picker (e2 B2); B1.5's review\nlisting is not built, so this is the minimum the screen needs.\nWhat: ``{docs: [GateDoc]}`` (``review.listing.list_gate_docs``); 404\n``not_initialized``.\nTest: tests/test_ui_gates.py::test_gate_docs_lists_blueprints_and_critic_docs.",
+        "operationId": "gate_docs_api_gates_docs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GateDocList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Gate Docs"
+      }
+    },
+    "/api/gates/report": {
+      "get": {
+        "description": "Why: MAE-133: a persona row links to the report behind its RESULT line.\nWhat: ``PersonaReport`` (``review.listing.read_report``); 404\n``not_initialized`` / ``unknown_doc`` / ``unknown_report``; 422\n``doc_out_of_scope`` / ``unknown_persona``.\nTest: tests/test_ui_gates.py::test_gate_report_reads_current_or_carried_report.",
+        "operationId": "gate_report_api_gates_report_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "doc",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 1,
+              "title": "Doc",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "persona",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Persona",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonaReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Gate Report Api Gates Report Get"
+                }
+              }
+            },
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Gate Report"
       }
     },
     "/api/health": {

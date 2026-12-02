@@ -94,6 +94,8 @@ __all__ = [
     "EpicView",
     "ERROR_RESPONSES",
     "FieldError",
+    "GateDoc",
+    "GateDocList",
     "GateRow",
     "GateStatus",
     "Health",
@@ -119,6 +121,7 @@ __all__ = [
     "NewBlocker",
     "OpenResult",
     "PermissionDenial",
+    "PersonaReport",
     "PinRequest",
     "ProjectEntry",
     "ProjectInfo",
@@ -654,6 +657,45 @@ class GateStatus(_Contract):
     rows: list[GateRow]
 
 
+class GateDoc(_Contract):
+    """One doc of ``GET /api/gates/docs`` (e2 B2, the Gates & Review doc
+    picker): a blueprint artifact on disk or an in-scope doc named in a
+    retained run's critic gate ``files``. ``reviewed``: the ledger has a row
+    for the current ``sha``; ``gate_passed``: ``GateLedger.check(doc,
+    "deep-review")`` (true when not ``gated``); ``critic_gates``: gates of
+    retained runs that touched it; ``open_blocks``: BLOCK gates without a
+    decision."""
+
+    doc: str
+    gated: bool
+    sha: str
+    reviewed: bool
+    gate_passed: bool
+    critic_gates: int
+    open_blocks: int
+
+
+class GateDocList(_Contract):
+    """``GET /api/gates/docs``: open BLOCKs first, then gates not passed, then by path."""
+
+    docs: list[GateDoc]
+
+
+class PersonaReport(_Contract):
+    """``GET /api/gates/report?doc=&persona=`` (e2 B2, MAE-133): the persona's
+    report under ``.open-maestro/reviews/<doc-stem>-<sha>/<persona>.md`` for the
+    doc's current bytes, or for the ``sha`` a ``carried`` row was moved from.
+    ``text`` is model-written markdown, redacted, cut at 256 KiB
+    (``truncated``); the console renders it as text, never as HTML."""
+
+    doc: str
+    persona: str
+    sha: str
+    path: str
+    text: str
+    truncated: bool
+
+
 # --------------------------------------------------------------------------
 # Inbox: awaiting input and mid-turn interactions
 
@@ -937,4 +979,7 @@ _EXAMPLES: dict[str, type[BaseModel]] = {
     "critic-decision": CriticDecisionResult,
     "gates": GateStatus,
     "event-critic-decision": CriticDecisionEvent,
+    # e2 B2: the Gates & Review doc picker and one persona report.
+    "gate-docs": GateDocList,
+    "gate-report": PersonaReport,
 }

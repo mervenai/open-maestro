@@ -13,6 +13,11 @@
 - ``GET /api/gates?doc=``: the doc's review-ledger personas (carried rows read
   ``carried``) merged at read time with the critic gates of retained runs
   that touched it (``review.listing.gate_status``).
+- ``GET /api/gates/docs`` (e2 B2): the docs the Gates & Review screen can pick
+  (``review.listing.list_gate_docs``).
+- ``GET /api/gates/report?doc=&persona=`` (e2 B2, MAE-133): one persona's
+  stored report text (``review.listing.read_report``). Read-only: reviews are
+  not started from the console (DN-e2-7).
 
 Nothing is printed: the REPL and CLI goldens are untouched (spec §7).
 """
@@ -32,7 +37,15 @@ from fastapi.responses import JSONResponse
 from open_maestro.events.bus import EventBus
 from open_maestro.events.redact import redact_text
 from open_maestro.milestones.store import MilestoneStore
-from open_maestro.review.listing import DocOutOfScope, UnknownDoc, gate_status
+from open_maestro.review.listing import (
+    DocOutOfScope,
+    UnknownDoc,
+    UnknownPersona,
+    UnknownReport,
+    gate_status,
+    list_gate_docs,
+    read_report,
+)
 from open_maestro.turns.critic_gates import (
     CRITIC_DECISION_EVENT,
     POST_HOC_DECISIONS,
@@ -45,7 +58,9 @@ from open_maestro.ui.contract import (
     REFUSAL_RESPONSES,
     CriticDecisionBody,
     CriticDecisionResult,
+    GateDocList,
     GateStatus,
+    PersonaReport,
 )
 from open_maestro.ui.routes.milestones import NOT_INITIALIZED
 from open_maestro.ui.routes.runs import RUN_IN_PROGRESS, UNKNOWN_RUN
@@ -58,6 +73,8 @@ UNKNOWN_GATE = "unknown_gate"
 INVALID_DECISION = "invalid_decision"
 UNKNOWN_DOC = "unknown_doc"
 DOC_OUT_OF_SCOPE = "doc_out_of_scope"
+UNKNOWN_PERSONA = "unknown_persona"
+UNKNOWN_REPORT = "unknown_report"
 #: A post-hoc decision is made on the console.
 DECISION_SURFACE = "ui"
 
@@ -183,3 +200,60 @@ def gates(
         )
     except UnknownDoc:
         return error_response(404, UNKNOWN_DOC, f"No doc {doc!r}.", doc=doc)
+
+
+def _not_initialized() -> JSONResponse:
+    return error_response(
+        404, NOT_INITIALIZED, "Initialise the project first.", code=NOT_INITIALIZED
+    )
+
+
+@router.get("/gates/docs", response_model=GateDocList, responses=REFUSAL_RESPONSES)
+def gate_docs(request: Request) -> dict[str, Any] | JSONResponse:
+    """Why: the Gates & Review screen's doc picker (e2 B2); B1.5's review
+    listing is not built, so this is the minimum the screen needs.
+    What: ``{docs: [GateDoc]}`` (``review.listing.list_gate_docs``); 404
+    ``not_initialized``.
+    Test: tests/test_ui_gates.py::test_gate_docs_lists_blueprints_and_critic_docs.
+    """
+    root: Path = request.app.state.project_root
+    if not MilestoneStore(root).exists():
+        return _not_initialized()
+    return {"docs": list_gate_docs(root)}
+
+
+@router.get("/gates/report", response_model=PersonaReport, responses=REFUSAL_RESPONSES)
+def gate_report(
+    request: Request,
+    doc: str = Query(..., min_length=1, max_length=512),
+    persona: str = Query(..., min_length=1, max_length=64),
+) -> dict[str, Any] | JSONResponse:
+    """Why: MAE-133: a persona row links to the report behind its RESULT line.
+    What: ``PersonaReport`` (``review.listing.read_report``); 404
+    ``not_initialized`` / ``unknown_doc`` / ``unknown_report``; 422
+    ``doc_out_of_scope`` / ``unknown_persona``.
+    Test: tests/test_ui_gates.py::test_gate_report_reads_current_or_carried_report.
+    """
+    root: Path = request.app.state.project_root
+    if not MilestoneStore(root).exists():
+        return _not_initialized()
+    try:
+        return read_report(root, doc, persona)
+    except UnknownPersona:
+        return error_response(
+            422, UNKNOWN_PERSONA, f"{persona!r} is not a review persona.", persona=persona
+        )
+    except DocOutOfScope:
+        return error_response(
+            422, DOC_OUT_OF_SCOPE, f"{doc!r} is not a gated doc of this project.", doc=doc
+        )
+    except UnknownDoc:
+        return error_response(404, UNKNOWN_DOC, f"No doc {doc!r}.", doc=doc)
+    except UnknownReport:
+        return error_response(
+            404,
+            UNKNOWN_REPORT,
+            f"No stored {persona} report for {doc!r} on these bytes.",
+            doc=doc,
+            persona=persona,
+        )

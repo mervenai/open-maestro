@@ -70,6 +70,9 @@ const EXAMPLE_SCHEMAS: Record<string, keyof Schemas | "ApiError"> = {
   "critic-decision": "CriticDecisionResult",
   gates: "GateStatus",
   "event-critic-decision": "CriticDecisionEvent",
+  // e2 B2: the Gates & Review doc picker and one persona report.
+  "gate-docs": "GateDocList",
+  "gate-report": "PersonaReport",
 };
 
 /** `ApiError` is open and not referenced by any route, so it is not in the document. */

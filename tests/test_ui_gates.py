@@ -45,7 +45,9 @@ from open_maestro.turns.records import (  # noqa: E402
 from open_maestro.ui.contract import (  # noqa: E402
     CriticDecisionEvent,
     CriticDecisionResult,
+    GateDocList,
     GateStatus,
+    PersonaReport,
 )
 
 SPEC = "docs/spec-claims.md"
@@ -689,3 +691,100 @@ async def test_gates_view_needs_an_initialised_project(tmp_path: Path) -> None:
         missing = await client.get("/api/gates")
     assert resp.status_code == 404 and resp.json()["error"] == "not_initialized"
     assert missing.status_code == 422 and missing.json()["error"] == "invalid_request"
+
+
+# -- e2 B2: the doc picker and persona reports ---------------------------------
+
+
+async def test_gate_docs_lists_blueprints_and_critic_docs(project: Path) -> None:
+    """e2 B2 doc picker: a persona-gated doc on disk (reviewed or not) and any
+    in-scope doc named in a retained run's gate ``files``; code files and
+    missing docs are left out; an undecided BLOCK sorts first and clears once
+    decided."""
+    _write_spec(project, "# Spec\n")
+    reviewed = project / "docs" / "blueprint-a.md"
+    reviewed.write_text("# Blueprint\n")
+    _full_round(gate_mod.GateLedger(gate_mod.default_store(project)), reviewed)
+    (project / "NOTES.md").write_text("notes\n")
+    seed(project, gates=[BLOCK_GATE, {**WARN_GATE, "files": ["./NOTES.md", "docs/gone.md"]}])
+    async with console_client(project) as (client, _app):
+        first = await client.get("/api/gates/docs")
+        await client.post(decide_url("01SEEDRUN", 1), json={"decision": "acknowledged"})
+        second = (await client.get("/api/gates/docs")).json()
+    assert first.status_code == 200, first.text
+    body = GateDocList.model_validate(first.json())
+    rows = [
+        (d.doc, d.gated, d.reviewed, d.gate_passed, d.critic_gates, d.open_blocks)
+        for d in body.docs
+    ]
+    assert rows == [
+        (SPEC, True, False, False, 1, 1),
+        ("NOTES.md", False, False, True, 1, 0),
+        ("docs/blueprint-a.md", True, True, True, 0, 0),
+    ]
+    assert body.docs[0].sha == gate_mod.sha(project / SPEC)
+    assert [(d["doc"], d["open_blocks"]) for d in second["docs"]][0] == (SPEC, 0)
+
+
+async def test_gate_docs_needs_an_initialised_project(tmp_path: Path) -> None:
+    async with console_client(tmp_path) as (client, _app):
+        resp = await client.get("/api/gates/docs")
+    assert resp.status_code == 404 and resp.json()["error"] == "not_initialized"
+
+
+def _write_report(root: Path, doc: Path, persona: str, text: str) -> None:
+    folder = root / ".open-maestro" / "reviews" / f"{doc.stem}-{gate_mod.sha(doc)}"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{persona}.md").write_text(text, encoding="utf-8")
+
+
+async def test_gate_report_reads_current_or_carried_report(project: Path) -> None:
+    """MAE-133: the report of the doc's current bytes; for a ``carried`` row,
+    the report of the version it was carried from; secrets redacted."""
+    old = _write_spec(project, "# Spec v1\n")
+    ledger = gate_mod.GateLedger(gate_mod.default_store(project))
+    _full_round(ledger, old)
+    _write_report(project, old, "fidelity", "old fidelity\nRESULT blockers=0\n")
+    old_sha = gate_mod.sha(old)
+    snapshot = project / "old-copy.md"
+    snapshot.write_text("# Spec v1\n")
+    doc = _write_spec(project, "# Spec v2\n")
+    ledger.carry(snapshot, doc, {"changed": 1, "should_fix": 0, "blockers": 0})
+    key = "OPENAI_API_KEY=sk-" + "a" * 30
+    _write_report(project, doc, "blind-reader", f"# Blind reader\n{key}\nRESULT correct=10\n")
+
+    async def get(doc_param: str, persona: str) -> Any:
+        return await client.get("/api/gates/report", params={"doc": doc_param, "persona": persona})
+
+    async with console_client(project) as (client, _app):
+        current = await get(SPEC, "blind-reader")
+        carried = await get(SPEC, "fidelity")
+        none = await get(SPEC, "quote-context")
+        bad = await get(SPEC, "../x")
+        outside = await get("../x.md", "fidelity")
+        gone = await get("docs/spec-gone.md", "fidelity")
+    assert current.status_code == 200, current.text
+    report = PersonaReport.model_validate(current.json())
+    assert (report.doc, report.persona, report.sha) == (SPEC, "blind-reader", gate_mod.sha(doc))
+    assert report.path == f".open-maestro/reviews/spec-claims-{gate_mod.sha(doc)}/blind-reader.md"
+    assert "sk-aaaa" not in report.text and "[REDACTED]" in report.text
+    assert report.truncated is False
+    assert carried.status_code == 200, carried.text
+    assert (carried.json()["sha"], carried.json()["text"]) == (
+        old_sha,
+        "old fidelity\nRESULT blockers=0\n",
+    )
+    assert none.status_code == 404 and none.json()["error"] == "unknown_report"
+    assert bad.status_code == 422 and bad.json()["error"] == "unknown_persona"
+    assert outside.status_code == 422 and outside.json()["error"] == "doc_out_of_scope"
+    assert gone.status_code == 404 and gone.json()["error"] == "unknown_doc"
+
+
+def test_read_report_cuts_a_huge_report(project: Path) -> None:
+    from open_maestro.review.listing import REPORT_MAX_BYTES, read_report
+
+    doc = _write_spec(project, "# Spec\n")
+    _write_report(project, doc, "fidelity", "x" * (REPORT_MAX_BYTES + 10))
+    report = read_report(project, SPEC, "fidelity")
+    assert report["truncated"] is True
+    assert len(report["text"].encode()) < REPORT_MAX_BYTES + 100
