@@ -205,6 +205,29 @@ def test_fixture_review_ledgers_move_with_the_runs(tmp_path: Path) -> None:
     assert status["gate_passed"] is True
 
 
+def test_fixture_persona_reports_match_their_ledgers(tmp_path: Path) -> None:
+    """DN-e2-11 (1), e2 B2 demo step 8: every seeded persona report sits under
+    ``reviews/<doc-stem>-<sha>/`` for a ledger the fixture ships, and its
+    ``RESULT`` line parses to that ledger row's counts; the console serves it."""
+    from open_maestro.review.gate import parse_result
+    from open_maestro.review.listing import read_report
+
+    root = demo.copy_fixture(tmp_path)
+    state = root / ".open-maestro"
+    reports = sorted((state / "reviews").glob("*/*.md"))
+    assert {p.parent.name for p in reports} == {
+        "blueprint-claims-intake-b66aac51b92a6895",
+        "intake-api-contract-v0-8655c7e4fac0c8da",
+    }
+    for report in reports:
+        digest = report.parent.name.rsplit("-", 1)[1]
+        rows = {r["gate"]: r for r in json.loads((state / "gates" / f"{digest}.json").read_text())}
+        assert parse_result(report.read_text()) == rows[report.stem]["counts"], report
+    served = read_report(root, "docs/intake-api-contract-v0.md", "fidelity")
+    assert served["sha"] == "8655c7e4fac0c8da"
+    assert served["text"].rstrip().endswith("RESULT blockers=0 contradictions=0 weakened=0")
+
+
 def test_fixture_is_small() -> None:
     size = sum(p.stat().st_size for p in demo.FIXTURE_DIR.rglob("*") if p.is_file())
     assert size < 150 * 1024
@@ -517,26 +540,3 @@ async def test_demo_seeds_todos_and_memory_is_off(
     status = (await client.get("/api/memory/status")).json()
     assert status["available"] is False and "Demo mode" in status["reason"]
     assert (await client.get("/api/memory/search?q=x")).status_code == 503
-
-
-def test_fixture_persona_reports_match_their_ledgers(tmp_path: Path) -> None:
-    """DN-e2-11 (1), e2 B2 demo step 8: every seeded persona report sits under
-    ``reviews/<doc-stem>-<sha>/`` for a ledger the fixture ships, and its
-    ``RESULT`` line parses to that ledger row's counts; the console serves it."""
-    from open_maestro.review.gate import parse_result
-    from open_maestro.review.listing import read_report
-
-    root = demo.copy_fixture(tmp_path)
-    state = root / ".open-maestro"
-    reports = sorted((state / "reviews").glob("*/*.md"))
-    assert {p.parent.name for p in reports} == {
-        "blueprint-claims-intake-b66aac51b92a6895",
-        "intake-api-contract-v0-8655c7e4fac0c8da",
-    }
-    for report in reports:
-        digest = report.parent.name.rsplit("-", 1)[1]
-        rows = {r["gate"]: r for r in json.loads((state / "gates" / f"{digest}.json").read_text())}
-        assert parse_result(report.read_text()) == rows[report.stem]["counts"], report
-    served = read_report(root, "docs/intake-api-contract-v0.md", "fidelity")
-    assert served["sha"] == "8655c7e4fac0c8da"
-    assert served["text"].rstrip().endswith("RESULT blockers=0 contradictions=0 weakened=0")
