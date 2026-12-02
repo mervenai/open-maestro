@@ -1,15 +1,17 @@
 """JSON-backed todo store scoped to a project directory.
 
 Two writers share ``.open-maestro/todos.json``: the REPL's ``/todo`` commands
-and the console's ``/api/todos`` routes (e2 B3.1, DN-e2-9). Each does
-read-modify-write, so :meth:`TodoStore.save` is **atomic** (temp file in the
-same directory, then ``os.replace``) and **merges**: under an advisory lock it
-re-reads the file and three-way merges by item id against what this store last
-loaded (:func:`merge_todos`), so an item another writer added, changed or
-deleted in between is kept as that writer left it instead of being
-overwritten. The console's item-level ``If-Match`` check is
-:meth:`TodoStore.update_if` / :meth:`TodoStore.delete_if`, which raise
-:class:`TodoDrift` when the item's ``updated_at`` is not the expected one.
+and the console's ``/api/todos`` routes (e2 B3.1, DN-e2-9). Every write is
+**atomic** (temp file in the same directory, then ``os.replace``, keeping the
+file's mode) and happens under an advisory lock (``.open-maestro/.todos.lock``).
+The store's own operations (``add``, ``update``, ``delete`` and the console's
+``update_if``/``delete_if``) read, change and write the file all under that
+lock, so two writers are serialised and the console's item-level ``If-Match``
+check (:class:`TodoDrift` when the item's ``updated_at`` is not the expected
+one) is made on the same read the write is based on. A caller that saves a
+list it loaded earlier (:meth:`TodoStore.save`) gets a three-way merge by id
+against that load (:func:`merge_todos`), so what another writer added, changed
+or deleted in between is kept.
 """
 
 from __future__ import annotations
@@ -18,10 +20,10 @@ import contextlib
 import json
 import logging
 import os
-import tempfile
-from collections.abc import Iterator
+import uuid
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from open_maestro.todos.models import TodoItem, TodoStatus, _now
 
@@ -34,6 +36,8 @@ logger = logging.getLogger(__name__)
 
 _DEFAULT_FILENAME = "todos.json"
 _LOCK_FILENAME = ".todos.lock"
+
+_T = TypeVar("_T")
 
 
 class TodoNotFoundError(KeyError):
@@ -57,11 +61,12 @@ def merge_todos(
 ) -> list[TodoItem]:
     """Why: a save must not drop what another writer did after our load (DN-e2-9).
     What: a three-way merge by id. ``base`` is what we loaded (``None``: we never
-    loaded, so ``ours`` is taken as is). Our changed or added items win; an item
-    we left unchanged takes the disk version (or stays deleted if another writer
-    deleted it); an item we deleted stays deleted; an item another writer added
-    is kept. Order: ours first, then the other writer's additions in disk order.
-    Test: base [], ours [a], disk [b] -> [a, b]; base [a], ours [], disk [a] -> [].
+    loaded, so ``ours`` is taken as is). A deletion wins on either side: an item
+    we deleted stays deleted, and an item another writer deleted is not brought
+    back by our edit. Otherwise our changed or added items win, an item we left
+    unchanged takes the disk version, and an item another writer added is kept.
+    Order: ours first, then the other writer's additions in disk order.
+    Test: base [], ours [a], disk [b] -> [a, b]; base [a], ours [a'], disk [] -> [].
     """
     if base is None:
         return list(ours)
@@ -70,11 +75,9 @@ def merge_todos(
     merged: list[TodoItem] = []
     for item in ours:
         before = base.get(item.id)
-        if before is not None and item == before:  # untouched by us
-            if item.id in on_disk:
-                merged.append(on_disk[item.id])
-            continue  # someone else deleted it
-        merged.append(item)
+        if before is not None and item.id not in on_disk:
+            continue  # another writer deleted it: the deletion wins
+        merged.append(on_disk[item.id] if before is not None and item == before else item)
     merged.extend(i for i in disk if i.id not in base and i.id not in ours_ids)
     return merged
 
@@ -129,11 +132,24 @@ class TodoStore:
         (temp file + ``os.replace``); the result becomes the new baseline.
         Test: tests/test_todo_store.py::test_interleaved_writers_keep_both_todos.
         """
+        self._mutate(lambda disk: merge_todos(self._baseline, items, disk))
+
+    def _mutate(self, change: Callable[[list[TodoItem]], _T]) -> _T:
+        """Why: a read-modify-write must not interleave with another writer's.
+        What: under the lock, reads the file, calls ``change(items)`` (which
+        edits the list in place, or returns the new list when it returns a
+        list), writes the result atomically and makes it the baseline; returns
+        what ``change`` returned. If ``change`` raises, nothing is written.
+        Test: test_concurrent_guarded_writes_with_one_version_let_only_one_win.
+        """
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._locked():
-            merged = merge_todos(self._baseline, items, self._read())
-            self._write_atomic([item.to_dict() for item in merged])
-        self._baseline = {i.id: i.model_copy(deep=True) for i in merged}
+            items = self._read()
+            result = change(items)
+            final = result if isinstance(result, list) else items
+            self._write_atomic([item.to_dict() for item in final])
+        self._baseline = {i.id: i.model_copy(deep=True) for i in final}
+        return result
 
     @contextlib.contextmanager
     def _locked(self) -> Iterator[None]:
@@ -150,10 +166,16 @@ class TodoStore:
 
     def _write_atomic(self, data: list[dict[str, Any]]) -> None:
         """What: JSON (indent 2, as before) to a temp file beside the target,
-        fsync, then ``os.replace``: a reader never sees a half-written file.
-        Test: a failing json.dump leaves the old file and no temp file."""
-        fd, tmp = tempfile.mkstemp(prefix=".todos.", suffix=".tmp", dir=self.path.parent)
+        fsync, then ``os.replace``: a reader never sees a half-written file. The
+        temp file is created like a plain ``open()`` (``0o666`` less the umask)
+        and takes the existing file's mode, so a save never narrows it.
+        Test: a failing json.dump leaves the old file and no temp file;
+        test_save_keeps_the_file_mode."""
+        tmp = self.path.parent / f".todos.{os.getpid()}.{uuid.uuid4().hex}.tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
         try:
+            with contextlib.suppress(FileNotFoundError):
+                os.fchmod(fd, self.path.stat().st_mode & 0o7777)
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
                 f.flush()
@@ -173,7 +195,6 @@ class TodoStore:
         turn: int | None = None,
         status: TodoStatus = TodoStatus.PENDING,
     ) -> TodoItem:
-        items = self.load()
         item = TodoItem(
             title=title,
             description=description,
@@ -182,8 +203,7 @@ class TodoStore:
             agent_id=agent_id,
             turn=turn,
         )
-        items.append(item)
-        self.save(items)
+        self._mutate(lambda items: items.append(item))
         return item
 
     def get(self, item_id: str) -> TodoItem | None:
@@ -228,13 +248,16 @@ class TodoStore:
             "agent_id": agent_id,
             "turn": turn,
         }
-        items = self.load()
-        for item in items:
-            if item.id == item_id:
-                _apply(item, changes)
-                self.save(items)
-                return item
-        return None
+
+        def change(items: list[TodoItem]) -> TodoItem:
+            item = _find(items, item_id)
+            _apply(item, changes)
+            return item
+
+        try:
+            return self._mutate(change)
+        except TodoNotFoundError:
+            return None
 
     def update_if(self, item_id: str, expected_updated_at: str, **changes: Any) -> TodoItem:
         """Why: the console's PATCH carries ``If-Match: "<updated_at>"`` (DN-e2-9).
@@ -245,26 +268,33 @@ class TodoStore:
         :class:`TodoDrift` with nothing written.
         Test: a stale updated_at raises TodoDrift and the file is unchanged.
         """
-        items = self.load()
-        item = _guard(items, item_id, expected_updated_at)
-        _apply(item, changes)
-        self.save(items)
-        return item
+
+        def change(items: list[TodoItem]) -> TodoItem:
+            item = _guard(items, item_id, expected_updated_at)
+            _apply(item, changes)
+            return item
+
+        return self._mutate(change)
 
     def delete_if(self, item_id: str, expected_updated_at: str) -> TodoItem:
         """What: ``delete`` guarded like :meth:`update_if`; returns the deleted item.
         Test: matching updated_at -> gone from load(); stale -> TodoDrift."""
-        items = self.load()
-        item = _guard(items, item_id, expected_updated_at)
-        self.save([i for i in items if i.id != item_id])
-        return item
+
+        def change(items: list[TodoItem]) -> TodoItem:
+            item = _guard(items, item_id, expected_updated_at)
+            items.remove(item)
+            return item
+
+        return self._mutate(change)
 
     def delete(self, item_id: str) -> bool:
-        items = self.load()
-        new_items = [i for i in items if i.id != item_id]
-        if len(new_items) == len(items):
+        def change(items: list[TodoItem]) -> None:
+            items.remove(_find(items, item_id))
+
+        try:
+            self._mutate(change)
+        except TodoNotFoundError:
             return False
-        self.save(new_items)
         return True
 
     def clear(self) -> None:
@@ -288,11 +318,17 @@ class TodoStore:
         return "\n".join(lines)
 
 
-def _guard(items: list[TodoItem], item_id: str, expected_updated_at: str) -> TodoItem:
-    """What: the item with ``item_id`` if its ``updated_at`` is the expected one."""
+def _find(items: list[TodoItem], item_id: str) -> TodoItem:
+    """What: the item with ``item_id``; :class:`TodoNotFoundError` when there is none."""
     item = next((i for i in items if i.id == item_id), None)
     if item is None:
         raise TodoNotFoundError(item_id)
+    return item
+
+
+def _guard(items: list[TodoItem], item_id: str, expected_updated_at: str) -> TodoItem:
+    """What: the item with ``item_id`` if its ``updated_at`` is the expected one."""
+    item = _find(items, item_id)
     if item.updated_at != expected_updated_at:
         raise TodoDrift(item)
     return item

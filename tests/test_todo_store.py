@@ -8,11 +8,15 @@ write and that the console's ``If-Match`` guard refuses a stale item.
 from __future__ import annotations
 
 import json
+import os
+import threading
+import time
 from pathlib import Path
 
 import pytest
 
 from open_maestro.todos import store as store_module
+from open_maestro.todos.commands import handle_todo_command
 from open_maestro.todos.models import TodoItem, TodoStatus
 from open_maestro.todos.store import TodoDrift, TodoNotFoundError, TodoStore, merge_todos
 
@@ -128,3 +132,85 @@ def test_delete_if_and_missing_items(tmp_path: Path) -> None:
         store.update_if(item.id, item.updated_at, title="x")
     with pytest.raises(TodoNotFoundError):
         store.delete_if("nope", "x")
+
+
+def test_guarded_writes_are_serialised_so_a_stale_version_is_refused(tmp_path: Path) -> None:
+    """Review of B3: two console PATCHes with the same If-Match must not both win.
+    The guard and the write happen under one lock on one read, so the second
+    writer sees the first's new updated_at and gets TodoDrift."""
+    item = TodoStore(tmp_path).add("x")
+    TodoStore(tmp_path).update_if(item.id, item.updated_at, title="from B")
+    with pytest.raises(TodoDrift):
+        TodoStore(tmp_path).update_if(item.id, item.updated_at, status=TodoStatus.DONE)
+    (only,) = TodoStore(tmp_path).load()
+    assert (only.title, only.status) == ("from B", TodoStatus.PENDING)
+
+
+def test_guarded_write_on_a_deleted_todo_is_not_found(tmp_path: Path) -> None:
+    item = TodoStore(tmp_path).add("x")
+    handle_todo_command(tmp_path, ["delete", item.id])
+    with pytest.raises(TodoNotFoundError):
+        TodoStore(tmp_path).update_if(item.id, item.updated_at, title="edited")
+    assert TodoStore(tmp_path).load() == []
+
+
+def test_merge_does_not_resurrect_a_todo_deleted_by_another_writer(tmp_path: Path) -> None:
+    """An unguarded save (base = last load) that edited an item another writer
+    deleted in between keeps it deleted: deletion wins on both sides."""
+    item = TodoStore(tmp_path).add("x")
+    mine = TodoStore(tmp_path)
+    items = mine.load()
+    TodoStore(tmp_path).delete(item.id)
+    items[0].title = "edited"
+    mine.save(items)
+    assert TodoStore(tmp_path).load() == []
+
+
+def test_save_keeps_the_file_mode(tmp_path: Path) -> None:
+    """Review of B3: the temp-file write must not turn todos.json into 0600."""
+    store = TodoStore(tmp_path)
+    store.add("a")
+    path = tmp_path / ".open-maestro" / "todos.json"
+    path.chmod(0o644)
+    store.add("b")
+    assert path.stat().st_mode & 0o777 == 0o644
+    fresh = tmp_path / "fresh"
+    TodoStore(fresh).add("c")
+    umask = os.umask(0)
+    os.umask(umask)
+    assert (fresh / ".open-maestro" / "todos.json").stat().st_mode & 0o777 == 0o666 & ~umask
+
+
+def test_concurrent_guarded_writes_with_one_version_let_only_one_win(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Writer A is paused between its If-Match check and its write while writer
+    B updates the same todo with the same version: B must wait for A and then
+    be refused (TodoDrift), and A's change must stay."""
+    item = TodoStore(tmp_path).add("x")
+    real_apply = store_module._apply
+    a_inside = threading.Event()
+
+    def slow_apply(target: TodoItem, changes: dict[str, object]) -> None:
+        if changes.get("status") is TodoStatus.DONE:
+            a_inside.set()
+            time.sleep(0.3)
+        real_apply(target, changes)
+
+    monkeypatch.setattr(store_module, "_apply", slow_apply)
+    errors: list[BaseException] = []
+
+    def writer_a() -> None:
+        TodoStore(tmp_path).update_if(item.id, item.updated_at, status=TodoStatus.DONE)
+
+    thread = threading.Thread(target=writer_a)
+    thread.start()
+    assert a_inside.wait(5)
+    try:
+        TodoStore(tmp_path).update_if(item.id, item.updated_at, title="from B")
+    except TodoDrift as exc:
+        errors.append(exc)
+    thread.join(5)
+    assert len(errors) == 1
+    (only,) = TodoStore(tmp_path).load()
+    assert (only.title, only.status) == ("x", TodoStatus.DONE)

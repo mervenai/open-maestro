@@ -13,6 +13,7 @@ never 500. Each call has its own short budget (search 10 s, write 15 s, else
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import shutil
 from typing import Any
@@ -32,11 +33,15 @@ from open_maestro.ui.contract import (
 )
 
 router = APIRouter(prefix="/api")
+logger = logging.getLogger(__name__)
 
 MEMORY_UNAVAILABLE = "memory_unavailable"
 MEMORY_TIMEOUT = "memory_timeout"
 EMPTY_NOTE = "empty_note"
 SECRET_DETECTED = "secret_detected"
+
+#: How much of a failed ``bm`` call's (redacted) error text a 503 carries.
+_ERROR_CHARS = 300
 
 #: Seconds a console memory call may take in total (DN-e2-8).
 SEARCH_TIMEOUT = 10.0
@@ -94,6 +99,16 @@ def _unavailable(request: Request) -> JSONResponse:
     return error_response(503, MEMORY_UNAVAILABLE, reason)
 
 
+def _failed(what: str, exc: Exception) -> JSONResponse:
+    """Why: "never 500" (MAE-135/AC3) also covers a ``bm`` that fails or answers
+    an unexpected shape; its own error text may hold config secrets.
+    What: ``503 memory_unavailable`` with the error redacted and cut short.
+    Test: tests/test_ui_memory.py::test_odd_bm_output_is_503_and_errors_are_redacted."""
+    logger.warning("console memory %s failed: %s", what, redact_text(str(exc)))
+    detail = redact_text(str(exc), max_bytes=None)[:_ERROR_CHARS]
+    return error_response(503, MEMORY_UNAVAILABLE, f"Basic Memory {what} failed: {detail}")
+
+
 def _timed_out(seconds: float) -> JSONResponse:
     return error_response(
         504, MEMORY_TIMEOUT, f"Basic Memory did not answer within {seconds:.0f} s; try again."
@@ -110,7 +125,7 @@ async def get_memory_status(request: Request) -> dict[str, Any]:
 @router.get("/memory/search", response_model=MemorySearchResults)
 async def search_memory(
     request: Request,
-    q: str = Query(..., min_length=1, max_length=200),
+    q: str = Query(..., min_length=1, max_length=200, pattern=r"\S"),
     limit: int = Query(10, ge=1, le=25),
 ) -> JSONResponse:
     """Why: MAE-135/AC3: a note saved from the console is found by its search.
@@ -124,11 +139,11 @@ async def search_memory(
         return _unavailable(request)
     try:
         async with asyncio.timeout(SEARCH_TIMEOUT):
-            hits = await client.search(q.strip() or q, limit, timeout=SEARCH_TIMEOUT)
+            hits = await client.search(q.strip(), limit, timeout=SEARCH_TIMEOUT)
     except (TimeoutError, MemoryTimeoutError):
         return _timed_out(SEARCH_TIMEOUT)
-    except (RuntimeError, OSError) as exc:
-        return error_response(503, MEMORY_UNAVAILABLE, f"Basic Memory search failed: {exc}")
+    except Exception as exc:
+        return _failed("search", exc)
     return JSONResponse(
         {
             "results": [
@@ -176,8 +191,8 @@ async def create_memory_note(request: Request, body: MemoryNoteCreate) -> JSONRe
             )
     except (TimeoutError, MemoryTimeoutError):
         return _timed_out(WRITE_TIMEOUT)
-    except (RuntimeError, OSError) as exc:
-        return error_response(503, MEMORY_UNAVAILABLE, f"Basic Memory could not store it: {exc}")
+    except Exception as exc:
+        return _failed("write", exc)
     if note is None:
         return error_response(
             503, MEMORY_UNAVAILABLE, "No Basic Memory project resolves for this directory."

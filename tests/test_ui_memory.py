@@ -278,3 +278,40 @@ async def test_no_console_is_unavailable(tmp_path: Path) -> None:
     async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8768") as c:
         assert (await c.post("/api/auth", json={"token": "t"})).status_code == 204
         await _assert_unavailable(c, "without turn support", None)
+
+
+async def test_odd_bm_output_is_503_and_errors_are_redacted(
+    tmp_path: Path, fake_bm: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of B3: a ``bm`` that answers JSON of the wrong shape must not 500,
+    and ``bm``'s own error text is redacted before it reaches the response."""
+    memory = BasicMemoryClient(str(tmp_path / "proj"))  # project not resolved yet
+
+    async def wrong_shape(args: list[str], timeout: float) -> str:
+        return "[]" if args[1:3] == ["project", "list"] else "null"
+
+    monkeypatch.setattr(memory, "_run", wrong_shape)
+    async with _console(tmp_path, memory) as client:
+        search = await client.get("/api/memory/search", params={"q": "x"})
+        note = await client.post("/api/memory/notes", json={"content": "x"})
+    # Before the fix both were 500 (AttributeError on a list): now the project
+    # reads as unregistered, search finds nothing and the note registers it.
+    assert search.status_code == 200 and search.json() == {"results": []}
+    assert note.status_code == 201 and note.json()["path"] == "memory/x.md"
+
+    async def leaky(*_a: Any, **_k: Any) -> str:
+        raise RuntimeError(f"bm failed: config has api_key={SECRET}")
+
+    monkeypatch.setattr(memory, "_run", leaky)
+    async with _console(tmp_path, memory) as client:
+        failed = await client.get("/api/memory/search", params={"q": "x"})
+    assert failed.status_code == 503
+    assert SECRET not in failed.text and "[REDACTED]" in failed.text
+
+
+async def test_whitespace_query_is_422(tmp_path: Path, fake_bm: Path) -> None:
+    memory = await _bm_console(tmp_path)
+    async with _console(tmp_path, memory) as client:
+        resp = await client.get("/api/memory/search", params={"q": "   "})
+    assert resp.status_code == 422 and resp.json()["error"] == "invalid_request"
+    assert not any(c[:2] == ["tool", "search"] for c in _calls(fake_bm))

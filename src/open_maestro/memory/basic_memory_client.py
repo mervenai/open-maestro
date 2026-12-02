@@ -11,6 +11,7 @@ the rest of the codebase is backend-agnostic.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
@@ -102,11 +103,14 @@ class BasicMemoryClient:
             data = json.loads(stdout)
         except json.JSONDecodeError:
             return {}
+        items = data.get("projects") if isinstance(data, dict) else None
         projects: dict[str, str] = {}
-        for item in data.get("projects", []):
-            path = item.get("local_path") or ""
-            if path:
-                projects[item["name"]] = str(Path(path).expanduser().resolve())
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict):
+                continue
+            path, name = item.get("local_path") or "", item.get("name")
+            if path and isinstance(path, str) and isinstance(name, str) and name:
+                projects[name] = str(Path(path).expanduser().resolve())
         return projects
 
     async def _resolve_project_name(
@@ -396,7 +400,10 @@ class BasicMemoryClient:
                 f"bm timed out after {timeout:.0f}s: {' '.join(args[:4])}"
             ) from None
         except asyncio.CancelledError:  # a cancelled request must not leave bm running
-            process.kill()
+            with contextlib.suppress(ProcessLookupError):
+                process.kill()
+            with contextlib.suppress(BaseException):
+                await asyncio.shield(process.wait())  # reap it: no zombie, no transport warning
             raise
         stdout = stdout_bytes.decode("utf-8", errors="replace")
         stderr = stderr_bytes.decode("utf-8", errors="replace")

@@ -4571,6 +4571,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 1,
+              "pattern": "\\S",
               "title": "Q",
               "type": "string"
             }
