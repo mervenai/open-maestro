@@ -44,6 +44,7 @@ from open_maestro.milestones.models import (
     MilestoneStatus,
     Summary,
 )
+from open_maestro.todos.models import TodoItem, TodoStatus
 from open_maestro.turns.critic_gates import (
     CRITIC_DECISION_EVENT,
     CRITIC_GATE_EVENT,
@@ -103,6 +104,11 @@ __all__ = [
     "InteractionList",
     "LiveServer",
     "LockStatus",
+    "MemoryNote",
+    "MemoryNoteCreate",
+    "MemorySearchResult",
+    "MemorySearchResults",
+    "MemoryStatus",
     "Milestone",
     "MilestonePlan",
     "MilestonePlanView",
@@ -140,6 +146,13 @@ __all__ = [
     "StatusChange",
     "StatusChangeResult",
     "Summary",
+    "Todo",
+    "TodoCreate",
+    "TodoList",
+    "TodoPatch",
+    "TodoResult",
+    "TodoStatus",
+    "TodoUpdatedEvent",
     "TokenUsage",
     "VALIDATION_RESPONSES",
     "event_payloads",
@@ -769,6 +782,101 @@ class SessionReset(_Contract):
     session_id: str | None
 
 
+# --------------------------------------------------------------------------
+# Todos & Notes (e2 B3, MAE-135; DN-e2-8, DN-e2-9)
+
+#: The ``note_type`` values the console's "Remember" form offers (DN-e2-8).
+MemoryNoteType = Literal["note", "decision", "gotcha", "milestone"]
+
+
+class Todo(TodoItem):
+    """One todo from ``.open-maestro/todos.json`` (the domain ``TodoItem``,
+    strict). ``updated_at`` is the item's version: send it back as
+    ``If-Match: "<updated_at>"`` on PATCH and DELETE (DN-e2-9)."""
+
+    model_config = _STRICT
+
+
+class TodoList(_Contract):
+    """``GET /api/todos``: open todos (pending, in progress, blocked) unless ``all``."""
+
+    todos: list[Todo]
+
+
+class TodoResult(_Contract):
+    """``POST /api/todos`` (201) and ``PATCH /api/todos/{id}`` (200)."""
+
+    todo: Todo
+
+
+class TodoCreate(BaseModel):
+    """Body of ``POST /api/todos``; a blank ``title`` is ``422 invalid_todo``."""
+
+    title: str = Field(..., max_length=500)
+    description: str | None = Field(None, max_length=4000)
+    tags: list[str] | None = None
+
+
+class TodoPatch(BaseModel):
+    """Body of ``PATCH /api/todos/{id}``: only the keys sent change. ``status`` is
+    a ``TodoStatus`` value, else ``422 invalid_status``."""
+
+    title: str | None = Field(None, max_length=500)
+    description: str | None = Field(None, max_length=4000)
+    status: str | None = None
+    tags: list[str] | None = None
+
+
+class TodoUpdatedEvent(_Contract):
+    """``todo.updated`` payload (B3.1): the todo's id and its status after the
+    change, ``deleted`` when it was removed."""
+
+    id: str
+    status: TodoStatus | Literal["deleted"]
+
+
+class MemoryStatus(_Contract):
+    """``GET /api/memory/status`` (DN-e2-8). ``available`` only for the Basic
+    Memory backend outside demo mode; ``reason`` says why not."""
+
+    available: bool
+    backend: Literal["basic-memory", "kuzu"] | None
+    project: str | None
+    reason: str | None
+
+
+class MemorySearchResult(_Contract):
+    """One memory search hit (``BasicMemoryClient.search``)."""
+
+    title: str
+    permalink: str
+    snippet: str
+
+
+class MemorySearchResults(_Contract):
+    """``GET /api/memory/search?q=&limit=``."""
+
+    results: list[MemorySearchResult]
+
+
+class MemoryNoteCreate(BaseModel):
+    """Body of ``POST /api/memory/notes``. Blank ``content`` is ``422
+    empty_note``; content holding a secret is ``422 secret_detected``."""
+
+    content: str = Field(..., max_length=20_000)
+    note_type: MemoryNoteType = "note"
+
+
+class MemoryNote(_Contract):
+    """``POST /api/memory/notes``: the stored note (``201``), or the existing one
+    with ``duplicate: true`` (``200``) when identical content is already stored."""
+
+    title: str
+    permalink: str
+    path: str = Field(..., description="Project-relative: ``memory/<slug>.md``.")
+    duplicate: bool
+
+
 def response_examples() -> dict[str, type[BaseModel]]:
     """Why: the shared example files (``tests/fixtures/api/<name>.json``) are the
     contract's worked examples; both pytest and Vitest load them.
@@ -789,6 +897,7 @@ def event_payloads() -> dict[str, type[BaseModel]]:
 
 
 _EVENT_PAYLOADS: dict[str, type[BaseModel]] = {
+    "todo.updated": TodoUpdatedEvent,
     CRITIC_GATE_EVENT: CriticGateEvent,
     CRITIC_DECISION_EVENT: CriticDecisionEvent,
 }
@@ -814,6 +923,12 @@ _EXAMPLES: dict[str, type[BaseModel]] = {
     "models": ModelCatalog,
     "agents": AgentList,
     "session-reset": SessionReset,
+    "todos": TodoList,
+    "todo": TodoResult,
+    "memory-status": MemoryStatus,
+    "memory-search": MemorySearchResults,
+    "memory-note": MemoryNote,
+    "event-todo-updated": TodoUpdatedEvent,
     "error": ApiError,
     "invalid-request": InvalidRequest,
     # Event payloads (from B1.2): ``event-<name with dots as dashes>``.

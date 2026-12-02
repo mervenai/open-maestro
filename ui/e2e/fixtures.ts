@@ -40,6 +40,7 @@ export const SCREENS = [
   { path: "/ask", heading: "Ask" },
   { path: "/runs", heading: "Runs" },
   { path: "/inbox", heading: "Inbox" },
+  { path: "/todos", heading: "Todos & Notes" },
 ] as const;
 
 /** A 26-character Crockford ULID at the end of a Run detail URL. */

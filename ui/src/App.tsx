@@ -11,6 +11,7 @@ import { Projects } from "./screens/Projects";
 import { RunDetail } from "./screens/RunDetail";
 import { Runs } from "./screens/Runs";
 import { SessionExpired } from "./screens/SessionExpired";
+import { TodosNotes } from "./screens/TodosNotes";
 import { useConsoleStore } from "./state/store";
 
 // Any 401 from /api/* swaps the whole app for the relaunch screen.
@@ -51,6 +52,7 @@ export function App() {
           <Route path="runs" element={<Runs />} />
           <Route path="runs/:id" element={<RunDetail />} />
           <Route path="inbox" element={<Inbox />} />
+          <Route path="todos" element={<TodosNotes />} />
           <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>

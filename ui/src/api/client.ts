@@ -77,17 +77,17 @@ async function readJson(res: Response): Promise<unknown> {
 
 /**
  * Why: typed fetch wrapper so screens never touch `Response`.
- * What: sends same-origin credentials, encodes a JSON body, returns the parsed
- * JSON (or `undefined` for 204), throws `ApiError` for non-2xx and calls the
- * unauthorized handler on 401.
+ * What: sends same-origin credentials, encodes a JSON body, adds any extra
+ * `headers` (e.g. `If-Match`), returns the parsed JSON (or `undefined` for
+ * 204), throws `ApiError` for non-2xx and calls the unauthorized handler on 401.
  * Test: mock `fetch` to answer 200 `{a:1}` → resolves `{a:1}`; 204 →
  * `undefined`; 401 → rejects with `ApiError(401)` and fires the handler.
  */
 export async function apiFetch<T>(
   path: string,
-  init: { method?: string; json?: unknown; signal?: AbortSignal } = {},
+  init: { method?: string; json?: unknown; signal?: AbortSignal; headers?: Record<string, string> } = {},
 ): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+  const headers: Record<string, string> = { Accept: "application/json", ...init.headers };
   const req: RequestInit = {
     method: init.method ?? "GET",
     credentials: "same-origin",

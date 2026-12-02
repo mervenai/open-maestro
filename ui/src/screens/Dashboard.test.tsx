@@ -1,9 +1,10 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { FakeEventSource } from "../test/fakeEventSource";
 import { fixtureMilestones, fixtureProject } from "../test/fixtures";
 import { fixtureAwaiting, fixtureRuns, record, RUN_LIVE } from "../test/fixturesRuns";
-import { mockFetch, renderApp } from "../test/render";
+import { mockFetch, renderApp, sentBodies } from "../test/render";
 import { baseRoutes } from "../test/routesRuns";
 
 const ok = { "GET /api/project": { status: 200, body: fixtureProject }, "GET /api/milestones": { status: 200, body: fixtureMilestones } };
@@ -23,6 +24,41 @@ describe("Dashboard", () => {
     expect(within(kpis).getByRole("meter", { name: "Overall" })).toHaveAttribute("aria-valuenow", "26");
     expect(text).toMatch(/Active blockers\s*1\s*on build-planning/);
     expect(text).toContain("Client ready");
+  });
+
+  it("a blocker added on the board raises the Active blockers count (MAE-135/AC1, e2 B3.3)", async () => {
+    const routes = baseRoutes();
+    const url = "/api/milestones/claims-intake/implementation/blockers";
+    const added = {
+      id: "2026-12-03T09:00:00",
+      description: "Waiting on staging creds",
+      epic_id: "claims-intake",
+      milestone_id: "implementation",
+      created_at: "2026-12-03T09:00:00",
+      resolved_at: null,
+    };
+    const after = structuredClone(fixtureMilestones);
+    after.summary.active_blockers = [...after.summary.active_blockers, added];
+    routes[`POST ${url}`] = { status: 201, body: { blocker: added, milestone_status: "pending", summary: after.summary, etag: '"2"' } };
+    const spy = mockFetch(routes);
+    const user = userEvent.setup();
+    renderApp("/milestones");
+
+    await user.click(await screen.findByRole("button", { name: "Add blocker to Implementation" }));
+    const form = screen.getByRole("form", { name: "New blocker for Implementation" });
+    await user.type(within(form).getByLabelText("Description"), "Waiting on staging creds");
+    routes["GET /api/milestones"] = { status: 200, body: after }; // what the server answers once written
+    await user.click(within(form).getByRole("button", { name: "Add blocker" }));
+    await waitFor(() => {
+      expect(sentBodies(spy, `POST ${url}`)).toHaveLength(1);
+    });
+    expect(await screen.findByText("Blocker added · written to milestones.yaml")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: "Dashboard" }));
+    const kpis = await screen.findByRole("group", { name: "Key figures" });
+    await waitFor(() => {
+      expect(kpis.textContent).toMatch(/Active blockers\s*2\s*on build-planning/);
+    });
   });
 
   it("omits the progress note when the server sends progress: null for the current milestone", async () => {

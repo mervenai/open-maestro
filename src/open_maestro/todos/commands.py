@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from open_maestro.todos.models import TodoStatus
-from open_maestro.todos.store import TodoStore
+from open_maestro.todos.store import TodoStore, TodosUnreadableError
 
 
 def _format_item(item: Any) -> str:
@@ -28,10 +28,14 @@ def handle_todo_command(project_dir: Path | str, args: list[str]) -> str:
             "  /todo clear"
         )
 
-    store = TodoStore(project_dir)
-    subcommand = args[0].lower()
-    rest = args[1:]
+    try:
+        return _dispatch(TodoStore(project_dir), args[0].lower(), args[1:])
+    except TodosUnreadableError as exc:  # a write would drop the file's content
+        return str(exc)
 
+
+def _dispatch(store: TodoStore, subcommand: str, rest: list[str]) -> str:
+    """What: runs one ``/todo`` subcommand against ``store``. Test: via handle_todo_command."""
     if subcommand == "add":
         return _handle_add(store, rest)
     if subcommand == "list":

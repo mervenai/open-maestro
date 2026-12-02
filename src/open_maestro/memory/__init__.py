@@ -11,6 +11,10 @@ Two backends implement the same surface — ``recall``/``enhance``/
 :func:`create_memory_client` picks a backend: ``MAESTRO_MEMORY_BACKEND``
 (``basic-memory`` | ``kuzu`` | ``none``) overrides, otherwise ``bm`` wins
 when installed, falling back to ``kuzu-memory``.
+
+Basic Memory also offers ``search`` and ``store_note`` (structured results for
+the console's notes panel, e2 B3.2). They are not on :class:`MemoryClient`;
+callers check for them with ``hasattr``, so the protocol is unchanged.
 """
 
 from __future__ import annotations
@@ -20,13 +24,21 @@ import os
 import shutil
 from typing import Any, Protocol, runtime_checkable
 
-from open_maestro.memory.basic_memory_client import BasicMemoryClient
+from open_maestro.memory.basic_memory_client import (
+    BasicMemoryClient,
+    MemoryTimeoutError,
+    SearchHit,
+    StoredNote,
+)
 from open_maestro.memory.kuzu_client import KuzuMemoryClient
 
 __all__ = [
     "BasicMemoryClient",
     "KuzuMemoryClient",
     "MemoryClient",
+    "MemoryTimeoutError",
+    "SearchHit",
+    "StoredNote",
     "create_memory_client",
 ]
 

@@ -83,7 +83,16 @@ Contract response models forbid unknown keys (`extra="forbid"`): a handler that 
 | `GET /api/models` | — | `ModelCatalog` (`models[]: ModelInfo`, `default: ConsoleDefault`) | `models.json` |
 | `GET /api/agents` | — | `AgentList` | `agents.json` |
 | `POST /api/session/reset` | — | `SessionReset` | `session-reset.json` |
+| `GET /api/todos?status=&tag=&all=` | — | `TodoList` (`todos[]: Todo`, the domain `TodoItem`; open todos unless `all` or `status`) (e2 B3.1) | `todos.json` |
+| `POST /api/todos` | `TodoCreate` | `TodoResult` (201, `ETag: "<updated_at>"`); `409 todos_unreadable` (as every todo write, when `todos.json` exists but does not parse) | `todo.json` |
+| `PATCH /api/todos/{id}` | `TodoPatch`; `If-Match: "<updated_at>"` | `TodoResult` (`ETag`); `404 unknown_todo`, `409 drift` (with `todo`: the current item), `422 invalid_status \| invalid_todo`, `428 if_match_required` | `todo.json` |
+| `DELETE /api/todos/{id}` | `If-Match` | 204; errors as PATCH | — |
+| `GET /api/memory/status` | — | `MemoryStatus` (`available`, `backend: basic-memory\|kuzu\|null`, `project`, `reason`) (e2 B3.2) | `memory-status.json` |
+| `GET /api/memory/search?q=&limit=` | `q` 1-200 chars, `limit` 1-25 | `MemorySearchResults` (`results[]: MemorySearchResult {title, permalink, snippet}`); `503 memory_unavailable`, `504 memory_timeout` | `memory-search.json` |
+| `POST /api/memory/notes` | `MemoryNoteCreate` (`content`, `note_type: note\|decision\|gotcha\|milestone`) | `MemoryNote` (201 new; 200 with `duplicate: true` and the existing note); `422 empty_note \| secret_detected` (a high-confidence secret shape; `detail` names its class), `503`, `504` | `memory-note.json` |
 | any (`4XX`/`5XX`) | — | `ApiError` (`{error, detail, ...}`, open), attached to every operation; 422 `InvalidRequest` (or `InvalidRequest \| ApiError`, see the versioning policy) | `error.json`, `invalid-request.json` |
+
+e2 B3's todo and memory routes also refuse well-formed values with their own 422 codes, so they document `InvalidRequest | ApiError`: `GET /api/todos` and `PATCH /api/todos/{id}` (`invalid_status`), `POST /api/todos` and `PATCH` (`invalid_todo`), `POST /api/memory/notes` (`empty_note`, `secret_detected`).
 
 e2 endpoints (§4.2 of the build plan) add their models to `contract.py` and their examples to `tests/fixtures/api/` in the PR that adds the route.
 
@@ -96,6 +105,7 @@ Event payloads are contract models from B1.2. No route returns them, so `contrac
 | `chain.critic_gate` | `CriticGateEvent` (DN-e2-5): `{verdict: PASS\|WARN\|BLOCK, critic: code-critic\|artifact-critic, scope: chain\|turn\|swarm, mode: advisory\|blocking, step?, total?, step_agent, files[], findings[]: {loc?, text}, review_path?}`. One event per critic pass on every path: the chain's per-step code critic (`scope: chain`, `step`/`total` set; a planner-chosen `code-critic` step is a step, not a pass, and emits none, spec §1), the artifact critic after a chain's final step (`scope: chain`, DN-e2-16), the single-agent code and artifact critics (`scope: turn`; `review_path` for the artifact critic's written review), the swarm aggregate critic (`scope: swarm`). The critic's `APPROVE` arrives as `PASS`; terminal text keeps `APPROVE`. `findings` is every finding (uncapped `parse_findings`), not the REPL's 6-line summary. | `event-chain-critic-gate.json` |
 | `critic.decision` | `CriticDecisionEvent` (spec §5.2): `{run_id, n, decision: approved\|rejected\|acknowledged\|overridden, note, decided_by: operator\|auto}`, one per decision. From B1.3 the post-hoc decision endpoint emits it (`acknowledged`/`overridden`, `decided_by: operator`) on the bus (so SSE carries it, tagged with the run id) and appends it to the run's `<id>.ndjson`; B1.4 adds the live answers. The record row (`CriticGate.decisions[]`) adds `at` and `surface` (`ui` post hoc). | `event-critic-decision.json` |
 | `run.completed` | open (`RunEvent`); from B1.2 adds `critic_gate_count` (rows in `critic_gates`) | `run-events.json` |
+| `todo.updated` | `TodoUpdatedEvent` (e2 B3.1): `{id, status}`, `status` a `TodoStatus` value or `deleted`. Emitted by every console todo write (not by the REPL's `/todo`). | `event-todo-updated.json` |
 
 `RunRecorder` keeps each `chain.critic_gate` of a run as a `CriticGate` row (`n` = its 1-based order) and writes them at finalize; `critic_verdict` is the worst gate verdict (BLOCK > WARN > PASS), else the result metadata's verdict (the demo's `rulings` turn sets `PASS` with no gate event); the metadata verdict also counts when gates exist, so a critic verdict that had no gate event can never be outranked by a milder gate. A record written before e2 that holds `APPROVE` reads as `PASS`; the file is not rewritten until amended (a post-hoc decision rewrites it, with `PASS`). The `critic_verdict` type change (free string to `PASS|WARN|BLOCK|null`) is DN-e2-5's decision.
 

@@ -134,7 +134,8 @@ class TestStore:
             },
         )
         result = await client.store("same content again")
-        assert result is None
+        # DN-e2-8 (e2 B3.2): a duplicate returns the existing note's permalink.
+        assert result == "probe/memory/dup"
         # One write attempt, one find; no suffix-retry write.
         assert sum(1 for c in calls if c[:3] == ["bm", "tool", "write"]) == 1
 
@@ -170,6 +171,96 @@ class TestStore:
         client = BasicMemoryClient.__new__(BasicMemoryClient)
         assert client._title_for("# Heading line\nbody") == "heading-line"
         assert client._title_for("\n\n  spaced   \nmore") == "spaced"
+
+    async def test_store_note_reports_written_permalink_and_path(self, tmp_path, monkeypatch):
+        written = {
+            "title": "ship-it",
+            "permalink": "probe/memory/ship-it",
+            "file_path": "memory/ship-it.md",
+        }
+        client, calls = _client(tmp_path, monkeypatch, {"tool write": json.dumps(written)})
+        note = await client.store_note("Ship it", memory_type="decision", timeout=15)
+        assert (note.title, note.permalink, note.path, note.duplicate) == (
+            "ship-it",
+            "probe/memory/ship-it",
+            "memory/ship-it.md",
+            False,
+        )
+        assert await client.store("Ship it") == "probe/memory/ship-it"
+
+    async def test_store_note_duplicate_uses_the_found_note(self, tmp_path, monkeypatch):
+        hit = {"title": "dup", "permalink": "probe/memory/dup", "file_path": "memory/dup.md"}
+        client, _ = _client(
+            tmp_path,
+            monkeypatch,
+            {
+                "tool write": RuntimeError("bm failed: note already exists"),
+                "bm find --meta": json.dumps({"results": [hit]}),
+            },
+        )
+        note = await client.store_note("same")
+        assert note.duplicate is True
+        assert (note.permalink, note.path) == ("probe/memory/dup", "memory/dup.md")
+
+    async def test_store_note_without_json_output_falls_back(self, tmp_path, monkeypatch):
+        client, _ = _client(tmp_path, monkeypatch, {"tool write": "Created memory/x.md"})
+        note = await client.store_note("Hello world")
+        assert note.permalink == "probe/memory/hello-world"
+        assert note.path == "memory/hello-world.md"
+
+
+class TestSearch:
+    async def test_search_maps_hits(self, tmp_path, monkeypatch):
+        payload = {
+            "results": [
+                {
+                    "title": "decision-x",
+                    "permalink": "probe/memory/decision-x",
+                    "matched_chunk": "- [decision]   use\n  postgres",
+                    "content": "ignored when matched_chunk is set",
+                },
+                {"title": "file.csv", "file_path": "docs/file.csv", "content": "a,b"},
+                {"title": "", "permalink": "nope"},
+                "not-a-dict",
+            ]
+        }
+        client, calls = _client(tmp_path, monkeypatch, {"tool search": json.dumps(payload)})
+        hits = await client.search("postgres", limit=5, timeout=10)
+        assert [(h.title, h.permalink, h.snippet) for h in hits] == [
+            ("decision-x", "probe/memory/decision-x", "- [decision] use postgres"),
+            ("file.csv", "docs/file.csv", "a,b"),
+        ]
+        search = next(c for c in calls if c[:3] == ["bm", "tool", "search"])
+        assert search[-2:] == ["--", "postgres"]
+        assert search[search.index("--page-size") + 1] == "5"
+        assert search[search.index("--project") + 1] == "probe"
+        assert "--json" in search
+
+    async def test_query_goes_last_after_double_dash(self, tmp_path, monkeypatch):
+        """B3 review: a dash-led query (``-foo``) must not parse as a bm option."""
+        client, calls = _client(tmp_path, monkeypatch, {"tool search": '{"results": []}'})
+        await client.search("-foo", limit=3)
+        await client.recall("--project evil", limit=3)
+        searches = [c for c in calls if c[:3] == ["bm", "tool", "search"]]
+        assert [c[-2:] for c in searches] == [["--", "-foo"], ["--", "--project evil"]]
+        for argv in searches:
+            assert argv.index("--") == len(argv) - 2  # every option precedes the query
+            assert argv[argv.index("--project") + 1] == "probe"
+
+    async def test_search_truncates_long_snippets(self, tmp_path, monkeypatch):
+        payload = {"results": [{"title": "t", "permalink": "p", "content": "word " * 200}]}
+        client, _ = _client(tmp_path, monkeypatch, {"tool search": json.dumps(payload)})
+        (hit,) = await client.search("word")
+        assert len(hit.snippet) <= 280 and hit.snippet.endswith("…")
+
+    async def test_search_unregistered_or_malformed_is_empty(self, tmp_path, monkeypatch):
+        client, _ = _client(tmp_path, monkeypatch, projects=[])
+        client.project_root = str(tmp_path / "elsewhere")
+        assert await client.search("x") == []
+        client, _ = _client(tmp_path, monkeypatch, {"tool search": "not json"})
+        assert await client.search("x") == []
+        client, _ = _client(tmp_path, monkeypatch, {"tool search": "[]"})
+        assert await client.search("x") == []
 
 
 class TestIsInitialized:
