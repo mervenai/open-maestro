@@ -13,7 +13,8 @@ Rules, applied to a deep copy:
   by word, so ``tokens_used`` and ``input_tokens`` (usage counts) are kept.
 - **Secret-shaped strings**, anywhere: ``sk-…`` (OpenAI/Anthropic), ``ghp_…``
   and the other GitHub token prefixes, ``xox[baprs]-…`` (Slack), ``AKIA…``/
-  ``ASIA…`` (AWS), ``AIza…`` (Google), ``Bearer``/``Basic`` credentials, PEM
+  ``ASIA…`` (AWS), ``AIza…`` (Google), ``Bearer``/``Basic`` credentials (a token with a digit
+  or base64 ``+/=``, or 20+ chars; never a plain word such as "Basic Engineer"), PEM
   private-key blocks, and ``NAME=value``/``Name: value`` assignments whose name
   ends in a credential word (env lines, HTTP headers). A 32+ character hex run
   is redacted only in that last case, when the name says it is a secret: on its
@@ -64,7 +65,15 @@ _COOKIE_RE = re.compile(rf"(?i)\b((?:set-)?cookie)(\s*:\s*){_NOT_DONE}([^\s\"'][
 _PEM_RE = re.compile(
     r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?:[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----|[\s\S]*)"
 )
-_BEARER_RE = re.compile(rf"(?i)\b(bearer|basic)(\s+){_NOT_DONE}[A-Za-z0-9._~+/=-]{{8,}}")
+# ``Bearer``/``Basic`` then a credential-shaped token: 8+ token chars holding a
+# digit or a base64 ``+/=``, or any 20+ char run. An ordinary word ("Visual
+# Basic Engineer", "Bearer Authentication") is never a credential (MAE-209).
+# The lookahead only scans the token's own chars, so the pattern stays linear.
+_CRED_CHARS = r"A-Za-z0-9._~+/=-"
+_BEARER_RE = re.compile(
+    rf"(?i)\b(bearer|basic)(\s+){_NOT_DONE}"
+    rf"(?:(?=[A-Za-z._~-]*[0-9+/=])[{_CRED_CHARS}]{{8,}}|[{_CRED_CHARS}]{{20,}})"
+)
 _TOKEN_PATTERNS = (
     re.compile(r"\bsk-[A-Za-z0-9_-]{20,}"),
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}"),

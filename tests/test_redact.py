@@ -12,6 +12,7 @@ import io
 import json
 import random
 import time
+from pathlib import Path
 
 import pytest
 
@@ -239,3 +240,60 @@ def test_redactions_that_shrink_the_head_never_keep_a_cut_key() -> None:
     assert "sk-" not in out and "QQ" not in out
     full = redact_text(text, max_bytes=None)
     assert out.split("…[truncated")[0] == full.encode()[:MAX_STRING_BYTES].decode()
+
+
+# MAE-209 (D-10): ``Bearer``/``Basic`` must be followed by a credential-shaped
+# token, not an ordinary word ("Visual Basic Engineer" was logged as
+# "Visual Basic [REDACTED]").
+_AGENTS_DIR = Path(__file__).resolve().parent.parent / "agents"
+
+
+def _agent_display_names() -> list[str]:
+    """Why: every bundled agent's display name reaches logs and step headings.
+    What: the ``name:`` front-matter value of each ``agents/*.md``.
+    Test: includes "Visual Basic Engineer"."""
+    names = []
+    for path in sorted(_AGENTS_DIR.glob("*.md")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.startswith("name:"):
+                names.append(line.split(":", 1)[1].strip().strip("\"'"))
+                break
+    return names
+
+
+def test_agent_display_names_are_never_redacted() -> None:
+    names = _agent_display_names()
+    assert "Visual Basic Engineer" in names
+    for name in names:
+        for text in (name, f"## {name} (engineer)", f"step 2: {name} started"):
+            assert redact_text(text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Visual Basic Engineer",
+        "## Visual Basic Engineer (engineer)",
+        "Basic Information about the project",
+        "Bearer Authentication is described in RFC 6750.",
+        "Visual Basic Applications",
+    ],
+)
+def test_basic_and_bearer_before_ordinary_words_are_unchanged(text: str) -> None:
+    assert redact_text(text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "Authorization: Basic dXNlcjpwYXNzd29yZA==",
+            f"Authorization: {REDACTED}",
+        ),
+        ("send Basic dXNlcjpwYXNzd29yZA== now", f"send Basic {REDACTED} now"),
+        ("Bearer abcdefgh123", f"Bearer {REDACTED}"),
+        ("Bearer abcdefghijklmnopqrstuvwxyz", f"Bearer {REDACTED}"),  # long, letters only
+    ],
+)
+def test_basic_and_bearer_credentials_are_redacted(text: str, expected: str) -> None:
+    assert redact_text(text) == expected
