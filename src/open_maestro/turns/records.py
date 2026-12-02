@@ -37,6 +37,13 @@ from open_maestro.events.redact import redact, redact_text
 from open_maestro.events.stream import ndjson_line
 from open_maestro.runtime.base import RUNTIME_INTERRUPTED
 from open_maestro.runtime.stream_parse import summarize_tool_input
+from open_maestro.turns.critic_gates import (
+    CRITIC_GATE_EVENT,
+    CriticGate,
+    Verdict,
+    normalize_verdict,
+    worst_verdict,
+)
 from open_maestro.turns.models import ConversationState, Surface, TurnOutcome, TurnRequest
 
 logger = logging.getLogger(__name__)
@@ -92,8 +99,8 @@ class RunStep(BaseModel):
     cost: null`` (qa-003 D-1, D-7).
     What: one chain step, swarm worker (a re-seated worker's failed attempt
     is its own ``is_error`` row) or orchestration pass (``agent`` is
-    ``planner``, ``swarm.leader``, ``swarm.aggregate-critic`` or
-    ``swarm.consistency``): 1-based ``index``, ``agent``, the
+    ``planner``, ``swarm.leader``, ``swarm.aggregate-critic``,
+    ``swarm.consistency`` or ``chain.artifact-critic``): 1-based ``index``, ``agent``, the
     ``runtime``/``model`` it actually ran on, its ``tokens``/``cost`` (a chain
     step's critic pass included) and the critic ``verdict`` if any. Unknown
     keys (``pin_override`` in early MAE-200 records) are ignored.
@@ -112,13 +119,19 @@ class RunStep(BaseModel):
     model: str | None = None
     tokens: TokenUsage | None = None
     cost: float | None = None
-    verdict: str | None = None
+    # PASS | WARN | BLOCK: the critic's APPROVE is normalised on read (DN-e2-5).
+    verdict: Verdict | None = None
     is_error: bool = False
     # MAE-217: every model this step spent on (Claude Code subagents included).
     models_seen: list[str] = Field(default_factory=list)
     # MAE-225: the read-only agent's analysis call that handed off to the writer
     # (the next row); its spend counts in the record's totals.
     handoff: bool = False
+
+    @field_validator("verdict", mode="before")
+    @classmethod
+    def _normalise_verdict(cls, value: Any) -> Verdict | None:
+        return normalize_verdict(value)
 
 
 def _now() -> datetime:
@@ -164,7 +177,9 @@ class RunRecord(BaseModel):
     session_id: str | None = None
     tokens: TokenUsage | None = None
     cost: float | None = None
-    critic_verdict: str | None = None
+    # PASS | WARN | BLOCK | null (DN-e2-5): the worst of ``critic_gates``, else
+    # the result metadata's verdict; a stored APPROVE reads as PASS.
+    critic_verdict: Verdict | None = None
     permission_denials: list[PermissionDenial] = Field(default_factory=list)
     artifact_warning: str | None = None
     awaiting: int = 0
@@ -198,11 +213,23 @@ class RunRecord(BaseModel):
     # "unknown" when a Claude Code subagent ran but its model could not be
     # told from the stream (usage_partial is then also set); else None.
     subagent_models: str | None = None
+    # e2 B1.2 (DN-e2-4, additive): one row per ``chain.critic_gate`` event of
+    # the run, in order (``n`` is 1-based), collected by ``RunRecorder``.
+    critic_gates: list[CriticGate] = Field(default_factory=list)
+    # The project's HEAD when the run opened (the artifact diff base, DN-e2-6);
+    # declared in B1.2 with the record contract, captured from B1.6.
+    git_head: str | None = None
 
     @field_validator("prompt")
     @classmethod
     def _cap_prompt(cls, value: str) -> str:
         return _truncate_bytes(redact_text(value, max_bytes=None))
+
+    @field_validator("critic_verdict", mode="before")
+    @classmethod
+    def _normalise_verdict(cls, value: Any) -> Verdict | None:
+        # Records written before e2 may hold the critic's raw APPROVE: read as PASS.
+        return normalize_verdict(value)
 
 
 def _atomic_write(path: Path, text: str) -> None:
@@ -376,6 +403,8 @@ class RunRecorder:
         # MAE-219: usage of every runtime call this turn finished or had
         # interrupted, in order; totals a run that ends without a result.
         self._calls: list[dict[str, Any]] = []
+        # e2 B1.2 (DN-e2-4): every critic gate of this run, written at finalize.
+        self._gates: list[CriticGate] = []
         # The turn's pins as opened (``for_turn``: the request's runtime/model).
         self._pin_runtime = record.runtime
         self._pin_model = record.model
@@ -434,6 +463,10 @@ class RunRecorder:
                     input_summary=str(payload.get("input_summary") or ""),
                 )
             )
+        elif event_type == CRITIC_GATE_EVENT:
+            gate = CriticGate.from_event(len(self._gates) + 1, payload)
+            if gate is not None:
+                self._gates.append(gate)
         try:
             self.store.append_event(self.record.id, event_type, payload)
         except Exception as exc:
@@ -452,6 +485,7 @@ class RunRecorder:
                 self._apply_exception(exc)
             elif self.outcome is not None:
                 result_text = self._apply_outcome(self.outcome)
+            self._apply_gates()
             self._apply_observed_usage()
             self.store.finalize(self.record, result_text)
         except Exception as write_exc:
@@ -495,6 +529,24 @@ class RunRecorder:
             rec.result_excerpt = excerpt or None
         rec.status = self._status(outcome)
         return result.text if result is not None else None
+
+    def _apply_gates(self) -> None:
+        """Why: MAE-204/DN-e2-5: a run whose critic said BLOCK must not record
+        ``critic_verdict: null``; the Gates screen lists every gate (DN-e2-4).
+        What: stores the gates collected from ``chain.critic_gate`` events
+        (whatever the run's outcome) and sets ``critic_verdict`` to their worst
+        verdict; with no gate, the result metadata's verdict (already set by
+        ``_apply_outcome``, normalised) is kept, as for the demo's ``rulings``
+        turn. The metadata verdict also takes part when gates exist, so a
+        critic verdict that had no gate event (a swarm worker that is the
+        code critic) can never be outranked by a milder gate.
+        Test: tests/test_run_records.py TestCriticGates.
+        """
+        rec = self.record
+        rec.critic_gates = list(self._gates)
+        worst = worst_verdict([g.verdict for g in self._gates] + [rec.critic_verdict])
+        if worst is not None:
+            rec.critic_verdict = worst
 
     def _apply_fallback(self, fallback: Any) -> None:
         """Why: a quota fallback swapped the model; the record must say so and

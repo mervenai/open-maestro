@@ -149,6 +149,7 @@
       "model_swapped": false,
       "usage_partial": false,
       "step_count": 2,
+      "critic_gate_count": 1,
       "ts": "2026-12-02T07:04:50.939191+00:00"
     }
   ]

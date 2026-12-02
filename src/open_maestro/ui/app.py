@@ -68,9 +68,29 @@ def _drop_422_without_input(app: Any) -> None:
                 for operation in item.values():
                     if not operation.get("parameters") and "requestBody" not in operation:
                         operation.get("responses", {}).pop("422", None)
+            _add_event_payloads(schema)
         return app.openapi_schema  # type: ignore[no-any-return]
 
     app.openapi = openapi
+
+
+def _add_event_payloads(schema: dict[str, Any]) -> None:
+    """Why: event payloads are contract models from B1.2 (DN-e2-10), but no route
+    returns them, so FastAPI leaves them out of the document and ``schema.d.ts``.
+    What: adds every ``contract.event_payloads()`` model (and the models it
+    references) to ``components.schemas``, in serialization mode like the
+    responses; a component FastAPI already wrote is kept as is.
+    Test: tests/test_api_contract_e2.py::test_event_payload_models_are_in_the_document.
+    """
+    from pydantic.json_schema import models_json_schema
+
+    from open_maestro.ui.contract import event_payloads
+
+    models = [(model, "serialization") for model in event_payloads().values()]
+    _, defs = models_json_schema(models, ref_template="#/components/schemas/{model}")  # type: ignore[arg-type]
+    components = schema.setdefault("components", {}).setdefault("schemas", {})
+    for name, definition in defs.get("$defs", {}).items():
+        components.setdefault(name, definition)
 
 
 def create_app(

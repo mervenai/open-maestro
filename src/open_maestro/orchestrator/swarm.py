@@ -52,6 +52,7 @@ from open_maestro.orchestrator.chain import (
 )
 from open_maestro.runtime.base import AgentConfig, AgentResult
 from open_maestro.security.policy import _MUTATING_TOOLS, SUBAGENT_TOOLS
+from open_maestro.turns.critic_gates import CRITIC_GATE_EVENT
 
 if TYPE_CHECKING:
     from open_maestro.agents.definition import AgentDefinition
@@ -1013,6 +1014,17 @@ class SwarmExecutor(ChainExecutor):
             passes.append(
                 pass_result(AGGREGATE_CRITIC_ROW, critic, runtime_name, config.model, critic_result)
             )
+        # DN-e2-5: the aggregate critic is a gate too (scope swarm, advisory).
+        await self._emit(
+            CRITIC_GATE_EVENT,
+            critic_mod.gate_event(
+                verdict=verdict,
+                scope="swarm",
+                step_agent=None,
+                files=[path for path, _ in changes],
+                review_text=critic_result.text,
+            ),
+        )
         findings = critic_mod.extract_findings(critic_result.text)
         header = (
             "\n\n---\n⚠️ SWARM CODE REVIEW BLOCK (code-critic)"

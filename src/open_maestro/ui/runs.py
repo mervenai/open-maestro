@@ -452,6 +452,8 @@ class RunManager:
             "model_swapped": record.model_swapped,
             "usage_partial": record.usage_partial,
             "step_count": len(record.steps),
+            # e2 B1.2: how many critic gates the record holds (rows in GET /api/runs/{id}).
+            "critic_gate_count": len(record.critic_gates),
         }
 
     async def _emit_completed(self, rid: str, outcome: TurnOutcome) -> None:

@@ -16,10 +16,15 @@ from __future__ import annotations
 from typing import Any
 
 from open_maestro.review.blueprint import DeepReviewResult
+from open_maestro.turns.critic_gates import Verdict
 from open_maestro.turns.records import RunRecord, RunStatus, RunStep, TokenUsage
 
 SURFACE = "cli-review"
 AGENT = "review"
+
+# The run record speaks the critic-gate vocabulary (DN-e2-5: PASS | WARN |
+# BLOCK); a persona's or the gate's ``fail`` is blocking, so it reads BLOCK.
+_RECORD_VERDICT: dict[str, Verdict] = {"pass": "PASS", "fail": "BLOCK"}
 
 
 def _seat(row: dict[str, Any]) -> str:
@@ -83,8 +88,9 @@ def open_record(run_id: str, doc_arg: str, pin: tuple[str, str | None] | None) -
 
 def _step(index: int, persona: str, row: dict[str, Any], review: DeepReviewResult) -> RunStep:
     """Why/What: one persona's ``RunStep``: where it ran, its tokens/cost and
-    its verdict (``pass``/``fail`` from the ledger, else ``error``).
-    Test: a row with no input/output -> tokens None."""
+    its verdict (the ledger's ``pass``/``fail`` as ``PASS``/``BLOCK``; an
+    errored persona has none and is marked ``is_error``).
+    Test: a row with no input/output -> tokens None; ledger "fail" -> "BLOCK"."""
     verdict = review.persona_verdicts.get(persona)
     tokens = (
         None
@@ -98,7 +104,7 @@ def _step(index: int, persona: str, row: dict[str, Any], review: DeepReviewResul
         model=row.get("model"),
         tokens=tokens,
         cost=row.get("cost"),
-        verdict=verdict[0] if verdict else ("error" if persona in review.errors else None),
+        verdict=_RECORD_VERDICT.get(verdict[0]) if verdict else None,
         is_error=bool(row.get("is_error")) or persona in review.errors,
         models_seen=list(row.get("models_seen") or []),
     )
@@ -133,8 +139,8 @@ def _turn_cap_notice(persona: str, row: dict[str, Any]) -> str | None:
 def complete_record(record: RunRecord, review: DeepReviewResult, gate_passed: bool) -> None:
     """Why: MAE-248: the Runs list must show what a review spent.
     What: fills *record* from *review*: one step per persona, summed
-    tokens/cost, ``usage_partial``, ``critic_verdict`` PASS/FAIL from the
-    gate, ``models_seen`` = the union of the steps', a notice per turn-cap
+    tokens/cost, ``usage_partial``, ``critic_verdict`` PASS, or BLOCK when the
+    gate failed, ``models_seen`` = the union of the steps', a notice per turn-cap
     retry, and status ``failed`` when a persona errored or the gate failed,
     else ``completed`` (MAE-249). With no pin the top-level runtime/model are
     the personas' when they all agree, else ``mixed_runtimes``; with a pin,
@@ -152,7 +158,7 @@ def complete_record(record: RunRecord, review: DeepReviewResult, gate_passed: bo
     record.tokens = None if ins is None and outs is None else TokenUsage(input=ins, output=outs)
     record.cost = total_cost(review)
     record.usage_partial = usage_partial(review)
-    record.critic_verdict = "PASS" if gate_passed else "FAIL"
+    record.critic_verdict = "PASS" if gate_passed else "BLOCK"
     if review.errors:
         record.error = "; ".join(f"{p}: {e}" for p, e in review.errors.items())[:500]
     ran = [s for s in steps if s.runtime]

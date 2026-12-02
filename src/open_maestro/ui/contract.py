@@ -44,6 +44,12 @@ from open_maestro.milestones.models import (
     MilestoneStatus,
     Summary,
 )
+from open_maestro.turns.critic_gates import (
+    CRITIC_GATE_EVENT,
+    CriticFinding,
+    CriticGate,
+    CriticGatePayload,
+)
 from open_maestro.turns.records import (
     PermissionDenial,
     RunRecord,
@@ -70,6 +76,9 @@ __all__ = [
     "BlockerResolved",
     "CancelAccepted",
     "ConsoleDefault",
+    "CriticFinding",
+    "CriticGate",
+    "CriticGateEvent",
     "DataHandling",
     "Epic",
     "EpicView",
@@ -122,6 +131,7 @@ __all__ = [
     "Summary",
     "TokenUsage",
     "VALIDATION_RESPONSES",
+    "event_payloads",
 ]
 
 #: Response models: unknown keys are an error, and every field is in ``required``.
@@ -526,6 +536,21 @@ class CancelAccepted(_Contract):
     status: Literal["cancelling"]
 
 
+class CriticGateEvent(CriticGatePayload):
+    """``chain.critic_gate`` payload (e2 B1.2, DN-e2-5), on SSE and in
+    ``<id>.ndjson`` after the frame keys (``seq``, ``event``, ``run_id``, ``ts``).
+    One event per critic pass, every path: ``scope`` is ``chain`` (a chain
+    step's code critic, or the artifact critic after the final step; a
+    planner-chosen ``code-critic`` step is a step, not a pass, and emits
+    none), ``turn`` (single-agent code or artifact critic) or
+    ``swarm`` (the aggregate critic). ``verdict`` is ``PASS|WARN|BLOCK``
+    (``APPROVE`` normalised). ``step``/``total`` only on chain-step gates,
+    ``review_path`` only for the artifact critic. Not a route response, so it
+    is added to the OpenAPI components by ``ui/app.py``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
 # --------------------------------------------------------------------------
 # Inbox: awaiting input and mid-turn interactions
 
@@ -663,6 +688,20 @@ def response_examples() -> dict[str, type[BaseModel]]:
     return dict(_EXAMPLES)
 
 
+def event_payloads() -> dict[str, type[BaseModel]]:
+    """Why: event payloads are part of the contract from B1.2 (DN-e2-10) but no
+    route returns them, so FastAPI would leave them out of ``openapi.json``.
+    What: event name -> payload model; ``ui/app.py`` adds each model to the
+    document's ``components.schemas`` (so ``schema.d.ts`` types them).
+    Test: tests/test_api_contract_e2.py::test_event_payload_models_are_in_the_document.
+    """
+    return dict(_EVENT_PAYLOADS)
+
+
+_EVENT_PAYLOADS: dict[str, type[BaseModel]] = {
+    CRITIC_GATE_EVENT: CriticGateEvent,
+}
+
 _EXAMPLES: dict[str, type[BaseModel]] = {
     "health": Health,
     "project": ProjectInfo,
@@ -686,4 +725,6 @@ _EXAMPLES: dict[str, type[BaseModel]] = {
     "session-reset": SessionReset,
     "error": ApiError,
     "invalid-request": InvalidRequest,
+    # Event payloads (from B1.2): ``event-<name with dots as dashes>``.
+    "event-chain-critic-gate": CriticGateEvent,
 }

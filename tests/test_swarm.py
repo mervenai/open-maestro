@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from test_chain import EchoRuntime, FakeRuntime
+from test_chain import EchoRuntime, FakeRuntime, RecordingBus
 
 from open_maestro.agents.definition import AgentDefinition
 from open_maestro.agents.registry import AgentRegistry
@@ -1242,7 +1242,10 @@ class TestSwarmAccounting:
             consistency_check=True,
         )
         runtime = _AccountingRuntime()
-        executor = SwarmExecutor(registry=registry, pin=RuntimePin("claude-cli", "claude-haiku"))
+        bus = RecordingBus()
+        executor = SwarmExecutor(
+            registry=registry, pin=RuntimePin("claude-cli", "claude-haiku"), event_bus=bus
+        )
         with (
             patch("open_maestro.runtime.factory.create_runtime", return_value=runtime),
             patch(
@@ -1276,6 +1279,18 @@ class TestSwarmAccounting:
         assert result.input_tokens == 30 + 5 + 4 + 3
         # The aggregate critic's verdict reaches the record-level verdict.
         assert result.metadata["critic_verdict"] == "WARN"
+        # B1.2 (DN-e2-5): the aggregate critic emits one swarm-scoped gate.
+        assert bus.payloads("chain.critic_gate") == [
+            {
+                "verdict": "WARN",
+                "critic": "code-critic",
+                "scope": "swarm",
+                "mode": "advisory",
+                "step_agent": None,
+                "files": ["src/app.py"],
+                "findings": [{"text": "naming drift"}],
+            }
+        ]
         # The leader reported no usage: the totals are a lower bound.
         assert result.metadata["usage_partial"] is True
 

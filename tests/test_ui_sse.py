@@ -16,6 +16,7 @@ pytest.importorskip("sse_starlette")
 
 import httpx  # noqa: E402
 from ui_console_support import (  # noqa: E402
+    CRITIC_GATE,
     DESIGN_LAUNCH,
     RULINGS_TURN,
     SECRET,
@@ -36,6 +37,9 @@ from open_maestro.ui import sse  # noqa: E402
 from open_maestro.ui.app import close_console, create_app  # noqa: E402
 from open_maestro.ui.auth import cookie_name  # noqa: E402
 from open_maestro.ui.sse import EventFeed, build_frame, parse_since  # noqa: E402
+
+#: Keys every SSE frame carries next to the payload (``run_seq`` on run frames).
+FRAME_KEYS = {"seq", "run_id", "ts", "event", "run_seq"}
 
 
 @pytest.fixture
@@ -68,6 +72,36 @@ async def test_frames_are_ordered_tagged_and_flat(feed: EventFeed) -> None:
     assert first["input_summary"] == "file_path=a.py" and "tool_input" not in first
     assert second["seq"] == 2 and second["run_id"] is None and second["message"] == "hi"
     assert set(first) >= {"seq", "run_id", "ts", "event"}
+
+
+async def test_critic_gate_frame_keeps_the_payload(feed: EventFeed) -> None:
+    """Why: the live log and the Gates screen read findings straight off the
+    frame (e2 B1.2, DN-e2-5). What: an orchestrator-built gate payload is
+    flattened unchanged next to the frame keys and fits the contract model."""
+    from open_maestro.orchestrator.critic import gate_event
+    from open_maestro.ui.contract import CriticGateEvent
+
+    payload = gate_event(
+        verdict="APPROVE",
+        scope="chain",
+        step=1,
+        total=3,
+        step_agent="engineer",
+        files=["src/app.py"],
+        review_text="## Findings\n| Severity | File | Line | Issue |\n|---|---|---|---|\n"
+        "| HIGH | src/app.py | 9 | unchecked input |",
+    )
+    token = run_id_var.set("01GATE")
+    try:
+        await EventBus().emit("chain.critic_gate", payload)
+    finally:
+        run_id_var.reset(token)
+    (frame,) = feed.replay(0)
+    body = {k: v for k, v in frame.items() if k not in FRAME_KEYS}
+    assert body == payload
+    assert body["verdict"] == "PASS"
+    assert body["findings"] == [{"loc": "src/app.py:9", "text": "HIGH — unchecked input"}]
+    CriticGateEvent.model_validate(body)
 
 
 def test_secrets_redacted_and_summary_capped() -> None:
@@ -179,7 +213,8 @@ async def test_end_to_end_run_over_sse(tmp_path: Path, monkeypatch: pytest.Monke
     Test: this test."""
     init_project(tmp_path)
     monkeypatch.setenv(
-        "OPEN_MAESTRO_SCRIPT", str(write_script(tmp_path, [design_turn(), RULINGS_TURN]))
+        "OPEN_MAESTRO_SCRIPT",
+        str(write_script(tmp_path, [design_turn(critic_gate=True), RULINGS_TURN])),
     )
     monkeypatch.setenv("OPEN_MAESTRO_SCRIPT_FAST", "1")
     async with _serve(tmp_path) as (base, app), httpx.AsyncClient(base_url=base) as client:
@@ -202,6 +237,11 @@ async def test_end_to_end_run_over_sse(tmp_path: Path, monkeypatch: pytest.Monke
         assert names.index("tool.call") < names.index("run.completed")
         assert all(f["id"] == str(frame_data(f)["seq"]) for f in mine)
         assert SECRET not in raw
+        # e2 B1.2: the gate frame carries the DN-e2-5 payload, findings intact.
+        gate = frame_data(next(f for f in mine if f["event"] == "chain.critic_gate"))
+        assert {k: v for k, v in gate.items() if k not in FRAME_KEYS} == CRITIC_GATE
+        assert names.index("chain.critic_gate") < names.index("run.completed")
+        assert frame_data(mine[-1])["critic_gate_count"] == 1
         last_tool = next(f for f in mine if f["event"] == "tool.call")
 
         await app.state.runs.wait_idle(timeout=10)

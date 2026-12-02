@@ -95,6 +95,7 @@ turns:
         payload:
           verdict: WARN
           critic: artifact-critic
+          scope: turn
           mode: advisory
           step_agent: research
           files: [docs/blueprint-claims-intake.md]

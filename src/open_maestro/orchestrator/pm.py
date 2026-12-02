@@ -40,6 +40,7 @@ from open_maestro.events.bus import EventBus
 from open_maestro.milestones import format_dossier_context, format_prompt_context
 from open_maestro.orchestrator import critic as critic_mod
 from open_maestro.orchestrator.chain import (
+    ARTIFACT_CRITIC_ROW,
     PLANNER_ROW,
     ChainExecutor,
     ChainPlanner,
@@ -82,6 +83,7 @@ from open_maestro.security.policy import (
 )
 from open_maestro.session.store import SessionRecord, SessionStore
 from open_maestro.todos.store import TodoStore
+from open_maestro.turns.critic_gates import CRITIC_GATE_EVENT
 
 if TYPE_CHECKING:
     from open_maestro.memory import MemoryClient
@@ -97,6 +99,21 @@ _RUNTIME_VENDOR_LABELS: dict[str, str] = {
     "claude-sdk": "Anthropic Claude",
     "openai-sdk": "OpenAI / OpenAI-compatible",
 }
+
+
+def _project_relative(path: Path | None) -> str | None:
+    """Why: a gate's ``review_path`` is shown in the console, which knows the
+    project root; an absolute path would leak the operator's home directory.
+    What: ``path`` relative to the working directory (the project root), else
+    as given; None stays None.
+    Test: _project_relative(Path.cwd() / "docs/r.md") == "docs/r.md".
+    """
+    if path is None:
+        return None
+    try:
+        return str(Path(path).resolve().relative_to(Path.cwd().resolve()))
+    except ValueError:
+        return str(path)
 
 
 def _orchestration_kind(result: AgentResult) -> str | None:
@@ -747,6 +764,11 @@ class ProjectManager:
             chain = False
         if chain and not resume and not fork:
             ctx.executed_as_chain = True
+            # DN-e2-16: the artifact critic runs once after a sequential
+            # chain's final step (swarm keeps its own aggregate critic).
+            chain_artifact_gate = False
+            chain_before_ref: str | None = None
+            chain_baseline: dict[str, int] = {}
             # MAE-191: a pinned turn runs every step, critic and worker on the
             # pin; the planners already use self.runtime and the pinned model.
             # A runtime-only pin picks each step's model on that runtime.
@@ -844,6 +866,15 @@ class ProjectManager:
                     pin=pin,
                     project_root=Path.cwd(),
                 )
+                # A read-only turn writes no docs, so it gets no artifact pass.
+                chain_artifact_gate = (
+                    self.critic_gate and not ctx.read_only and critic_mod.artifact_gate_enabled()
+                )
+                if chain_artifact_gate:
+                    chain_before_ref = critic_mod.snapshot_head(Path.cwd())
+                    critic_mod.snapshot_mtimes(Path.cwd())
+                    # Uncommitted before the chain = not the chain's work.
+                    chain_baseline = critic_mod.change_baseline(Path.cwd())
                 result = await executor.execute(
                     plan,
                     original_prompt=prompt,
@@ -873,6 +904,27 @@ class ProjectManager:
                     if planned is not None
                 ],
             )
+            if chain_artifact_gate and not result.is_error:
+                artifacts = critic_mod.detect_artifact_changes_since(
+                    Path.cwd(), chain_before_ref, chain_baseline
+                )
+                if artifacts:
+                    result = await self._run_artifact_critic_pass(
+                        ctx,
+                        profile,
+                        resolved_model,
+                        result,
+                        artifacts,
+                        allowed_tools=allowed_tools,
+                        blocked_tools=blocked_tools,
+                        permission_mode=permission_mode,
+                        deny_dangerous=deny_dangerous,
+                        max_turns=max_turns,
+                        mcp_servers=mcp_servers,
+                        scope="chain",
+                        # The docs were written by the chain's final step.
+                        step_agent=plan.steps[-1].agent_id if plan.steps else None,
+                    )
 
         # 8. Dry run: return the plan without invoking the runtime.
         if dry_run and not ctx.executed_as_chain:
@@ -1676,8 +1728,23 @@ class ProjectManager:
         if findings:
             summary += "\n" + "\n".join(findings)
         result.text += summary
-        result.metadata["critic_verdict"] = verdict
         result.metadata["critic_agent"] = critic.id
+        if critic_result.is_error:
+            # A failed critic run reviewed nothing: no gate and no recorded
+            # verdict (as chain and swarm); the terminal line is unchanged.
+            logger.warning("Critic gate: critic pass failed: %s", critic_result.text)
+            return result
+        result.metadata["critic_verdict"] = verdict
+        await self.event_bus.emit(
+            CRITIC_GATE_EVENT,
+            critic_mod.gate_event(
+                verdict=verdict,
+                scope="turn",
+                step_agent=ctx.selected_agent.id,
+                files=[path for path, _ in changes],
+                review_text=critic_result.text,
+            ),
+        )
         logger.info("Critic gate: verdict=%s (%d finding lines)", verdict, len(findings))
         return result
 
@@ -1695,13 +1762,20 @@ class ProjectManager:
         deny_dangerous: bool,
         max_turns: int | None,
         mcp_servers: dict[str, Any] | None,
+        scope: str = "turn",
+        step_agent: str | None = None,
     ) -> AgentResult:
         """Dispatch the code-critic agent to adversarially review design artifacts.
 
         The critic reuses the code-critic agent but gets a citation-checking
         brief: every file:line citation in the artifact must be re-read against
         the repo and confirmed to prove its claim. BLOCK verdicts are surfaced
-        loudly but never auto-revert the artifact.
+        loudly but never auto-revert the artifact. Emits one ``chain.critic_gate``
+        (``critic: artifact-critic``, advisory, DN-e2-5). With ``scope="chain"``
+        (DN-e2-16: once after a chain's final step) the pass is a counted
+        ``chain.artifact-critic`` row of the chain's ``steps`` instead of
+        marking the totals partial, and the gate's ``step_agent`` is the
+        chain's last step (*step_agent*), not the router's first pick.
         """
         try:
             critic = self.registry.get("code-critic")
@@ -1733,7 +1807,7 @@ class ProjectManager:
             "'## Verdict: BLOCK'."
         )
 
-        critic_result, _ = await self._execute_agent(
+        critic_result, critic_config = await self._execute_agent(
             ctx,
             profile,
             resolved_model,
@@ -1750,13 +1824,27 @@ class ProjectManager:
             fork=False,
             dry_run=False,
         )
-        # MAE-200 review round 2: this pass's usage is not folded into the
-        # turn's totals, so the record must not present them as complete.
-        result.metadata["usage_partial"] = True
-
         verdict = critic_mod.parse_verdict(critic_result.text)
         if verdict is None:
             verdict = "WARN"
+        if scope == "chain":
+            # DN-e2-16: counted in the chain's usage rows (MAE-200); a failed
+            # pass is a counted row with no verdict.
+            if not critic_result.is_error:
+                critic_result.metadata["critic_verdict"] = verdict
+            row = pass_result(
+                ARTIFACT_CRITIC_ROW,
+                critic,
+                self.runtime.runtime_name,
+                critic_config.model,
+                critic_result,
+            )
+            result = fold_passes(result, [row])
+        else:
+            # MAE-200 review round 2: this pass's usage is not folded into the
+            # turn's totals, so the record must not present them as complete.
+            result.metadata["usage_partial"] = True
+
         findings = critic_mod.extract_findings(critic_result.text)
         summary = f"\n\n---\nArtifact review (code-critic): {verdict}"
         if findings:
@@ -1775,6 +1863,22 @@ class ProjectManager:
         if review_path is not None:
             result.text += f"\nFull review written to {review_path}"
             result.metadata["artifact_critic_review_path"] = str(review_path)
+        if critic_result.is_error:
+            # A failed critic run reviewed nothing: no gate (as chain and swarm).
+            logger.warning("Artifact critic gate: critic pass failed: %s", critic_result.text)
+            return result
+        await self.event_bus.emit(
+            CRITIC_GATE_EVENT,
+            critic_mod.gate_event(
+                verdict=verdict,
+                critic="artifact-critic",
+                scope=scope,
+                step_agent=step_agent or ctx.selected_agent.id,
+                files=artifacts,
+                review_text=critic_result.text,
+                review_path=_project_relative(review_path),
+            ),
+        )
         logger.info(
             "Artifact critic gate: verdict=%s (%d finding lines)",
             verdict,

@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 import { ApiError } from "../api/client";
 import { useCancelRun, useRun, useRunEvents } from "../api/runQueries";
 import type { RunDetailRecord, RunStatus, RunStep } from "../api/runTypes";
+import { CriticGateList } from "../components/CriticGateList";
 import { LogStream } from "../components/LogStream";
 import { MetricStrip } from "../components/MetricStrip";
 import { PendingInteractionCard } from "../components/PendingInteractionCard";
@@ -16,7 +17,7 @@ import { PageHeader } from "../ds/PageHeader";
 import { StatusBadge } from "../ds/StatusBadge";
 import { parseFrame, type EventFrame, type LogLine } from "../lib/events";
 import { elapsedSeconds, fmtClock, fmtCost, fmtDur, fmtInt, fmtWhen, promptTitle, shortId } from "../lib/format";
-import { atLeast, isLive, maxKnown } from "../lib/runs";
+import { atLeast, isLive, maxKnown, verdictStatus } from "../lib/runs";
 import { useNow } from "../lib/useNow";
 import { useConsoleStore, type RunLive } from "../state/store";
 
@@ -133,6 +134,14 @@ function RunRecordPanel({ rec, status }: { rec: RunDetailRecord; status: RunStat
             </dd>
           </>
         )}
+        {(rec.critic_gates?.length ?? 0) > 0 && (
+          <>
+            <dt className="kv-wide">Critic gates</dt>
+            <dd className="kv-wide">
+              <CriticGateList gates={rec.critic_gates ?? []} />
+            </dd>
+          </>
+        )}
         <dt>Permission mode</dt>
         <dd>auto</dd>
         <dt>Surface</dt>
@@ -150,7 +159,7 @@ function RunRecordPanel({ rec, status }: { rec: RunDetailRecord; status: RunStat
         <dt>Critic verdict</dt>
         <dd data-testid="run-critic-verdict">
           {rec.critic_verdict ? (
-            <StatusBadge status={rec.critic_verdict.toLowerCase() === "block" ? "block" : rec.critic_verdict.toLowerCase() === "warn" ? "warn" : "pass"} label={rec.critic_verdict} />
+            <StatusBadge status={verdictStatus(rec.critic_verdict)} label={rec.critic_verdict} />
           ) : (
             <span className="muted">{running ? "pending" : "none"}</span>
           )}

@@ -1,0 +1,20 @@
+{
+  "verdict": "WARN",
+  "critic": "artifact-critic",
+  "scope": "turn",
+  "mode": "advisory",
+  "step_agent": "engineer",
+  "files": [
+    "docs/contract.md"
+  ],
+  "findings": [
+    {
+      "loc": "docs/contract.md:12",
+      "text": "P1 — citation does not prove the claim — re-verify against the controller"
+    },
+    {
+      "text": "lossType values come from the PRD, not the prototype"
+    }
+  ],
+  "review_path": "docs/reviews/artifact-critic-20261202-070450.md"
+}

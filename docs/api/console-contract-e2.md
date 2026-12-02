@@ -7,11 +7,11 @@
 
 | Artefact | Role |
 |---|---|
-| `src/open_maestro/ui/contract.py` | Pydantic request and response models for every `/api` route. Domain models are imported and re-exported, not redefined: `RunRecord`, `RunStep`, `TokenUsage`, `PermissionDenial` (`turns/records.py`); `MilestonePlan`, `Milestone`, `Blocker`, `Summary` (`milestones/models.py`); `ProjectEntry` (`ui/registry.py`); `LiveServer` (`ui/consoles.py`). `turns/` and `milestones/` never import `open_maestro.ui`. |
+| `src/open_maestro/ui/contract.py` | Pydantic request and response models for every `/api` route. Domain models are imported and re-exported, not redefined: `RunRecord`, `RunStep`, `TokenUsage`, `PermissionDenial` (`turns/records.py`); `CriticGate`, `CriticFinding` (`turns/critic_gates.py`, e2 B1.2); `MilestonePlan`, `Milestone`, `Blocker`, `Summary` (`milestones/models.py`); `ProjectEntry` (`ui/registry.py`); `LiveServer` (`ui/consoles.py`). `turns/` and `milestones/` never import `open_maestro.ui`. |
 | `docs/api/openapi.json` | `create_app().openapi()`, written by `scripts/dump_openapi.py`: sorted keys, 2-space indent, `info.version` pinned to `"0"`. Committed. |
 | `ui/src/api/schema.d.ts` | `openapi-typescript` output from `openapi.json` (`npm run gen:api`). Committed; ESLint ignores it. |
 | `ui/src/api/types.ts`, `runTypes.ts` | SPA aliases into `components["schemas"]` (see "Leniency" below). |
-| `tests/fixtures/api/*.json` | One worked example per major response. `tests/test_api_contract_e2.py` and `ui/src/api/contract.test.ts` both load them. |
+| `tests/fixtures/api/*.json` | One worked example per major response and, from B1.2, per event payload (`event-<name, dots as dashes>.json`). `tests/test_api_contract_e2.py` and `ui/src/api/contract.test.ts` both load them. |
 
 ## Regenerate
 
@@ -70,7 +70,7 @@ Contract response models forbid unknown keys (`extra="forbid"`): a handler that 
 | `GET /api/prompts?milestone=` | — | `PromptList` (`prompts[]: PromptCard`, `inputs[]: PromptInputField`, `history: PromptHistory`) | `prompts.json` |
 | `POST /api/runs` | `RunBody` | `RunAccepted` (202) | `run-accepted.json` |
 | `GET /api/runs?limit=` | — | `RunList` (`runs[]: RunRecord`) | `runs.json` |
-| `GET /api/runs/{id}` | — | `RunDetail` (`RunRecord` + `result_text`; `steps`, `notices`, `models_seen`, `usage_partial`, `chained`, `steps[].handoff`...) | `run-detail.json` |
+| `GET /api/runs/{id}` | — | `RunDetail` (`RunRecord` + `result_text`; `steps`, `notices`, `models_seen`, `usage_partial`, `chained`, `steps[].handoff`...; from B1.2 `critic_gates[]: CriticGate`, `git_head` (filled from B1.6), `critic_verdict` and `steps[].verdict` as `PASS\|WARN\|BLOCK\|null`) | `run-detail.json` |
 | `GET /api/runs/{id}/events` | — | `RunEventList` (`events[]: RunEvent`, open) | `run-events.json` |
 | `POST /api/runs/{id}/cancel` | — | `CancelAccepted` (202) | `run-cancel.json` |
 | `GET /api/events?since=` | — | SSE (`text/event-stream`), not modelled | — |
@@ -84,6 +84,17 @@ Contract response models forbid unknown keys (`extra="forbid"`): a handler that 
 | any (`4XX`/`5XX`) | — | `ApiError` (`{error, detail, ...}`, open), attached to every operation; 422 `InvalidRequest` (or `InvalidRequest \| ApiError`, see the versioning policy) | `error.json`, `invalid-request.json` |
 
 e2 endpoints (§4.2 of the build plan) add their models to `contract.py` and their examples to `tests/fixtures/api/` in the PR that adds the route.
+
+## Events
+
+Event payloads are contract models from B1.2. No route returns them, so `contract.event_payloads()` lists them and `ui/app.py` adds each model (with the models it references) to the document's `components.schemas`; `schema.d.ts` then types them. On SSE and in `<id>.ndjson` the payload keys follow the frame keys (`seq`, `event`, `run_id`, `ts`; `run_seq` on live run frames).
+
+| Event | Payload model | Example |
+|---|---|---|
+| `chain.critic_gate` | `CriticGateEvent` (DN-e2-5): `{verdict: PASS\|WARN\|BLOCK, critic: code-critic\|artifact-critic, scope: chain\|turn\|swarm, mode: advisory\|blocking, step?, total?, step_agent, files[], findings[]: {loc?, text}, review_path?}`. One event per critic pass on every path: the chain's per-step code critic (`scope: chain`, `step`/`total` set; a planner-chosen `code-critic` step is a step, not a pass, and emits none, spec §1), the artifact critic after a chain's final step (`scope: chain`, DN-e2-16), the single-agent code and artifact critics (`scope: turn`; `review_path` for the artifact critic's written review), the swarm aggregate critic (`scope: swarm`). The critic's `APPROVE` arrives as `PASS`; terminal text keeps `APPROVE`. `findings` is every finding (uncapped `parse_findings`), not the REPL's 6-line summary. | `event-chain-critic-gate.json` |
+| `run.completed` | open (`RunEvent`); from B1.2 adds `critic_gate_count` (rows in `critic_gates`) | `run-events.json` |
+
+`RunRecorder` keeps each `chain.critic_gate` of a run as a `CriticGate` row (`n` = its 1-based order) and writes them at finalize; `critic_verdict` is the worst gate verdict (BLOCK > WARN > PASS), else the result metadata's verdict (the demo's `rulings` turn sets `PASS` with no gate event); the metadata verdict also counts when gates exist, so a critic verdict that had no gate event can never be outranked by a milder gate. A record written before e2 that holds `APPROVE` reads as `PASS`; the file is not rewritten. The `critic_verdict` type change (free string to `PASS|WARN|BLOCK|null`) is DN-e2-5's decision.
 
 ## Leniency on the SPA side
 

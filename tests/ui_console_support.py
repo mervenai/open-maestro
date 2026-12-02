@@ -75,9 +75,12 @@ DESIGN_LAUNCH: dict[str, Any] = {
 }
 
 
-def design_turn(*, questions: int = 2, delay_ms: int = 0) -> dict[str, Any]:
+def design_turn(
+    *, questions: int = 2, delay_ms: int = 0, critic_gate: bool = False
+) -> dict[str, Any]:
     """Why/What: the scripted ``design-001`` turn: a tool call whose input holds a
-    secret, a result, text, a file, and an awaiting-input batch.
+    secret, a result, text, a file, and an awaiting-input batch; with
+    ``critic_gate`` also a ``chain.critic_gate`` event (``CRITIC_GATE``).
     Test: used by the run, SSE and awaiting tests."""
     return {
         "id": "design-001",
@@ -95,6 +98,7 @@ def design_turn(*, questions: int = 2, delay_ms: int = 0) -> dict[str, Any]:
                 "payload": {"tool_name": "Bash", "allowed": True, "result": f"token={SECRET}"},
             },
             {"type": "runtime.text", "payload": {"delta": "Drafting the contract."}},
+            *([{"type": "chain.critic_gate", "payload": CRITIC_GATE}] if critic_gate else []),
         ],
         "write_files": [{"path": "docs/contract.md", "content": "# Contract\n"}],
         "awaiting_input": {
@@ -118,6 +122,20 @@ def design_turn(*, questions: int = 2, delay_ms: int = 0) -> dict[str, Any]:
         },
     }
 
+
+#: A ``chain.critic_gate`` payload (e2 B1.2, DN-e2-5) for ``design_turn(critic_gate=True)``.
+CRITIC_GATE: dict[str, Any] = {
+    "verdict": "WARN",
+    "critic": "artifact-critic",
+    "scope": "turn",
+    "mode": "advisory",
+    "step_agent": "engineer",
+    "files": ["docs/contract.md"],
+    "findings": [
+        {"loc": "docs/contract.md:1", "text": "heading only, no contract body"},
+        {"text": "no error model"},
+    ],
+}
 
 RULINGS_TURN: dict[str, Any] = {
     "id": "rulings",
