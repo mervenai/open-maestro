@@ -397,3 +397,32 @@ async def test_second_handle_in_one_run_continues_and_a_new_run_restarts(
     with bound_run_id("RUN-2"):
         await pm.handle("build it", agent_id="engineer", chain=True)
     assert [c.gate for c in hook.calls] == [1, 2, 1]
+
+
+# -- spec §5.3: the recorder collects live decisions onto their gate ------------
+
+
+async def test_recorder_appends_live_decisions_to_the_gate(tmp_path: Any) -> None:
+    from open_maestro.turns.records import RunRecord, RunRecorder, RunRecordStore
+
+    bus = EventBus()
+    record = RunRecord(id="01LIVE", surface="ui", prompt="build")
+    gate = {"verdict": "BLOCK", "scope": "chain", "mode": "blocking", "step": 1, "total": 2}
+    with bound_run_id("01LIVE"), RunRecorder(RunRecordStore(tmp_path), bus, record):
+        await bus.emit("chain.critic_gate", gate)
+        await bus.emit("chain.critic_gate", {**gate, "verdict": "WARN", "step": 2})
+        await bus.emit(
+            "critic.decision", {"n": 1, "decision": "rejected", "note": None, "decided_by": "auto"}
+        )
+        # A decision for a gate this run never had is skipped, not fatal.
+        await bus.emit(
+            "critic.decision", {"n": 9, "decision": "approved", "note": None, "decided_by": "auto"}
+        )
+    saved = RunRecordStore(tmp_path).get("01LIVE")
+    assert saved is not None
+    first, second = saved.critic_gates
+    assert [(d.decision, d.decided_by, d.note, d.surface) for d in first.decisions] == [
+        ("rejected", "auto", None, "ui")
+    ]
+    assert first.decisions[0].at is not None
+    assert (first.mode, second.decisions) == ("blocking", [])

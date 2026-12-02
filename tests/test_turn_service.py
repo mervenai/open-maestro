@@ -11,6 +11,7 @@ import asyncio
 import inspect
 import os
 import time
+from argparse import Namespace
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,7 @@ from open_maestro.cli import _build_parser
 from open_maestro.context.budget import ContextBudget
 from open_maestro.events.bus import EventBus
 from open_maestro.milestones import MilestoneStatus, MilestoneStore
+from open_maestro.orchestrator.gate_hook import CriticGateAnswer, CriticGateInfo
 from open_maestro.runtime.base import SESSION_NOT_FOUND, AgentConfig, AgentResult, AgentRuntime
 from open_maestro.session.store import SessionStore
 from open_maestro.turns import (
@@ -34,17 +36,21 @@ from open_maestro.turns import (
     run_id,
 )
 from open_maestro.turns import service as service_mod
+from open_maestro.turns.blocking import gate_message, io_gate_hook, resolve_gate_hook
 from open_maestro.turns.context import new_run_id
 from open_maestro.turns.io import (
     AWAITING_RULINGS,
+    CRITIC_GATE,
     ESCALATION_CONFIRM,
     Choice,
     HeadlessIO,
     NotifyLevel,
+    OperatorCancelled,
     OperatorIO,
     playbook_input_key,
 )
 from open_maestro.turns.service import HeadlessRenderer, TurnService, _normalize_session_id
+from open_maestro.turns.terminal_io import TerminalIO
 
 MARKER_YAML = """\
 source: analyst
@@ -962,3 +968,147 @@ async def test_chain_entirely_on_the_turn_runtime_keeps_its_session(
         assert outcome.session_id == SAME_RUNTIME_SESSION
     else:
         assert state.session_id is None and outcome.session_id is None
+
+
+# -- e2 B1.4: the critic gate hook (spec docs/spec-critic-blocking.md §4.1, §8) --
+
+GATE_INFO = CriticGateInfo(
+    gate=2,
+    step=1,
+    total=3,
+    agent_id="engineer",
+    verdict="BLOCK",
+    files=["src/a.py", "src/b.py"],
+    findings=[{"loc": "src/a.py:1", "text": "x"}, {"text": "y"}],
+)
+
+
+def _terminal_io() -> TerminalIO:
+    async def read_line(prompt: str) -> str:
+        return ""
+
+    async def ask_rulings(batch: AwaitingInputBatch) -> dict[str, str] | None:
+        return None
+
+    return TerminalIO(read_line=read_line, read_simple=lambda p: "", ask_rulings=ask_rulings)
+
+
+class TestCriticGateHook:
+    """DN-e2-3 precedence (explicit > io-derived > None, never TerminalIO) and
+    the DN-e2-2 / R2 answer mapping."""
+
+    async def test_explicit_hook_wins_over_the_io(self, project: Path) -> None:
+        async def explicit(info: CriticGateInfo) -> CriticGateAnswer:
+            return CriticGateAnswer("approve", "operator")
+
+        derived = _service(project, [], io=HeadlessIO(), critic_blocking=True)
+        assert derived.critic_gate_hook is not None  # io-derived
+        service = TurnService(
+            project,
+            TurnSettings(critic_blocking=True),
+            derived.registry,
+            None,
+            derived.session_store,
+            None,
+            ContextBudget(),
+            EventBus(),
+            io=HeadlessIO(),
+            critic_gate_hook=explicit,
+        )
+        assert service.critic_gate_hook is explicit
+
+    def test_terminal_io_never_yields_a_hook(self) -> None:
+        """§7 golden-safety condition: no hook is ever derived from TerminalIO."""
+        io = _terminal_io()
+        assert resolve_gate_hook(None, blocking=True, io=io) is None
+        assert resolve_gate_hook(None, blocking=False, io=io) is None
+
+    def test_terminal_io_turn_service_has_no_hook(self, project: Path) -> None:
+        service = _service(project, [], io=_terminal_io(), critic_blocking=True)
+        assert service.critic_gate_hook is None
+
+    def test_flag_off_means_no_hook(self, project: Path) -> None:
+        assert _service(project, [], io=HeadlessIO()).critic_gate_hook is None
+        assert resolve_gate_hook(None, blocking=False, io=HeadlessIO()) is None
+
+    async def test_unseeded_headless_rejects_auto(self) -> None:
+        io = HeadlessIO()
+        answer = await io_gate_hook(io)(GATE_INFO)
+        assert answer == CriticGateAnswer("reject", "auto")
+        assert io.asked == [CRITIC_GATE]
+
+    @pytest.mark.parametrize(
+        ("seeded", "expected"),
+        [
+            (True, CriticGateAnswer("approve", "operator")),
+            (False, CriticGateAnswer("reject", "operator")),
+        ],
+    )
+    async def test_seeded_headless_is_the_operators_answer(
+        self, seeded: bool, expected: CriticGateAnswer
+    ) -> None:
+        answer = await io_gate_hook(HeadlessIO({CRITIC_GATE: seeded}))(GATE_INFO)
+        assert answer == expected
+
+    @pytest.mark.parametrize("value", [None, OperatorCancelled])
+    async def test_none_and_operator_cancelled_reject_auto(self, value: Any) -> None:
+        """Spec §8 case 4: Esc / a timeout (None) and OperatorCancelled fail closed."""
+        io = StubIO({CRITIC_GATE: value})
+        answer = await io_gate_hook(io)(GATE_INFO)
+        assert answer == CriticGateAnswer("reject", "auto")
+        assert io.calls[0][:2] == ("confirm", CRITIC_GATE)
+        assert io.details[0] == {"default": False}
+
+    def test_message_carries_the_gate_details_and_deadline(self) -> None:
+        """CB-1: the confirm message names gate, step, agent, findings, files, deadline."""
+        assert gate_message(GATE_INFO, 1800) == (
+            "Critic BLOCK (gate 2) after step 1/3 (engineer): 2 findings in src/a.py, "
+            "src/b.py. Approve (Yes) to continue with step 2; reject (No) stops the chain. "
+            "No answer in 30 minutes = reject."
+        )
+        # An IO without a timeout omits the last sentence.
+        assert gate_message(GATE_INFO, None).endswith("reject (No) stops the chain.")
+
+    def test_repl_gate_hook_is_fail_closed_only_with_the_flag(self) -> None:
+        from open_maestro.interactive import _repl_gate_hook
+
+        assert _repl_gate_hook(Namespace(critic_blocking=False)) is None
+        assert _repl_gate_hook(Namespace()) is None
+        assert _repl_gate_hook(Namespace(critic_blocking=True)) is not None
+
+    async def test_repl_gate_hook_rejects_without_prompting(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from open_maestro.interactive import _repl_gate_hook
+
+        hook = _repl_gate_hook(Namespace(critic_blocking=True))
+        assert hook is not None
+        assert await hook(GATE_INFO) == CriticGateAnswer("reject", "auto")
+        err = capsys.readouterr().err
+        assert "Chain stopped after step 1/3: critic BLOCK (--critic-blocking)" in err
+
+
+async def test_rejected_playbook_turn_skips_history_and_milestone(project: Path) -> None:
+    """Spec §8 case 8 / §4.2 step 10: a turn whose chain stopped at a rejected
+    gate is not marked as run and does not advance the milestone; the record
+    ends ``failed`` / ``critic_rejected``."""
+    calls: list[dict[str, Any]] = []
+    rejected = AgentResult(
+        text="# Chain result (1 step(s))\n\nstep output",
+        is_error=True,
+        metadata={"chain": True, "error": "critic_rejected"},
+    )
+    io = StubIO()
+    results = {m: rejected for m in ("run", "run_with_hooks", "resume")}
+    service = _scripted_service(project, calls, results, io)
+    req = _playbook_request(input_answers={"client": "Acme Corp"})
+
+    outcome = await service.run(req, _playbook_state())
+
+    assert outcome.result is not None and outcome.result.is_error
+    assert outcome.milestone_update is None
+    assert not (project / ".open-maestro" / "prompt_history.yaml").exists()
+    milestone = MilestoneStore(project).load().get_milestone("default", "intake-discovery")
+    assert milestone is not None and milestone.status.value == "not_started"
+    record = _record_of(project, outcome.run_id)
+    assert (record["status"], record["error"]) == ("failed", "critic_rejected")

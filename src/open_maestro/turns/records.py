@@ -40,7 +40,9 @@ from open_maestro.events.stream import ndjson_line
 from open_maestro.runtime.base import RUNTIME_INTERRUPTED
 from open_maestro.runtime.stream_parse import summarize_tool_input
 from open_maestro.turns.critic_gates import (
+    CRITIC_DECISION_EVENT,
     CRITIC_GATE_EVENT,
+    CriticDecision,
     CriticGate,
     Verdict,
     normalize_verdict,
@@ -561,10 +563,38 @@ class RunRecorder:
             gate = CriticGate.from_event(len(self._gates) + 1, payload)
             if gate is not None:
                 self._gates.append(gate)
+        elif event_type == CRITIC_DECISION_EVENT:
+            self._apply_live_decision(payload)
         try:
             self.store.append_event(self.record.id, event_type, payload)
         except Exception as exc:
             logger.warning("Failed to log event for run %s: %s", self.record.id, exc)
+
+    def _apply_live_decision(self, payload: dict[str, Any]) -> None:
+        """Why: spec §5.3: a live approve/reject (e2 B1.4) belongs on its gate's
+        ``decisions``, as a post-hoc one does (B1.3).
+        What: appends ``{decision, decided_by, note, at: now, surface: the
+        run's surface}`` to the gate numbered ``payload["n"]``; an unknown
+        gate or a malformed payload is logged and skipped.
+        Test: tests/test_ui_critic_gate.py (the record carries the decision).
+        """
+        n = payload.get("n")
+        gate = next((g for g in self._gates if g.n == n), None)
+        if gate is None:
+            logger.warning("critic.decision for unknown gate %r in run %s", n, self.record.id)
+            return
+        try:
+            decision = CriticDecision(
+                decision=payload.get("decision"),
+                decided_by=payload.get("decided_by") or "auto",
+                note=payload.get("note"),
+                at=_now(),
+                surface=self.record.surface,
+            )
+        except ValueError as exc:
+            logger.warning("Skipping malformed critic.decision %r: %s", payload, exc)
+            return
+        gate.decisions.append(decision)
 
     def __exit__(
         self,

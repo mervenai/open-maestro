@@ -40,6 +40,7 @@ from open_maestro.milestones import (
 )
 from open_maestro.milestones.discovery import discover_milestones, format_discovery_report
 from open_maestro.monitor.live import Monitor
+from open_maestro.orchestrator.gate_hook import fail_closed_hook
 from open_maestro.orchestrator.pm import ProjectManager
 from open_maestro.orchestrator.router import LLMTaskRouter
 from open_maestro.runtime.base import AgentConfig
@@ -54,6 +55,11 @@ from open_maestro.session.store import SessionStore
 from open_maestro.sources.config import SourceRegistry, default_source_name
 from open_maestro.sources.sync import GitSource, sync_source
 from open_maestro.turns.context import bound_run_id, new_run_id
+from open_maestro.turns.critic_gates import (
+    CRITIC_BLOCKING_ENV,
+    CRITIC_GATE_ENV,
+    critic_blocking_from_env,
+)
 from open_maestro.turns.lock import RunLock, RunLockHeld
 from open_maestro.turns.models import TurnOutcome
 from open_maestro.turns.records import RunRecord, RunRecorder, RunRecordStore, RunStatus
@@ -225,6 +231,15 @@ def _build_parser() -> argparse.ArgumentParser:
         "--no-critic-gate",
         action="store_true",
         help="Disable the automatic code-critic review pass after implementation turns",
+    )
+    parser.add_argument(
+        "--critic-blocking",
+        action="store_true",
+        help=(
+            "Stop a chain at a code-critic BLOCK between steps: the console asks to approve "
+            "or reject; the REPL and one-shot CLI stop the chain without prompting "
+            "(exported as MAESTRO_CRITIC_BLOCKING=1; not with --no-critic-gate)"
+        ),
     )
     parser.add_argument(
         "--ask-escalate",
@@ -669,6 +684,12 @@ async def main_async() -> int:
         if clashing:
             parser.error(f"--ui cannot be combined with {', '.join(clashing)}")
 
+    if args.critic_blocking and args.no_critic_gate:
+        parser.error("--critic-blocking cannot be combined with --no-critic-gate")
+    # DN-e2-3: a console spawned from the switcher has a fixed argv and learns
+    # --critic-blocking from the environment its parent exported.
+    args.critic_blocking = args.critic_blocking or critic_blocking_from_env()
+
     if args.verbose:
         log_level = logging.DEBUG
     elif args.quiet:
@@ -687,7 +708,9 @@ async def main_async() -> int:
     if args.api_key:
         os.environ["OPENAI_API_KEY"] = args.api_key
     if getattr(args, "no_critic_gate", False):
-        os.environ["MAESTRO_CRITIC_GATE"] = "off"
+        os.environ[CRITIC_GATE_ENV] = "off"
+    if args.critic_blocking:
+        os.environ[CRITIC_BLOCKING_ENV] = "1"
 
     if args.list_runtimes:
         for name, available in list_runtimes().items():
@@ -1076,6 +1099,13 @@ async def main_async() -> int:
         session_store=session_store,
         context_budget=context_budget,
         event_bus=event_bus,
+        # DN-e2-3: the one-shot path never prompts; with --critic-blocking a
+        # BLOCK between steps stops the chain (the result fails, exit 1).
+        critic_gate_hook=(
+            fail_closed_hook(lambda message: print(message, file=sys.stderr))
+            if args.critic_blocking
+            else None
+        ),
     )
 
     mcp_config = load_mcp_config(args.mcp_config)

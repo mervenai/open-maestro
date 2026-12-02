@@ -133,6 +133,10 @@ class TurnSettings:
     api_key: str | None = None
     base_url: str | None = None
     mcp_servers: dict[str, Any] | None = None
+    #: e2 B1.4 (``--critic-blocking``, DN-e2-3): a per-step critic BLOCK
+    #: pauses the chain before the next step (console/headless) or stops it
+    #: (REPL/one-shot CLI); off = no hook, chains never pause.
+    critic_blocking: bool = False
     #: MAE-227 review: a console turn with chain on starts fresh and carries
     #: at most this many recent exchanges (user + assistant) as its
     #: transcript, each message cut to a ``_handoff_excerpt``.

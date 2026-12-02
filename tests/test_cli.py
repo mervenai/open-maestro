@@ -2,7 +2,20 @@
 
 from __future__ import annotations
 
+import logging
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+from test_scripted_chain import CODE_CRITIC, CRITIC_BLOCK, ENGINEER, PROMPT, git_project
+
 from open_maestro import cli
+from open_maestro.events.bus import EventBus
+from open_maestro.runtime.scripted import FAST_ENV, SCRIPT_ENV, reset_cursors
+from open_maestro.turns.critic_gates import CRITIC_BLOCKING_ENV, CRITIC_GATE_ENV
+from open_maestro.turns.records import RunRecordStore, RunStatus
 
 
 class TestCLIParsing:
@@ -97,3 +110,137 @@ class TestCLIParsing:
         assert args.max_context_tokens == 128000
         assert args.warning_threshold == 0.6
         assert args.critical_threshold == 0.8
+
+
+# -- e2 B1.4: --critic-blocking (spec docs/spec-critic-blocking.md §3, §4.2 step 9) --
+
+
+@pytest.fixture
+def clean_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    """Why/What: ``main_async`` writes ``os.environ``; seed both critic
+    variables through monkeypatch so whatever it exports is undone at teardown."""
+    for key in [k for k in os.environ if k.startswith(("MAESTRO_", "OPEN_MAESTRO_"))]:
+        monkeypatch.delenv(key)
+    monkeypatch.setenv(CRITIC_BLOCKING_ENV, "0")
+    monkeypatch.setenv(CRITIC_GATE_ENV, "on")
+    monkeypatch.setenv("MAESTRO_MEMORY_BACKEND", "none")
+    EventBus._instance = None
+    yield monkeypatch
+    EventBus._instance = None
+
+
+async def _main(monkeypatch: pytest.MonkeyPatch, *argv: str) -> int:
+    monkeypatch.setattr(sys, "argv", ["maestro", *argv])
+    root_logger = logging.getLogger()
+    monkeypatch.setattr(root_logger, "handlers", [])
+    monkeypatch.setattr(root_logger, "level", root_logger.level)
+    return await cli.main_async()
+
+
+class TestCriticBlockingFlag:
+    def test_flag_parsed_and_off_by_default(self) -> None:
+        parser = cli._build_parser()
+        assert parser.parse_args(["hello"]).critic_blocking is False
+        assert parser.parse_args(["--critic-blocking", "hello"]).critic_blocking is True
+
+    async def test_refused_with_no_critic_gate(
+        self, clean_env: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with pytest.raises(SystemExit) as exc:
+            await _main(clean_env, "--critic-blocking", "--no-critic-gate", "hello")
+        assert exc.value.code == 2
+        assert "--critic-blocking cannot be combined with --no-critic-gate" in (
+            capsys.readouterr().err
+        )
+        # Refused before anything is exported.
+        assert os.environ[CRITIC_BLOCKING_ENV] == "0"
+        assert os.environ[CRITIC_GATE_ENV] == "on"
+
+    async def test_flag_is_exported_for_spawned_consoles(
+        self, clean_env: pytest.MonkeyPatch
+    ) -> None:
+        clean_env.setattr(cli, "list_runtimes", lambda: {})
+        assert await _main(clean_env, "--critic-blocking", "--list-runtimes") == 0
+        assert os.environ[CRITIC_BLOCKING_ENV] == "1"
+
+    async def test_env_turns_the_flag_on_for_a_spawned_console(
+        self, clean_env: pytest.MonkeyPatch
+    ) -> None:
+        """A console spawned from the switcher (fixed argv) reads the env (DN-e2-3)."""
+        clean_env.setenv(CRITIC_BLOCKING_ENV, "1")
+        seen: list[bool] = []
+
+        async def fake_serve_ui(args: Any) -> int:
+            seen.append(args.critic_blocking)
+            return 0
+
+        import open_maestro.ui.launch as launch
+
+        clean_env.setattr(launch, "serve_ui", fake_serve_ui)
+        clean_env.setattr(launch, "ensure_ui_extra", lambda: None)
+        assert await _main(clean_env, "--ui", "--no-browser") == 0
+        assert seen == [True]
+
+
+async def test_one_shot_critic_blocking_stops_after_step_1_without_prompting(
+    tmp_path: Path,
+    clean_env: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Spec §8 (Turn service and CLI): ``maestro --critic-blocking "..."`` over
+    a chain whose critic BLOCKs after step 1 (the B1.4a scripted fixture in a
+    git project) stops before step 2, prompts nothing, prints step 1's output
+    and exits 1; the record ends ``failed`` / ``critic_rejected`` with the
+    gate's ``rejected``/``auto`` decision."""
+    import questionary
+
+    project = git_project(tmp_path / "project")
+    agents = tmp_path / "agents"
+    agents.mkdir()
+    (agents / "engineer.md").write_text(ENGINEER, encoding="utf-8")
+    (agents / "code-critic.md").write_text(CODE_CRITIC, encoding="utf-8")
+    (tmp_path / "no-bundled").mkdir()
+    clean_env.chdir(project)
+    clean_env.setattr(
+        cli, "_resolve_agent_tiers", lambda _explicit: (agents, None, tmp_path / "no-bundled")
+    )
+    clean_env.setenv(SCRIPT_ENV, str(CRITIC_BLOCK))
+    clean_env.setenv(FAST_ENV, "1")
+
+    def no_prompt(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("the one-shot CLI must never prompt at a critic gate")
+
+    clean_env.setattr(questionary, "confirm", no_prompt)
+    reset_cursors()
+    try:
+        exit_code = await _main(
+            clean_env,
+            PROMPT,
+            "--runtime",
+            "scripted",
+            "--chain",
+            "--critic-blocking",
+            "--no-memory",
+            "--no-llm-route",
+            "--skip-sync",
+        )
+    finally:
+        reset_cursors()
+    out, err = capsys.readouterr()
+
+    assert exit_code == 1
+    assert "Implemented src/claims/validator.py" in out
+    assert "CODE REVIEW BLOCK" in out
+    assert "Summary: validate()" not in out  # step 2 never ran
+    assert "Chain stopped after step 1/2: critic BLOCK (--critic-blocking)" in err
+    [record] = RunRecordStore(project).list_recent()
+    assert (record.surface, record.status, record.error) == (
+        "cli",
+        RunStatus.FAILED,
+        "critic_rejected",
+    )
+    [gate] = record.critic_gates
+    assert (gate.verdict, gate.mode, gate.step, gate.total) == ("BLOCK", "blocking", 1, 2)
+    assert [(d.decision, d.decided_by, d.surface) for d in gate.decisions] == [
+        ("rejected", "auto", "cli")
+    ]

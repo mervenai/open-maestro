@@ -142,6 +142,10 @@ class WebIO:
     double resolve, value validation).
     """
 
+    #: Answers from the browser, never the terminal, so ``--critic-blocking``
+    #: asks it ``critic.gate`` (e2 B1.4, DN-e2-3).
+    answers_without_terminal = True
+
     def __init__(self, bus: EventBus, *, timeout: float = INTERACTION_TIMEOUT_SECONDS) -> None:
         self.bus = bus
         self.timeout = timeout

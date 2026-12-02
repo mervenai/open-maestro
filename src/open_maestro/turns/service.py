@@ -37,6 +37,7 @@ from open_maestro.milestones import (
     advance_milestone_on_prompt,
     apply_input_answers,
 )
+from open_maestro.orchestrator.gate_hook import CRITIC_REJECTED, CriticGateHook
 from open_maestro.orchestrator.load import apply_source_load, estimate_source_load
 from open_maestro.orchestrator.pm import ProjectManager
 from open_maestro.orchestrator.router import LLMTaskRouter
@@ -54,6 +55,7 @@ from open_maestro.runtime.factory import (
 )
 from open_maestro.search.vector_client import VectorSearchClient
 from open_maestro.session.store import SessionStore
+from open_maestro.turns.blocking import resolve_gate_hook
 from open_maestro.turns.context import bound_run_id, new_run_id
 from open_maestro.turns.flows import ask_playbook_inputs, collect_rulings
 from open_maestro.turns.io import (
@@ -217,9 +219,14 @@ class TurnService:
         *,
         renderer: TurnRenderer | None = None,
         runtime_factory: RuntimeFactory = create_runtime,
+        critic_gate_hook: CriticGateHook | None = None,
     ) -> None:
         """Why/What: constructor injection of every collaborator a turn touches;
         ``io`` defaults to ``HeadlessIO()``, ``renderer`` to ``HeadlessRenderer()``.
+        ``critic_gate_hook`` (e2 B1.4, DN-e2-3) answers a chain paused on a
+        critic BLOCK; precedence explicit > io-derived (only with
+        ``settings.critic_blocking`` and an IO that answers without the
+        terminal, never ``TerminalIO``) > None.
         Test: TurnService(tmp, TurnSettings(), registry, None, store, None,
         ContextBudget(), EventBus()) runs a turn with the fake runtime factory."""
         self.project_root = project_root
@@ -233,6 +240,9 @@ class TurnService:
         self.io: OperatorIO = io or HeadlessIO()
         self.renderer: TurnRenderer = renderer or HeadlessRenderer()
         self.runtime_factory = runtime_factory
+        self.critic_gate_hook: CriticGateHook | None = resolve_gate_hook(
+            critic_gate_hook, blocking=settings.critic_blocking, io=self.io
+        )
 
     async def run(
         self,
@@ -543,6 +553,7 @@ class TurnService:
             session_store=self.session_store,
             context_budget=self.budget,
             event_bus=self.bus,
+            critic_gate_hook=self.critic_gate_hook,
         )
 
         outcome = TurnOutcome(run_id=rid, runtime=turn_runtime, model=turn_model, executed=True)
@@ -650,8 +661,16 @@ class TurnService:
             state.prior_turn_output = result.text[-_HANDOFF_EXCERPT_CAP:]
 
         # Record that a suggested playbook prompt was executed and advance the
-        # milestone status if appropriate.
-        if not dry_run and req.prompt_id and state.current_epic_id and state.current_milestone_id:
+        # milestone status if appropriate. A chain stopped at a rejected critic
+        # gate did not run the prompt (e2 B1.4, DN-e2-2): neither happens.
+        rejected = result.metadata.get("error") == CRITIC_REJECTED
+        if (
+            not dry_run
+            and not rejected
+            and req.prompt_id
+            and state.current_epic_id
+            and state.current_milestone_id
+        ):
             try:
                 PromptHistoryStore(self.project_root).record(
                     epic_id=state.current_epic_id,

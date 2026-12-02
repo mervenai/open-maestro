@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import functools
 import logging
-import os
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
@@ -84,7 +83,7 @@ from open_maestro.security.policy import (
 )
 from open_maestro.session.store import SessionRecord, SessionStore
 from open_maestro.todos.store import TodoStore
-from open_maestro.turns.critic_gates import CRITIC_GATE_EVENT
+from open_maestro.turns.critic_gates import CRITIC_GATE_EVENT, critic_gate_enabled
 
 if TYPE_CHECKING:
     from open_maestro.memory import MemoryClient
@@ -297,8 +296,7 @@ class ProjectManager:
         self.event_bus = event_bus or EventBus()
         #: Sessions this turn already noticed as "cost baseline unknown" (MAE-226).
         self._baseline_notices: set[str] = set()
-        env_flag = os.environ.get("MAESTRO_CRITIC_GATE", "").strip().lower()
-        self.critic_gate = critic_gate and env_flag not in {"off", "0", "false", "no"}
+        self.critic_gate = critic_gate and critic_gate_enabled()
         # e2 B1.4 (DN-e2-1/3): ``--critic-blocking``'s hook, handed to every
         # ChainExecutor; None = chains never pause.
         self.critic_gate_hook = critic_gate_hook
