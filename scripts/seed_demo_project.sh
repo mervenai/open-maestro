@@ -5,7 +5,7 @@
 #   scripts/seed_demo_project.sh <path>
 #   MAESTRO=/path/to/.venv/bin/maestro scripts/seed_demo_project.sh ~/dev/demo/acme-claims
 #
-# What it does (about 6-10 minutes, about $1 on claude-cli / Claude Haiku 4.5):
+# What it does (about 2-4 minutes, about $0.15 on claude-cli / Claude Haiku 4.5):
 #   1. Refuses if <path> exists and is not empty; otherwise creates it.
 #   2. Writes the "Acme Claims Portal" brief (requirements/brief.md, adapted from the
 #      `maestro --ui --demo` fixture), then `git init` and one initial commit, so the
@@ -14,17 +14,18 @@
 #   4. Starts a pinned console in the background (`--runtime claude-cli --model
 #      claude-haiku`, the qa-003 flags). Starting it registers the project in
 #      ~/.open-maestro/projects.yaml, so it appears under Projects.
-#   5. Drives the console API with curl, as the browser would: Launch intake-001,
-#      Mark complete "Intake & Discovery", Launch plan-001 (both chain off: research hands
-#      off to a writer), Mark complete "Execution Planning", then sets "Design
-#      Blueprint" to in progress. Any Inbox question is answered with its default.
+#   5. Drives the console API with curl, as the browser would: Launch intake-001
+#      (chain off: research hands off to a writer), Mark complete "Intake &
+#      Discovery", then sets "Execution Planning" to in progress. plan-001 is left for
+#      the live demo (rehearsal 2 restructure). Any Inbox question is answered with
+#      its default.
 #   6. Stops the console, checks that every run record stayed on the pin and only
 #      Haiku was seen, and prints the spend (from the run records) and the command to
 #      open the console on the project.
 #
-# The project ends at: Intake complete, Execution Planning complete, Design Blueprint
-# in progress (20%), with real run records, prompt history,
-# docs/intake/synthesis-*.md and docs/execution-plan-*.md on disk.
+# The project ends at: Intake complete, Execution Planning in progress, with one real
+# run record, prompt history and docs/intake/synthesis-*.md on disk, and no
+# docs/execution-plan*.md (the live demo's plan-001 writes it).
 #
 # Environment:
 #   MAESTRO          maestro command (default: `maestro` on PATH; may be "uv run maestro")
@@ -241,15 +242,13 @@ set_status() { # set_status MILESTONE_ID STATUS
   say "milestone $1 -> $2 ($(jget summary.completed_weight <<<"$body") of $(jget summary.total_weight <<<"$body") weight done)"
 }
 
-# Chain off for both prompts: the read-only research agent analyses, then hands off
-# to a writer that saves the doc (playbook §9.2 step 5, the known-good path). With
-# chain on, the planner can plan a single read-only research step whose write is
-# denied, so the run completes with no artifact (MAE-238 rehearsal, D-29).
+# Chain off: the read-only research agent analyses, then hands off to a writer that
+# saves the doc (playbook §9.2 step 5, the known-good path, and the cheapest one).
+# The seed stops at Intake complete: the live demo runs plan-001 and marks Execution
+# Planning complete itself (rehearsal 2 restructure, build plan §3.0 e1.3).
 launch intake-001 false
 set_status intake-discovery completed
-launch plan-001 false
-set_status execution-planning completed
-set_status design-blueprint in_progress
+set_status execution-planning in_progress
 
 # --- 6. checks and summary --------------------------------------------------------
 RUNS_JSON="$(api GET "/api/runs?limit=200")"
@@ -269,7 +268,9 @@ for b in bad: print("BAD " + b)' "$RUNS_JSON" "$RUNTIME" "$MODEL")"
 stop_console
 
 ls "$TARGET"/docs/intake/synthesis-*.md >/dev/null 2>&1 || die 6 "no docs/intake/synthesis-*.md"
-ls "$TARGET"/docs/execution-plan*.md >/dev/null 2>&1 || die 6 "no docs/execution-plan*.md"
+if ls "$TARGET"/docs/execution-plan*.md >/dev/null 2>&1; then
+  die 6 "docs/execution-plan*.md already exists; the live demo's plan-001 must write it"
+fi
 
 echo
 say "done. $(head -1 <<<"$SUMMARY" | tr '=' ' ')"
@@ -278,13 +279,13 @@ if grep -q '^BAD ' <<<"$SUMMARY"; then
   die 6 "a run left the pin ($RUNTIME/$MODEL) or saw a non-Haiku model"
 fi
 say "spend (run records): \$$(sed -nE 's/.*total=([0-9.]+).*/\1/p' <<<"$SUMMARY")"
-say "artifacts: $(cd "$TARGET" && printf '%s ' docs/intake/synthesis-*.md docs/execution-plan*.md)"
+say "artifacts: $(cd "$TARGET" && printf '%s ' docs/intake/synthesis-*.md)"
 if grep -qF "$TARGET" "$HOME/.open-maestro/projects.yaml" 2>/dev/null; then
   say "registered in ~/.open-maestro/projects.yaml (Projects picker)"
 else
   say "not found in ~/.open-maestro/projects.yaml: open the console once in $TARGET to register it"
 fi
-say "state: Intake complete, Execution Planning complete, Design Blueprint in progress"
+say "state: Intake complete, Execution Planning in progress (plan-001 is the live run)"
 echo
 echo "Open the console on it:"
 echo "  cd $TARGET && ${MAESTRO_CMD[*]} --ui --runtime $RUNTIME --model $MODEL --no-memory --no-llm-route --skip-sync"
