@@ -116,6 +116,14 @@ and `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`. Your personal
 `~/.claude/CLAUDE.md` does not load. The chain planner loads no settings and
 no `CLAUDE.md`.
 
+MCP servers follow the same rule. Your user-level MCP servers from
+`~/.claude.json` do not load, and Claude Code does not load the project's
+`.mcp.json` by itself. An agent gets those servers only from
+`settings_sources: [project]` (for `.mcp.json`) or from an `--mcp-config`
+that Maestro passes (see
+[MCP server auto-configuration](#mcp-server-auto-configuration)). claude.ai
+connectors (MCP source `claudeai`) are not affected by this flag.
+
 If agents need the project's own `.claude/settings.json` (or
 `.claude/settings.local.json`), opt in through `.open-maestro/config.yaml`:
 

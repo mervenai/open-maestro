@@ -842,6 +842,7 @@ class ProjectManager:
                     prefer_local=prefer_local,
                     critic_gate=self.critic_gate,
                     pin=pin,
+                    project_root=Path.cwd(),
                 )
                 result = await executor.execute(
                     plan,

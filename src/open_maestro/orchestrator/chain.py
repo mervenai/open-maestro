@@ -8,6 +8,7 @@ for that step, and synthesizes a grouped final response.
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import logging
 import re
@@ -16,8 +17,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from open_maestro.agents.registry import (
+    _ABBREVIATION_RE,
+    _PATH_RE,
+    _SENTENCE_SPLIT_RE,
     _agent_can_mutate,
     _current_task,
+    _sentence_requests_write,
     _task_requests_write,
 )
 from open_maestro.config.capabilities import (
@@ -31,6 +36,7 @@ from open_maestro.runtime import quota as quota_mod
 from open_maestro.runtime.base import AgentConfig, AgentResult
 from open_maestro.runtime.permissions import is_read_only, with_state_dir_notice
 from open_maestro.security.policy import SUBAGENT_TOOLS, is_read_only_agent
+from open_maestro.turns.prompting import expected_artifact
 
 if TYPE_CHECKING:
     from open_maestro.agents.definition import AgentDefinition
@@ -705,23 +711,49 @@ def _is_read_only(registry: AgentRegistry, agent_id: str) -> bool:
 
 
 def _step_writes(step: HandoffStep, prompt: str) -> bool:
-    """Why: a step whose own purpose asks for a file needs a writer, but a
-    template purpose ("Research and analyze the task: <prompt>") only wraps the
-    prompt; its write request is the chain's (``assign_writers`` rule 2).
-    What: True when the purpose requests a write and does not embed *prompt*.
-    Test: ("Write docs/a.md.", "x") -> True; ("Research: " + p, p) -> False.
+    """Why: review follow-up: the generic write test (``_task_requests_write``)
+    swapped read-only steps that only mention a path ("identify which files to
+    update, e.g. src/app.py"). A step needs a writer only when it is asked to
+    write the artifact the prompt itself names; a template purpose ("Research
+    and analyze the task: <prompt>") only wraps the prompt, whose write is the
+    chain's (``assign_writers`` rule 2).
+    What: True when *prompt* has an ``expected_artifact``, the purpose does not
+    embed *prompt*, and one purpose sentence has an instruction write verb
+    before a mention of that target (or a path matching its glob).
+    Test: tests/test_chain_writer_assignment.py
+    test_step_mentioning_a_path_is_not_a_writer, test_step_writing_the_artifact.
     """
     task = prompt.strip()
-    if task and task in step.purpose:
+    target = expected_artifact(_current_task(prompt))
+    if target is None or (task and task in step.purpose):
         return False
-    return _task_requests_write(step.purpose)
+    purpose = _ABBREVIATION_RE.sub(lambda m: m.group(1).replace(".", ""), step.purpose)
+    return any(
+        _sentence_requests_write(sentence[:start] + target)
+        for sentence in _SENTENCE_SPLIT_RE.split(purpose)
+        for start in _target_mentions(sentence, target)
+    )
+
+
+def _target_mentions(sentence: str, target: str) -> list[int]:
+    """Why/What: start offsets in *sentence* where *target* is named, literally
+    or as a path matching it as a glob ("docs/plan-2026.md" for "docs/plan-*.md").
+    Test: ("Write docs/a.md.", "docs/a.md") -> [6]; ("See b.md", "docs/a.md") -> [].
+    """
+    starts = [m.start() for m in re.finditer(re.escape(target), sentence)]
+    for match in _PATH_RE.finditer(sentence):
+        path = match.group().rstrip(".,;:")
+        if path != target and fnmatch.fnmatchcase(path, target):
+            starts.append(match.start())
+    return sorted(starts)
 
 
 def assign_writers(plan: HandoffPlan, registry: AgentRegistry, root: Path) -> list[str]:
     """Why: MAE-239 (D-29): the planner gave intake-001's write to read-only
     ``research``; its writes were denied and the run completed with nothing.
     What: swaps a read-only step for the project's engineer (``pick_engineer``)
-    when (1) its purpose asks for a write (``_step_writes``), or (2) the prompt
+    when (1) its purpose asks to write the prompt's own artifact
+    (``_step_writes``; mentioning a path is not enough), or (2) the prompt
     asks for one (a playbook "Write the output to …" included) and no step can
     write: the last step is swapped. Replaces ``plan.steps``; returns one
     ``WRITER_REASSIGNED_NOTICE`` per swap (none without an engineer).
@@ -768,8 +800,10 @@ class ChainExecutor:
         prefer_local: bool = False,
         critic_gate: bool = True,
         pin: RuntimePin | None = None,
+        project_root: Path | None = None,
     ):
         self.registry = registry
+        self.project_root = project_root
         self.event_bus = event_bus
         self.base_config = base_config or AgentConfig()
         self.prefer_local = prefer_local
@@ -797,7 +831,8 @@ class ChainExecutor:
     ) -> AgentResult:
         """Run each step of *plan* and return grouped output."""
         # MAE-239: no step runs a write on a read-only agent, whoever planned it.
-        for message in assign_writers(plan, self.registry, Path.cwd()):
+        root = self.project_root or Path.cwd()
+        for message in assign_writers(plan, self.registry, root):
             await self._emit("notice", {"level": "warning", "message": message})
         step_results: list[StepResult] = []
         prior_outputs: list[str] = []

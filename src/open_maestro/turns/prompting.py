@@ -213,12 +213,55 @@ def expected_artifact(prompt: str) -> str | None:
     return target if target and "{" not in target else None
 
 
-def _artifact_exists(cwd: Path, target: str) -> bool:
-    """Why/What: the target (file, directory or glob) exists under *cwd*.
-    Test: "docs/blueprint*.md" with docs/blueprint-v1.md present -> True."""
-    if any(ch in target for ch in "*?["):
-        return next(cwd.glob(target), None) is not None
-    return (cwd / target).exists()
+_GLOB_CHARS = "*?["
+_MULTI_PATH_RE = re.compile(r",|\s(?:and|&)\s", re.IGNORECASE)
+
+
+def _checkable_target(cwd: Path, target: str) -> bool:
+    """Why: review follow-up: ``Path.glob`` raises on an absolute pattern, and a
+    target outside the project (``~/x.md``, ``../x``) or a list of paths
+    ("docs/a.md, docs/b.md") is not one artifact this turn can be held to.
+    What: True only for a single relative path or glob that stays inside *cwd*.
+    Test: "docs/a*.md" -> True; "/etc/*.conf", "~/x.md", "../x/*.md",
+    "docs/a.md, docs/b.md" -> False.
+    """
+    if target.startswith("~") or _MULTI_PATH_RE.search(target):
+        return False
+    path = Path(target)
+    if path.is_absolute() or path.anchor or ".." in path.parts:
+        return False
+    try:
+        return cwd.joinpath(*_static_prefix(path)).resolve().is_relative_to(cwd.resolve())
+    except (ValueError, OSError):
+        return False
+
+
+def _static_prefix(path: Path) -> list[str]:
+    """Why/What: the leading parts of *path* before its first glob part.
+    Test: Path("docs/a*/b.md") -> ["docs"]."""
+    prefix: list[str] = []
+    for part in path.parts:
+        if any(ch in part for ch in _GLOB_CHARS):
+            break
+        prefix.append(part)
+    return prefix
+
+
+def _artifact_exists(cwd: Path, target: str) -> bool | None:
+    """Why/What: the target (file, directory or glob) exists under *cwd*; None
+    when it cannot be checked (``_checkable_target`` or a pattern ``glob``
+    rejects), which never warns.
+    Test: "docs/blueprint*.md" with docs/blueprint-v1.md present -> True;
+    "/etc/*.conf" -> None.
+    """
+    if not _checkable_target(cwd, target):
+        return None
+    try:
+        if any(ch in target for ch in _GLOB_CHARS):
+            return next(cwd.glob(target), None) is not None
+        return (cwd / target).exists()
+    except (NotImplementedError, ValueError, OSError):
+        return None
 
 
 def _warn_if_artifact_missing(
@@ -238,7 +281,7 @@ def _warn_if_artifact_missing(
     <target> not written".
     """
     target = expected_artifact(prompt)
-    if target is None or _artifact_exists(cwd, target):
+    if target is None or _artifact_exists(cwd, target) is not False:
         return None
     if expect_written:
         return f"WARNING: {missing_artifact_notice(target)}"

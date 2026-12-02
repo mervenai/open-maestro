@@ -295,17 +295,21 @@ class TurnService:
         silently; the console showed ``completed`` and nothing else.
         What: a completed (not dry-run) chain/swarm whose current *task* names
         an artifact that does not exist gets "WARNING: expected artifact <t>
-        not written" plus a warning ``notice`` on the run; any other turn keeps
-        the no-write-handoff check on the assembled *prompt*.
+        not written"; any other turn keeps the no-write-handoff check on the
+        assembled *prompt*. Either warning also emits a warning ``notice`` on
+        the run, so the console shows single-agent handoffs too.
         Test: tests/test_chain_writer_assignment.py
-        test_chain_turn_without_artifact_gets_warning_and_notice.
+        test_chain_turn_without_artifact_gets_warning_and_notice,
+        test_single_agent_handoff_warning_emits_notice.
         """
         if dry_run or not _is_orchestrated(result):
-            return _warn_if_artifact_missing(prompt, result.text, self.project_root)
-        warning = _warn_if_artifact_missing(
-            task, result.text, self.project_root, expect_written=True
-        )
-        target = expected_artifact(task)
+            warning = _warn_if_artifact_missing(prompt, result.text, self.project_root)
+            target = expected_artifact(prompt)
+        else:
+            warning = _warn_if_artifact_missing(
+                task, result.text, self.project_root, expect_written=True
+            )
+            target = expected_artifact(task)
         if warning is not None and target is not None:
             await self.bus.emit(
                 "notice", {"level": "warning", "message": missing_artifact_notice(target)}
