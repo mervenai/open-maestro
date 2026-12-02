@@ -1,7 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { catalogOf } from "../api/normalize";
 import type { ConsoleDefault, ModelInfo, Prompt } from "../api/runTypes";
-import { chainDefault, enforcedPin } from "./runs";
+import { atLeast, chainDefault, enforcedPin, partialUsageReason } from "./runs";
+
+describe("partial usage (MAE-236)", () => {
+  it("prefixes ≥ only on a partial record with a known figure", () => {
+    expect(atLeast(true, 25, "25")).toBe("≥ 25");
+    expect(atLeast(true, null, "n/a")).toBe("n/a");
+    expect(atLeast(false, 25, "25")).toBe("25");
+  });
+
+  it("names the reason", () => {
+    expect(partialUsageReason({ usage_partial: false, status: "cancelled" })).toBeNull();
+    expect(partialUsageReason({ usage_partial: true, status: "cancelled" })).toMatch(/cancelled/);
+    expect(partialUsageReason({ usage_partial: true, status: "completed", subagent_models: "unknown" })).toMatch(/subagent/);
+    expect(partialUsageReason({ usage_partial: true, status: "completed" })).toMatch(/baseline unknown/);
+  });
+});
 
 const haiku: ModelInfo = { id: "claude-haiku", name: "Claude Haiku", runtime: "claude-cli", tier: "fast", cost_level: "low", available: true };
 const pinned: ConsoleDefault = { runtime: "claude-cli", model: "claude-haiku", chain: true };

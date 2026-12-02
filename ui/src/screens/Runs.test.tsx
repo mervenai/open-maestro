@@ -35,6 +35,30 @@ describe("Runs", () => {
     expect(first).toHaveTextContent(/claude-cli\s*claude-opus-5-5/);
   });
 
+  it("marks partial usage rows with ≥ and a reason, and leaves complete rows alone (MAE-236)", async () => {
+    const routes = baseRoutes();
+    routes["GET /api/runs"] = {
+      status: 200,
+      body: [
+        record({ id: RUN_LIVE, status: "cancelled", tokens: { input: 25, output: 5 }, cost: null, usage_partial: true }),
+        ...fixtureRuns,
+      ],
+    };
+    mockFetch(routes);
+    renderApp("/runs");
+
+    const partial = (await screen.findByRole("link", { name: /01JE1C4M7P2Q…/ })).closest("tr") as HTMLElement;
+    const marked = within(partial).getByText("≥ 25");
+    expect(marked).toHaveAttribute("title", expect.stringMatching(/cancelled/));
+    expect(within(partial).getByText("≥ 5")).toBeInTheDocument();
+    expect(partial).toHaveTextContent("n/a");
+    expect(partial).not.toHaveTextContent("≥ n/a");
+
+    const complete = screen.getByRole("link", { name: /01JE1A9R6K2T…/ }).closest("tr") as HTMLElement;
+    expect(complete).toHaveTextContent("40,750");
+    expect(complete).not.toHaveTextContent("≥");
+  });
+
   it("highlights the running row", async () => {
     const routes = baseRoutes();
     routes["GET /api/runs"] = { status: 200, body: [...fixtureRuns, record({ id: RUN_LIVE, status: "running", started: new Date().toISOString(), ended: null })] };
