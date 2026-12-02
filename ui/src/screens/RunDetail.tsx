@@ -16,7 +16,7 @@ import { PageHeader } from "../ds/PageHeader";
 import { StatusBadge } from "../ds/StatusBadge";
 import { parseFrame, type EventFrame, type LogLine } from "../lib/events";
 import { elapsedSeconds, fmtClock, fmtCost, fmtDur, fmtInt, fmtWhen, promptTitle, shortId } from "../lib/format";
-import { isLive, maxKnown } from "../lib/runs";
+import { atLeast, isLive, maxKnown } from "../lib/runs";
 import { useNow } from "../lib/useNow";
 import { useConsoleStore, type RunLive } from "../state/store";
 
@@ -205,9 +205,6 @@ function runNotices(rec: RunDetailRecord, lines: LogLine[]): string[] {
   const live = lines.filter((l) => l.name === "notice" && (l.kind === "warn" || l.kind === "crit")).map((l) => l.msg);
   return [...new Set([...(rec.notices ?? []), ...live])];
 }
-
-/** Why/What: "≥ " before a known total when some call reported no usage (HIGH-2). Test: RunDetail.test partial usage. */
-const atLeast = (partial: boolean | undefined, value: number | null, text: string): string => (partial && value !== null ? `≥ ${text}` : text);
 
 /**
  * Why: MAE-125/126/129: audit one run (prompt, result, event log, tokens,

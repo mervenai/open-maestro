@@ -91,6 +91,33 @@ describe("Inbox", () => {
     expect(await screen.findByText("Nothing awaiting action")).toBeInTheDocument();
   });
 
+  it("shows a select interaction's question once, raw kind/key secondary (MAE-212)", async () => {
+    const routes = baseRoutes();
+    const pending = {
+      id: "ia-2",
+      run_id: RUN_LIVE,
+      key: "escalation.pick",
+      kind: "select",
+      message: "Which model should take over?",
+      choices: [
+        { value: "a", label: "Model A" },
+        { value: "b", label: "Model B" },
+      ],
+      default: "a",
+    };
+    // Listed by /api/interactions and replayed on the stream: still one card.
+    routes["GET /api/interactions"] = { status: 200, body: { pending: [pending, pending] } };
+    mockFetch(routes);
+    renderApp("/inbox");
+
+    const card = await screen.findByRole("article", { name: "Which model should take over?" });
+    expect(screen.getAllByRole("article", { name: "Which model should take over?" })).toHaveLength(1);
+    expect(within(card).getAllByText("Which model should take over?")).toHaveLength(1);
+    expect(within(card).getByRole("group", { name: "Which model should take over?" })).toBeInTheDocument();
+    expect(within(card).queryByText("select")).not.toBeInTheDocument();
+    expect(within(card).getByText("escalation.pick")).toHaveClass("muted");
+  });
+
   it("does not count Rule with an emptied ruling as a decision", async () => {
     mockFetch(inboxRoutes());
     const user = userEvent.setup();

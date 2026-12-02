@@ -444,6 +444,8 @@ class OpenAISDKRuntime(AgentRuntime):
         extra_tools: list[Any] | None = None,
     ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         """Return OpenAI tool schemas and a name->tool mapping."""
+        if config is not None and config.no_tools:
+            return [], {}  # MAE-233: a pure-text call (the chain planner)
         allowed = None
         blocked: set[str] = set()
         if config is not None:

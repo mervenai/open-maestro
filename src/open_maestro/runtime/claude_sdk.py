@@ -216,7 +216,12 @@ class ClaudeSDKRuntime(AgentRuntime):
         if config is not None and config.permission_mode:
             # MAE-141: the SDK forwards this verbatim to `claude --permission-mode`.
             options_kwargs["permission_mode"] = to_claude_cli_mode(config.permission_mode)
-        if config is not None and config.mcp_servers:
+        if config is not None and config.no_tools:
+            # MAE-233: a pure-text call: no tools, MCP servers or operator settings.
+            options_kwargs["tools"] = []
+            options_kwargs["strict_mcp_config"] = True
+            options_kwargs["setting_sources"] = []
+        elif config is not None and config.mcp_servers:
             options_kwargs["mcp_servers"] = config.mcp_servers
         if resume_session:
             options_kwargs["resume"] = resume_session

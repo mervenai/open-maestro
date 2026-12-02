@@ -809,6 +809,10 @@ class ProjectManager:
                     runtime=self.runtime,
                     registry=self.registry,
                     model=resolved_model or "fast",
+                    # MAE-233: a failed plan is a recorded notice, not silent;
+                    # MAE-208: the fallback engineer fits the project's code.
+                    event_bus=self.event_bus,
+                    project_root=Path.cwd(),
                 )
                 plan = await planner.plan(
                     prompt,

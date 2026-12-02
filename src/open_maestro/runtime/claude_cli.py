@@ -406,7 +406,15 @@ class ClaudeCLIRuntime(AgentRuntime):
                 # MAE-141: claude rejects Maestro's names; translate them.
                 args.extend(["--permission-mode", to_claude_cli_mode(config.permission_mode)])
 
-            if config.mcp_servers:
+            if config.no_tools:
+                # MAE-233: no built-in tools, no MCP servers, no skills, and no
+                # user/project/local settings (nor their CLAUDE.md): the call
+                # can only answer in text, so it cannot end on a tool call.
+                args.extend(
+                    ["--tools", "", "--strict-mcp-config", "--setting-sources="]
+                    + ["--disable-slash-commands"]
+                )
+            elif config.mcp_servers:
                 mcp_path = self._write_mcp_config(config.mcp_servers)
                 if mcp_path:
                     args.extend(["--mcp-config", mcp_path])

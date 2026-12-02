@@ -76,3 +76,15 @@ describe("ingest + seedRunEvents", () => {
     expect(runs[`OLD${RUN_BUFFERS_KEPT + 4}`]).toBeDefined();
   });
 });
+
+describe("pending interactions (MAE-212)", () => {
+  it("keep one card per id whether listed twice or replayed on the stream", () => {
+    const wire = { id: "ia-9", run_id: "R", key: "repo.clarify", kind: "select", message: "Which repo?", choices: [] };
+    const card = { id: "ia-9", runId: "R", key: "repo.clarify", kind: "select" as const, message: "Which repo?", choices: [], default: null };
+    const { setInteractions, ingest } = useConsoleStore.getState();
+    setInteractions([card, card]);
+    ingest({ seq: 1, runId: "R", ts: "2026-12-02T10:00:00Z", name: "interaction.requested", payload: wire });
+    ingest({ seq: 2, runId: "R", ts: "2026-12-02T10:00:00Z", name: "interaction.requested", payload: wire });
+    expect(useConsoleStore.getState().interactions.map((i) => i.id)).toEqual(["ia-9"]);
+  });
+});

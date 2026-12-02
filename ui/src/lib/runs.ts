@@ -14,6 +14,24 @@ export function maxKnown(a: number | null, b: number | null): number | null {
   return Math.max(a, b);
 }
 
+/** Why/What: "≥ " before a known total when some call reported no usage (HIGH-2). Test: RunDetail.test partial usage; Runs.test partial rows. */
+export function atLeast(partial: boolean | undefined, value: number | null | undefined, text: string): string {
+  return partial && value !== null && value !== undefined ? `≥ ${text}` : text;
+}
+
+/**
+ * Why: a "≥" alone does not say why the totals are a lower bound (MAE-236, D-27).
+ * What: the tooltip for a `usage_partial` record; null when usage is complete.
+ * Test: runs.test partialUsageReason (cancelled, subagent unknown, baseline unknown).
+ */
+export function partialUsageReason(rec: { usage_partial?: boolean; status?: string | null; subagent_models?: string | null }): string | null {
+  if (!rec.usage_partial) return null;
+  if (rec.status === "cancelled") return "Lower bound: the run was cancelled and the call in flight reported no usage.";
+  if (rec.status === "failed") return "Lower bound: the run failed and the call in flight reported no usage.";
+  if (rec.subagent_models === "unknown") return "Lower bound: a subagent's usage could not be read.";
+  return "Lower bound: a call reported no usage (cost baseline unknown).";
+}
+
 /** Model-select value for "use the console default" (no model/runtime in the body). */
 export const CONSOLE_DEFAULT = "";
 

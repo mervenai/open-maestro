@@ -112,7 +112,7 @@ export function Shell() {
               <span className="spacer" />
               <ThemeToggle />
             </div>
-            <TrustNote />
+            <TrustNote dataHandling={project.data?.data_handling} />
           </header>
           <main id="main" ref={mainRef} tabIndex={-1}>
             <PlanWarning warnings={milestones.data?.warnings} />

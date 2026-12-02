@@ -22,6 +22,7 @@ from open_maestro.config.capabilities import (
     TaskProfiler,
 )
 from open_maestro.orchestrator import critic as critic_mod
+from open_maestro.orchestrator.engineer_pick import ENGINEER_ROLE, pick_engineer
 from open_maestro.runtime import quota as quota_mod
 from open_maestro.runtime.base import AgentConfig, AgentResult
 from open_maestro.security.policy import SUBAGENT_TOOLS
@@ -100,7 +101,18 @@ tickets/documents, filing issues), return exactly ONE step for the most
 appropriate agent — never add recall, verification, or ledger steps the user
 did not ask for. Do not include
 markdown fences or any text outside the JSON.
+
+You have no tools. Do not call, search for or mention any tool, do not delegate,
+and do not ask questions: respond with the JSON plan only, in this one reply.
 """  # noqa: E501
+_PLANNER_REPLY_REMINDER = "Respond with the JSON plan only."
+#: ``notice`` text when the LLM plan is unusable and the template runs (MAE-233).
+PLANNER_FALLBACK_NOTICE = (
+    "chain planner failed: {reason}; using default sequence "
+    "(its engineer matches the language with the most source files, "
+    "unless the task names a language)"
+)
+_REASON_MAX = 200
 
 
 @dataclass
@@ -393,12 +405,21 @@ class ChainPlanner:
         runtime: AgentRuntime,
         registry: AgentRegistry,
         model: str = "fast",
+        *,
+        event_bus: EventBus | None = None,
+        project_root: Path | None = None,
     ):
         self.runtime = runtime
         self.registry = registry
         self.model = model
+        #: Receives the fallback ``notice`` (MAE-233); None in unit tests.
+        self.event_bus = event_bus
+        #: Where the fallback engineer's language is detected (MAE-208).
+        self.project_root = project_root
         #: The planning call's result (usage counted as a ``planner`` row).
         self.last_result: AgentResult | None = None
+        #: Why the LLM plan was unusable, when it was (MAE-233).
+        self.failure: str | None = None
 
     async def plan(
         self,
@@ -415,6 +436,8 @@ class ChainPlanner:
         Direct-action prompts skip decomposition entirely: planning would
         only scatter them into verification steps (see ``is_direct_action``).
         """
+        # A reused planner must not report the previous plan's failure.
+        self.failure = None
         if is_direct_action(prompt):
             agent = first_agent or self._pick_default_agent()
             if agent is not None:
@@ -429,6 +452,9 @@ class ChainPlanner:
         llm_plan = await self._llm_plan(prompt, profile=profile)
         if llm_plan is not None and llm_plan.steps:
             return llm_plan
+        if llm_plan is not None and self.failure is None:
+            self.failure = "the plan named no known agent"
+        await self._fallback_notice()
 
         predefined = self._predefined_chain(prompt, first_agent=first_agent)
         if predefined.steps:
@@ -470,6 +496,7 @@ class ChainPlanner:
                 f"coding={profile.coding_strength.value}, "
                 f"tools={profile.needs_tools}, vision={profile.needs_vision}"
             )
+        lines.extend(["", _PLANNER_REPLY_REMINDER])
 
         config = AgentConfig(
             system_prompt=_PLANNER_SYSTEM_PROMPT,
@@ -480,20 +507,26 @@ class ChainPlanner:
             task_profile=profile,
             # MAE-228: planning only reads; it runs as a read-only step.
             permission_mode="read-only",
+            # MAE-233 (D-24): no tools, MCP servers or operator config at all,
+            # so the one allowed turn cannot end on a tool call.
+            no_tools=True,
         )
         try:
             result = await self.runtime.run("\n".join(lines), config=config)
         except Exception as exc:
             logger.warning("LLM chain planning failed: %s", exc)
+            self.failure = _short(str(exc) or type(exc).__name__)
             return None
         self.last_result = result
 
         if result.is_error:
             logger.warning("LLM chain planning returned error: %s", result.text)
+            self.failure = f"the planner call returned an error ({_short(result.text)})"
             return None
 
         steps = _parse_plan_response(result.text)
         if not steps:
+            self.failure = "the reply was not a JSON plan"
             return None
 
         # Validate and cap length.
@@ -533,8 +566,10 @@ class ChainPlanner:
             )
 
         steps: list[HandoffStep] = []
+        engineer = pick_engineer(self.registry, prompt, self.project_root or Path.cwd())
         for role in matched_template:
-            agent = self._agent_by_role(role) or self._agent_by_role("engineer")
+            agent = engineer if role == ENGINEER_ROLE else self._agent_by_role(role)
+            agent = agent or engineer
             if agent is None:
                 continue
             purpose = self._purpose_for_role(role, prompt)
@@ -548,6 +583,18 @@ class ChainPlanner:
             deduped.append(step)
 
         return HandoffPlan(steps=deduped[:MAX_CHAIN_STEPS], original_prompt=prompt)
+
+    async def _fallback_notice(self) -> None:
+        """Why: MAE-233 (D-24): the template ran silently after a failed planner,
+        so the operator never knew the specialists were not planned.
+        What: one warning ``notice`` (recorded on the run) naming the failure;
+        no-op without a failure or a bus.
+        Test: tests/test_chain_planner_fallback.py failed-planner notice cases.
+        """
+        if self.failure is None or self.event_bus is None:
+            return
+        message = PLANNER_FALLBACK_NOTICE.format(reason=self.failure)
+        await self.event_bus.emit("notice", {"level": "warning", "message": message})
 
     def _pick_default_agent(self) -> AgentDefinition | None:
         agents = self.registry.list()
@@ -575,6 +622,13 @@ class ChainPlanner:
         if role == "documentation":
             return f"Document findings and produce the final output for: {prompt}"
         return prompt
+
+
+def _short(text: str) -> str:
+    """Why/What: a failure reason fit for a one-line notice: first line, capped.
+    Test: _short("a\\nb") == "a"; a 500-char line ends with "…"."""
+    line = (text or "").strip().splitlines()[0] if (text or "").strip() else "no output"
+    return line if len(line) <= _REASON_MAX else line[: _REASON_MAX - 1] + "…"
 
 
 def _parse_plan_response(text: str) -> list[HandoffStep]:

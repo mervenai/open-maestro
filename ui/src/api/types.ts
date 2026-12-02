@@ -50,6 +50,19 @@ export interface Project {
   /** Set by `maestro --ui --demo` (Slice C). Absent means false. */
   demo?: boolean;
   active_run_id?: string | null;
+  /** Where turns send prompts (MAE-207); drives the header trust note. */
+  data_handling?: DataHandling;
+}
+
+/**
+ * `GET /api/project` `data_handling`: a local runtime, the paid provider(s) a
+ * turn may call, or `unknown` when the runtime could not be identified (fails
+ * closed). `pinned` is false when the router picks the runtime per turn.
+ */
+export interface DataHandling {
+  runtime_kind: "local" | "paid" | "unknown";
+  providers: string[];
+  pinned?: boolean;
 }
 
 export interface Artifact {

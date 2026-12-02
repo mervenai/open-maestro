@@ -6,8 +6,19 @@ import { DataTable, type Column } from "../ds/DataTable";
 import { PageHeader } from "../ds/PageHeader";
 import { StatusBadge } from "../ds/StatusBadge";
 import { elapsedSeconds, fmtClock, fmtCost, fmtDur, fmtInt, fmtWhen, shortId } from "../lib/format";
-import { isLive } from "../lib/runs";
+import { atLeast, isLive, partialUsageReason } from "../lib/runs";
 import { useNow } from "../lib/useNow";
+
+/**
+ * Why: a cancelled run's "25 / 5" must not read as the full count (MAE-236, D-27).
+ * What: the formatted figure, "≥ "-prefixed with a reason tooltip on a `usage_partial` record.
+ * Test: Runs.test "marks partial usage rows with ≥ and a reason".
+ */
+function Usage({ r, value, text }: { r: RunRecord; value: number | null | undefined; text: string }) {
+  const shown = atLeast(r.usage_partial, value, text);
+  const reason = shown === text ? null : partialUsageReason(r);
+  return reason ? <span title={reason}>{shown}</span> : <>{text}</>;
+}
 
 function columns(now: number): Column<RunRecord>[] {
   return [
@@ -30,9 +41,9 @@ function columns(now: number): Column<RunRecord>[] {
     { key: "agent", header: "Agent", cell: (r) => r.agent ?? "—" },
     { key: "runtime", header: "Runtime", cell: (r) => <span className="mono-text">{r.runtime ?? "—"}</span> },
     { key: "model", header: "Model", cell: (r) => <span className="mono-text">{r.model ?? "—"}</span> },
-    { key: "tin", header: "Tokens in", numeric: true, cell: (r) => fmtInt(r.tokens?.input) },
-    { key: "tout", header: "Tokens out", numeric: true, cell: (r) => fmtInt(r.tokens?.output) },
-    { key: "cost", header: "Cost", numeric: true, cell: (r) => fmtCost(r.cost) },
+    { key: "tin", header: "Tokens in", numeric: true, cell: (r) => <Usage r={r} value={r.tokens?.input} text={fmtInt(r.tokens?.input)} /> },
+    { key: "tout", header: "Tokens out", numeric: true, cell: (r) => <Usage r={r} value={r.tokens?.output} text={fmtInt(r.tokens?.output)} /> },
+    { key: "cost", header: "Cost", numeric: true, cell: (r) => <Usage r={r} value={r.cost} text={fmtCost(r.cost)} /> },
     {
       key: "dur",
       header: "Duration",

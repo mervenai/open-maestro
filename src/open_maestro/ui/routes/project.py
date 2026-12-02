@@ -19,6 +19,7 @@ import open_maestro
 from open_maestro.milestones.store import MilestoneStore
 from open_maestro.turns.lock import LockHolder, RunLock, pid_alive
 from open_maestro.ui.auth import error_response
+from open_maestro.ui.data_handling import data_handling
 from open_maestro.ui.demo import DEMO_PROJECT_NAME
 from open_maestro.ui.init import initialize_project
 from open_maestro.ui.registry import project_id_for
@@ -71,7 +72,9 @@ def project(request: Request) -> dict[str, Any]:
     What: ``{name, path, registry_id, initialized, version, lock, demo}`` for the
     served project; ``registry_id`` is its id in the project registry (MAE-119);
     ``demo`` is true under ``--ui --demo`` (MAE-130: Demo banner), and then
-    ``name`` is the fixture's display name.
+    ``name`` is the fixture's display name. ``data_handling`` (MAE-207) is
+    ``{runtime_kind: local|paid, providers}`` for the header trust note; a
+    server without turn support runs nothing, so it reads local.
     Test: empty project -> initialized False, lock None, demo False, no files created.
     """
     root: Path = request.app.state.project_root
@@ -85,6 +88,11 @@ def project(request: Request) -> dict[str, Any]:
         "version": open_maestro.__version__,
         "lock": read_lock_status(root),
         "demo": demo,
+        "data_handling": data_handling(
+            console.default_runtime if console else None,
+            console.default_model if console else None,
+            demo=demo or console is None,
+        ),
     }
 
 
