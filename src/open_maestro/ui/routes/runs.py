@@ -28,6 +28,7 @@ from open_maestro.milestones.playbook import apply_input_answers
 from open_maestro.milestones.store import MilestoneStore
 from open_maestro.runtime.factory import list_runtimes, runtime_for_model
 from open_maestro.runtime.scripted import RUNTIME_NAME as SCRIPTED_RUNTIME
+from open_maestro.runtime.scripted import script_supports_chain
 from open_maestro.turns.flows import remember_prompt_inputs
 from open_maestro.turns.models import TurnRequest
 from open_maestro.turns.records import RunRecordStore
@@ -94,6 +95,18 @@ def default_chain(console_default: bool | None, *, read_only: bool) -> bool:
     return True if console_default is None else console_default
 
 
+def chain_forced_off(runtime: str | None, *, demo: bool = False) -> bool:
+    """Why: #53: a scripted turn replays a whole turn, so chain planning would
+    consume it as the plan; a script written for chains (``supports_chain``,
+    e2 B1.4a) answers the planner, each step and each critic pass with its
+    own turn and may chain.
+    What: True for a scripted ``runtime`` (or a demo console) unless the
+    script (``OPEN_MAESTRO_SCRIPT``) declares ``supports_chain``.
+    Test: tests/test_scripted_chain.py::test_models_default_chain_follows_supports_chain.
+    """
+    return (demo or runtime == SCRIPTED_RUNTIME) and not script_supports_chain()
+
+
 def unknown_pin(runtime: str | None, model: str | None) -> JSONResponse | None:
     """Why: MAE-191 review (LOW): a pinned turn binds every step, so a typo in
     the request's runtime/model must be refused up front, not fail mid-chain.
@@ -121,8 +134,9 @@ def _request_for(
 ) -> tuple[TurnRequest, str | None, str | None] | JSONResponse:
     """Why: a playbook launch needs the rendered prompt and its milestone.
     What: the ``TurnRequest`` (surface "ui"; CLI ``--runtime/--model/--agent``
-    fill unset pins; an unset ``chain`` takes ``default_chain``; chain and
-    swarm are off on the scripted runtime) plus
+    fill unset pins; an unset ``chain`` takes ``default_chain``; swarm is off
+    on the scripted runtime, and chain too unless the script declares
+    ``supports_chain``, see ``chain_forced_off``) plus
     (epic_id, milestone_id); a 404 response for an
     unknown prompt. Remembered playbook answers fill unanswered inputs, and new
     non-blank answers are saved for next time (R-2: re-read and merge).
@@ -138,8 +152,9 @@ def _request_for(
         "runtime": body.runtime or ctx.default_runtime,
     }
     # A scripted turn replays a whole turn; chain/swarm planning would consume
-    # it as the plan and then run each step on a cost-selected *real* runtime
-    # (chain steps ignore the pin), so a demo console must never plan.
+    # it as the plan (#53). A ``supports_chain`` script answers the planner,
+    # each step and each critic pass itself, and steps honour the scripted
+    # pin (MAE-191), so it may chain (e2 B1.4a); swarm stays off.
     scripted = pins["runtime"] == SCRIPTED_RUNTIME
     found = None
     if body.prompt_id:
@@ -173,7 +188,7 @@ def _request_for(
         else default_chain(ctx.default_chain, read_only=read_only)
     )
     common = {
-        "chain": chain and not scripted,
+        "chain": chain and not chain_forced_off(pins["runtime"]),
         "swarm": body.swarm and not scripted,
         "dry_run": body.dry_run,
         "prefer_local": body.prefer_local,

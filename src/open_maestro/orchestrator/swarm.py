@@ -50,7 +50,7 @@ from open_maestro.orchestrator.chain import (
     pass_result,
     step_record,
 )
-from open_maestro.runtime.base import AgentConfig, AgentResult
+from open_maestro.runtime.base import ROLE_CRITIC, AgentConfig, AgentResult, CallSite
 from open_maestro.security.policy import _MUTATING_TOOLS, SUBAGENT_TOOLS
 from open_maestro.turns.critic_gates import CRITIC_GATE_EVENT
 
@@ -985,6 +985,8 @@ class SwarmExecutor(ChainExecutor):
                 critic,
                 prompt,
                 idx=0,
+                # e2 B1.4a: a critic pass over every worker's diff (no step).
+                call_site=CallSite(ROLE_CRITIC, critic.id),
                 profile=self._step_profile(
                     HandoffStep(agent_id=critic.id, purpose="code review"),
                     critic,

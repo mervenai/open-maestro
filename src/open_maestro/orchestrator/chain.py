@@ -33,7 +33,14 @@ from open_maestro.config.capabilities import (
 from open_maestro.orchestrator import critic as critic_mod
 from open_maestro.orchestrator.engineer_pick import ENGINEER_ROLE, pick_engineer
 from open_maestro.runtime import quota as quota_mod
-from open_maestro.runtime.base import AgentConfig, AgentResult
+from open_maestro.runtime.base import (
+    ROLE_CRITIC,
+    ROLE_PLANNER,
+    ROLE_STEP,
+    AgentConfig,
+    AgentResult,
+    CallSite,
+)
 from open_maestro.runtime.permissions import is_read_only, with_state_dir_notice
 from open_maestro.security.policy import SUBAGENT_TOOLS, is_read_only_agent
 from open_maestro.turns.critic_gates import CRITIC_GATE_EVENT, verdict_rank
@@ -544,6 +551,8 @@ class ChainPlanner:
             # MAE-233 (D-24): no tools, MCP servers or operator config at all,
             # so the one allowed turn cannot end on a tool call.
             no_tools=True,
+            # e2 B1.4a: a replaying runtime answers the planner's own turn.
+            call_site=CallSite(ROLE_PLANNER),
         )
         try:
             result = await self.runtime.run("\n".join(lines), config=config)
@@ -970,12 +979,15 @@ class ChainExecutor:
         max_turns: int | None = None,
         mcp_servers: dict[str, Any] | None = None,
         selection: _Selection | None = None,
+        call_site: CallSite | None = None,
     ) -> tuple[str, AgentConfig, AgentResult]:
         """Run one agent on a prompt and return (runtime, config, result).
 
         Shared by the step loop, the per-step critic gate and swarm workers so
         all go through identical runtime/model selection (``_select``: the
         turn's pin when set, MAE-191), policy, and guard handling.
+        ``call_site`` (e2 B1.4a) tells a replaying runtime which call this is;
+        default: step ``idx`` by ``agent`` (no step for ``idx`` 0).
         """
         from open_maestro.security.policy import (
             PermissionPolicy,
@@ -1037,6 +1049,8 @@ class ChainExecutor:
         config = AgentConfig(
             **agent_config,
             task_profile=profile,
+            # idx 0 = an orchestration pass (swarm leader, consistency), no step.
+            call_site=call_site or CallSite(ROLE_STEP, agent.id, idx or None),
         )
         if not is_read_only(config):
             # MAE-234: writers are told Maestro's state is off limits.
@@ -1254,6 +1268,7 @@ class ChainExecutor:
             deny_dangerous=deny_dangerous,
             max_turns=max_turns,
             mcp_servers=mcp_servers,
+            call_site=CallSite(ROLE_CRITIC, critic.id, position[0]),
         )
         # The critic pass is paid for too: count it against this step (MAE-200).
         result.metadata["critic_usage"] = {

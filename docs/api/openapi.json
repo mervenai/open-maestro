@@ -4058,7 +4058,7 @@
     },
     "/api/models": {
       "get": {
-        "description": "Why: the pickers must default to the console's ``--runtime``/``--model``\npin, not to the first catalogue entry (which would override the pin, e.g.\nrun a premium cloud model on a ``--runtime scripted`` demo console).\nWhat: ``{models: [...], default: {runtime, model}}`` (see\n:func:`model_catalog`); ``default`` holds the console's pins, None when\nunpinned (the router decides) or without turn support. ``default.chain``\n(MAE-201) is the Launch/Ask chain toggle's default for a non-read-only\nturn: the console's ``--chain/--no-chain``, True when not given; False on a\nscripted or demo console, which never chains (#53).\nTest: GET /api/models -> a non-empty list and the console's default.",
+        "description": "Why: the pickers must default to the console's ``--runtime``/``--model``\npin, not to the first catalogue entry (which would override the pin, e.g.\nrun a premium cloud model on a ``--runtime scripted`` demo console).\nWhat: ``{models: [...], default: {runtime, model}}`` (see\n:func:`model_catalog`); ``default`` holds the console's pins, None when\nunpinned (the router decides) or without turn support. ``default.chain``\n(MAE-201) is the Launch/Ask chain toggle's default for a non-read-only\nturn: the console's ``--chain/--no-chain``, True when not given; False on a\nscripted or demo console, which never chains (#53), unless its script\ndeclares ``supports_chain`` (e2 B1.4a, ``chain_forced_off``).\nTest: GET /api/models -> a non-empty list and the console's default.",
         "operationId": "models_api_models_get",
         "responses": {
           "200": {

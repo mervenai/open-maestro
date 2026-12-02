@@ -83,6 +83,31 @@ def turn_is_pinned() -> bool:
     return _PINNED_TURN.get()
 
 
+#: ``CallSite.role`` values (e2 B1.4a): a chain/swarm step, the per-step critic
+#: pass, and the chain planner's one call.
+ROLE_STEP = "step"
+ROLE_CRITIC = "critic"
+ROLE_PLANNER = "planner"
+
+
+@dataclass(frozen=True)
+class CallSite:
+    """Which orchestration call a runtime call serves (e2 B1.4a).
+
+    Why: the chain builds a fresh runtime for every step and critic pass, so a
+    replaying runtime (``scripted``) cannot tell the calls apart by order; it
+    needs to know who is calling. Real runtimes ignore it.
+    What: ``role`` (``ROLE_STEP``/``ROLE_CRITIC``/``ROLE_PLANNER``), the agent
+    id (None for the planner) and the 1-based chain step (a critic pass carries
+    the step it reviews; None when unknown).
+    Test: tests/test_scripted_runtime.py selector tests build these directly.
+    """
+
+    role: str
+    agent_id: str | None = None
+    step: int | None = None
+
+
 @dataclass
 class AgentResult:
     """Runtime-agnostic result from an agent execution."""
@@ -136,6 +161,10 @@ class AgentConfig:
     # for ``no_tools``) and confines the file tools to ``cwd``
     # (``--restricted``). None = unsealed.
     sealed_tools: tuple[str, ...] | None = None
+    # e2 B1.4a: the chain call this config is for (planner, step, critic pass).
+    # A dedicated field, not ``extra``: some runtimes forward ``extra`` to
+    # their SDK verbatim. None outside chains.
+    call_site: CallSite | None = None
 
 
 class AgentRuntime(ABC):
