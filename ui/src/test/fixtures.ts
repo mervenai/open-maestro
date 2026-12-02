@@ -11,26 +11,35 @@ const art = (path: string, required: boolean, detected: boolean): Artifact => ({
   path,
   required,
   detected,
+  description: "",
 });
 
 const ms = (m: Partial<Milestone> & Pick<Milestone, "id" | "name" | "order" | "weight">): Milestone => ({
+  client_visible: true,
   status: "not_started",
+  progress: null,
+  started_at: null,
+  completed_at: null,
   artifacts: [],
   exit_criteria: [],
   blockers: [],
+  notes: "",
   ...m,
 });
 
 export const fixtureMilestones: MilestonePlan = {
   project_id: "acme-claims-portal",
   project_name: "Acme Claims Portal",
+  project_path: "/Users/demo/clients/acme-claims-portal",
   schema_version: "2.0",
+  last_updated: "2026-11-30T09:44:56",
   epics: [
     {
       id: "claims-intake",
       name: "Claims intake modernisation",
       order: 1,
       status: "in_progress",
+      notes: "",
       milestones: [
         ms({
           id: "intake-discovery",
@@ -85,6 +94,7 @@ export const fixtureMilestones: MilestonePlan = {
               epic_id: "claims-intake",
               milestone_id: "build-planning",
               created_at: "2026-11-25T10:00:00",
+              resolved_at: null,
             },
           ],
         }),
@@ -102,9 +112,11 @@ export const fixtureMilestones: MilestonePlan = {
     },
   ],
   summary: {
-    overall_pct: 26,
-    current_milestone: "claims-intake/design-blueprint",
-    next_milestone: "claims-intake/build-planning",
+    overall_completion: 26,
+    completed_weight: 20,
+    total_weight: 100,
+    current_milestone_ids: ["claims-intake/design-blueprint"],
+    next_milestone_ids: ["claims-intake/build-planning"],
     active_blockers: [
       {
         id: "RR-2",
@@ -112,17 +124,23 @@ export const fixtureMilestones: MilestonePlan = {
         epic_id: "claims-intake",
         milestone_id: "build-planning",
         created_at: "2026-11-25T10:00:00",
+        resolved_at: null,
       },
     ],
     client_ready: false,
   },
+  gate_advisory: "",
+  etag: '"1.5"',
+  warnings: [],
 };
 
 export const fixtureProject: Project = {
   name: "Acme Claims Portal",
   path: "/Users/demo/clients/acme-claims-portal",
+  registry_id: "acme-claims-portal-1a2b3c4d",
   initialized: true,
   version: "3.9.0",
   lock: null,
+  demo: false,
   data_handling: { runtime_kind: "local", providers: [], pinned: true },
 };
