@@ -1,0 +1,14 @@
+{
+  "agents": [
+    {
+      "id": "analyst",
+      "name": "Analyst",
+      "role": "analyst"
+    },
+    {
+      "id": "engineer",
+      "name": "Engineer",
+      "role": "engineer"
+    }
+  ]
+}

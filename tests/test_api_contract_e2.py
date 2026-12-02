@@ -1,0 +1,208 @@
+"""The committed console API contract (DN-e2-10, e2 slice B1.0).
+
+- every shared example in ``tests/fixtures/api/`` validates against its model
+  without losing or inventing a key (Vitest loads the same files:
+  ``ui/src/api/contract.test.ts``);
+- every ``/api`` route declares a pydantic ``response_model``;
+- ``docs/api/openapi.json`` is what ``scripts/dump_openapi.py`` writes now, with
+  ``info.version`` pinned to ``"0"``;
+- live responses of a scripted console match the models (this covers the
+  milestone routes, which answer ``JSONResponse`` and so skip FastAPI's own
+  response validation);
+- ``turns/`` and ``milestones/`` import nothing from ``open_maestro.ui``, and
+  ``ui/contract.py`` imports no FastAPI.
+"""
+
+from __future__ import annotations
+
+import ast
+import importlib.util
+import json
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("sse_starlette")
+
+from fastapi.routing import APIRoute  # noqa: E402
+from pydantic import BaseModel  # noqa: E402
+from ui_console_support import (  # noqa: E402
+    ASK_TURN,
+    DESIGN_LAUNCH,
+    RULINGS_TURN,
+    console_client,
+    design_turn,
+    init_project,
+    wait_run_done,
+    write_script,
+)
+
+from open_maestro.ui import contract  # noqa: E402
+from open_maestro.ui.app import create_app  # noqa: E402
+
+REPO = Path(__file__).resolve().parent.parent
+EXAMPLES = REPO / "tests" / "fixtures" / "api"
+OPENAPI = REPO / "docs" / "api" / "openapi.json"
+PACKAGE = REPO / "src" / "open_maestro"
+#: Routes that answer no JSON body: 204s and the SSE stream.
+NO_JSON_BODY = {
+    ("POST", "/api/auth"),
+    ("POST", "/api/interactions/{interaction_id}"),
+    ("GET", "/api/events"),
+}
+
+
+def _dump_script() -> ModuleType:
+    spec = importlib.util.spec_from_file_location(
+        "dump_openapi", REPO / "scripts" / "dump_openapi.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def assert_matches(model: type[BaseModel], body: Any) -> None:
+    """Why: a model that silently drops or adds a key would let drift through.
+    What: ``body`` validates against ``model`` and dumps back to itself.
+    Test: used by every test below."""
+    parsed = model.model_validate(body)
+    assert parsed.model_dump(mode="json", exclude_unset=True) == body
+
+
+def test_every_example_has_a_model_and_validates() -> None:
+    """Why: the shared examples are the contract's worked examples (both sides load them).
+    What: the example files and ``contract.response_examples()`` name the same set,
+    and each file round-trips through its model."""
+    mapping = contract.response_examples()
+    files = {path.stem: path for path in EXAMPLES.glob("*.json")}
+    assert set(files) == set(mapping)
+    for name, path in sorted(files.items()):
+        assert_matches(mapping[name], json.loads(path.read_text(encoding="utf-8")))
+
+
+def test_examples_reject_an_unknown_key() -> None:
+    """Why: contract models forbid unknown keys, so a renamed field cannot slip through.
+    What: adding a key to a strict example fails validation."""
+    body = json.loads((EXAMPLES / "project.json").read_text(encoding="utf-8"))
+    body["root"] = body["path"]
+    with pytest.raises(ValueError):
+        contract.ProjectInfo.model_validate(body)
+
+
+def test_every_api_route_declares_a_response_model() -> None:
+    """Why: a route without one is missing from the generated types."""
+    app = create_app(REPO, token="t", port=0, static_dir=REPO / "_none")
+    missing: list[str] = []
+    for route in app.routes:
+        if not isinstance(route, APIRoute) or not route.path.startswith("/api"):
+            continue
+        for method in route.methods:
+            if (method, route.path) in NO_JSON_BODY:
+                continue
+            model = route.response_model
+            if not (isinstance(model, type) and issubclass(model, BaseModel)):
+                missing.append(f"{method} {route.path}")
+    assert missing == []
+
+
+def test_openapi_json_is_current_and_version_pinned() -> None:
+    """Why: CI regenerates it; this fails locally first, with the fix in the message."""
+    dump = _dump_script()
+    expected = dump.render(dump.build_schema())
+    committed = OPENAPI.read_text(encoding="utf-8")
+    assert committed == expected, "run: uv run --all-extras python scripts/dump_openapi.py"
+    assert json.loads(committed)["info"]["version"] == "0"
+
+
+def test_dump_is_deterministic() -> None:
+    """Why: the drift check is a byte diff; two dumps must be identical."""
+    dump = _dump_script()
+    assert dump.render(dump.build_schema()) == dump.render(dump.build_schema())
+
+
+def _imports(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names.add(node.module)
+    return names
+
+
+def test_domain_packages_never_import_ui() -> None:
+    """Why: the ``[ui]`` extra is optional; ``turns/`` and ``milestones/`` must load without it."""
+    offenders = [
+        str(path.relative_to(REPO))
+        for package in ("turns", "milestones")
+        for path in (PACKAGE / package).rglob("*.py")
+        if any(name.startswith("open_maestro.ui") for name in _imports(path))
+    ]
+    assert offenders == []
+
+
+def test_contract_module_imports_no_fastapi() -> None:
+    """Why: the models are importable (and testable) without the web stack."""
+    names = _imports(PACKAGE / "ui" / "contract.py")
+    assert not any(name.split(".")[0] in {"fastapi", "starlette"} for name in names)
+
+
+async def test_live_responses_match_the_contract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Why: the examples are snapshots; this checks the real routes against the
+    same models, including the milestone routes that bypass response validation.
+    What: a scripted console: plan, prompts, a status change, a blocker added
+    and resolved, a run with its events, the awaiting batch, the rulings
+    follow-up, the run list, models and a session reset."""
+    init_project(tmp_path)
+    script = write_script(tmp_path, [design_turn(), RULINGS_TURN, ASK_TURN])
+    monkeypatch.setenv("OPEN_MAESTRO_SCRIPT", str(script))
+    monkeypatch.setenv("OPEN_MAESTRO_SCRIPT_FAST", "1")
+    async with console_client(tmp_path) as (client, app):
+
+        async def check(model: type[BaseModel], method: str, url: str, **kw: Any) -> Any:
+            resp = await client.request(method, url, **kw)
+            assert resp.status_code < 300, (url, resp.text)
+            assert_matches(model, resp.json())
+            return resp.json()
+
+        await check(contract.Health, "GET", "/api/health")
+        await check(contract.ProjectInfo, "GET", "/api/project")
+        await check(contract.ProjectInitResult, "POST", "/api/project/init")
+        plan = await check(contract.MilestonePlanView, "GET", "/api/milestones")
+        await check(contract.PromptList, "GET", "/api/prompts?milestone=design-blueprint")
+        base = f"/api/milestones/{plan['epics'][0]['id']}/{plan['epics'][0]['milestones'][0]['id']}"
+        await check(contract.StatusChangeResult, "PATCH", base, json={"status": "in_progress"})
+        added = await check(
+            contract.BlockerAdded, "POST", f"{base}/blockers", json={"description": "waiting"}
+        )
+        await check(contract.MilestonePlanView, "GET", "/api/milestones")
+        await check(contract.BlockerResolved, "DELETE", f"{base}/blockers/{added['blocker']['id']}")
+        run = await check(contract.RunAccepted, "POST", "/api/runs", json=DESIGN_LAUNCH)
+        await wait_run_done(client, app, run["run_id"])
+        await check(contract.RunDetail, "GET", f"/api/runs/{run['run_id']}")
+        await check(contract.RunEventList, "GET", f"/api/runs/{run['run_id']}/events")
+        awaiting = await check(contract.AwaitingInput, "GET", "/api/awaiting-input")
+        follow = await check(
+            contract.RunAccepted,
+            "POST",
+            "/api/awaiting-input",
+            json={"batch_id": awaiting["batch"]["id"], "answers": {"1": "yes"}},
+        )
+        await wait_run_done(client, app, follow["run_id"])
+        runs = await check(contract.RunList, "GET", "/api/runs")
+        assert len(runs["runs"]) == 2
+        await check(contract.InteractionList, "GET", "/api/interactions")
+        await check(contract.ModelCatalog, "GET", "/api/models")
+        await check(contract.AgentList, "GET", "/api/agents")
+        await check(contract.SessionReset, "POST", "/api/session/reset")
+        await check(contract.ProjectList, "GET", "/api/projects")
+        bad = await client.post("/api/runs", json={})
+        assert bad.status_code == 422
+        assert_matches(contract.InvalidRequest, bad.json())

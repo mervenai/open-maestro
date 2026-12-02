@@ -1,0 +1,155 @@
+{
+  "events": [
+    {
+      "seq": 1,
+      "event": "run.started",
+      "run_id": "01M8TS40D2KSXH47FS9NMDDBVX",
+      "prompt_id": "design-001",
+      "agent": null,
+      "model": null,
+      "runtime": "scripted",
+      "surface": "ui",
+      "ts": "2026-12-02T07:04:50.851411+00:00"
+    },
+    {
+      "seq": 2,
+      "event": "task.received",
+      "run_id": "01M8TS40D2KSXH47FS9NMDDBVX",
+      "prompt": "Current task: Draft the contract for Default Track, focusing on claims (REST).\nWrite the output to docs/contract.md.\n",
+      "agent_id": "analyst",
+      "runtime": "scripted",
+      "ts": "2026-12-02T07:04:50.856753+00:00"
+    },
+    {
+      "seq": 3,
+      "event": "source.load",
+      "run_id": "01M8TS40D2KSXH47FS9NMDDBVX",
+      "level": "medium",
+      "artifacts": 4,
+      "repos": 0,
+      "memories": 0,
+      "ts": "2026-12-02T07:04:50.861271+00:00"
+    },
+    {
+      "seq": 4,
+      "event": "agent.selected",
+      "run_id": "01M8TS40D2KSXH47FS9NMDDBVX",
+      "agent_id": "analyst",
+      "role": "research",
+      "model": "smart",
+      "ts": "2026-12-02T07:04:50.861367+00:00"
+    },
+    {
+      "seq": 5,
+      "event": "runtime.started",
+      "run_id": "01M8TS40D2KSXH47FS9NMDDBVX",
+      "runtime": "scripted",
+      "agent_id": "analyst",
+      "model": "smart",
+      "session_id": null,
+      "resume": false,
+      "fork": false,
+      "ts": "2026-12-02T07:04:50.899270+00:00"
+    },
+    {
+      "seq": 6,
+      "event": "tool.call",
+      "run_id": "01M8TS40D2KSXH47FS9NMDDBVX",
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "OPENAI_API_KEY=[REDACTED] make contract"
+      },
+      "ts": "2026-12-02T07:04:50.900607+00:00"
+    },
+    {
+      "seq": 7,
+      "event": "tool.result",
+      "run_id": "01M8TS40D2KSXH47FS9NMDDBVX",
+      "tool_name": "Bash",
+      "allowed": true,
+      "result": "token=[REDACTED]",
+      "ts": "2026-12-02T07:04:50.900676+00:00"
+    },
+    {
+      "seq": 8,
+      "event": "runtime.text",
+      "run_id": "01M8TS40D2KSXH47FS9NMDDBVX",
+      "delta": "Drafting the contract.",
+      "ts": "2026-12-02T07:04:50.900733+00:00"
+    },
+    {
+      "seq": 9,
+      "event": "runtime.completed",
+      "run_id": "01M8TS40D2KSXH47FS9NMDDBVX",
+      "runtime": "scripted",
+      "agent_id": "analyst",
+      "session_id": "scripted-acme-claims-script",
+      "is_error": false,
+      "duration_ms": 1,
+      "model": "smart",
+      "input_tokens": 1200,
+      "output_tokens": 340,
+      "cost": 0.0116,
+      "ts": "2026-12-02T07:04:50.901216+00:00"
+    },
+    {
+      "seq": 10,
+      "event": "runtime.started",
+      "run_id": "01M8TS40D2KSXH47FS9NMDDBVX",
+      "runtime": "scripted",
+      "agent_id": "engineer",
+      "model": "smart",
+      "session_id": null,
+      "resume": false,
+      "fork": false,
+      "ts": "2026-12-02T07:04:50.901534+00:00"
+    },
+    {
+      "seq": 11,
+      "event": "runtime.completed",
+      "run_id": "01M8TS40D2KSXH47FS9NMDDBVX",
+      "runtime": "scripted",
+      "agent_id": "engineer",
+      "session_id": "scripted-acme-claims-script",
+      "is_error": false,
+      "duration_ms": 0,
+      "model": "smart",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost": 0.0,
+      "ts": "2026-12-02T07:04:50.901691+00:00"
+    },
+    {
+      "seq": 12,
+      "event": "session.saved",
+      "run_id": "01M8TS40D2KSXH47FS9NMDDBVX",
+      "session_id": "scripted-acme-claims-script",
+      "agent_id": "engineer",
+      "ts": "2026-12-02T07:04:50.925184+00:00"
+    },
+    {
+      "seq": 13,
+      "event": "run.completed",
+      "run_id": "01M8TS40D2KSXH47FS9NMDDBVX",
+      "status": "awaiting_input",
+      "tokens": {
+        "input": 1200,
+        "output": 340
+      },
+      "cost": 0.0116,
+      "awaiting": 2,
+      "critic_verdict": "WARN",
+      "session_id": "scripted-acme-claims-script",
+      "dry_run": false,
+      "error": null,
+      "runtime": "scripted",
+      "model": "smart",
+      "runtime_mismatch": false,
+      "mixed_runtimes": false,
+      "model_swapped": false,
+      "usage_partial": false,
+      "step_count": 2,
+      "ts": "2026-12-02T07:04:50.939191+00:00"
+    }
+  ]
+}

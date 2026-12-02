@@ -1,0 +1,437 @@
+{
+  "project_id": "acme-claims",
+  "project_name": "",
+  "project_path": "/Users/demo/clients/acme-claims",
+  "schema_version": "2.0",
+  "last_updated": "2026-12-02T17:04:50.809948",
+  "epics": [
+    {
+      "id": "default",
+      "name": "Default Track",
+      "order": 1,
+      "status": "in_progress",
+      "milestones": [
+        {
+          "id": "intake-discovery",
+          "name": "Intake & Discovery",
+          "order": 1,
+          "weight": 10,
+          "client_visible": true,
+          "status": "in_progress",
+          "progress": null,
+          "started_at": "2026-12-02",
+          "completed_at": null,
+          "artifacts": [
+            {
+              "path": "requirements/*",
+              "required": true,
+              "detected": false,
+              "description": ""
+            },
+            {
+              "path": "docs/intake/*",
+              "required": false,
+              "detected": false,
+              "description": ""
+            },
+            {
+              "path": "docs/intake/synthesis*.md",
+              "required": true,
+              "detected": false,
+              "description": ""
+            }
+          ],
+          "exit_criteria": [
+            "PRD/RFP read and summarized",
+            "Scope IN/OUT documented",
+            "Risk register created",
+            "Sprint-blocking open questions identified"
+          ],
+          "blockers": [
+            {
+              "id": "2026-12-02T17:04:50.809924",
+              "description": "waiting (owner: pm)",
+              "epic_id": "default",
+              "milestone_id": "intake-discovery",
+              "created_at": "2026-12-02T17:04:50.809926",
+              "resolved_at": null
+            }
+          ],
+          "notes": "",
+          "artifact_check": {
+            "required_missing": [
+              "requirements/*",
+              "docs/intake/synthesis*.md"
+            ],
+            "detected": []
+          },
+          "gate_advisory": []
+        },
+        {
+          "id": "execution-planning",
+          "name": "Execution Planning",
+          "order": 2,
+          "weight": 10,
+          "client_visible": true,
+          "status": "not_started",
+          "progress": null,
+          "started_at": null,
+          "completed_at": null,
+          "artifacts": [
+            {
+              "path": "docs/execution-plan*.md",
+              "required": true,
+              "detected": false,
+              "description": ""
+            },
+            {
+              "path": "docs/*architecture*.md",
+              "required": false,
+              "detected": false,
+              "description": ""
+            },
+            {
+              "path": "docs/*decisions*.md",
+              "required": false,
+              "detected": false,
+              "description": ""
+            }
+          ],
+          "exit_criteria": [
+            "Architecture verified against real repos",
+            "Design decisions ratified",
+            "Repo/service impact map documented"
+          ],
+          "blockers": [],
+          "notes": "",
+          "artifact_check": {
+            "required_missing": [
+              "docs/execution-plan*.md"
+            ],
+            "detected": []
+          },
+          "gate_advisory": []
+        },
+        {
+          "id": "design-blueprint",
+          "name": "Design Blueprint",
+          "order": 3,
+          "weight": 15,
+          "client_visible": true,
+          "status": "not_started",
+          "progress": null,
+          "started_at": null,
+          "completed_at": null,
+          "artifacts": [
+            {
+              "path": "docs/blueprint*.md",
+              "required": true,
+              "detected": false,
+              "description": ""
+            },
+            {
+              "path": "docs/*spec*.md",
+              "required": true,
+              "detected": false,
+              "description": ""
+            },
+            {
+              "path": "docs/*contract*.md",
+              "required": true,
+              "detected": false,
+              "description": ""
+            },
+            {
+              "path": "docs/jira*.csv",
+              "required": false,
+              "detected": false,
+              "description": ""
+            }
+          ],
+          "exit_criteria": [
+            "Data/API contracts frozen and signed off",
+            "UX/template/spec artifacts approved",
+            "Jira stories with BDD acceptance criteria created"
+          ],
+          "blockers": [],
+          "notes": "",
+          "artifact_check": {
+            "required_missing": [
+              "docs/blueprint*.md",
+              "docs/*spec*.md",
+              "docs/*contract*.md"
+            ],
+            "detected": []
+          },
+          "gate_advisory": []
+        },
+        {
+          "id": "build-planning",
+          "name": "Build Planning",
+          "order": 4,
+          "weight": 10,
+          "client_visible": true,
+          "status": "not_started",
+          "progress": null,
+          "started_at": null,
+          "completed_at": null,
+          "artifacts": [
+            {
+              "path": "docs/build-plan*.md",
+              "required": true,
+              "detected": false,
+              "description": ""
+            },
+            {
+              "path": "tests/fixtures/",
+              "required": true,
+              "detected": false,
+              "description": ""
+            },
+            {
+              "path": "docs/*traceability*.md",
+              "required": false,
+              "detected": false,
+              "description": ""
+            }
+          ],
+          "exit_criteria": [
+            "Phased implementation plan created",
+            "Traceability matrix FR → file/test",
+            "Test fixtures prepared",
+            "Dev environments smoke-tested"
+          ],
+          "blockers": [],
+          "notes": "",
+          "artifact_check": {
+            "required_missing": [
+              "docs/build-plan*.md",
+              "tests/fixtures/"
+            ],
+            "detected": []
+          },
+          "gate_advisory": []
+        },
+        {
+          "id": "implementation",
+          "name": "Implementation",
+          "order": 5,
+          "weight": 30,
+          "client_visible": true,
+          "status": "not_started",
+          "progress": null,
+          "started_at": null,
+          "completed_at": null,
+          "artifacts": [
+            {
+              "path": "src/",
+              "required": false,
+              "detected": false,
+              "description": ""
+            },
+            {
+              "path": "Core/",
+              "required": false,
+              "detected": false,
+              "description": ""
+            },
+            {
+              "path": "ProfitStrategyService/",
+              "required": false,
+              "detected": false,
+              "description": ""
+            },
+            {
+              "path": "tests/unit/",
+              "required": false,
+              "detected": false,
+              "description": ""
+            }
+          ],
+          "exit_criteria": [
+            "All P0 stories implemented",
+            "Unit/integration tests passing",
+            "Code merged to feature branch",
+            "Security scan report produced with no unaddressed critical/high findings"
+          ],
+          "blockers": [],
+          "notes": "",
+          "artifact_check": {
+            "required_missing": [],
+            "detected": []
+          },
+          "gate_advisory": []
+        },
+        {
+          "id": "qa-integration",
+          "name": "QA & Integration",
+          "order": 6,
+          "weight": 15,
+          "client_visible": true,
+          "status": "not_started",
+          "progress": null,
+          "started_at": null,
+          "completed_at": null,
+          "artifacts": [
+            {
+              "path": "docs/qa/",
+              "required": true,
+              "detected": false,
+              "description": ""
+            },
+            {
+              "path": "docs/*test-report*.md",
+              "required": true,
+              "detected": false,
+              "description": ""
+            },
+            {
+              "path": "docs/*uat*.md",
+              "required": true,
+              "detected": false,
+              "description": ""
+            },
+            {
+              "path": "tests/e2e*/",
+              "required": false,
+              "detected": false,
+              "description": ""
+            }
+          ],
+          "exit_criteria": [
+            "E2E tests pass",
+            "Security/scope verified",
+            "UAT playbook executed",
+            "Sign-off report produced"
+          ],
+          "blockers": [],
+          "notes": "",
+          "artifact_check": {
+            "required_missing": [
+              "docs/qa/",
+              "docs/*test-report*.md",
+              "docs/*uat*.md"
+            ],
+            "detected": []
+          },
+          "gate_advisory": []
+        },
+        {
+          "id": "demo-delivery",
+          "name": "Demo & Delivery",
+          "order": 7,
+          "weight": 5,
+          "client_visible": true,
+          "status": "not_started",
+          "progress": null,
+          "started_at": null,
+          "completed_at": null,
+          "artifacts": [
+            {
+              "path": "docs/demo/",
+              "required": true,
+              "detected": false,
+              "description": ""
+            },
+            {
+              "path": "docs/*demo*.md",
+              "required": false,
+              "detected": false,
+              "description": ""
+            },
+            {
+              "path": "build/*.pptx",
+              "required": false,
+              "detected": false,
+              "description": ""
+            }
+          ],
+          "exit_criteria": [
+            "Demo delivered",
+            "Handoff docs complete",
+            "Stakeholder sign-off obtained"
+          ],
+          "blockers": [],
+          "notes": "",
+          "artifact_check": {
+            "required_missing": [
+              "docs/demo/"
+            ],
+            "detected": []
+          },
+          "gate_advisory": []
+        },
+        {
+          "id": "retrospective-findings",
+          "name": "Retrospective & Findings",
+          "order": 8,
+          "weight": 5,
+          "client_visible": false,
+          "status": "not_started",
+          "progress": null,
+          "started_at": null,
+          "completed_at": null,
+          "artifacts": [
+            {
+              "path": "docs/findings/",
+              "required": false,
+              "detected": false,
+              "description": ""
+            },
+            {
+              "path": "docs/*retrospective*.md",
+              "required": false,
+              "detected": false,
+              "description": ""
+            },
+            {
+              "path": "docs/new-*-playbook.md",
+              "required": false,
+              "detected": false,
+              "description": ""
+            }
+          ],
+          "exit_criteria": [
+            "Lessons learned documented",
+            "Known issues captured",
+            "Playbooks updated",
+            "Team debrief complete"
+          ],
+          "blockers": [],
+          "notes": "",
+          "artifact_check": {
+            "required_missing": [],
+            "detected": []
+          },
+          "gate_advisory": []
+        }
+      ],
+      "notes": ""
+    }
+  ],
+  "summary": {
+    "overall_completion": 5,
+    "completed_weight": 0,
+    "total_weight": 100,
+    "current_milestone_ids": [
+      "default/intake-discovery"
+    ],
+    "next_milestone_ids": [
+      "default/execution-planning"
+    ],
+    "active_blockers": [
+      {
+        "id": "2026-12-02T17:04:50.809924",
+        "description": "waiting (owner: pm)",
+        "epic_id": "default",
+        "milestone_id": "intake-discovery",
+        "created_at": "2026-12-02T17:04:50.809926",
+        "resolved_at": null
+      }
+    ],
+    "client_ready": false
+  },
+  "gate_advisory": "",
+  "etag": "\"1796195090.8161771\"",
+  "warnings": []
+}

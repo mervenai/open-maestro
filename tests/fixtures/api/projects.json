@@ -1,0 +1,34 @@
+{
+  "projects": [
+    {
+      "id": "acme-claims-1f3c9a2e",
+      "name": "Acme Claims Portal",
+      "path": "/Users/demo/clients/acme-claims",
+      "last_opened": "2026-12-02T17:04:49Z",
+      "pinned": true,
+      "initialized": true,
+      "missing": false,
+      "summary": {
+        "overall_completion": 5,
+        "current_milestone": [
+          "default/intake-discovery"
+        ]
+      },
+      "live": {
+        "port": 61234,
+        "pid": 48211
+      }
+    },
+    {
+      "id": "beta-billing-7d0e4b11",
+      "name": "beta-billing",
+      "path": "/Users/demo/clients/beta-billing",
+      "last_opened": "2026-11-28T09:12:03Z",
+      "pinned": false,
+      "initialized": false,
+      "missing": false,
+      "summary": null,
+      "live": null
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "milestone": {
+    "id": "intake-discovery",
+    "name": "Intake & Discovery",
+    "order": 1,
+    "weight": 10,
+    "client_visible": true,
+    "status": "in_progress",
+    "progress": null,
+    "started_at": "2026-12-02",
+    "completed_at": null,
+    "artifacts": [
+      {
+        "path": "requirements/*",
+        "required": true,
+        "detected": false,
+        "description": ""
+      },
+      {
+        "path": "docs/intake/*",
+        "required": false,
+        "detected": false,
+        "description": ""
+      },
+      {
+        "path": "docs/intake/synthesis*.md",
+        "required": true,
+        "detected": false,
+        "description": ""
+      }
+    ],
+    "exit_criteria": [
+      "PRD/RFP read and summarized",
+      "Scope IN/OUT documented",
+      "Risk register created",
+      "Sprint-blocking open questions identified"
+    ],
+    "blockers": [],
+    "notes": ""
+  },
+  "old_status": "not_started",
+  "summary": {
+    "overall_completion": 5,
+    "completed_weight": 0,
+    "total_weight": 100,
+    "current_milestone_ids": [
+      "default/intake-discovery"
+    ],
+    "next_milestone_ids": [
+      "default/execution-planning"
+    ],
+    "active_blockers": [],
+    "client_ready": false
+  },
+  "etag": "\"1796195090.8013678\""
+}

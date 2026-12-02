@@ -1,0 +1,32 @@
+{
+  "pending": [
+    {
+      "id": "ix-1",
+      "run_id": "01M8TS40D2KSXH47FS9NMDDBVX",
+      "key": "escalation.confirm",
+      "kind": "confirm",
+      "message": "Escalate to a premium model for this turn?",
+      "default": false,
+      "created": "2026-12-02T17:05:01+00:00"
+    },
+    {
+      "id": "ix-2",
+      "run_id": "01M8TS40D2KSXH47FS9NMDDBVX",
+      "key": "repo.clarify",
+      "kind": "select",
+      "message": "Which repository should this turn read?",
+      "default": null,
+      "created": "2026-12-02T17:05:03+00:00",
+      "choices": [
+        {
+          "value": "acme-claims-api",
+          "label": "acme-claims-api (local clone)"
+        },
+        {
+          "value": "__skip__",
+          "label": "No repository"
+        }
+      ]
+    }
+  ]
+}

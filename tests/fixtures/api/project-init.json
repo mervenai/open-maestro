@@ -1,0 +1,33 @@
+{
+  "initialized": true,
+  "already_initialized": false,
+  "project_id": "acme-claims",
+  "epics": 1,
+  "milestones": 8,
+  "overall_completion": 0,
+  "suggestions": [
+    {
+      "epic_id": "default",
+      "milestone_id": "intake-discovery",
+      "suggested_status": "not_started",
+      "confidence": 0.9,
+      "reason": "No artifacts detected.",
+      "detected": 0,
+      "missing_required": [
+        "requirements/*",
+        "docs/intake/synthesis*.md"
+      ]
+    },
+    {
+      "epic_id": "default",
+      "milestone_id": "execution-planning",
+      "suggested_status": "not_started",
+      "confidence": 0.9,
+      "reason": "No artifacts detected.",
+      "detected": 0,
+      "missing_required": [
+        "docs/execution-plan*.md"
+      ]
+    }
+  ]
+}

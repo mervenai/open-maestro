@@ -1,0 +1,107 @@
+{
+  "runs": [
+    {
+      "id": "01M8TS40G1CEHRPX59AG998AM8",
+      "surface": "ui",
+      "dry_run": false,
+      "status": "completed",
+      "started": "2026-12-02T07:04:50.945605Z",
+      "ended": "2026-12-02T07:04:50.987067Z",
+      "prompt": "Here are the lead's rulings on the questions you asked (design-001 kickoff):\n\nOQ-1 [lead] Question 1? → yes\nOQ-2 [lead] Question 2? → DECLINED to rule — file this as an Open register row plus an outbox message per the kickoff protocol.\n\nRecord each ruled question as a Decided register row now; declined questions become Open rows plus outbox messages.",
+      "prompt_id": null,
+      "epic_id": null,
+      "milestone_id": null,
+      "agent": "analyst",
+      "runtime": "scripted",
+      "model": null,
+      "session_id": "scripted-acme-claims-script",
+      "tokens": {
+        "input": 300,
+        "output": 80
+      },
+      "cost": 0.002,
+      "critic_verdict": null,
+      "permission_denials": [],
+      "artifact_warning": null,
+      "awaiting": 0,
+      "error": null,
+      "result_excerpt": "Rulings recorded.\n\n---\nVendor: scripted\nModel: smart\nRuntime: scripted",
+      "steps": [],
+      "chained": false,
+      "runtime_mismatch": false,
+      "mixed_runtimes": false,
+      "model_swapped": false,
+      "usage_partial": false,
+      "notices": [],
+      "models_seen": [],
+      "subagent_models": null
+    },
+    {
+      "id": "01M8TS40D2KSXH47FS9NMDDBVX",
+      "surface": "ui",
+      "dry_run": false,
+      "status": "awaiting_input",
+      "started": "2026-12-02T07:04:50.850677Z",
+      "ended": "2026-12-02T07:04:50.936196Z",
+      "prompt": "Draft the contract for Default Track, focusing on claims (REST).\nWrite the output to docs/contract.md.\n",
+      "prompt_id": "design-001",
+      "epic_id": "default",
+      "milestone_id": "design-blueprint",
+      "agent": "engineer",
+      "runtime": "scripted",
+      "model": "smart",
+      "session_id": "scripted-acme-claims-script",
+      "tokens": {
+        "input": 1200,
+        "output": 340
+      },
+      "cost": 0.0116,
+      "critic_verdict": "WARN",
+      "permission_denials": [],
+      "artifact_warning": null,
+      "awaiting": 2,
+      "error": null,
+      "result_excerpt": "Contract drafted; 2 questions for the lead.\n\n---\nVendor: scripted\nModel: smart\nRuntime: scripted",
+      "steps": [
+        {
+          "index": 1,
+          "agent": "analyst",
+          "runtime": "scripted",
+          "model": "smart",
+          "tokens": {
+            "input": 1200,
+            "output": 340
+          },
+          "cost": 0.0116,
+          "verdict": "WARN",
+          "is_error": false,
+          "models_seen": [],
+          "handoff": true
+        },
+        {
+          "index": 2,
+          "agent": "engineer",
+          "runtime": "scripted",
+          "model": "smart",
+          "tokens": {
+            "input": 0,
+            "output": 0
+          },
+          "cost": 0.0,
+          "verdict": "WARN",
+          "is_error": false,
+          "models_seen": [],
+          "handoff": false
+        }
+      ],
+      "chained": false,
+      "runtime_mismatch": false,
+      "mixed_runtimes": false,
+      "model_swapped": false,
+      "usage_partial": false,
+      "notices": [],
+      "models_seen": [],
+      "subagent_models": null
+    }
+  ]
+}
