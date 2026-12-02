@@ -483,7 +483,9 @@ def test_unmatched_call_is_an_error_turn(tmp_path: Path, fast: None, bus_events:
     assert "code-critic" in result.text and "critic" in result.text and "for:" in result.text
     assert result.metadata["error"] == "scripted_no_turn"
     assert result.metadata["scripted_turn"] is None
-    assert bus_events == []
+    # Nothing replays; a critic-pass gap also surfaces as one notice (B1.4a review).
+    assert [e for e, _ in bus_events] == ["notice"]
+    assert "no turn for critic pass on step 1" in bus_events[0][1]["message"]
 
 
 def test_legacy_script_keeps_its_per_instance_cursor(tmp_path: Path, fast: None) -> None:

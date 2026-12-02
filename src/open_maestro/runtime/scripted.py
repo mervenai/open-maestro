@@ -262,6 +262,18 @@ class TurnSelector(_Strict):
         return score
 
 
+def _critic_gap(site: CallSite) -> str:
+    """Why: the chain swallows a failed critic pass, so a script missing its
+    critic turn would silently show no gate; a notice lands on the run record.
+    What: the notice text naming the step and the ``for:`` turn to add.
+    Test: CallSite("critic", "code-critic", 2) names step 2 and the critic block."""
+    step = "?" if site.step is None else site.step
+    return (
+        f"scripted: no turn for critic pass on step {step} - "
+        "add a `for: {critic: true, step: " + str(step) + "}` turn"
+    )
+
+
 def _describe(site: CallSite | None) -> tuple[str, str]:
     """Why: an unmatched call must say which call it was and how to fix it.
     What: (a description of the call, the ``for:`` block that would match it).
@@ -597,6 +609,10 @@ class ScriptedRuntime(AgentRuntime):
         site = config.call_site if config is not None else None
         taken = self._take_turn(site)
         if taken is None:
+            if site is not None and site.role == ROLE_CRITIC:
+                await self._event_bus.emit(
+                    "notice", {"level": "warning", "message": _critic_gap(site)}
+                )
             return self._no_turn(site, start)
         index, turn, replay_effects = taken
         root = Path(config.cwd) if config is not None and config.cwd else Path.cwd()

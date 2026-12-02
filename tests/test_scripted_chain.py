@@ -161,6 +161,68 @@ async def test_scripted_chain_plays_a_distinct_turn_per_call(
     assert sorted(gate["files"]) == ["src/claims/rules.py", "src/claims/validator.py"]
 
 
+async def _run_chain(root: Path, script: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Why/What: plan + execute PROMPT on ``script`` with cwd ``root`` (git or
+    not); returns the chain result. Test: used by the gate-absence tests."""
+    monkeypatch.chdir(root)
+    monkeypatch.setenv(SCRIPT_ENV, str(script))
+    monkeypatch.setenv(FAST_ENV, "1")
+    registry = _registry()
+    bus = EventBus()
+    plan = await ChainPlanner(ScriptedRuntime(), registry, event_bus=bus, project_root=root).plan(
+        PROMPT
+    )
+    executor = ChainExecutor(registry, event_bus=bus, pin=RuntimePin("scripted"), project_root=root)
+    return await executor.execute(plan, original_prompt=PROMPT)
+
+
+async def test_no_git_repo_falls_back_to_the_mtime_snapshot_and_still_gates(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    bus_events: list[tuple[str, dict[str, Any]]],
+) -> None:
+    """Why: the review asked to pin the no-git outcome so the fixture's git
+    dependency is explicit. Measured: outside a git repo ``detect_source_changes``
+    falls back to an mtime snapshot (MSTRO-127), so the gate still fires.
+    What: critic-block.yaml in a non-git directory still yields one BLOCK gate
+    over the two files step 1 wrote. Test: this test."""
+    result = await _run_chain(tmp_path, CRITIC_BLOCK, monkeypatch)
+
+    assert not result.is_error, result.text
+    gates = [p for e, p in bus_events if e == "chain.critic_gate"]
+    assert [g["verdict"] for g in gates] == ["BLOCK"]
+    assert sorted(gates[0]["files"]) == ["src/claims/rules.py", "src/claims/validator.py"]
+
+
+async def test_missing_critic_turn_is_a_visible_notice_not_a_gate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    bus_events: list[tuple[str, dict[str, Any]]],
+) -> None:
+    """Why: the chain swallows a failed critic pass, so a script with no critic
+    turn used to show no gate and no explanation.
+    What: critic-block.yaml minus its critic turn yields no gate and one
+    ``notice`` naming the step and the ``for: {critic: true, ...}`` turn to add.
+    Test: this test."""
+    import yaml
+
+    data = yaml.safe_load(CRITIC_BLOCK.read_text(encoding="utf-8"))
+    data["turns"] = [t for t in data["turns"] if not (t.get("for") or {}).get("critic")]
+    script = tmp_path / "no-critic.yaml"
+    script.write_text(yaml.safe_dump(data), encoding="utf-8")
+    project = tmp_path / "repo"
+    project.mkdir()
+
+    result = await _run_chain(git_project(project), script, monkeypatch)
+
+    assert not result.is_error, result.text
+    assert [p for e, p in bus_events if e == "chain.critic_gate"] == []
+    notices = [p["message"] for e, p in bus_events if e == "notice"]
+    assert len(notices) == 1
+    assert "no turn for critic pass on step 1" in notices[0]
+    assert "for: {critic: true, step: 1}" in notices[0]
+
+
 async def test_swarm_passes_carry_their_role_not_step_zero(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

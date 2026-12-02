@@ -11,11 +11,15 @@
 #   step 2 (any agent)         -> step-2
 # Step 2 writes nothing, so no critic pass follows it.
 #
-# The per-step critic reviews ``git diff`` against HEAD, so replay this in a git
-# repository where src/claims/validator.py and src/claims/rules.py are
-# committed (tests/test_scripted_chain.py creates them): step 1 rewrites both,
-# and more than one changed code file triggers the review. The prompt must not
-# be a direct action (``is_direct_action``), or the planner is skipped.
+# Preconditions (all four, or the critic gate silently does not fire):
+#   1. a git repo with src/claims/validator.py and src/claims/rules.py
+#      committed - the step critic reads ``git diff``. (Outside a git repo the
+#      gate falls back to an mtime snapshot and still fires; a git repo is the
+#      supported setup. tests/test_scripted_chain.py pins both.)
+#   2. agents ``engineer`` and ``code-critic`` (role: critic) in the registry;
+#   3. the critic gate ON - the console demo sets MAESTRO_CRITIC_GATE=off
+#      (ui/demo/__init__.py:233), so run this outside the demo or unset it;
+#   4. a non-direct-action prompt (``is_direct_action``), or the planner is skipped.
 supports_chain: true
 turns:
   - id: chain-plan

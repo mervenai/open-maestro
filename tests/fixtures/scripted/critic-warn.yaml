@@ -2,6 +2,15 @@
 # the variant of critic-block.yaml for the proof that a WARN never pauses the
 # chain (docs/spec-critic-blocking.md §8 case 5). Same turns, selectors and
 # replay requirements as critic-block.yaml; only the critic's verdict differs.
+# Preconditions (all four, or the critic gate silently does not fire):
+#   1. a git repo with src/claims/validator.py and src/claims/rules.py
+#      committed - the step critic reads ``git diff``. (Outside a git repo the
+#      gate falls back to an mtime snapshot and still fires; a git repo is the
+#      supported setup. tests/test_scripted_chain.py pins both.)
+#   2. agents ``engineer`` and ``code-critic`` (role: critic) in the registry;
+#   3. the critic gate ON - the console demo sets MAESTRO_CRITIC_GATE=off
+#      (ui/demo/__init__.py:233), so run this outside the demo or unset it;
+#   4. a non-direct-action prompt (``is_direct_action``), or the planner is skipped.
 supports_chain: true
 turns:
   - id: chain-plan
