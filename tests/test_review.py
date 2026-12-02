@@ -1346,3 +1346,181 @@ class TestPinnedPersonaSeating:
 
         assert "fidelity" in review.errors
         assert created == []
+
+
+# ------------------------------------------------- MAE-158: state exclusion
+
+GATES_FILE = ".open-maestro/gates/x.json"
+STATE_MARKERS = (".open-maestro/gates", ".open-maestro/reviews")
+
+
+def _seed_state(root):
+    """A project whose ledger and prior reports exist, as on a second round."""
+    (root / ".open-maestro" / "gates").mkdir(parents=True)
+    (root / GATES_FILE).write_text('{"records": []}')
+    prior = root / ".open-maestro" / "reviews" / "blueprint-a-0123456789abcdef"
+    prior.mkdir(parents=True)
+    (prior / "fidelity.md").write_text("RESULT blockers=3 should_fix=0 contradictions=2 weakened=0")
+    (root / "docs").mkdir(exist_ok=True)
+    (root / "docs" / "blueprint-b.md").write_text("# companion\n")
+    (root / "requirements").mkdir(exist_ok=True)
+    (root / "requirements" / "prd.md").write_text("# prd\n")
+    (root / "src").mkdir(exist_ok=True)
+    (root / "src" / "app.py").write_text("x = 1\n")
+    doc = root / "docs" / "blueprint-a.md"
+    doc.write_text("# Blueprint A\nCites src/app.py:1.\n")
+    return doc
+
+
+class GuardProbeRuntime(FakeRuntime):
+    """A persona seat that asks its tool guard about each probe before answering."""
+
+    def __init__(self, probes, response_text="RESULT blockers=0 should_fix=0"):
+        super().__init__(response_text)
+        self.probes = probes
+        self.answers: list[bool] = []
+        self.guarded = False
+
+    async def run_with_hooks(self, prompt, tool_guard=None, blocked_tools=None, config=None):
+        self.guarded = tool_guard is not None
+        for tool_name, tool_input in self.probes:
+            self.answers.append(await tool_guard(tool_name, tool_input))
+        return await self.run(prompt, config)
+
+
+def _probe(root, tool_input):
+    return {k: v.replace("{root}", str(root)) for k, v in tool_input.items()}
+
+
+class TestStateExclusion:
+    """MAE-158/AC1: fidelity never reads ``.open-maestro/gates`` or ``reviews``."""
+
+    async def test_fidelity_tool_guard_refuses_a_gates_read(self, tmp_path):
+        doc = _seed_state(tmp_path)
+        rt = GuardProbeRuntime([("Read", {"file_path": GATES_FILE})])
+        await deep_review(
+            doc, project_path=tmp_path, personas=("fidelity",), runtime_factory=lambda _: rt
+        )
+        assert rt.guarded
+        assert rt.answers == [False]
+
+    @pytest.mark.parametrize(
+        ("tool_name", "tool_input"),
+        [
+            ("Read", {"file_path": "{root}/.open-maestro/gates/x.json"}),
+            ("Read", {"path": ".open-maestro/reviews/blueprint-a-0123456789abcdef/fidelity.md"}),
+            ("Read", {"file_path": "docs/../.open-maestro/gates/x.json"}),
+            ("Read", {"file_path": ".open-maestro\\gates\\x.json"}),
+            ("Glob", {"pattern": ".open-maestro/reviews/**/*.md"}),
+            ("Glob", {"pattern": "**/*.md", "path": ".open-maestro/reviews"}),
+            ("Glob", {"pattern": ".open-maestro/*/x.json"}),
+            ("Grep", {"pattern": "blockers", "path": ".open-maestro"}),
+            ("Grep", {"pattern": "RESULT", "path": "{root}/.open-maestro/reviews"}),
+            ("LS", {"path": ".open-maestro/gates"}),
+            ("Bash", {"command": "cat .open-maestro/gates/x.json"}),
+            ("Bash", {"command": "cd .open-maestro && ls reviews"}),
+        ],
+    )
+    async def test_guard_refuses_every_route_into_the_state(self, tmp_path, tool_name, tool_input):
+        doc = _seed_state(tmp_path)
+        rt = GuardProbeRuntime([(tool_name, _probe(tmp_path, tool_input))])
+        await deep_review(
+            doc, project_path=tmp_path, personas=("fidelity",), runtime_factory=lambda _: rt
+        )
+        assert rt.answers == [False]
+
+    @pytest.mark.parametrize(
+        ("tool_name", "tool_input"),
+        [
+            ("Read", {"file_path": "docs/blueprint-a.md"}),
+            ("Read", {"file_path": "{root}/src/app.py"}),
+            ("Grep", {"pattern": ".open-maestro/gates", "path": "src"}),
+            ("Grep", {"pattern": "RESULT", "path": "{root}"}),
+            ("Glob", {"pattern": "docs/*.md"}),
+            ("Bash", {"command": "sed -n '1p' src/app.py"}),
+            ("Read", {"file_path": ".open-maestro-notes/gates.md"}),
+        ],
+    )
+    async def test_guard_allows_the_doc_and_its_citations(self, tmp_path, tool_name, tool_input):
+        doc = _seed_state(tmp_path)
+        rt = GuardProbeRuntime([(tool_name, _probe(tmp_path, tool_input))])
+        await deep_review(
+            doc, project_path=tmp_path, personas=("fidelity",), runtime_factory=lambda _: rt
+        )
+        assert rt.answers == [True]
+
+    async def test_guard_refuses_a_symlink_into_the_state(self, tmp_path):
+        doc = _seed_state(tmp_path)
+        (tmp_path / "docs" / "ledger.json").symlink_to(tmp_path / GATES_FILE)
+        rt = GuardProbeRuntime([("Read", {"file_path": "docs/ledger.json"})])
+        await deep_review(
+            doc, project_path=tmp_path, personas=("fidelity",), runtime_factory=lambda _: rt
+        )
+        assert rt.answers == [False]
+
+    def test_persona_config_denies_state_reads_on_claude(self):
+        from open_maestro.runtime.claude_cli import ClaudeCLIRuntime
+
+        cfg = review_blueprint._persona_config("claude-haiku", 12)
+        args = ClaudeCLIRuntime()._build_args("x", config=cfg)
+        disallowed = set(args[args.index("--disallowedTools") + 1].split(","))
+        for state_dir in STATE_MARKERS:
+            for tool in ("Read", "Grep", "Glob"):
+                assert f"{tool}({state_dir}/**)" in disallowed
+                assert f"{tool}(**/{state_dir}/**)" in disallowed
+
+    async def test_claude_cli_seat_keeps_its_transport(self, tmp_path):
+        """The deny rules carry the exclusion on claude-cli; a hooked call would
+        hand the persona to claude-sdk (API-key billing) instead."""
+        doc = _seed_state(tmp_path)
+
+        class CliSeat(GuardProbeRuntime):
+            @property
+            def runtime_name(self):
+                return "claude-cli"
+
+        rt = CliSeat([])
+        await deep_review(
+            doc, project_path=tmp_path, personas=("fidelity",), runtime_factory=lambda _: rt
+        )
+        assert not rt.guarded
+        assert len(rt.prompts) == 1
+        assert "Read(.open-maestro/gates/**)" in rt.configs[0].blocked_tools
+
+    @pytest.mark.parametrize("persona_id", sorted(PERSONAS))
+    def test_persona_prompt_never_names_the_state(self, tmp_path, persona_id):
+        doc = _seed_state(tmp_path)
+        kwargs = review_blueprint._default_persona_kwargs(doc, tmp_path)
+        prompt = render(persona_id, **kwargs)
+        assert not any(marker in prompt for marker in STATE_MARKERS)
+
+    def test_companion_symlinked_into_the_state_is_not_seated(self, tmp_path):
+        doc = _seed_state(tmp_path)
+        (tmp_path / "docs" / "blueprint-b.md").unlink()
+        report = tmp_path / ".open-maestro/reviews/blueprint-a-0123456789abcdef/fidelity.md"
+        (tmp_path / "docs" / "blueprint-old.md").symlink_to(report)
+        kwargs = review_blueprint._default_persona_kwargs(doc, tmp_path)
+        assert kwargs["blueprint"] == str(doc)  # no companion: quote-context skips
+
+    async def test_caller_kwargs_naming_the_state_are_scrubbed(self, tmp_path):
+        doc = _seed_state(tmp_path)
+        rt = FakeRuntime("RESULT blockers=0 should_fix=0 contradictions=0 weakened=0")
+        await deep_review(
+            doc,
+            project_path=tmp_path,
+            personas=("fidelity",),
+            runtime_factory=lambda _: rt,
+            extra_kwargs={
+                "inputs": f"- {tmp_path / '.open-maestro/reviews/blueprint-a-0123/fidelity.md'}",
+                "id_mapping": "see .open-maestro/gates/x.json",
+            },
+        )
+        (prompt,) = rt.prompts
+        assert not any(marker in prompt for marker in STATE_MARKERS)
+        assert str(doc) in prompt
+
+    def test_grounding_rule_names_the_exclusion(self):
+        from open_maestro.review import personas as personas_mod
+
+        text = personas_mod.__doc__ or ""
+        assert all(marker in text for marker in STATE_MARKERS)

@@ -12,6 +12,13 @@ are kept verbatim so results stay comparable across rounds.
 
 Grounding rule (applies to every persona): the agent sees only the files
 named in its prompt — never the author's notes, never another audit's output.
+Another audit's output includes Maestro's own review state: the gate ledger
+under ``.open-maestro/gates`` and earlier persona reports under
+``.open-maestro/reviews`` are excluded from every persona's readable sources
+(MAE-158). ``review.blueprint`` enforces this with deny rules on Claude seats
+and a tool guard on the others, and keeps both paths out of the rendered
+prompts: the templates below must never name them, since naming a path
+invites the read.
 """
 
 from __future__ import annotations

@@ -25,7 +25,7 @@ import logging
 import os
 import re
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -33,6 +33,7 @@ from typing import Any
 from open_maestro.review.gate import PROFILES, GateLedger
 from open_maestro.review.personas import render
 from open_maestro.runtime.base import AgentConfig, AgentRuntime
+from open_maestro.runtime.permissions import STATE_DIR_NAME
 
 logger = logging.getLogger(__name__)
 
@@ -384,22 +385,171 @@ PERSONA_BLOCKED_TOOLS: frozenset[str] = frozenset(
     {"Agent", "Task", "Edit", "Write", "MultiEdit", "NotebookEdit"}
 )
 
+# MAE-158: a persona audits the document, never Maestro's record of earlier
+# audits. A live fidelity run opened the gate ledger and the prior persona
+# reports and reported their contents as contradictions in the document
+# under review. Two layers keep both directories out of every persona's
+# readable sources, and the prompts never name them (naming a path invites
+# the read):
+#
+# * Claude runtimes: deny rules (gitignore syntax, relative to the seat's
+#   cwd; the ``**/`` form also matches when the cwd is above the project).
+#   Claude Code applies ``Read`` rules to Grep and Glob on a best-effort
+#   basis, so those tools are named too. Shell reads are already refused on
+#   every Claude step by ``Bash(*.open-maestro*)`` (MAE-234).
+# * Every other runtime: ``persona_tool_guard`` refuses a tool call whose
+#   path, glob or shell command reaches into the excluded state.
+#
+# Not covered: a repository-wide search rooted above ``.open-maestro`` (the
+# guard cannot filter results). ripgrep, which the in-process ``Grep`` tool
+# uses, skips the hidden directory by default.
+PERSONA_EXCLUDED_STATE: tuple[str, ...] = (
+    f"{STATE_DIR_NAME}/gates",
+    f"{STATE_DIR_NAME}/reviews",
+)
+PERSONA_STATE_READ_DENY: tuple[str, ...] = tuple(
+    f"{tool}({prefix}{state}/**)"
+    for state in PERSONA_EXCLUDED_STATE
+    for tool in ("Read", "Grep", "Glob")
+    for prefix in ("", "**/")
+)
+
+# The excluded directories as a path segment pair, a glob segment standing in
+# for the subdirectory included (``.open-maestro/*/x.json``).
+_EXCLUDED_REF_RE = re.compile(
+    r"(?<![\w.-])\.open-maestro[/\\]+(?:gates|reviews|[^/\\\s]*[*?\[][^/\\\s]*)(?![\w.-])"
+)
+# The state directory named anywhere in a shell command (``cd .open-maestro``).
+_STATE_DIR_RE = re.compile(r"(?<![\w.-])\.open-maestro(?![\w.-])")
+_GUARD_PATH_KEYS = frozenset({"file_path", "path", "paths", "notebook_path"})
+_GUARD_COMMAND_KEYS = frozenset({"command", "cmd"})
+# Runtimes that enforce ``PERSONA_STATE_READ_DENY`` natively. A hooked call
+# on claude-cli would hand the persona to claude-sdk whenever
+# ``ANTHROPIC_API_KEY`` is set, moving it from the CLI's login to API billing.
+_DENY_RULE_RUNTIMES = frozenset({"claude-cli"})
+
 
 def _persona_config(model: str | None, max_turns: int) -> AgentConfig:
     """Why: MAE-229: persona calls ran with only ``--max-turns 12``, free to
-    write or delegate.
+    write or delegate. MAE-158: fidelity read the gate ledger and earlier
+    persona reports mid-audit.
     What: the persona's ``AgentConfig``: *model*, *max_turns*,
-    ``PERSONA_BLOCKED_TOOLS`` and ``permission_mode="read-only"``.
+    ``PERSONA_BLOCKED_TOOLS`` plus ``PERSONA_STATE_READ_DENY`` and
+    ``permission_mode="read-only"``.
     Test: claude-cli argv for it has ``--permission-mode dontAsk``, no bare
     ``Bash`` in ``--allowedTools`` and ``--disallowedTools`` with Agent,
-    Edit, Task and Write.
+    Edit, Task, Write and ``Read(.open-maestro/gates/**)``.
     """
     return AgentConfig(
         model=model,
         max_turns=max_turns,
-        blocked_tools=set(PERSONA_BLOCKED_TOOLS),
+        blocked_tools=set(PERSONA_BLOCKED_TOOLS) | set(PERSONA_STATE_READ_DENY),
         permission_mode="read-only",
     )
+
+
+def _in_excluded_state(path: Path, project: Path) -> bool:
+    """Why: MAE-158: ``..`` segments and symlinks must not reach the state.
+    What: True when *path* (relative paths taken from *project*) resolves to
+    the state directory itself or anywhere under an excluded directory.
+    Test: ``docs/../.open-maestro/gates/x.json`` and a symlink to it -> True;
+    ``src/app.py`` -> False.
+    """
+    try:
+        target = path.expanduser()
+        target = (target if target.is_absolute() else project / target).resolve()
+        if target == (project / STATE_DIR_NAME).resolve():
+            return True
+        return any(
+            target.is_relative_to((project / state).resolve()) for state in PERSONA_EXCLUDED_STATE
+        )
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def _input_strings(value: Any) -> list[str]:
+    """Why/What: the strings in a tool-input value (a string or a list of them).
+    Test: "a" -> ["a"]; ["a", 1, "b"] -> ["a", "b"]; 3 -> [].
+    """
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list | tuple):
+        return [item for item in value if isinstance(item, str)]
+    return []
+
+
+def names_excluded_state(tool_name: str, tool_input: dict[str, Any], project: Path) -> bool:
+    """Why: MAE-158: the guard's decision, testable without a runtime.
+    What: True when a path-like input (``file_path``, ``path``, ``paths``,
+    ``notebook_path``, and a Glob ``pattern``) names or resolves into an
+    excluded directory, or a shell command names ``.open-maestro`` at all
+    (as the Claude ``Bash(*.open-maestro*)`` rule does). A Grep ``pattern``
+    is search text, not a path, and is never refused.
+    Test: ("Read", {"file_path": ".open-maestro/gates/x.json"}) -> True;
+    ("Grep", {"pattern": ".open-maestro/gates", "path": "src"}) -> False.
+    """
+    for key, value in tool_input.items():
+        for text in _input_strings(value):
+            if key in _GUARD_COMMAND_KEYS:
+                if _STATE_DIR_RE.search(text):
+                    return True
+            elif key in _GUARD_PATH_KEYS or (key == "pattern" and tool_name == "Glob"):
+                if _EXCLUDED_REF_RE.search(text) or _in_excluded_state(Path(text), project):
+                    return True
+    return False
+
+
+def persona_tool_guard(
+    project: Path,
+) -> Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]]:
+    """Why: MAE-158: runtimes without Claude's deny rules need a tool guard.
+    What: an async ``tool_guard`` that refuses (False) any call
+    :func:`names_excluded_state` flags for *project*, and allows the rest.
+    Test: deep_review with a seat whose guard is asked to ``Read``
+    ``.open-maestro/gates/x.json`` -> False; ``docs/blueprint-a.md`` -> True.
+    """
+
+    async def guard(tool_name: str, tool_input: dict[str, Any]) -> bool:
+        if names_excluded_state(tool_name, tool_input or {}, project):
+            logger.info("review persona refused %s into Maestro state: %s", tool_name, tool_input)
+            return False
+        return True
+
+    return guard
+
+
+async def _run_persona(
+    runtime: AgentRuntime,
+    prompt: str,
+    config: AgentConfig,
+    guard: Callable[[str, dict[str, Any]], Coroutine[Any, Any, bool]],
+) -> Any:
+    """Why: MAE-158: each seat gets the exclusion its runtime can enforce.
+    What: claude-cli runs as before (its deny rules hold the exclusion);
+    every other runtime runs with *guard* as its ``tool_guard``.
+    Test: a seat named claude-cli sees ``run`` only; a ``fake`` seat sees
+    ``run_with_hooks`` with a guard.
+    """
+    if getattr(runtime, "runtime_name", None) in _DENY_RULE_RUNTIMES:
+        return await runtime.run(prompt, config=config)
+    return await runtime.run_with_hooks(prompt, tool_guard=guard, config=config)
+
+
+def _scrub_state_refs(kwargs: dict[str, str]) -> dict[str, str]:
+    """Why: MAE-158: a persona prompt never names the excluded state, even
+    when a caller's input points there.
+    What: *kwargs* with every line naming an excluded directory dropped; a
+    value left empty becomes ``(none available)``.
+    Test: {"inputs": "- a.md\\n- .open-maestro/reviews/x.md"} -> {"inputs": "- a.md"}.
+    """
+    out: dict[str, str] = {}
+    for key, value in kwargs.items():
+        if not _EXCLUDED_REF_RE.search(value):
+            out[key] = value
+            continue
+        kept = [line for line in value.splitlines() if not _EXCLUDED_REF_RE.search(line)]
+        out[key] = "\n".join(kept) if kept else "(none available)"
+    return out
 
 
 def _is_max_turns_error(text: str | None) -> bool:
@@ -542,17 +692,25 @@ def _add_persona_usage(
 
 
 def _default_persona_kwargs(doc: Path, project_path: Path) -> dict[str, str]:
-    """Sensible default substitutions for the gating personas."""
+    """Sensible default substitutions for the gating personas.
+
+    Companions exclude the doc itself (MAE-140) and anything that resolves
+    into the excluded review state (MAE-158), e.g. a symlinked report.
+    """
     docs_dir = project_path / "docs"
     me = doc.resolve()
+
+    def companion(p: Path) -> bool:
+        return p.is_file() and p.resolve() != me and not _in_excluded_state(p, project_path)
+
     # Companions exclude the doc itself: pointing quote-context's blueprint
     # input at the doc guaranteed an INPUT-1 blocker (MAE-140).
-    blueprints = sorted(p for p in docs_dir.glob("blueprint*.md") if p.resolve() != me)
+    blueprints = sorted(p for p in docs_dir.glob("blueprint*.md") if companion(p))
     prds = sorted(
         p
         for p in list(docs_dir.glob("*PRD*.md"))
         + list((project_path / "requirements").glob("*.md"))
-        if p.is_file() and p.resolve() != me
+        if companion(p)
     )
     questions = "\n".join(
         f"{i}. {q}"
@@ -647,8 +805,9 @@ async def deep_review(
     if ledger is None:
         ledger = GateLedger().for_project(project)
 
-    kwargs = _default_persona_kwargs(doc, project)
-    kwargs.update(extra_kwargs or {})
+    # MAE-158: no prompt names the excluded state, caller inputs included.
+    kwargs = _scrub_state_refs({**_default_persona_kwargs(doc, project), **(extra_kwargs or {})})
+    guard = persona_tool_guard(project)
 
     result = DeepReviewResult(doc=doc)
     used_models: set[str] = set()
@@ -683,7 +842,7 @@ async def deep_review(
                     # Test/caller-supplied factory: honor it verbatim.
                     runtime = runtime_factory(None)
                     cfg = _persona_config(None, 1)
-                out = await runtime.run(prompt, config=cfg)
+                out = await _run_persona(runtime, prompt, cfg, guard)
                 _add_persona_usage(result, persona_id, runtime, seated_model, out)
                 if out.is_error:
                     quota_reason = out.metadata.get("quota_exhausted")
@@ -719,7 +878,7 @@ async def deep_review(
                             PERSONA_MAX_TURNS * 2,
                         )
                         cfg = _persona_config(seated_model, PERSONA_MAX_TURNS * 2)
-                        out = await runtime.run(prompt, config=cfg)
+                        out = await _run_persona(runtime, prompt, cfg, guard)
                         _add_persona_usage(result, persona_id, runtime, seated_model, out)
                     if out.is_error:
                         raise RuntimeError(out.text[:200])
