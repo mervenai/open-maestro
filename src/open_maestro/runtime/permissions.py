@@ -30,6 +30,8 @@ from collections.abc import Iterable
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from open_maestro.security.shell_match import PROTECTED_STATE_PATHS
+
 if TYPE_CHECKING:
     from open_maestro.runtime.base import AgentConfig
 
@@ -227,11 +229,21 @@ def read_only_unenforced_notice(runtime_name: str) -> str:
 
 # --- MAE-234 / MAE-235: every Claude agent step, writers included -------------
 #
-# Policy (MAE-234, qa-003 D-25): agents never write under ``.open-maestro/``;
-# the plan and the rest of Maestro's state change only through Maestro's own
-# mutation API (REPL commands, MCP tools, the console), which validates, writes
-# atomically and keeps ``milestones.yaml.bak``. design-001's writer subagent
-# ``Edit``ed ``milestones.yaml`` directly and left it unreadable.
+# Policy (MAE-234, qa-003 D-25): agents never write Maestro's state files
+# under ``.open-maestro/``; the plan and the rest of Maestro's state change
+# only through Maestro's own mutation API (REPL commands, MCP tools, the
+# console), which validates, writes atomically and keeps
+# ``milestones.yaml.bak``. design-001's writer subagent ``Edit``ed
+# ``milestones.yaml`` directly and left it unreadable.
+#
+# The deny is a named list (``security.shell_match.PROTECTED_STATE_PATHS``),
+# not the whole directory (MAE-234 round 3): the bundle-execution kickoff has
+# the agent write ``.open-maestro/awaiting-input.yaml`` with the Write tool so
+# the REPL and the console Inbox ask its questions, and that file must stay
+# writable. Consequence: an agent may create other new files under
+# ``.open-maestro/`` (no rule says "existing files only"); Maestro reads none
+# of them, and the plan is also covered by ``MilestoneStore``'s hash and
+# backup.
 #
 # Claude Code 2.1.292 rule syntax (https://code.claude.com/docs/en/permissions):
 #
@@ -239,34 +251,36 @@ def read_only_unenforced_notice(runtime_name: str) -> str:
 #   ``NotebookEdit`` and ``MultiEdit`` rules with a path are accepted but "don't
 #   match" ("use `Edit(docs/**)` in place of `Write(docs/**)`"). ``Edit`` is the
 #   rule that enforces; the other three are listed so the intent reads plainly.
-# * Paths use gitignore syntax; a deny rule with one directory segment
-#   ("`Read(secrets/**)`") "matches a directory named `secrets` at any depth
-#   under the current directory", so ``Edit(.open-maestro/**)`` covers the
-#   project's state directory from the agent's cwd.
+# * Paths use gitignore syntax relative to the agent's cwd (the project root),
+#   so ``Edit(.open-maestro/milestones.yaml)`` is the plan and
+#   ``Edit(.open-maestro/runs/**)`` everything under ``runs/``.
 # * Output redirections and ``tee``/``sed`` targets are checked against the
 #   ``Edit`` rules, so ``> .open-maestro/milestones.yaml`` is refused by the
 #   ``Edit`` deny.
 # * Bash rules "match the whole command text, with `*` standing in for any
 #   text" and "A `*` can go anywhere in the rule"; deny rules "apply when any
 #   subcommand matches". ``Bash(*.open-maestro*)`` therefore refuses any shell
-#   command naming the directory (``cp``, ``mv``, ``python -c ...``), reads
-#   through ``cat``/``ls``/``grep`` included; agents read the plan with the
-#   ``Read``/``Grep``/``Glob`` tools. An allow rule cannot carve shell reads
-#   back out: Claude Code evaluates deny before allow. It is not a
-#   boundary: "a deny or ask rule covers the invocation Claude usually
-#   produces and isn't a security boundary around the program" (a script
-#   that opens the file itself is not matched). ``MilestoneStore``
-#   detects such an edit after the fact (``plan_externally_modified``).
+#   command naming the directory (``cp``, ``mv``, ``python -c ...``, a
+#   heredoc into ``awaiting-input.yaml`` too), reads through
+#   ``cat``/``ls``/``grep`` included; agents read the state with the
+#   ``Read``/``Grep``/``Glob`` tools and write the awaiting-input marker with
+#   ``Write``. An allow rule cannot carve shell reads back out: Claude Code
+#   evaluates deny before allow. It is not a boundary: "a deny or ask rule
+#   covers the invocation Claude usually produces and isn't a security
+#   boundary around the program" (a script that opens the file itself is not
+#   matched). ``MilestoneStore`` detects such an edit after the fact
+#   (``plan_externally_modified``).
 # * Subagents run "with your permission rules", so these session rules reach
 #   the writer's Claude Code subagents as well (D-25 was a subagent).
 
 STATE_DIR_NAME = ".open-maestro"
 
 CLAUDE_STATE_DIR_DENY: tuple[str, ...] = (
-    f"Edit({STATE_DIR_NAME}/**)",
-    f"Write({STATE_DIR_NAME}/**)",
-    f"MultiEdit({STATE_DIR_NAME}/**)",
-    f"NotebookEdit({STATE_DIR_NAME}/**)",
+    *(
+        f"{tool}({STATE_DIR_NAME}/{path})"
+        for tool in ("Edit", "Write", "MultiEdit", "NotebookEdit")
+        for path in PROTECTED_STATE_PATHS
+    ),
     f"Bash(*{STATE_DIR_NAME}*)",
 )
 
@@ -302,7 +316,11 @@ CLAUDE_GIT_WRITE_DENY: tuple[str, ...] = (
 )
 
 # MAE-234 (c): what a writer step is told, so a denied write is not retried.
-STATE_DIR_NOTICE = "Never edit files under .open-maestro/; use the milestone commands/tools."
+STATE_DIR_NOTICE = (
+    "Never edit Maestro's state files under .open-maestro/ (the plan, runs, sessions, "
+    "config); use the milestone commands/tools. Only .open-maestro/awaiting-input.yaml "
+    "may be written, with the Write tool."
+)
 
 
 def allows_git_write(config: AgentConfig | None) -> bool:
@@ -318,7 +336,7 @@ def agent_step_deny_rules(config: AgentConfig | None) -> list[str]:
     and single-agent, claude-cli and claude-sdk) gets the same deny rules.
     What: :data:`CLAUDE_STATE_DIR_DENY`, plus :data:`CLAUDE_GIT_WRITE_DENY`
     unless :func:`allows_git_write`.
-    Test: agent_step_deny_rules(None) contains "Edit(.open-maestro/**)" and
+    Test: agent_step_deny_rules(None) contains "Edit(.open-maestro/milestones.yaml)" and
     "Bash(git commit:*)"; with allow_git_write=True no ``git`` rule.
     """
     rules = list(CLAUDE_STATE_DIR_DENY)

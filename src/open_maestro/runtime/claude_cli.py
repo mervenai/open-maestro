@@ -436,7 +436,7 @@ class ClaudeCLIRuntime(AgentRuntime):
         the MAE-234/MAE-235 step deny rules, always present) to *args*.
         Test: allowed ["Bash", "Read"] with a ``linear`` MCP server ->
         ``--allowedTools Bash,Read,mcp__linear__*``; ``--disallowedTools``
-        holds ``Edit(.open-maestro/**)``.
+        holds ``Edit(.open-maestro/milestones.yaml)``.
         """
         if config.allowed_tools:
             # Preserve the caller's tool order (dict.fromkeys dedupes

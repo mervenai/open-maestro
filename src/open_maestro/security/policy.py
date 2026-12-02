@@ -13,7 +13,11 @@ from typing import Any
 
 from open_maestro.agents.definition import AgentDefinition
 from open_maestro.runtime.stream_parse import SUBAGENT_TOOL_NAMES
-from open_maestro.security.shell_match import is_git_write, names_state_dir, path_in_state_dir
+from open_maestro.security.shell_match import (
+    is_git_write,
+    names_state_dir,
+    path_is_protected_state,
+)
 
 # Tools that mutate the filesystem or execute arbitrary shell commands.
 _MUTATING_TOOLS: set[str] = {
@@ -62,10 +66,13 @@ _DEFAULT_DANGEROUS_PATTERNS: list[str] = [
 # Tools whose input should be scanned for dangerous patterns.
 _DANGEROUS_TOOL_NAMES: set[str] = {"Bash", "CreateTerminal"}
 
-# MAE-234 (qa-003 D-25): no agent writes Maestro's state directory; the plan
+# MAE-234 (qa-003 D-25): no agent writes Maestro's state files; the plan
 # changes only through the mutation API. Claude steps get deny rules for this
 # (``runtime.permissions.CLAUDE_STATE_DIR_DENY``); this is the same rule for
-# runtimes that call :func:`evaluate` as their tool guard. MAE-235 (D-26):
+# runtimes that call :func:`evaluate` as their tool guard: file tools are
+# refused the files in ``security.shell_match.PROTECTED_STATE_PATHS`` (not
+# ``.open-maestro/awaiting-input.yaml``, the kickoff handoff), and shell
+# commands naming the directory are refused outright. MAE-235 (D-26):
 # history-changing git commands likewise, unless the agent declares
 # ``allow_git_write`` (mirrors ``CLAUDE_GIT_WRITE_DENY``). Both shell checks
 # look at the program each simple command runs (``security.shell_match``),
@@ -168,7 +175,7 @@ async def evaluate(
     Evaluation order:
     1. Explicit allow-list, if set, denies anything not listed (safe tools excepted).
     2. Explicit blocked tools are always denied; so are writes under
-       ``.open-maestro/`` and, unless ``agent.allow_git_write``, history
+       Maestro's state files under ``.open-maestro/`` and, unless ``agent.allow_git_write``, history
        changes (``git commit``/``push``/``merge``/``rebase``/..., ``gh pr``/
        ``gh api``; see ``security.shell_match.is_git_write``) (MAE-234, MAE-235).
     3. Safe tools are always allowed.
@@ -226,10 +233,13 @@ async def evaluate(
 
 
 def _touches_state_dir(tool_name: str, tool_input: dict[str, Any]) -> bool:
-    """Why: MAE-234: an agent must not write ``.open-maestro/`` by any tool.
-    What: True for a mutating file tool whose path is under ``.open-maestro/``
-    or a shell command naming that directory (reads through ``Read`` are fine).
+    """Why: MAE-234: an agent must not write Maestro's state by any tool, but
+    may write the awaiting-input marker the kickoff handoff relies on.
+    What: True for a mutating file tool whose path is a protected state file
+    (:func:`~open_maestro.security.shell_match.path_is_protected_state`) or a
+    shell command naming ``.open-maestro`` (reads through ``Read`` are fine).
     Test: ("Edit", {"file_path": "/p/.open-maestro/milestones.yaml"}) -> True;
+    ("Write", {"file_path": ".open-maestro/awaiting-input.yaml"}) -> False;
     ("Bash", {"command": "cat .open-maestro/x"}) -> True; ("Read", same) ->
     False; ("Edit", {"file_path": "docs/open-maestro.md"}) -> False.
     """
@@ -239,7 +249,7 @@ def _touches_state_dir(tool_name: str, tool_input: dict[str, Any]) -> bool:
         return False
     for key in _PATH_KEYS:
         value = tool_input.get(key)
-        if isinstance(value, str) and path_in_state_dir(value):
+        if isinstance(value, str) and path_is_protected_state(value):
             return True
     return False
 

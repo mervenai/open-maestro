@@ -43,11 +43,10 @@ _WRITE_RES = (
 _NEGATION = re.compile(
     r"\b(do not|don't|never|no file|not edit|denied|refused|instead of)\b", re.IGNORECASE
 )
-# Known exception, reported to the PM as a decision: the awaiting-input
-# handshake (bundle-execution kickoff) asks the agent to write
-# ``.open-maestro/awaiting-input.yaml``; the MAE-234 deny rules refuse that
-# write on Claude runtimes, and the REPL falls back to the questions in the
-# turn text. YAML comments are operator instructions, not agent prompts.
+# The awaiting-input handshake (bundle-execution kickoff) writes
+# ``.open-maestro/awaiting-input.yaml`` with the Write tool; that file is not
+# in the protected list (MAE-234 round 3), so the instruction is legitimate.
+# YAML comments are operator instructions, not agent prompts.
 _ALLOWED = re.compile(r"awaiting-input\.yaml|^\s*#")
 
 

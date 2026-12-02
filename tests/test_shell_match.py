@@ -12,7 +12,7 @@ import pytest
 from open_maestro.security.shell_match import (
     is_git_write,
     names_state_dir,
-    path_in_state_dir,
+    path_is_protected_state,
     simple_commands,
 )
 
@@ -137,13 +137,25 @@ def test_redirect_targets_are_kept_apart() -> None:
 
 
 @pytest.mark.parametrize(
-    ("path", "inside"),
+    ("path", "protected"),
     [
         ("/p/.open-maestro/milestones.yaml", True),
-        (".open-maestro", True),
+        ("./.open-maestro/milestones.yaml.bak", True),
+        (".open-maestro/milestones.yaml.external-20261202T100000", True),
+        (".open-maestro/runs/01J.yaml", True),
+        (".open-maestro/gates/g1/result.json", True),
+        (".open-maestro/run.lock", True),
+        (".open-maestro/.gitignore", True),
+        ("/p/.open-maestro/x/../todos.json", True),
+        ("C:\\p\\.open-maestro\\milestones.yaml", True),
+        ("/p/.open-maestro/MILESTONES.yaml", True),
+        ("/p/.open-maestro/awaiting-input.yaml", False),
+        (".open-maestro", False),
         ("docs/open-maestro.md", False),
-        ("x.open-maestro/y", False),
+        ("docs/milestones.yaml", False),
+        ("x.open-maestro/milestones.yaml", False),
+        (".open-maestro/../milestones.yaml", False),
     ],
 )
-def test_path_in_state_dir(path: str, inside: bool) -> None:
-    assert path_in_state_dir(path) is inside
+def test_path_is_protected_state(path: str, protected: bool) -> None:
+    assert path_is_protected_state(path) is protected

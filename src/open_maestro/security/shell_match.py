@@ -21,7 +21,9 @@ Test: tests/test_shell_match.py.
 
 from __future__ import annotations
 
+import fnmatch
 import os
+import posixpath
 import re
 import shlex
 from dataclasses import dataclass, field
@@ -30,6 +32,41 @@ STATE_DIR_NAME = ".open-maestro"
 
 # Any mention of the state directory as a path component.
 _STATE_DIR_RE = re.compile(r"(^|[^\w.-])\.open-maestro(/|$|[^\w-])")
+
+# MAE-234 round 3: the Maestro-owned files under ``.open-maestro/`` that no
+# agent may write, as paths relative to the directory ("X/**" is everything
+# under X). ``awaiting-input.yaml`` is deliberately absent: the
+# bundle-execution kickoff writes it with the Write tool so the REPL and the
+# console Inbox can ask the questions. Other new files under the directory
+# are not refused (no deny rule expresses "existing files only"); the plan
+# itself is also covered by MilestoneStore's hash and backup.
+# ``runtime.permissions.CLAUDE_STATE_DIR_DENY`` is built from this list.
+PROTECTED_STATE_PATHS: tuple[str, ...] = (
+    "milestones.yaml",
+    "milestones.yaml.*",
+    "milestones.state.json",
+    "runs/**",
+    "gates/**",
+    "sessions/**",
+    "reviews/**",
+    "dashboards/**",
+    "agents/**",
+    "run.lock",
+    "prompt_history.yaml",
+    "prompt_inputs.yaml",
+    "config.yaml",
+    "playbook.yaml",
+    "capabilities.yaml",
+    "models.yaml",
+    "mcp.json",
+    "mcp.yaml",
+    "dashboard_publish_history.yaml",
+    "resume-log.md",
+    ".gitignore",
+    "todos.json",
+)
+# The part of a path below its last ``.open-maestro/`` component.
+_STATE_REL_RE = re.compile(r"(?:^|/)\.open-maestro/(.+)$")
 # Unanchored fallback for a command that does not tokenize.
 _GIT_WRITE_FALLBACK_RE = re.compile(
     r"\bgit\b.*\b(commit|push|merge|rebase|cherry-pick|tag|reset\s+--hard|checkout\s+--)\b"
@@ -281,7 +318,25 @@ def names_state_dir(command: str) -> bool:
     return any(_STATE_DIR_RE.search(word) for cmd in commands for word in _path_arguments(cmd))
 
 
-def path_in_state_dir(path: str) -> bool:
-    """What: True when *path* has ``.open-maestro`` as a path component.
-    Test: "/p/.open-maestro/m.yaml" -> True; "docs/open-maestro.md" -> False."""
-    return bool(_STATE_DIR_RE.search(path))
+def path_is_protected_state(path: str) -> bool:
+    """Why: MAE-234 round 3: agents must not write Maestro's own state, but
+    the kickoff handoff writes ``.open-maestro/awaiting-input.yaml``.
+    What: True when *path*, normalised (``..`` folded, backslashes as
+    slashes), lies under a ``.open-maestro/`` component and matches
+    :data:`PROTECTED_STATE_PATHS` (case-insensitively: macOS file systems are).
+    Test: "/p/.open-maestro/milestones.yaml" -> True; ".open-maestro/runs/a.yaml"
+    -> True; ".open-maestro/awaiting-input.yaml" -> False;
+    "docs/milestones.yaml" -> False.
+    """
+    match = _STATE_REL_RE.search(posixpath.normpath(path.replace("\\", "/")))
+    if match is None:
+        return False
+    rel = match.group(1).casefold()
+    for pattern in PROTECTED_STATE_PATHS:
+        if pattern.endswith("/**"):
+            root = pattern[:-3]
+            if rel == root or rel.startswith(f"{root}/"):
+                return True
+        elif fnmatch.fnmatchcase(rel, pattern):
+            return True
+    return False

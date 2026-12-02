@@ -67,14 +67,49 @@ def _flag(args: list[str], name: str) -> list[str]:
 # -- the rules ----------------------------------------------------------------------
 
 
+# MAE-234 round 3: the protected state files, by name; awaiting-input.yaml is
+# left writable for the bundle-execution kickoff handoff.
+PROTECTED = (
+    "milestones.yaml",
+    "milestones.yaml.*",
+    "milestones.state.json",
+    "runs/**",
+    "gates/**",
+    "sessions/**",
+    "reviews/**",
+    "dashboards/**",
+    "agents/**",
+    "run.lock",
+    "prompt_history.yaml",
+    "prompt_inputs.yaml",
+    "config.yaml",
+    "playbook.yaml",
+    "capabilities.yaml",
+    "models.yaml",
+    "mcp.json",
+    "mcp.yaml",
+    "dashboard_publish_history.yaml",
+    "resume-log.md",
+    ".gitignore",
+    "todos.json",
+)
+
+
 def test_state_dir_rules_name_every_file_tool_and_the_shell() -> None:
     assert set(CLAUDE_STATE_DIR_DENY) == {
-        "Edit(.open-maestro/**)",
-        "Write(.open-maestro/**)",
-        "MultiEdit(.open-maestro/**)",
-        "NotebookEdit(.open-maestro/**)",
+        *(
+            f"{tool}(.open-maestro/{path})"
+            for tool in ("Edit", "Write", "MultiEdit", "NotebookEdit")
+            for path in PROTECTED
+        ),
         "Bash(*.open-maestro*)",
     }
+
+
+def test_state_dir_rules_leave_the_awaiting_input_marker_writable() -> None:
+    """No rule names the marker and none covers the whole directory."""
+    assert not [rule for rule in CLAUDE_STATE_DIR_DENY if "awaiting-input" in rule]
+    assert not [rule for rule in CLAUDE_STATE_DIR_DENY if rule.endswith(".open-maestro/**)")]
 
 
 def test_git_rules_cover_the_common_invocation_forms() -> None:
@@ -110,7 +145,10 @@ def test_git_rules_are_dropped_only_for_an_agent_that_allows_git_writes() -> Non
 def test_claude_cli_writer_argv_denies_state_dir_and_git_writes() -> None:
     args = ClaudeCLIRuntime()._build_args("x", config=WRITER)
     disallowed = _flag(args, "--disallowedTools")
-    assert "Edit(.open-maestro/**)" in disallowed
+    for path in PROTECTED:
+        assert f"Edit(.open-maestro/{path})" in disallowed
+    assert "Edit(.open-maestro/**)" not in disallowed
+    assert not [rule for rule in disallowed if "awaiting-input" in rule]
     assert "Bash(*.open-maestro*)" in disallowed
     assert "Bash(git commit:*)" in disallowed
     assert "Bash(git push:*)" in disallowed
@@ -138,7 +176,7 @@ def test_claude_cli_git_writer_keeps_git_but_not_the_state_dir() -> None:
     config = AgentConfig(allowed_tools=["Bash"], allow_git_write=True)
     disallowed = _flag(ClaudeCLIRuntime()._build_args("x", config=config), "--disallowedTools")
     assert not [rule for rule in disallowed if rule.startswith("Bash(git ")]
-    assert "Edit(.open-maestro/**)" in disallowed
+    assert "Edit(.open-maestro/milestones.yaml)" in disallowed
 
 
 # -- claude-sdk options ---------------------------------------------------------------
@@ -183,7 +221,7 @@ def test_claude_sdk_read_only_options_add_the_rules(sdk: types.ModuleType) -> No
 def test_claude_sdk_git_writer_keeps_git(sdk: types.ModuleType) -> None:
     options = ClaudeSDKRuntime()._build_options("x", AgentConfig(allow_git_write=True))
     assert "Bash(git commit:*)" not in options.disallowed_tools
-    assert "Edit(.open-maestro/**)" in options.disallowed_tools
+    assert "Edit(.open-maestro/milestones.yaml)" in options.disallowed_tools
 
 
 def test_allow_git_write_is_not_forwarded_as_an_sdk_option(sdk: types.ModuleType) -> None:
@@ -228,7 +266,13 @@ def test_allow_git_write_survives_extends() -> None:
     [
         ("Edit", {"file_path": "/p/.open-maestro/milestones.yaml"}),
         ("Write", {"file_path": ".open-maestro/milestones.yaml"}),
-        ("NotebookEdit", {"notebook_path": ".open-maestro/x.ipynb"}),
+        ("NotebookEdit", {"notebook_path": ".open-maestro/runs/x.ipynb"}),
+        ("Edit", {"file_path": "/p/.open-maestro/milestones.yaml.sha256"}),
+        ("Write", {"file_path": "/p/.open-maestro/sessions/s1.json"}),
+        ("Write", {"file_path": "/p/.open-maestro/config.yaml"}),
+        ("Write", {"file_path": "/p/.open-maestro/x/../milestones.yaml"}),
+        ("Write", {"file_path": "/p/.open-maestro/Milestones.YAML"}),
+        ("Bash", {"command": "cat > .open-maestro/awaiting-input.yaml <<EOF\nq: 1\nEOF"}),
         ("Bash", {"command": "cp plan.yaml .open-maestro/milestones.yaml"}),
         ("Bash", {"command": "cd .open-maestro && ls"}),
     ],
@@ -254,6 +298,17 @@ async def test_guard_allows_reads_and_lookalike_paths(
     tool: str, tool_input: dict[str, Any]
 ) -> None:
     assert await evaluate(tool, tool_input, None, PermissionPolicy())
+
+
+async def test_guard_allows_the_awaiting_input_marker_and_denies_the_plan() -> None:
+    """MAE-234 round 3: the kickoff handoff writes the marker with Write; the
+    plan stays refused, in yolo mode too."""
+    for mode in ("allow", "yolo"):
+        policy = PermissionPolicy(mode=mode)
+        marker = {"file_path": "/p/.open-maestro/awaiting-input.yaml"}
+        plan = {"file_path": "/p/.open-maestro/milestones.yaml"}
+        assert await evaluate("Write", marker, None, policy)
+        assert not await evaluate("Write", plan, None, policy)
 
 
 @pytest.mark.parametrize(
