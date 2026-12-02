@@ -36,6 +36,7 @@ from open_maestro.runtime import quota as quota_mod
 from open_maestro.runtime.base import AgentConfig, AgentResult
 from open_maestro.runtime.permissions import is_read_only, with_state_dir_notice
 from open_maestro.security.policy import SUBAGENT_TOOLS, is_read_only_agent
+from open_maestro.turns.critic_gates import CRITIC_GATE_EVENT
 from open_maestro.turns.prompting import expected_artifact
 
 if TYPE_CHECKING:
@@ -233,8 +234,10 @@ def step_usage(result: AgentResult) -> dict[str, Any]:
 
 #: ``agent`` labels of the orchestration passes counted as extra ``steps[]``
 #: rows (MAE-200 review): chain/swarm planning, the swarm leader digest, the
-#: swarm's aggregate critic and its consistency check.
+#: swarm's aggregate critic and its consistency check, and (e2 B1.2, DN-e2-16)
+#: the artifact critic run once after a chain's final step.
 PLANNER_ROW = "planner"
+ARTIFACT_CRITIC_ROW = "chain.artifact-critic"
 LEADER_ROW = "swarm.leader"
 AGGREGATE_CRITIC_ROW = "swarm.aggregate-critic"
 CONSISTENCY_ROW = "swarm.consistency"
@@ -908,6 +911,7 @@ class ChainExecutor:
                         result,
                         step=step,
                         agent=agent,
+                        position=(idx, len(plan.steps)),
                         original_prompt=original_prompt,
                         changes=step_changes,
                         base_profile=base_profile,
@@ -927,6 +931,21 @@ class ChainExecutor:
                 result=result,
             )
             entry = step_record(idx, step_result)
+            if agent.id == "code-critic" and entry.get("verdict"):
+                # MAE-204: a critic *step* the planner chose is a gate too, so
+                # its verdict reaches the record's critic_gates (DN-e2-5).
+                await self._emit(
+                    CRITIC_GATE_EVENT,
+                    critic_mod.gate_event(
+                        verdict=entry["verdict"],
+                        scope="chain",
+                        step=idx,
+                        total=len(plan.steps),
+                        step_agent=agent.id,
+                        files=[],
+                        review_text=result.text,
+                    ),
+                )
             entries.append(entry)
             totals = aggregate_steps(entries)
             completed: dict[str, Any] = {
@@ -1203,6 +1222,7 @@ class ChainExecutor:
         *,
         step: HandoffStep,
         agent: AgentDefinition,
+        position: tuple[int, int],
         original_prompt: str,
         changes: list[tuple[str, int]],
         base_profile: TaskProfile | None,
@@ -1276,13 +1296,19 @@ class ChainExecutor:
         result.text += summary
         result.metadata["critic_verdict"] = verdict
         result.metadata["critic_agent"] = critic.id
+        # One payload for every critic path (DN-e2-5): findings uncapped,
+        # APPROVE normalised to PASS; the terminal text above keeps APPROVE.
         await self._emit(
-            "chain.critic_gate",
-            {
-                "verdict": verdict,
-                "step_agent": agent.id,
-                "files": [path for path, _ in changes],
-            },
+            CRITIC_GATE_EVENT,
+            critic_mod.gate_event(
+                verdict=verdict,
+                scope="chain",
+                step=position[0],
+                total=position[1],
+                step_agent=agent.id,
+                files=[path for path, _ in changes],
+                review_text=critic_result.text,
+            ),
         )
         logger.info(
             "Chain critic gate: verdict=%s (%d finding lines)",

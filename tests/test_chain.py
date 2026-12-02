@@ -1025,6 +1025,101 @@ class TestChainCharacterization:
         names = [e for e, _ in bus.events]
         # The gate is emitted after the critic pass and before step 1 completes.
         assert names.index("chain.critic_gate") < names.index("chain.step_completed")
-        assert bus.payloads("chain.critic_gate") == [
-            {"verdict": "BLOCK", "step_agent": "engineer", "files": ["src/app.py"]}
+        (payload,) = bus.payloads("chain.critic_gate")
+        # The pre-B1.2 keys keep their values; B1.2 only adds keys (DN-e2-5).
+        today = {"verdict": "BLOCK", "step_agent": "engineer", "files": ["src/app.py"]}
+        assert {k: payload[k] for k in today} == today
+        assert payload == {
+            **today,
+            "critic": "code-critic",
+            "scope": "chain",
+            "mode": "advisory",
+            "step": 1,
+            "total": 2,
+            "findings": [{"loc": "src/app.py:12", "text": "hardcoded secret in src/app.py:12"}],
+        }
+
+
+class ApproveRuntime(GateRuntime):
+    """GateRuntime whose critic approves, listing a 9-row findings table."""
+
+    async def run(self, prompt: str, config: AgentConfig | None = None) -> AgentResult:
+        if "Review the implementation" in prompt:
+            self.critic_calls.append(prompt)
+            rows = "\n".join(f"| LOW | src/m{i}.py | {i} | nit {i} | fix {i} |" for i in range(9))
+            return AgentResult(
+                text="## Verdict: APPROVE\n\n## Findings\n\n"
+                "| Severity | File | Line | Issue | Fix |\n|---|---|---|---|---|\n" + rows
+            )
+        self.step_calls += 1
+        return AgentResult(text="step output")
+
+
+class CriticStepRuntime(GateRuntime):
+    """The qa-003 round 3 chain (D-4): the planner's critic *step* writes a bare
+    ``VERDICT: BLOCK`` line, no ``## Verdict:`` heading."""
+
+    async def run(self, prompt: str, config: AgentConfig | None = None) -> AgentResult:
+        if "Review the implementation" in prompt:
+            self.critic_calls.append(prompt)
+            return AgentResult(text="## Verdict: WARN\n\n## Findings\n- weak test in t.py:3")
+        self.step_calls += 1
+        if self.step_calls == 2:
+            return AgentResult(
+                text="VERDICT: BLOCK\n\nCRITICAL `docs/intake/synthesis-2026-12-01.md` — "
+                "Required output artifact was never persisted"
+            )
+        return AgentResult(text="step output")
+
+
+class TestChainCriticGateEvents:
+    """B1.2: the chain's gates carry findings, step and total (MAE-132/AC1),
+    and the worst verdict survives ``_synthesize`` (MAE-204)."""
+
+    async def test_approve_is_pass_on_the_event_and_findings_are_uncapped(self, gate_registry):
+        runtime = ApproveRuntime()
+        bus = RecordingBus()
+        with patch(
+            "open_maestro.orchestrator.chain.critic_mod.detect_source_changes",
+            side_effect=[[], [("src/app.py", 80)]],
+        ):
+            result = await _run_chain(
+                gate_registry,
+                [HandoffStep(agent_id="engineer", purpose="implement")],
+                runtime,
+                event_bus=bus,
+            )
+        (payload,) = bus.payloads("chain.critic_gate")
+        assert payload["verdict"] == "PASS"
+        assert len(payload["findings"]) == 9
+        assert payload["findings"][0] == {"loc": "src/m0.py:0", "text": "LOW — nit 0 — fix 0"}
+        # Terminal text keeps the critic's own word (goldens, DN-e2-5).
+        assert "Code review (code-critic): APPROVE" in result.text
+
+    async def test_planner_critic_step_block_reaches_the_result(self, gate_registry):
+        runtime = CriticStepRuntime()
+        bus = RecordingBus()
+        with patch(
+            "open_maestro.orchestrator.chain.critic_mod.detect_source_changes",
+            side_effect=[[], [("src/app.py", 80)]],
+        ):
+            result = await _run_chain(
+                gate_registry,
+                [
+                    HandoffStep(agent_id="engineer", purpose="implement"),
+                    HandoffStep(agent_id="code-critic", purpose="review"),
+                ],
+                runtime,
+                event_bus=bus,
+            )
+        gates = bus.payloads("chain.critic_gate")
+        assert [(g["verdict"], g["step"], g["step_agent"]) for g in gates] == [
+            ("WARN", 1, "engineer"),
+            ("BLOCK", 2, "code-critic"),
         ]
+        assert gates[1]["findings"] == []  # no Findings heading in the step's text
+        # _synthesize keeps the worst verdict for the record (MAE-204).
+        assert result.metadata["critic_verdict"] == "BLOCK"
+        assert [s.get("verdict") for s in result.metadata["steps"]] == ["WARN", "BLOCK"]
+        completed = bus.payloads("chain.step_completed")
+        assert completed[1]["verdict"] == "BLOCK"
