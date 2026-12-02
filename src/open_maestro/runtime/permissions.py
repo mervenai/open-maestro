@@ -250,10 +250,12 @@ def read_only_unenforced_notice(runtime_name: str) -> str:
 #   text" and "A `*` can go anywhere in the rule"; deny rules "apply when any
 #   subcommand matches". ``Bash(*.open-maestro*)`` therefore refuses any shell
 #   command naming the directory (``cp``, ``mv``, ``python -c ...``), reads
-#   through ``cat`` included; agents read the plan with the ``Read`` tool.
-#   It is not a boundary: "a deny or ask rule covers the invocation Claude
-#   usually produces and isn't a security boundary around the program" (a
-#   script that opens the file itself is not matched). ``MilestoneStore``
+#   through ``cat``/``ls``/``grep`` included; agents read the plan with the
+#   ``Read``/``Grep``/``Glob`` tools. An allow rule cannot carve shell reads
+#   back out: Claude Code evaluates deny before allow. It is not a
+#   boundary: "a deny or ask rule covers the invocation Claude usually
+#   produces and isn't a security boundary around the program" (a script
+#   that opens the file itself is not matched). ``MilestoneStore``
 #   detects such an edit after the fact (``plan_externally_modified``).
 # * Subagents run "with your permission rules", so these session rules reach
 #   the writer's Claude Code subagents as well (D-25 was a subagent).
@@ -270,15 +272,33 @@ CLAUDE_STATE_DIR_DENY: tuple[str, ...] = (
 
 # MAE-235 (qa-003 D-26): a writer subagent ran ``git add && git commit`` in
 # the client repository unasked. Steps do not change history unless the agent
-# declares ``allow_git_write: true`` (``version-control``, ``ops``). ``:*`` is
-# the trailing-wildcard form ("`Bash(ls:*)` matches the same commands as
-# `Bash(ls *)`", bare command included). ``git -C dir commit`` is written
-# another way and is not matched (same doc caveat as above).
+# declares ``allow_git_write: true`` (``version-control``, ``ops``,
+# ``vercel-ops``). ``:*`` is the trailing-wildcard form ("`Bash(ls:*)` matches
+# the same commands as `Bash(ls *)`", bare command included); ``git * commit*``
+# and ``*/git commit*`` add ``git -C dir commit`` and ``/usr/bin/git commit``,
+# ``command git*`` the ``command`` builtin. These rules deny the common
+# invocation forms; they are not a security boundary (Claude Code docs: "a
+# deny or ask rule covers the invocation Claude usually produces and isn't a
+# security boundary around the program"): an alias, a script or ``sh -c`` that
+# runs git is not matched. Bash rules cannot be anchored to the program, so
+# ``git log --grep commit`` is refused too; the in-process guard
+# (``security.shell_match``) is anchored and allows it.
 CLAUDE_GIT_WRITE_DENY: tuple[str, ...] = (
     "Bash(git commit:*)",
     "Bash(git push:*)",
+    "Bash(git * commit*)",
+    "Bash(git * push*)",
+    "Bash(*/git commit*)",
+    "Bash(*/git push*)",
+    "Bash(command git*)",
+    "Bash(git merge:*)",
+    "Bash(git rebase:*)",
+    "Bash(git cherry-pick:*)",
+    "Bash(git tag:*)",
     "Bash(git reset --hard*)",
     "Bash(git checkout -- *)",
+    "Bash(gh pr:*)",
+    "Bash(gh api:*)",
 )
 
 # MAE-234 (c): what a writer step is told, so a denied write is not retried.

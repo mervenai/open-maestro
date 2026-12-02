@@ -77,6 +77,25 @@ def test_state_dir_rules_name_every_file_tool_and_the_shell() -> None:
     }
 
 
+def test_git_rules_cover_the_common_invocation_forms() -> None:
+    """Review follow-up: ``git -C . commit``, ``/usr/bin/git push``, ``command
+    git``, history rewrites and ``gh`` writes are denied as well."""
+    assert {
+        "Bash(git * commit*)",
+        "Bash(git * push*)",
+        "Bash(*/git commit*)",
+        "Bash(*/git push*)",
+        "Bash(command git*)",
+        "Bash(gh pr:*)",
+        "Bash(gh api:*)",
+        "Bash(git merge:*)",
+        "Bash(git rebase:*)",
+        "Bash(git cherry-pick:*)",
+        "Bash(git tag:*)",
+        "Bash(git reset --hard*)",
+    } <= set(CLAUDE_GIT_WRITE_DENY)
+
+
 def test_git_rules_are_dropped_only_for_an_agent_that_allows_git_writes() -> None:
     assert set(CLAUDE_GIT_WRITE_DENY) <= set(agent_step_deny_rules(None))
     assert set(CLAUDE_GIT_WRITE_DENY) <= set(agent_step_deny_rules(AgentConfig()))
@@ -177,7 +196,17 @@ def test_allow_git_write_is_not_forwarded_as_an_sdk_option(sdk: types.ModuleType
 
 @pytest.mark.parametrize(
     ("agent_id", "allowed"),
-    [("version-control", True), ("ops", True), ("engineer", False), ("local-ops", False)],
+    [
+        ("version-control", True),
+        ("ops", True),
+        ("vercel-ops", True),
+        ("engineer", False),
+        ("local-ops", False),
+        ("aws-ops", False),
+        ("gcp-ops", False),
+        ("digitalocean-ops", False),
+        ("clerk-ops", False),
+    ],
 )
 def test_only_version_control_agents_declare_git_writes(agent_id: str, allowed: bool) -> None:
     agent = AgentDefinition.from_markdown(BUNDLED_AGENTS / f"{agent_id}.md")
@@ -217,6 +246,8 @@ async def test_guard_denies_state_dir_writes_in_every_mode(
         ("Read", {"file_path": ".open-maestro/milestones.yaml"}),
         ("Edit", {"file_path": "docs/open-maestro.md"}),
         ("Bash", {"command": "ls docs"}),
+        ("Bash", {"command": 'grep -rn ".open-maestro" docs/'}),
+        ("Bash", {"command": "cat <<EOF > docs/a.md\nsee .open-maestro/milestones.yaml\nEOF"}),
     ],
 )
 async def test_guard_allows_reads_and_lookalike_paths(
@@ -237,6 +268,13 @@ async def test_guard_allows_reads_and_lookalike_paths(
         ("git status", False),
         ("git log --grep commit", False),
         ("echo git commitment", False),
+        ("git -C . commit -m x", True),
+        ("/usr/bin/git push", True),
+        ("command git push", True),
+        ("git rebase main", True),
+        ("gh pr create --fill", True),
+        ('grep -r "git push" docs/', False),
+        ("cat <<EOF > notes.md\nrun git push\nEOF", False),
     ],
 )
 async def test_guard_denies_git_writes_unless_the_agent_allows_them(

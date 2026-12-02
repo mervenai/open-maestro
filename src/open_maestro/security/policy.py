@@ -13,6 +13,7 @@ from typing import Any
 
 from open_maestro.agents.definition import AgentDefinition
 from open_maestro.runtime.stream_parse import SUBAGENT_TOOL_NAMES
+from open_maestro.security.shell_match import is_git_write, names_state_dir, path_in_state_dir
 
 # Tools that mutate the filesystem or execute arbitrary shell commands.
 _MUTATING_TOOLS: set[str] = {
@@ -64,15 +65,12 @@ _DANGEROUS_TOOL_NAMES: set[str] = {"Bash", "CreateTerminal"}
 # MAE-234 (qa-003 D-25): no agent writes Maestro's state directory; the plan
 # changes only through the mutation API. Claude steps get deny rules for this
 # (``runtime.permissions.CLAUDE_STATE_DIR_DENY``); this is the same rule for
-# runtimes that call :func:`evaluate` as their tool guard.
-_STATE_DIR_RE = re.compile(r"(^|[\s/'\"=])\.open-maestro(/|$|[\s'\"])")
+# runtimes that call :func:`evaluate` as their tool guard. MAE-235 (D-26):
+# history-changing git commands likewise, unless the agent declares
+# ``allow_git_write`` (mirrors ``CLAUDE_GIT_WRITE_DENY``). Both shell checks
+# look at the program each simple command runs (``security.shell_match``),
+# so text that only mentions git or the directory is not refused.
 _PATH_KEYS: tuple[str, ...] = ("file_path", "path", "notebook_path", "filename")
-
-# MAE-235 (qa-003 D-26): history-changing git commands, unless the agent
-# declares ``allow_git_write`` (mirrors ``CLAUDE_GIT_WRITE_DENY``).
-_GIT_WRITE_RE = re.compile(
-    r"(^|[;&|(]\s*|\s)git\s+(commit\b|push\b|reset\s+--hard\b|checkout\s+--(\s|$))"
-)
 
 
 @dataclass
@@ -170,8 +168,9 @@ async def evaluate(
     Evaluation order:
     1. Explicit allow-list, if set, denies anything not listed (safe tools excepted).
     2. Explicit blocked tools are always denied; so are writes under
-       ``.open-maestro/`` and, unless ``agent.allow_git_write``, ``git
-       commit``/``push``/``reset --hard``/``checkout --`` (MAE-234, MAE-235).
+       ``.open-maestro/`` and, unless ``agent.allow_git_write``, history
+       changes (``git commit``/``push``/``merge``/``rebase``/..., ``gh pr``/
+       ``gh api``; see ``security.shell_match.is_git_write``) (MAE-234, MAE-235).
     3. Safe tools are always allowed.
     4. ``yolo`` mode allows everything else.
     5. Read-only mode denies mutating tools.
@@ -193,7 +192,7 @@ async def evaluate(
     if _touches_state_dir(tool_name, tool_input):
         return False
     if tool_name in _DANGEROUS_TOOL_NAMES and not (agent is not None and agent.allow_git_write):
-        if _GIT_WRITE_RE.search(_extract_command_text(tool_input)):
+        if is_git_write(_extract_command_text(tool_input)):
             return False
 
     # 3. Safe-tool allowlist.
@@ -235,12 +234,12 @@ def _touches_state_dir(tool_name: str, tool_input: dict[str, Any]) -> bool:
     False; ("Edit", {"file_path": "docs/open-maestro.md"}) -> False.
     """
     if tool_name in _DANGEROUS_TOOL_NAMES:
-        return bool(_STATE_DIR_RE.search(_extract_command_text(tool_input)))
+        return names_state_dir(_extract_command_text(tool_input))
     if tool_name not in _MUTATING_TOOLS:
         return False
     for key in _PATH_KEYS:
         value = tool_input.get(key)
-        if isinstance(value, str) and _STATE_DIR_RE.search(value):
+        if isinstance(value, str) and path_in_state_dir(value):
             return True
     return False
 

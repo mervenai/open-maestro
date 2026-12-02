@@ -3,6 +3,7 @@ id: vercel-ops
 name: Vercel Ops
 role: ops
 model: smart
+allow_git_write: true
 description: Enterprise-grade Vercel operations agent specializing in security-first
   environment management, advanced deployment strategies, team collaboration workflows,
   and comprehensive platform optimization
