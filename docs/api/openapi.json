@@ -2186,6 +2186,15 @@
         "additionalProperties": false,
         "description": "``GET /api/project``: the served project's identity, lock and trust note.",
         "properties": {
+          "critic_mode": {
+            "enum": [
+              "off",
+              "advisory",
+              "blocking"
+            ],
+            "title": "Critic Mode",
+            "type": "string"
+          },
           "data_handling": {
             "$ref": "#/components/schemas/DataHandling"
           },
@@ -2232,7 +2241,8 @@
           "version",
           "lock",
           "demo",
-          "data_handling"
+          "data_handling",
+          "critic_mode"
         ],
         "title": "ProjectInfo",
         "type": "object"
@@ -5323,7 +5333,7 @@
     },
     "/api/project": {
       "get": {
-        "description": "Why: the shell header and the Initialize prompt need the project identity.\nWhat: ``{name, path, registry_id, initialized, version, lock, demo}`` for the\nserved project; ``registry_id`` is its id in the project registry (MAE-119);\n``demo`` is true under ``--ui --demo`` (MAE-130: Demo banner), and then\n``name`` is the fixture's display name. ``data_handling`` (MAE-207) is\n``{runtime_kind: local|paid, providers}`` for the header trust note; a\nserver without turn support runs nothing, so it reads local.\nTest: empty project -> initialized False, lock None, demo False, no files created.",
+        "description": "Why: the shell header and the Initialize prompt need the project identity.\nWhat: ``{name, path, registry_id, initialized, version, lock, demo}`` for the\nserved project; ``registry_id`` is its id in the project registry (MAE-119);\n``demo`` is true under ``--ui --demo`` (MAE-130: Demo banner), and then\n``name`` is the fixture's display name. ``data_handling`` (MAE-207) is\n``{runtime_kind: local|paid, providers}`` for the header trust note; a\nserver without turn support runs nothing, so it reads local.\n``critic_mode`` (e2 B1.4) is ``off|advisory|blocking`` from\n``MAESTRO_CRITIC_GATE`` and the console's ``--critic-blocking`` (the\nenvironment's ``MAESTRO_CRITIC_BLOCKING`` without a console).\nTest: empty project -> initialized False, lock None, demo False, no files created.",
         "operationId": "project_api_project_get",
         "responses": {
           "200": {

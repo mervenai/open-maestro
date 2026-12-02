@@ -522,6 +522,9 @@ export interface paths {
          *     ``name`` is the fixture's display name. ``data_handling`` (MAE-207) is
          *     ``{runtime_kind: local|paid, providers}`` for the header trust note; a
          *     server without turn support runs nothing, so it reads local.
+         *     ``critic_mode`` (e2 B1.4) is ``off|advisory|blocking`` from
+         *     ``MAESTRO_CRITIC_GATE`` and the console's ``--critic-blocking`` (the
+         *     environment's ``MAESTRO_CRITIC_BLOCKING`` without a console).
          *     Test: empty project -> initialized False, lock None, demo False, no files created.
          */
         get: operations["project_api_project_get"];
@@ -1839,6 +1842,11 @@ export interface components {
          * @description ``GET /api/project``: the served project's identity, lock and trust note.
          */
         ProjectInfo: {
+            /**
+             * Critic Mode
+             * @enum {string}
+             */
+            critic_mode: "off" | "advisory" | "blocking";
             data_handling: components["schemas"]["DataHandling"];
             /** Demo */
             demo: boolean;
