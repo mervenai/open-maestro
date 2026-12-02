@@ -26,6 +26,29 @@ if TYPE_CHECKING:
 #: then drops the session and retries once as a fresh session.
 SESSION_NOT_FOUND = "session_not_found"
 
+#: MAE-249: ``AgentResult.metadata`` keys a Claude runtime copies from its
+#: final result (claude-cli's result event, the SDK's ResultMessage).
+#: ``subtype`` is ``success`` or ``error_*``; ``error_max_turns`` means the
+#: turn cap stopped the session (its ``result`` text is then null).
+RESULT_SUBTYPE = "subtype"
+TERMINAL_REASON = "terminal_reason"
+STOP_REASON = "stop_reason"
+MAX_TURNS_SUBTYPE = "error_max_turns"
+
+
+def error_subtype_marker(runtime: str, subtype: object, is_error: bool) -> str | None:
+    """Why: MAE-249: a turn-capped Claude result has no text, so text-only
+    consumers saw an empty error ("fidelity: ").
+    What: ``[<runtime>: <subtype>]`` for an error result whose subtype starts
+    with ``error``; None otherwise.
+    Test: ("claude-cli", "error_max_turns", True) -> "[claude-cli: error_max_turns]";
+    ("claude-cli", "success", False) -> None.
+    """
+    if is_error and isinstance(subtype, str) and subtype.startswith("error"):
+        return f"[{runtime}: {subtype}]"
+    return None
+
+
 #: MAE-219: bus event for a runtime call killed before it reported its usage
 #: (a cancel, a stream failure). Payload: ``{runtime, model, input_tokens,
 #: output_tokens, cost: None, partial: True}``.

@@ -40,7 +40,14 @@ from open_maestro.review.persona_guard import (
 )
 from open_maestro.review.personas import render
 from open_maestro.review.staging import StagedReview, staged_review
-from open_maestro.runtime.base import AgentConfig, AgentRuntime
+from open_maestro.runtime.base import (
+    MAX_TURNS_SUBTYPE,
+    RESULT_SUBTYPE,
+    TERMINAL_REASON,
+    AgentConfig,
+    AgentResult,
+    AgentRuntime,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -350,6 +357,8 @@ class DeepReviewResult:
     # Per-persona usage (MAE-191 review): ``{"runtime", "model", "input",
     # "output", "cost", "is_error"}`` summed over the persona's attempts, so
     # the turn that triggered the review can count what the audit spent.
+    # MAE-249: ``num_turns`` (latest attempt) and, after a turn-cap retry,
+    # ``turn_cap_retry`` = ``{"num_turns": <capped attempt>, "max_turns": <retry budget>}``.
     persona_usage: dict[str, dict[str, Any]] = field(default_factory=dict)
     # MAE-158: the temp copy of the project the personas ran in (removed when
     # the review ends; kept here for debugging a run's paths).
@@ -465,18 +474,43 @@ async def _run_persona(
     return await runtime.run_with_hooks(prompt, tool_guard=guard, config=config)
 
 
-def _is_max_turns_error(text: str | None) -> bool:
-    """True when an error string means the seat was cut off by its turn cap."""
-    t = (text or "").lower()
-    return any(
-        marker in t
-        for marker in (
-            "error_max_turns",
-            "max_turns_reached",
-            "max turns",
-            "maximum number of turns",
+_MAX_TURNS_MARKERS = (MAX_TURNS_SUBTYPE, "max_turns", "max turns", "maximum number of turns")
+
+
+def _is_max_turns_error(out: AgentResult) -> bool:
+    """Why: MAE-249: claude-cli reports a turn cap only as the result's
+    ``subtype`` (``result`` is null), so a text-only check never fired and the
+    double-budget retry never ran (MAE-161 run 3).
+    What: True when the result's structured ``subtype``/``terminal_reason``
+    names the turn cap; when neither is set (kimi, older runtimes), when its
+    text carries a turn-cap marker.
+    Test: subtype "error_max_turns" -> True; subtype "error_during_execution"
+    with text "boom" -> False; no metadata and text "Max turns reached" -> True.
+    """
+    meta = out.metadata or {}
+    structured = [meta.get(RESULT_SUBTYPE), meta.get(TERMINAL_REASON)]
+    if any(isinstance(v, str) and v for v in structured):
+        return any(
+            isinstance(v, str) and any(m in v.lower() for m in _MAX_TURNS_MARKERS)
+            for v in structured
         )
-    )
+    t = (out.text or "").lower()
+    return any(marker in t for marker in _MAX_TURNS_MARKERS)
+
+
+def _persona_error(out: AgentResult, max_turns: int) -> str:
+    """Why: MAE-249: a capped persona was recorded with an empty reason
+    ("fidelity: ").
+    What: ``turn cap (num_turns=N, max_turns=M): <text>`` for a turn cap, else
+    the result text, else ``error (no message)``; cut to 200 characters.
+    Test: a capped result with num_turns 25 at max 24 -> starts with
+    "turn cap (num_turns=25, max_turns=24)".
+    """
+    text = (out.text or "").strip()
+    if _is_max_turns_error(out):
+        cap = f"turn cap (num_turns={out.num_turns}, max_turns={max_turns})"
+        text = f"{cap}: {text}" if text else cap
+    return (text or "error (no message)")[:200]
 
 
 def _seat_persona_runtime(
@@ -596,6 +630,9 @@ def _add_persona_usage(
         if value is not None:
             row[key] = (row[key] or 0) + value
     row["is_error"] = bool(out.is_error)
+    turns = getattr(out, "num_turns", None)
+    if turns is not None:
+        row["num_turns"] = turns  # MAE-249: the latest attempt's turns
     meta = getattr(out, "metadata", None) or {}
     seen = meta.get("models_seen") or []
     if seen:
@@ -873,7 +910,7 @@ async def _run_gating_personas(
                         seat_models
                         and seated_model
                         and budget_retries < 1
-                        and _is_max_turns_error(out.text)
+                        and _is_max_turns_error(out)
                     ):
                         # MSTRO-135 follow-up: the seat was cut off mid-audit
                         # by its turn cap. The prompts instruct a budget-aware
@@ -881,6 +918,10 @@ async def _run_gating_personas(
                         # often completes; without the retry the persona is
                         # recorded as errored and its report is lost.
                         budget_retries += 1
+                        result.persona_usage[persona_id]["turn_cap_retry"] = {
+                            "num_turns": out.num_turns,
+                            "max_turns": PERSONA_MAX_TURNS * 2,
+                        }
                         logger.warning(
                             "persona %s hit the turn cap on %s; retrying with %d turns",
                             persona_id,
@@ -896,7 +937,7 @@ async def _run_gating_personas(
                         out = await _run_persona(runtime, prompt, cfg, guard)
                         _add_persona_usage(result, persona_id, runtime, seated_model, out)
                     if out.is_error:
-                        raise RuntimeError(out.text[:200])
+                        raise RuntimeError(_persona_error(out, cfg.max_turns or 0))
                 report = _unstage_text(out.text, staged.root, project)
                 break
             except Exception as exc:

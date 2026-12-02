@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from claude_result_support import capped_cli_result
 
 from open_maestro.orchestrator import critic as critic_mod
 from open_maestro.review import blueprint as review_blueprint
@@ -1173,8 +1174,9 @@ class TestPersonaSeating:
         assert runtimes[0].configs[0].max_turns == review_blueprint.PERSONA_MAX_TURNS
 
     async def test_persona_retries_once_with_double_budget_on_turn_cap(self, tmp_path, monkeypatch):
-        """A seat cut off by the turn cap (error_max_turns) is retried once at
-        2x budget on the same seat; the review passes when the retry lands."""
+        """A seat cut off by the turn cap (claude-cli's ``error_max_turns``
+        result event) is retried once at 2x budget on the same seat; the review
+        passes when the retry lands."""
         doc = tmp_path / "blueprint.md"
         doc.write_text("# doc\n")
 
@@ -1183,7 +1185,8 @@ class TestPersonaSeating:
                 self.prompts.append(prompt)
                 self.configs.append(config)
                 if config.max_turns == review_blueprint.PERSONA_MAX_TURNS:
-                    return AgentResult(text="error_max_turns: exceeded", is_error=True)
+                    # MAE-249: the real claude-cli turn-cap event, not a fabricated text.
+                    return capped_cli_result(config.max_turns + 1)
                 return AgentResult(
                     text="RESULT blockers=0 should_fix=0 contradictions=0 weakened=0"
                 )
@@ -1213,7 +1216,7 @@ class TestPersonaSeating:
             async def run(self, prompt, config=None):
                 self.prompts.append(prompt)
                 self.configs.append(config)
-                return AgentResult(text="error_max_turns: exceeded", is_error=True)
+                return capped_cli_result(config.max_turns + 1)
 
         runtime = AlwaysCapRuntime()
         monkeypatch.setattr(

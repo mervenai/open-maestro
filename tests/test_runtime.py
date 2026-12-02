@@ -131,9 +131,10 @@ class TestClaudeStreamJsonParsing:
         assert result.tokens_used == 15
         assert result.duration_ms == 99
         assert not result.is_error
-        # stream-json extras stay out of metadata
+        # stream-json extras stay out of metadata, except the result's
+        # subtype/stop_reason (MAE-249: how a turn cap is told apart)
         assert "uuid" not in result.metadata
-        assert "stop_reason" not in result.metadata
+        assert result.metadata == {"subtype": "success", "stop_reason": "end_turn"}
 
     def test_missing_result_event_recovers_assistant_text(self):
         stream = (

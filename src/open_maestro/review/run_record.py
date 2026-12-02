@@ -109,11 +109,34 @@ def _sum(values: list[int | None]) -> int | None:
     return sum(known) if known else None
 
 
+def _turn_cap_notice(persona: str, row: dict[str, Any]) -> str | None:
+    """Why: MAE-249: a persona retried after its turn cap must say so in the
+    record (``RunStep`` has no turns field, so it is a record notice).
+    What: ``<persona>: turns: <capped> → retried at <budget>`` plus
+    `` (finished in N)`` when the last attempt reported its turns; None
+    without a retry.
+    Test: {"turn_cap_retry": {"num_turns": 13, "max_turns": 24}, "num_turns": 19}
+    -> "fidelity: turns: 13 → retried at 24 (finished in 19)".
+    """
+    retry = row.get("turn_cap_retry")
+    if not retry:
+        return None
+    first = retry.get("num_turns")
+    notice = (
+        f"{persona}: turns: {'?' if first is None else first} → retried at {retry['max_turns']}"
+    )
+    if row.get("num_turns") is not None:
+        notice += f" (finished in {row['num_turns']})"
+    return notice
+
+
 def complete_record(record: RunRecord, review: DeepReviewResult, gate_passed: bool) -> None:
     """Why: MAE-248: the Runs list must show what a review spent.
     What: fills *record* from *review*: one step per persona, summed
     tokens/cost, ``usage_partial``, ``critic_verdict`` PASS/FAIL from the
-    gate, status ``completed``. With no pin the top-level runtime/model are
+    gate, ``models_seen`` = the union of the steps', a notice per turn-cap
+    retry, and status ``failed`` when a persona errored or the gate failed,
+    else ``completed`` (MAE-249). With no pin the top-level runtime/model are
     the personas' when they all agree, else ``mixed_runtimes``; with a pin,
     ``runtime_mismatch`` flags a persona seated off the pinned runtime and
     ``model_swapped`` one moved off the pinned model (quota fallback).
@@ -145,4 +168,14 @@ def complete_record(record: RunRecord, review: DeepReviewResult, gate_passed: bo
         record.model_swapped = record.model is not None and any(
             s.model != record.model for s in ran
         )
-    record.status = RunStatus.COMPLETED
+    record.models_seen = sorted({m for s in steps for m in s.models_seen})
+    record.notices = [
+        *record.notices,
+        *(
+            n
+            for persona, row in review.persona_usage.items()
+            if (n := _turn_cap_notice(persona, row)) is not None
+        ),
+    ]
+    failed = bool(review.errors) or not gate_passed
+    record.status = RunStatus.FAILED if failed else RunStatus.COMPLETED

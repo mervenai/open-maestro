@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from claude_result_support import capped_cli_result
 
 from open_maestro.orchestrator.chain import usage_row
 from open_maestro.review import blueprint as review_blueprint
@@ -99,7 +100,7 @@ async def test_persona_calls_are_read_only_without_delegation(
 
 
 async def test_the_bigger_budget_retry_is_read_only_too(tmp_path: Path, seats: _Seats) -> None:
-    seats.queue.append([AgentResult(text="error_max_turns: exceeded", is_error=True)])
+    seats.queue.append([capped_cli_result(review_blueprint.PERSONA_MAX_TURNS + 1)])
     await deep_review(
         _doc(tmp_path),
         project_path=tmp_path,

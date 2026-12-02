@@ -18,11 +18,13 @@ from open_maestro.config.capabilities import TaskProfile
 from open_maestro.config.models import ModelResolver
 from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import (
+    RESULT_SUBTYPE,
     RUNTIME_INTERRUPTED,
     SESSION_NOT_FOUND,
     AgentConfig,
     AgentResult,
     AgentRuntime,
+    error_subtype_marker,
     turn_is_pinned,
 )
 from open_maestro.runtime.claude_settings import ClaudeSettingsScope, scope_for
@@ -655,11 +657,22 @@ class ClaudeCLIRuntime(AgentRuntime):
 
     @staticmethod
     def _result_from_dict(data: dict[str, Any], *, duration_ms: int | None = None) -> AgentResult:
-        """Build an AgentResult from a parsed result payload."""
-        text = data.get("result", data.get("text", ""))
+        """Build an AgentResult from a parsed result payload.
+
+        MAE-249: ``subtype``/``terminal_reason``/``stop_reason`` stay on
+        ``metadata``; a turn-capped result (``error_max_turns``, null
+        ``result``) gets ``[claude-cli: error_max_turns]`` as its text.
+        """
+        raw = data.get("result")
+        if raw is None:
+            raw = data.get("text")
+        text = "" if raw is None else str(raw)
+        is_error = bool(data.get("is_error", False))
+        if not text.strip():
+            text = error_subtype_marker("claude-cli", data.get(RESULT_SUBTYPE), is_error) or text
         usage = data.get("usage") or {}
         return AgentResult(
-            text=str(text),
+            text=text,
             session_id=data.get("session_id"),
             cost_usd=data.get("cost_usd") or data.get("total_cost_usd"),
             num_turns=data.get("num_turns"),
@@ -667,7 +680,7 @@ class ClaudeCLIRuntime(AgentRuntime):
             input_tokens=usage.get("input_tokens") if usage else None,
             output_tokens=usage.get("output_tokens") if usage else None,
             tokens_used=usage.get("total_tokens") if usage else None,
-            is_error=bool(data.get("is_error", False)),
+            is_error=is_error,
             metadata={
                 k: v
                 for k, v in data.items()
@@ -681,11 +694,9 @@ class ClaudeCLIRuntime(AgentRuntime):
                     "num_turns",
                     "is_error",
                     "usage",
-                    # stream-json result-event extras
-                    "subtype",
+                    # stream-json result-event extras (MAE-249 keeps
+                    # subtype, terminal_reason and stop_reason)
                     "uuid",
-                    "terminal_reason",
-                    "stop_reason",
                     "modelUsage",
                     "fast_mode_state",
                     "permission_denials",
