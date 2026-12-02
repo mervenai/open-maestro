@@ -9,6 +9,7 @@ import logging
 import os
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import open_maestro
 from open_maestro.agents.loader import AgentLoader
@@ -55,8 +56,11 @@ from open_maestro.sources.sync import GitSource, sync_source
 from open_maestro.turns.context import bound_run_id, new_run_id
 from open_maestro.turns.lock import RunLock, RunLockHeld
 from open_maestro.turns.models import TurnOutcome
-from open_maestro.turns.records import RunRecord, RunRecorder, RunRecordStore
+from open_maestro.turns.records import RunRecord, RunRecorder, RunRecordStore, RunStatus
 from open_maestro.ui.launch import LOOPBACK_HOSTS  # no FastAPI import (MAE-131)
+
+if TYPE_CHECKING:
+    from open_maestro.review.blueprint import DeepReviewResult
 
 logger = logging.getLogger(__name__)
 
@@ -539,22 +543,46 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-async def _run_review_command(args: argparse.Namespace) -> int:
-    """`maestro --review <doc>`: run the gating personas and print the verdict."""
+def _review_pin(args: argparse.Namespace) -> tuple[str, str | None] | None:
+    """Why: MAE-248: ``--review`` ignored ``--runtime``/``--model`` and the
+    router seated personas wherever it liked.
+    What: the review's ``(runtime, model | None)`` pin with the one-shot
+    path's rule (a pinned model implies its runtime via ``runtime_for_model``);
+    None when neither flag is set. Raises ValueError when a pinned model has
+    no runtime, so the review fails closed instead of routing elsewhere.
+    Test: tests/test_review_cli.py pin cases.
+    """
+    runtime = getattr(args, "runtime", None)
+    model = getattr(args, "model", None)
+    if runtime is None and model is None:
+        return None
+    if runtime is None:
+        runtime = runtime_for_model(model)
+        if runtime is None:
+            raise ValueError(f"no runtime serves model {model!r}")
+    return runtime, model
+
+
+def _write_review_record(store: RunRecordStore, record: RunRecord, *, final: bool) -> None:
+    """Why/What: open or finalize the review's run record; recording never
+    breaks the review (a write failure is logged).
+    Test: tests/test_review_cli.py::test_review_writes_a_run_record."""
+    try:
+        if final:
+            store.finalize(record)
+        else:
+            store.open(record)
+    except (OSError, ValueError) as exc:
+        logger.warning("could not write review run record %s: %s", record.id, exc)
+
+
+def _print_review_verdict(review: DeepReviewResult, doc: Path, project: Path) -> int:
+    """Why/What: print the register, errors and gate verdict of a finished
+    review; 0 when the gate passes, 1 when it fails.
+    Test: tests/test_review.py::test_review_command_reports_gate_pass."""
     from open_maestro.review import blueprint as review_blueprint
     from open_maestro.review.gate import PROFILES, GateLedger
-    from open_maestro.review.staging import StagingError
 
-    doc = Path(args.review).expanduser().resolve()
-    if not doc.is_file():
-        print(f"Review target not found: {doc}", file=sys.stderr)
-        return 2
-    project = Path.cwd()
-    try:
-        review = await review_blueprint.deep_review(doc, project_path=project)
-    except StagingError as exc:  # MAE-158: the personas' staged copy
-        print(f"Review not run: {exc}", file=sys.stderr)
-        return 2
     print(review.register_text())
     profile = review_blueprint.GATE_PROFILE
     problems = GateLedger().for_project(project).check(doc, profile=profile)
@@ -571,6 +599,53 @@ async def _run_review_command(args: argparse.Namespace) -> int:
     for persona, reason in review.skipped.items():
         print(f"  - {persona}: skipped ({reason})")
     return 0
+
+
+async def _run_review_command(args: argparse.Namespace) -> int:
+    """`maestro --review <doc>`: run the gating personas and print the verdict.
+
+    MAE-248: the personas are seated on the ``--runtime``/``--model`` pin when
+    one is given; after the verdict one line reports each persona's seat and
+    cost, and the review is recorded under ``.open-maestro/runs/`` (surface
+    ``cli-review``) so the console's Runs list shows its spend.
+    """
+    from open_maestro.review import blueprint as review_blueprint
+    from open_maestro.review import run_record as review_record
+    from open_maestro.review.staging import StagingError
+
+    doc = Path(args.review).expanduser().resolve()
+    if not doc.is_file():
+        print(f"Review target not found: {doc}", file=sys.stderr)
+        return 2
+    try:
+        pin = _review_pin(args)
+    except ValueError as exc:
+        print(f"Review not run: {exc}", file=sys.stderr)
+        return 2
+    project = Path.cwd()
+    store = RunRecordStore(project)
+    record = review_record.open_record(new_run_id(), args.review, pin)
+    _write_review_record(store, record, final=False)
+    try:
+        review = await review_blueprint.deep_review(doc, project_path=project, pin=pin)
+    except StagingError as exc:  # MAE-158: the personas' staged copy
+        record.status, record.error = RunStatus.FAILED, str(exc)
+        _write_review_record(store, record, final=True)
+        print(f"Review not run: {exc}", file=sys.stderr)
+        return 2
+    except BaseException as exc:
+        cancelled = isinstance(exc, (asyncio.CancelledError, KeyboardInterrupt))
+        record.status = RunStatus.CANCELLED if cancelled else RunStatus.FAILED
+        record.error = None if cancelled else str(exc)[:500]
+        _write_review_record(store, record, final=True)
+        raise
+    rc = _print_review_verdict(review, doc, project)
+    line = review_record.usage_line(review)
+    if line:
+        print(line)
+    review_record.complete_record(record, review, gate_passed=rc == 0)
+    _write_review_record(store, record, final=True)
+    return rc
 
 
 async def main_async() -> int:

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- (MAE-248; found in the MAE-161 live review) **`maestro --review` honours the runtime/model pin and records what the personas spent.** `--review` called `deep_review(..., pin=None)`, so the router seated blind-reader on `kimi-cli` and fidelity on `openai-sdk/deepseek-flash` whatever `--runtime`/`--model` said, and nothing logged their usage. The command now resolves the pin as the one-shot path does (a `--model` alone implies its runtime via `runtime_for_model`; a model no runtime serves stops the review with exit 2 instead of routing elsewhere) and passes it to `deep_review`, so every persona is seated on it; unpinned reviews keep the router. After the gate verdict it prints one line, `review: blind-reader kimi-cli/k3 $0.012 · fidelity claude-cli/claude-haiku $0.031 · total $0.043` (`$?` and `(usage partial)` when a runtime reported no cost), and writes a run record (`review/run_record.py`, directly through `RunRecordStore`): `surface: cli-review` (new value of the `Surface` enum; `openapi.json`/`schema.d.ts` regenerated), `agent: review`, `prompt: --review <doc>`, one step per persona with runtime/model/tokens/cost/verdict, summed tokens/cost, `usage_partial`, `critic_verdict` PASS/FAIL from the gate; a review that cannot stage records `failed`. The REPL and one-shot paths are unchanged. The review register also counts findings written as `### 1.`, `## 1.` or `- 1.` (fidelity's headed findings showed "findings: 0").
+
 ## [4.1.0] - 2026-12-02
 
 **Demo-prep (e1.3) and e2 B1.0/B1.1: Maestro agents run without the operator's Claude Code settings, chain steps that write get a writer, agents cannot write Maestro's state files, and the console has a committed API contract.**

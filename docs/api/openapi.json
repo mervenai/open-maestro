@@ -2207,7 +2207,8 @@
               "repl",
               "cli",
               "ui",
-              "headless"
+              "headless",
+              "cli-review"
             ],
             "title": "Surface",
             "type": "string"
@@ -2578,7 +2579,8 @@
               "repl",
               "cli",
               "ui",
-              "headless"
+              "headless",
+              "cli-review"
             ],
             "title": "Surface",
             "type": "string"

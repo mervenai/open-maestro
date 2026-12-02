@@ -14,8 +14,9 @@ from open_maestro.turns.io import OperatorCancelled
 
 # Which surface started a turn (MAE-164, DN-13; design Appendix B). The REPL,
 # the one-shot CLI and the web UI declare themselves; anything else that drives
-# TurnService (scripts, tests, future APIs) is ``headless``.
-Surface = Literal["repl", "cli", "ui", "headless"]
+# TurnService (scripts, tests, future APIs) is ``headless``. ``cli-review``
+# is ``maestro --review`` (MAE-248): its record carries the personas' spend.
+Surface = Literal["repl", "cli", "ui", "headless", "cli-review"]
 SURFACES: frozenset[str] = frozenset(get_args(Surface))
 
 
