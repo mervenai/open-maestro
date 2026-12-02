@@ -31,7 +31,9 @@ The fixture also ships ``gates/<sha>.json`` deep-review ledgers for the final
 bytes of the design blueprint's gated docs (the ``rulings`` turn's blueprint,
 the contract and the spec), so guided-demo step 10 marks the milestone complete
 without Force, and a project ``playbook.yaml`` (the bundled one plus design-001
-``inputs``) so the Launch form shows the remembered answers.
+``inputs``) so the Launch form shows the remembered answers. The past design-003
+run carries one artifact-critic WARN gate with an ``acknowledged`` decision
+(e2 B1.3), so Run detail shows a recorded decision before any demo turn runs.
 
 On exit it restores the working directory and the environment and deletes the
 temporary directory.
@@ -76,6 +78,8 @@ TIME_KEYS = frozenset(
         "created_at",
         "resolved_at",
         "last_updated",
+        # A critic gate decision's time (e2 B1.3: the design-003 run's acknowledged WARN).
+        "at",
     }
 )
 #: How long before the demo starts the newest fixture run ended.

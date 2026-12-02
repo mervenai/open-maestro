@@ -159,6 +159,30 @@ def test_copy_fixture_rebases_history_to_now(tmp_path: Path) -> None:
     assert max(r["last_run_at"] for r in history["runs"]).startswith("2027-03-04")
 
 
+def test_fixture_design_003_run_has_an_acknowledged_warn_gate(tmp_path: Path) -> None:
+    """e2 B1.3 (MAE-132/AC3): the demo shows a recorded decision before any
+    turn runs; the decision's ``at`` moves with the rest of the history."""
+    now = datetime(2027, 3, 4, 15, 0, tzinfo=UTC)
+    record = RunRecordStore(demo.copy_fixture(tmp_path, now=now)).get(PAST_IDS[8])
+    assert record is not None and record.prompt_id == "design-003"
+    assert record.critic_verdict == "WARN"
+    (gate,) = record.critic_gates
+    assert (gate.verdict, gate.critic, gate.files) == (
+        "WARN",
+        "artifact-critic",
+        ["docs/template-spec.md"],
+    )
+    (decision,) = gate.decisions
+    assert (decision.decision, decision.decided_by, decision.surface) == (
+        "acknowledged",
+        "operator",
+        "ui",
+    )
+    assert decision.note and record.ended is not None
+    assert decision.at - record.ended == timedelta(minutes=15, seconds=58)
+    assert decision.at < now
+
+
 def test_fixture_is_small() -> None:
     size = sum(p.stat().st_size for p in demo.FIXTURE_DIR.rglob("*") if p.is_file())
     assert size < 150 * 1024
