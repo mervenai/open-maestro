@@ -78,6 +78,7 @@ def create_app(
 
     import open_maestro
     from open_maestro.ui.auth import AUTH_PATH, AuthState, GuardMiddleware, exchange_token
+    from open_maestro.ui.contract import VALIDATION_RESPONSES
     from open_maestro.ui.routes import (
         awaiting,
         catalog,
@@ -129,16 +130,25 @@ def create_app(
             headers=getattr(exc, "headers", None),
         )
 
-    app.add_api_route(AUTH_PATH, exchange_token, methods=["POST"], status_code=204)
-    app.include_router(project.router)
-    app.include_router(milestones.router)
-    app.include_router(projects.router)
-    app.include_router(prompts.router)
-    app.include_router(runs.router)
-    app.include_router(awaiting.router)
-    app.include_router(interactions.router)
-    app.include_router(catalog.router)
-    app.include_router(session.router)
+    app.add_api_route(
+        AUTH_PATH,
+        exchange_token,
+        methods=["POST"],
+        status_code=204,
+        responses=VALIDATION_RESPONSES,
+    )
+    for module in (
+        project,
+        milestones,
+        projects,
+        prompts,
+        runs,
+        awaiting,
+        interactions,
+        catalog,
+        session,
+    ):
+        app.include_router(module.router, responses=VALIDATION_RESPONSES)
     mount_static(app, static_dir if static_dir is not None else DEFAULT_STATIC_DIR)
     app.add_middleware(GuardMiddleware, auth=app.state.auth)
     return app

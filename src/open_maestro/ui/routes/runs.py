@@ -17,11 +17,10 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, model_validator
 
 from open_maestro.config.capabilities import CapabilityRegistry, TaskProfiler
 from open_maestro.config.models import ModelResolver
@@ -33,6 +32,14 @@ from open_maestro.turns.flows import remember_prompt_inputs
 from open_maestro.turns.models import TurnRequest
 from open_maestro.turns.records import RunRecordStore
 from open_maestro.ui.auth import error_response
+from open_maestro.ui.contract import (
+    CancelAccepted,
+    RunAccepted,
+    RunBody,
+    RunDetail,
+    RunEventList,
+    RunList,
+)
 from open_maestro.ui.routes.milestones import NOT_INITIALIZED
 from open_maestro.ui.routes.prompts import PromptNotFound, find_prompt
 from open_maestro.ui.runs import RunInProgress, RunManager
@@ -51,38 +58,6 @@ INVALID_SINCE = "invalid_since"
 UNKNOWN_PIN = "unknown_pin"
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
-
-
-class RunBody(BaseModel):
-    """Why: the Launch and Ask screens describe one turn (design Appendix C).
-    What: ``text`` or ``prompt_id`` (at least one); per-turn pins and toggles.
-    ``permission_mode`` may only be ``auto`` (D-6). Unknown keys are ignored.
-    Test: {} -> 422; {"text": "x", "permission_mode": "yolo"} -> 422.
-    """
-
-    model_config = ConfigDict(extra="ignore", protected_namespaces=())
-
-    text: str | None = None
-    prompt_id: str | None = None
-    input_answers: dict[str, str] | None = None
-    agent_id: str | None = None
-    model: str | None = None
-    runtime: str | None = None
-    # None = the console default (``--chain/--no-chain``, on when unset), off
-    # for read-only prompts (MAE-201). TurnRequest.chain keeps its own default.
-    chain: bool | None = None
-    swarm: bool = False
-    dry_run: bool = False
-    read_only: bool | None = None
-    prefer_local: bool = False
-    edited: bool = False
-    permission_mode: Literal["auto"] | None = None
-
-    @model_validator(mode="after")
-    def _needs_a_task(self) -> RunBody:
-        if not (self.text or "").strip() and not (self.prompt_id or "").strip():
-            raise ValueError("give 'text' or 'prompt_id'")
-        return self
 
 
 def console_unavailable() -> JSONResponse:
@@ -229,7 +204,7 @@ def _request_for(
     return req, found.epic_id, found.milestone_id
 
 
-@router.post("/runs", status_code=202, response_model=None)
+@router.post("/runs", status_code=202, response_model=RunAccepted)
 async def launch_run(body: RunBody, request: Request) -> dict[str, str] | JSONResponse:
     """Why: the Launch and Ask screens start a turn and follow it over SSE.
     What: 202 ``{run_id}``; 409 ``run_in_progress`` (with ``holder``) while
@@ -264,7 +239,7 @@ async def launch_run(body: RunBody, request: Request) -> dict[str, str] | JSONRe
     return {"run_id": run_id}
 
 
-@router.get("/runs")
+@router.get("/runs", response_model=RunList)
 def list_runs(
     request: Request, limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT)
 ) -> dict[str, Any]:
@@ -286,7 +261,7 @@ def _store_and_id(request: Request, run_id: str) -> tuple[RunRecordStore, Path] 
     return store, path
 
 
-@router.get("/runs/{run_id}", response_model=None)
+@router.get("/runs/{run_id}", response_model=RunDetail)
 def get_run(run_id: str, request: Request) -> dict[str, Any] | JSONResponse:
     """Why: Run detail shows the record and the full result (MAE-129).
     What: the RunRecord plus ``result_text`` (``<id>.md``, null when absent);
@@ -306,7 +281,7 @@ def get_run(run_id: str, request: Request) -> dict[str, Any] | JSONResponse:
     return {**record.model_dump(mode="json"), "result_text": result_text}
 
 
-@router.get("/runs/{run_id}/events", response_model=None)
+@router.get("/runs/{run_id}/events", response_model=RunEventList)
 def run_events(run_id: str, request: Request) -> dict[str, Any] | JSONResponse:
     """Why: a finished run's log, without needing the SSE buffer (MAE-129).
     What: ``{events: [...]}``: each ``<id>.ndjson`` line (already redacted)
@@ -331,7 +306,7 @@ def run_events(run_id: str, request: Request) -> dict[str, Any] | JSONResponse:
     return {"events": events}
 
 
-@router.post("/runs/{run_id}/cancel", status_code=202, response_model=None)
+@router.post("/runs/{run_id}/cancel", status_code=202, response_model=CancelAccepted)
 async def cancel_run(run_id: str, request: Request) -> dict[str, str] | JSONResponse:
     """Why: Cancel on Run detail (Esc Esc in the REPL, MAE-126).
     What: 202 ``{run_id, status: "cancelling"}``; 409 ``not_running`` when this
@@ -344,7 +319,11 @@ async def cancel_run(run_id: str, request: Request) -> dict[str, str] | JSONResp
     return {"run_id": run_id, "status": "cancelling"}
 
 
-@router.get("/events", response_model=None)
+@router.get(
+    "/events",
+    response_model=None,
+    responses={200: {"content": {"text/event-stream": {}}, "description": "SSE frames."}},
+)
 async def events(request: Request, since: str | None = None) -> Any:
     """Why: the live log, the Inbox badge and query invalidation (MAE-125).
     What: SSE frames from the EventFeed; ``Last-Event-ID`` wins over ``since``.

@@ -19,6 +19,7 @@ from open_maestro.config.capabilities import CapabilityRegistry
 from open_maestro.runtime.factory import list_runtimes
 from open_maestro.runtime.scripted import RUNTIME_NAME as SCRIPTED_RUNTIME
 from open_maestro.ui.bootstrap import ConsoleContext
+from open_maestro.ui.contract import AgentList, ModelCatalog
 from open_maestro.ui.routes.runs import console_unavailable, default_chain
 
 router = APIRouter(prefix="/api")
@@ -51,7 +52,7 @@ def model_catalog() -> list[dict[str, Any]]:
     return rows
 
 
-@router.get("/models")
+@router.get("/models", response_model=ModelCatalog)
 def models(request: Request) -> dict[str, Any]:
     """Why: the pickers must default to the console's ``--runtime``/``--model``
     pin, not to the first catalogue entry (which would override the pin, e.g.
@@ -76,7 +77,7 @@ def models(request: Request) -> dict[str, Any]:
     return {"models": model_catalog(), "default": default}
 
 
-@router.get("/agents", response_model=None)
+@router.get("/agents", response_model=AgentList)
 def agents(request: Request) -> dict[str, Any] | JSONResponse:
     """Why: the Ask screen's agent picker (MAE-124).
     What: ``{agents: [{id, name, role}]}`` sorted by id; 503 without turn support.

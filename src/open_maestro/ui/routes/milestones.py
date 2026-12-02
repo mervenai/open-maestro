@@ -33,7 +33,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import ValidationError
 
 from open_maestro.events.bus import EventBus
 from open_maestro.milestones.commands import gate_advisory
@@ -56,6 +56,15 @@ from open_maestro.milestones.store import (
     PlanUnreadableError,
 )
 from open_maestro.ui.auth import error_response
+from open_maestro.ui.contract import (
+    BlockerAdded,
+    BlockerResolution,
+    BlockerResolved,
+    MilestonePlanView,
+    NewBlocker,
+    StatusChange,
+    StatusChangeResult,
+)
 
 router = APIRouter(prefix="/api")
 
@@ -80,31 +89,6 @@ _DRIFT_DETAIL = (
     "milestones.yaml changed on disk since the board loaded it; reload and retry. "
     "Nothing was written."
 )
-
-
-class StatusChange(BaseModel):
-    """Body of ``PATCH /api/milestones/{epic}/{ms}``."""
-
-    status: str
-    progress: int | None = Field(None, ge=0, le=100)
-    force: bool = False
-    note: str | None = None
-    etag: str | None = None
-
-
-class NewBlocker(BaseModel):
-    """Body of ``POST .../blockers``."""
-
-    description: str = Field(..., min_length=1)
-    owner: str | None = None
-    etag: str | None = None
-
-
-class BlockerResolution(BaseModel):
-    """Optional body of ``DELETE .../blockers/{id}``."""
-
-    resolution: str | None = None
-    etag: str | None = None
 
 
 class RefusalError(Exception):
@@ -182,7 +166,7 @@ def _plan_body(
     return body
 
 
-@router.get("/milestones", response_model=None)
+@router.get("/milestones", response_model=MilestonePlanView)
 async def milestones(request: Request) -> JSONResponse:
     """Why: the Dashboard KPIs and the board read the plan and its summary.
     What: the ``MilestonePlan`` as JSON (``summary`` included) with
@@ -234,7 +218,7 @@ def _restore(root: Path) -> dict[str, Any]:
     return _plan_body(root, plan, store.file_path.stat().st_mtime, [])
 
 
-@router.post("/milestones/restore", response_model=None)
+@router.post("/milestones/restore", response_model=MilestonePlanView)
 async def restore_milestones(request: Request) -> JSONResponse:
     """Why: MAE-228: the console's recovery path when the plan file is
     unreadable (an agent wrote invalid YAML), instead of a terminal; MAE-234:
@@ -273,7 +257,7 @@ def _acknowledge(root: Path) -> dict[str, Any]:
     return _plan_body(root, plan, store.file_path.stat().st_mtime, [])
 
 
-@router.post("/milestones/acknowledge-external", response_model=None)
+@router.post("/milestones/acknowledge-external", response_model=MilestonePlanView)
 async def acknowledge_external(request: Request) -> JSONResponse:
     """Why: MAE-234 review: a plan changed outside Maestro stays flagged
     (``plan_externally_modified``) even after Maestro saves over it; the
@@ -471,7 +455,7 @@ async def _run(
     return JSONResponse(result, status_code=status_code, headers={"ETag": result["etag"]})
 
 
-@router.patch("/milestones/{epic_id}/{milestone_id}", response_model=None)
+@router.patch("/milestones/{epic_id}/{milestone_id}", response_model=StatusChangeResult)
 async def patch_milestone(
     request: Request, epic_id: str, milestone_id: str, body: StatusChange
 ) -> JSONResponse:
@@ -494,7 +478,9 @@ async def patch_milestone(
     )
 
 
-@router.post("/milestones/{epic_id}/{milestone_id}/blockers", response_model=None)
+@router.post(
+    "/milestones/{epic_id}/{milestone_id}/blockers", status_code=201, response_model=BlockerAdded
+)
 async def post_blocker(
     request: Request, epic_id: str, milestone_id: str, body: NewBlocker
 ) -> JSONResponse:
@@ -514,7 +500,9 @@ async def post_blocker(
     )
 
 
-@router.delete("/milestones/{epic_id}/{milestone_id}/blockers/{blocker_id}", response_model=None)
+@router.delete(
+    "/milestones/{epic_id}/{milestone_id}/blockers/{blocker_id}", response_model=BlockerResolved
+)
 async def delete_blocker(
     request: Request,
     epic_id: str,

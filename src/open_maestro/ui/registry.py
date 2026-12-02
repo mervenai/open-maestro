@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from open_maestro.milestones.store import MilestoneStore
 
@@ -27,6 +27,9 @@ _PERSISTED_FIELDS = {"id", "name", "path", "last_opened", "pinned"}
 
 class ProjectSummary(BaseModel):
     """Milestone progress of one project, computed on read (never stored)."""
+
+    #: Response schema (console contract, DN-e2-10): defaulted fields are always sent.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
     overall_completion: int
     current_milestone: list[str] = Field(default_factory=list)
@@ -40,6 +43,9 @@ class ProjectEntry(BaseModel):
     ``initialized``, ``missing`` and ``summary`` are computed on every read.
     Test: ``ProjectRegistry.list()`` after an upsert returns these fields.
     """
+
+    #: Response schema (console contract, DN-e2-10): defaulted fields are always sent.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
     id: str
     name: str

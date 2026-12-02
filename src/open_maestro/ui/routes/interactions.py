@@ -13,9 +13,9 @@ from typing import Any
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
 
 from open_maestro.ui.auth import error_response
+from open_maestro.ui.contract import AnswerBody, InteractionList
 from open_maestro.ui.routes.runs import console_unavailable
 from open_maestro.ui.webio import (
     InteractionAlreadyResolved,
@@ -31,18 +31,11 @@ ALREADY_RESOLVED = "already_resolved"
 INVALID_VALUE = "invalid_value"
 
 
-class AnswerBody(BaseModel):
-    """Why/What: ``{"value": ...}``; the key is required, ``null`` means Esc.
-    Test: {} -> 422."""
-
-    value: Any
-
-
 def _webio(request: Request) -> WebIO | None:
     return getattr(request.app.state, "webio", None)
 
 
-@router.get("/interactions", response_model=None)
+@router.get("/interactions", response_model=InteractionList, response_model_exclude_unset=True)
 def interactions(request: Request) -> dict[str, Any] | JSONResponse:
     """Why: the Inbox shows questions a running turn is blocked on.
     What: ``{pending: [{id, run_id, key, kind, message, choices?, default, created}]}``.

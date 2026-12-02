@@ -17,14 +17,13 @@ from __future__ import annotations
 import asyncio
 import logging
 from pathlib import Path
-from typing import Literal
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
 
 from open_maestro.ui.auth import error_response
-from open_maestro.ui.consoles import LiveServer, SpawnError, live_servers, spawn_console
+from open_maestro.ui.consoles import SpawnError, live_servers, spawn_console
+from open_maestro.ui.contract import OpenResult, PinRequest, ProjectItem, ProjectList
 from open_maestro.ui.registry import ProjectEntry, ProjectRegistry
 
 logger = logging.getLogger(__name__)
@@ -35,33 +34,6 @@ UNKNOWN_PROJECT = "unknown_project"
 PROJECT_MISSING = "project_missing"
 SPAWN_FAILED = "spawn_failed"
 SPAWN_TIMEOUT = "spawn_timeout"
-
-
-class ProjectItem(ProjectEntry):
-    """A registry entry plus the console serving it right now, if any."""
-
-    live: LiveServer | None = None
-
-
-class ProjectList(BaseModel):
-    """``GET /api/projects`` body."""
-
-    projects: list[ProjectItem]
-
-
-class PinRequest(BaseModel):
-    """``POST /api/projects/{id}/pin`` body."""
-
-    pinned: bool
-
-
-class OpenResult(BaseModel):
-    """``POST /api/projects/{id}/open`` body: where to send the browser."""
-
-    url: str
-    mode: Literal["existing", "spawned"]
-    port: int
-    pid: int
 
 
 def _find(project_id: str) -> ProjectEntry | None:
@@ -89,7 +61,7 @@ def list_projects() -> ProjectList:
     )
 
 
-@router.post("/projects/{project_id}/pin", response_model=None)
+@router.post("/projects/{project_id}/pin", response_model=ProjectItem)
 def pin_project(project_id: str, body: PinRequest) -> ProjectItem | JSONResponse:
     """Why: favourites sort first in the picker.
     What: sets ``pinned`` and returns the updated entry; 404 ``unknown_project``.
@@ -103,7 +75,7 @@ def pin_project(project_id: str, body: PinRequest) -> ProjectItem | JSONResponse
     return ProjectItem(**entry.model_dump(), live=live_servers().get(entry.path))
 
 
-@router.post("/projects/{project_id}/open", response_model=None)
+@router.post("/projects/{project_id}/open", response_model=OpenResult)
 async def open_project(project_id: str, request: Request) -> OpenResult | JSONResponse:
     """Why: open another project's console without a terminal (MAE-119 AC 2).
     What: ``existing`` with ``http://127.0.0.1:<port>/`` when a live console serves

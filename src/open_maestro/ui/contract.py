@@ -1,0 +1,668 @@
+"""The console's committed REST contract (DN-e2-10, e2 slice B1.0).
+
+Why: e1's contract was a table in a doc, and event names and fields drifted
+between the backend and the SPA (e1 retro §3 row 6). Every ``/api/*`` route
+now declares one of these models as its ``response_model`` (and its request
+body as one of the ``*Body`` models), so ``create_app().openapi()`` is the
+contract. ``scripts/dump_openapi.py`` writes it to ``docs/api/openapi.json``;
+``npm run gen:api`` turns that into ``ui/src/api/schema.d.ts``; CI fails when
+either is stale (``docs/api/console-contract-e2.md``).
+
+What: request bodies, response envelopes and the UI-only view models. Models
+the domain already owns are **imported and re-exported**, never redefined:
+``RunRecord``/``RunStep``/``TokenUsage``/``PermissionDenial`` from
+``turns.records``, ``MilestonePlan``/``Milestone``/``Blocker``/``Summary`` from
+``milestones.models``, ``ProjectEntry`` from ``ui.registry``, ``LiveServer``
+from ``ui.consoles``. The dependency only points this way: ``turns/`` and
+``milestones/`` never import ``open_maestro.ui`` (the ``[ui]`` extra is optional).
+
+Contract models forbid unknown keys (``extra="forbid"``), so a handler that
+starts returning a key the contract does not declare fails its tests instead
+of having the key silently dropped. Only the run-event frame is open (each
+event type carries its own payload keys). Fields with a default are still
+*required* in the response schema (``json_schema_serialization_defaults_required``)
+because the server always sends them.
+
+This module imports pydantic only (no FastAPI), like the domain models.
+
+Test: tests/test_api_contract_e2.py validates tests/fixtures/api/*.json and
+live responses against these models.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+
+from open_maestro.milestones.models import (
+    Artifact,
+    Blocker,
+    Epic,
+    Milestone,
+    MilestonePlan,
+    MilestoneStatus,
+    Summary,
+)
+from open_maestro.turns.records import (
+    PermissionDenial,
+    RunRecord,
+    RunStatus,
+    RunStep,
+    TokenUsage,
+)
+from open_maestro.ui.consoles import LiveServer
+from open_maestro.ui.registry import ProjectEntry, ProjectSummary
+
+__all__ = [
+    "AgentInfo",
+    "AgentList",
+    "AnswerBody",
+    "ApiError",
+    "Artifact",
+    "ArtifactCheck",
+    "AwaitingBatch",
+    "AwaitingInput",
+    "AwaitingQuestion",
+    "Blocker",
+    "BlockerAdded",
+    "BlockerResolution",
+    "BlockerResolved",
+    "CancelAccepted",
+    "ConsoleDefault",
+    "DataHandling",
+    "Epic",
+    "EpicView",
+    "FieldError",
+    "Health",
+    "InitSuggestion",
+    "InvalidRequest",
+    "Interaction",
+    "InteractionChoice",
+    "InteractionList",
+    "LiveServer",
+    "LockStatus",
+    "Milestone",
+    "MilestonePlan",
+    "MilestonePlanView",
+    "MilestoneStatus",
+    "MilestoneView",
+    "ModelCatalog",
+    "ModelInfo",
+    "NewBlocker",
+    "OpenResult",
+    "PermissionDenial",
+    "PinRequest",
+    "ProjectEntry",
+    "ProjectInfo",
+    "ProjectInitResult",
+    "ProjectItem",
+    "ProjectList",
+    "ProjectSummary",
+    "PromptCard",
+    "PromptHistory",
+    "PromptInputField",
+    "PromptList",
+    "PromptMilestone",
+    "RulingsBody",
+    "RunAccepted",
+    "RunBody",
+    "RunDetail",
+    "RunEvent",
+    "RunEventList",
+    "RunList",
+    "RunRecord",
+    "RunStatus",
+    "RunStep",
+    "SessionReset",
+    "StatusChange",
+    "StatusChangeResult",
+    "Summary",
+    "TokenUsage",
+    "VALIDATION_RESPONSES",
+]
+
+#: Response models: unknown keys are an error, and every field is in ``required``.
+_STRICT = ConfigDict(extra="forbid", json_schema_serialization_defaults_required=True)
+
+
+class _Contract(BaseModel):
+    """Why/What: the base of every response model defined here (see ``_STRICT``).
+    Test: Health(status="ok", version="1", x=1) raises ValidationError."""
+
+    model_config = _STRICT
+
+
+# --------------------------------------------------------------------------
+# Errors
+
+
+class ApiError(BaseModel):
+    """Why: every refusal shares one envelope (e1 build plan §4.2).
+    What: ``{error, detail, ...}``; routes add context keys (``path``,
+    ``holder``, ``required_missing``, ``problems``, ``errors``...), so it is open.
+    Test: ApiError.model_validate({"error": "drift", "detail": "x", "path": "p"})."""
+
+    model_config = ConfigDict(extra="allow")
+
+    error: str
+    detail: str
+
+
+class FieldError(_Contract):
+    """One rejected field of an invalid request (``loc`` as FastAPI reports it)."""
+
+    loc: list[str | int]
+    msg: str
+
+
+class InvalidRequest(_Contract):
+    """The 422 body of any request that fails validation (``ui/app.py`` handler)."""
+
+    error: Literal["invalid_request"]
+    detail: str
+    errors: list[FieldError]
+
+
+#: Documents the app's 422 envelope on every route instead of FastAPI's default
+#: ``HTTPValidationError`` (which this app never sends).
+VALIDATION_RESPONSES: dict[int | str, dict[str, object]] = {
+    422: {"model": InvalidRequest, "description": "Invalid request."}
+}
+
+
+# --------------------------------------------------------------------------
+# Project, health, init
+
+
+class Health(_Contract):
+    """``GET /api/health``."""
+
+    status: Literal["ok"]
+    version: str
+
+
+class LockStatus(_Contract):
+    """``GET /api/project`` ``lock``: who holds the project's run slot (never taken)."""
+
+    held: bool
+    pid: int | None
+    surface: str | None
+    run_id: str | None
+    started: str | None
+
+
+class DataHandling(_Contract):
+    """``GET /api/project`` ``data_handling`` (MAE-207): where a turn's prompts go."""
+
+    runtime_kind: Literal["local", "paid", "unknown"]
+    providers: list[str]
+    pinned: bool
+
+
+class ProjectInfo(_Contract):
+    """``GET /api/project``: the served project's identity, lock and trust note."""
+
+    name: str
+    path: str
+    registry_id: str
+    initialized: bool
+    version: str
+    lock: LockStatus | None
+    demo: bool
+    data_handling: DataHandling
+
+
+class InitSuggestion(_Contract):
+    """One detector suggestion in ``POST /api/project/init`` (``detected`` is a count)."""
+
+    epic_id: str
+    milestone_id: str
+    suggested_status: MilestoneStatus
+    confidence: float
+    reason: str
+    detected: int
+    missing_required: list[str]
+
+
+class ProjectInitResult(_Contract):
+    """``POST /api/project/init`` (201 created, 200 already initialised)."""
+
+    initialized: bool
+    already_initialized: bool
+    project_id: str
+    epics: int
+    milestones: int
+    overall_completion: int
+    suggestions: list[InitSuggestion]
+
+
+# --------------------------------------------------------------------------
+# Milestones
+
+
+class ArtifactCheck(_Contract):
+    """Per-milestone live artifact check (MAE-122)."""
+
+    required_missing: list[str]
+    detected: list[str]
+
+
+class MilestoneView(Milestone):
+    """A ``Milestone`` as ``GET /api/milestones`` serves it: plus the live
+    ``artifact_check`` and the ``gate_advisory`` lines (in-progress milestones only)."""
+
+    model_config = _STRICT
+
+    artifact_check: ArtifactCheck
+    gate_advisory: list[str]
+
+
+class EpicView(Epic):
+    """An ``Epic`` whose milestones are ``MilestoneView``."""
+
+    model_config = _STRICT
+
+    milestones: list[MilestoneView] = Field(default_factory=list)
+
+
+class MilestonePlanView(MilestonePlan):
+    """``GET /api/milestones`` (also the 200 body of restore and acknowledge-external):
+    the plan plus ``gate_advisory`` text, the ``etag`` to send back with mutations
+    and ``warnings`` (``plan_unreadable: ...``, ``plan_externally_modified: ...``)."""
+
+    model_config = _STRICT
+
+    epics: list[EpicView] = Field(default_factory=list)
+    gate_advisory: str
+    etag: str
+    warnings: list[str]
+
+
+class StatusChange(BaseModel):
+    """Body of ``PATCH /api/milestones/{epic}/{ms}``."""
+
+    status: str
+    progress: int | None = Field(None, ge=0, le=100)
+    force: bool = False
+    note: str | None = None
+    etag: str | None = None
+
+
+class NewBlocker(BaseModel):
+    """Body of ``POST .../blockers``."""
+
+    description: str = Field(..., min_length=1)
+    owner: str | None = None
+    etag: str | None = None
+
+
+class BlockerResolution(BaseModel):
+    """Optional body of ``DELETE .../blockers/{id}``."""
+
+    resolution: str | None = None
+    etag: str | None = None
+
+
+class StatusChangeResult(_Contract):
+    """``PATCH /api/milestones/{epic}/{ms}`` 200."""
+
+    milestone: Milestone
+    old_status: MilestoneStatus
+    summary: Summary
+    etag: str
+
+
+class BlockerAdded(_Contract):
+    """``POST /api/milestones/{epic}/{ms}/blockers`` 201."""
+
+    blocker: Blocker
+    milestone_status: MilestoneStatus
+    summary: Summary
+    etag: str
+
+
+class BlockerResolved(_Contract):
+    """``DELETE /api/milestones/{epic}/{ms}/blockers/{id}`` 200."""
+
+    blocker: Blocker
+    summary: Summary
+    etag: str
+
+
+# --------------------------------------------------------------------------
+# Projects (the picker)
+
+
+class ProjectItem(ProjectEntry):
+    """A registry entry plus the console serving it right now, if any."""
+
+    model_config = _STRICT
+
+    live: LiveServer | None = None
+
+
+class ProjectList(_Contract):
+    """``GET /api/projects`` body."""
+
+    projects: list[ProjectItem]
+
+
+class PinRequest(BaseModel):
+    """``POST /api/projects/{id}/pin`` body."""
+
+    pinned: bool
+
+
+class OpenResult(_Contract):
+    """``POST /api/projects/{id}/open`` body: where to send the browser."""
+
+    url: str
+    mode: Literal["existing", "spawned"]
+    port: int
+    pid: int
+
+
+# --------------------------------------------------------------------------
+# Prompts (Launch)
+
+#: A playbook input's ``default`` is raw YAML, so any scalar may arrive.
+PromptDefault = str | int | float | bool | None
+
+
+class PromptMilestone(_Contract):
+    """The milestone a ``GET /api/prompts`` answer is for."""
+
+    id: str
+    name: str
+    epic_id: str
+
+
+class PromptInputField(_Contract):
+    """One declared prompt input as a Launch form field."""
+
+    key: str
+    label: str
+    default: PromptDefault
+    remembered: str | None
+
+
+class PromptHistory(_Contract):
+    """When a prompt last ran and how (newest run record with its id)."""
+
+    last_run_at: str | None
+    status: str | None
+    cost: float | None
+    run_count: int
+
+
+class PromptCard(_Contract):
+    """One prompt card on the Launch screen (``after_satisfied`` false = gated)."""
+
+    id: str
+    title: str
+    agent_hint: str | None
+    read_only: bool
+    after: str | list[str] | None
+    after_satisfied: bool
+    tags: list[str]
+    artifact_target: str | None
+    text: str
+    inputs: list[PromptInputField]
+    history: PromptHistory | None
+
+
+class PromptList(_Contract):
+    """``GET /api/prompts?milestone=``."""
+
+    milestone: PromptMilestone | None
+    prompts: list[PromptCard]
+
+
+# --------------------------------------------------------------------------
+# Runs
+
+
+class RunBody(BaseModel):
+    """Why: the Launch and Ask screens describe one turn (design Appendix C).
+    What: ``text`` or ``prompt_id`` (at least one); per-turn pins and toggles.
+    ``permission_mode`` may only be ``auto`` (D-6). Unknown keys are ignored.
+    Test: {} -> 422; {"text": "x", "permission_mode": "yolo"} -> 422.
+    """
+
+    model_config = ConfigDict(extra="ignore", protected_namespaces=())
+
+    text: str | None = None
+    prompt_id: str | None = None
+    input_answers: dict[str, str] | None = None
+    agent_id: str | None = None
+    model: str | None = None
+    runtime: str | None = None
+    # None = the console default (``--chain/--no-chain``, on when unset), off
+    # for read-only prompts (MAE-201). TurnRequest.chain keeps its own default.
+    chain: bool | None = None
+    swarm: bool = False
+    dry_run: bool = False
+    read_only: bool | None = None
+    prefer_local: bool = False
+    edited: bool = False
+    permission_mode: Literal["auto"] | None = None
+
+    @model_validator(mode="after")
+    def _needs_a_task(self) -> RunBody:
+        if not (self.text or "").strip() and not (self.prompt_id or "").strip():
+            raise ValueError("give 'text' or 'prompt_id'")
+        return self
+
+
+class RunAccepted(_Contract):
+    """202 of ``POST /api/runs`` and ``POST /api/awaiting-input``."""
+
+    run_id: str
+
+
+class RunList(_Contract):
+    """``GET /api/runs?limit=``: newest first, REPL/CLI/UI runs alike."""
+
+    runs: list[RunRecord]
+
+
+class RunDetail(RunRecord):
+    """``GET /api/runs/{id}``: the record plus ``result_text`` (``<id>.md``, null when absent)."""
+
+    model_config = ConfigDict(
+        validate_assignment=True,
+        extra="forbid",
+        json_schema_serialization_defaults_required=True,
+    )
+
+    result_text: str | None
+
+
+class RunEvent(BaseModel):
+    """One line of ``<id>.ndjson`` with its 1-based ``seq``. The payload keys of
+    each event type follow ``event``/``run_id`` at the top level, then ``ts``
+    (ISO time), so the frame is open (``additionalProperties``). ``ts`` is not
+    declared so that the serialised key order stays exactly the ndjson line's."""
+
+    model_config = ConfigDict(extra="allow")
+
+    seq: int
+    event: str
+    run_id: str | None
+
+
+class RunEventList(_Contract):
+    """``GET /api/runs/{id}/events``."""
+
+    events: list[RunEvent]
+
+
+class CancelAccepted(_Contract):
+    """``POST /api/runs/{id}/cancel`` 202."""
+
+    run_id: str
+    status: Literal["cancelling"]
+
+
+# --------------------------------------------------------------------------
+# Inbox: awaiting input and mid-turn interactions
+
+
+class AwaitingQuestion(_Contract):
+    """One agent question; ``id`` is its 1-based position, ``register_id`` the agent's id."""
+
+    id: str
+    register_id: str
+    prompt: str
+    recommendation: str
+    blocks: str
+    audience: str
+    options: list[str]
+
+
+class AwaitingBatch(_Contract):
+    """The open awaiting-input marker (``id`` = ``created`` = the marker's ``created_at``)."""
+
+    id: str
+    created: str
+    source: str
+    source_run_id: str | None
+    questions: list[AwaitingQuestion]
+
+
+class AwaitingInput(_Contract):
+    """``GET /api/awaiting-input``."""
+
+    batch: AwaitingBatch | None
+
+
+class RulingsBody(BaseModel):
+    """Why/What: ``{batch_id, answers: {question id: text | "DEFER"}}``.
+    Test: missing batch_id -> 422."""
+
+    batch_id: str
+    answers: dict[str, str]
+
+
+class InteractionChoice(_Contract):
+    """A select/checkbox choice."""
+
+    value: str
+    label: str
+
+
+class Interaction(BaseModel):
+    """One open WebIO question. ``choices`` is present for select/checkbox only
+    (the route serialises with ``exclude_unset``, so a confirm has no such key)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    run_id: str | None
+    key: str
+    kind: Literal["confirm", "select", "checkbox", "text"]
+    message: str
+    default: JsonValue
+    created: str
+    choices: list[InteractionChoice] | None = None
+
+
+class InteractionList(_Contract):
+    """``GET /api/interactions``."""
+
+    pending: list[Interaction]
+
+
+class AnswerBody(BaseModel):
+    """Why/What: ``{"value": ...}``; the key is required, ``null`` means Esc.
+    Test: {} -> 422."""
+
+    value: JsonValue
+
+
+# --------------------------------------------------------------------------
+# Catalogue and session
+
+
+class ModelInfo(_Contract):
+    """One catalogue model, listed under the runtime that would serve it."""
+
+    id: str
+    name: str
+    runtime: str
+    tier: str
+    cost_level: str
+    available: bool
+
+
+class ConsoleDefault(_Contract):
+    """The console's ``--runtime``/``--model`` pins (null = the router decides) and
+    the chain toggle's default for a non-read-only turn (MAE-201)."""
+
+    runtime: str | None
+    model: str | None
+    chain: bool
+
+
+class ModelCatalog(_Contract):
+    """``GET /api/models``."""
+
+    models: list[ModelInfo]
+    default: ConsoleDefault
+
+
+class AgentInfo(_Contract):
+    """One agent of the console's tiered registry."""
+
+    id: str
+    name: str
+    role: str
+
+
+class AgentList(_Contract):
+    """``GET /api/agents``."""
+
+    agents: list[AgentInfo]
+
+
+class SessionReset(_Contract):
+    """``POST /api/session/reset``: the dropped session id, or null."""
+
+    reset: bool
+    session_id: str | None
+
+
+def response_examples() -> dict[str, type[BaseModel]]:
+    """Why: the shared example files (``tests/fixtures/api/<name>.json``) are the
+    contract's worked examples; both pytest and Vitest load them.
+    What: example file stem -> the model it must validate against.
+    Test: tests/test_api_contract_e2.py::test_every_example_validates.
+    """
+    return dict(_EXAMPLES)
+
+
+_EXAMPLES: dict[str, type[BaseModel]] = {
+    "health": Health,
+    "project": ProjectInfo,
+    "project-init": ProjectInitResult,
+    "milestones": MilestonePlanView,
+    "milestone-status-change": StatusChangeResult,
+    "blocker-added": BlockerAdded,
+    "blocker-resolved": BlockerResolved,
+    "projects": ProjectList,
+    "project-open": OpenResult,
+    "prompts": PromptList,
+    "run-accepted": RunAccepted,
+    "runs": RunList,
+    "run-detail": RunDetail,
+    "run-events": RunEventList,
+    "run-cancel": CancelAccepted,
+    "awaiting-input": AwaitingInput,
+    "interactions": InteractionList,
+    "models": ModelCatalog,
+    "agents": AgentList,
+    "session-reset": SessionReset,
+    "error": ApiError,
+    "invalid-request": InvalidRequest,
+}

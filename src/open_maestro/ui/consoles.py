@@ -21,7 +21,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from open_maestro.turns.lock import pid_alive
 from open_maestro.ui.launch import TOKEN_ENV, _read_servers, _write_servers, servers_file
@@ -39,6 +39,9 @@ _LOG_TAIL_LINES = 20
 
 class LiveServer(BaseModel):
     """A running ``maestro --ui`` process serving one project (from ``ui-servers.yaml``)."""
+
+    #: Response schema (console contract, DN-e2-10): defaulted fields are always sent.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
     port: int
     pid: int

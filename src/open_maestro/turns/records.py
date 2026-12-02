@@ -29,7 +29,7 @@ from types import TracebackType
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from open_maestro.events.bus import EventBus
 from open_maestro.events.context import RUN_ID_KEY
@@ -68,6 +68,9 @@ class TokenUsage(BaseModel):
     """Why/What: input/output token counts as the runtime reported them (None = unknown).
     Test: TokenUsage(input=1, output=2).model_dump() == {"input": 1, "output": 2}."""
 
+    #: Response schema (console contract, DN-e2-10): defaulted fields are always sent.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
     input: int | None = None
     output: int | None = None
 
@@ -75,6 +78,9 @@ class TokenUsage(BaseModel):
 class PermissionDenial(BaseModel):
     """Why/What: one tool call the backend refused, as the Run detail screen shows it.
     Test: PermissionDenial(tool="Bash", input_summary="git push").tool == "Bash"."""
+
+    #: Response schema (console contract, DN-e2-10): defaulted fields are always sent.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
     tool: str
     input_summary: str = ""
@@ -94,7 +100,11 @@ class RunStep(BaseModel):
     Test: RunStep.model_validate({"index": 1, "agent": "qa"}).runtime is None.
     """
 
-    model_config = {"extra": "ignore", "protected_namespaces": ()}
+    model_config = ConfigDict(
+        extra="ignore",
+        protected_namespaces=(),
+        json_schema_serialization_defaults_required=True,
+    )
 
     index: int
     agent: str | None = None
@@ -133,7 +143,9 @@ class RunRecord(BaseModel):
     Test: RunRecord(id="x", started=now, prompt="a" * 5000).prompt has 2048 bytes.
     """
 
-    model_config = {"validate_assignment": True}
+    model_config = ConfigDict(
+        validate_assignment=True, json_schema_serialization_defaults_required=True
+    )
 
     id: str
     surface: Surface = "headless"

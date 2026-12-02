@@ -20,7 +20,6 @@ from typing import Any
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
 
 from open_maestro.awaiting_input import (
     DEFER,
@@ -31,6 +30,7 @@ from open_maestro.awaiting_input import (
 )
 from open_maestro.turns.models import TurnRequest
 from open_maestro.ui.auth import error_response
+from open_maestro.ui.contract import AwaitingInput, RulingsBody, RunAccepted
 from open_maestro.ui.routes.runs import console_unavailable, in_progress_response
 from open_maestro.ui.runs import RunInProgress, RunManager
 
@@ -42,14 +42,6 @@ UNKNOWN_QUESTION = "unknown_question"
 DEFER_WORD = "DEFER"
 #: Emitted once the marker is cleared, so every open tab zeroes its Inbox badge.
 AWAITING_CLEARED = "awaiting.cleared"
-
-
-class RulingsBody(BaseModel):
-    """Why/What: ``{batch_id, answers: {question id: text | "DEFER"}}``.
-    Test: missing batch_id -> 422."""
-
-    batch_id: str
-    answers: dict[str, str]
 
 
 def batch_json(batch: AwaitingInputBatch, source_run_id: str | None) -> dict[str, Any]:
@@ -97,7 +89,7 @@ def map_answers(batch: AwaitingInputBatch, answers: dict[str, str]) -> dict[str,
     return mapped
 
 
-@router.get("/awaiting-input")
+@router.get("/awaiting-input", response_model=AwaitingInput)
 def awaiting_input(request: Request) -> dict[str, Any]:
     """Why: the Inbox shows the agent's open questions (MAE-127).
     What: ``{batch: {...} | null}`` (see :func:`batch_json`).
@@ -111,7 +103,7 @@ def awaiting_input(request: Request) -> dict[str, Any]:
     return {"batch": batch_json(batch, source)}
 
 
-@router.post("/awaiting-input", status_code=202, response_model=None)
+@router.post("/awaiting-input", status_code=202, response_model=RunAccepted)
 async def post_rulings(body: RulingsBody, request: Request) -> dict[str, str] | JSONResponse:
     """Why: rulings go back to the agent in the same session (MAE-127).
     What: 202 ``{run_id}`` of the follow-up turn (started now, or queued behind
