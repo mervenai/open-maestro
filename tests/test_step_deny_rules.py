@@ -258,6 +258,12 @@ def test_state_dir_notice_is_added_once() -> None:
     assert with_state_dir_notice(once) == once
 
 
+def test_state_dir_notice_leaves_an_empty_prompt_empty() -> None:
+    """claude-cli would otherwise replace Claude Code's default system prompt."""
+    assert with_state_dir_notice(None) == ""
+    assert with_state_dir_notice("") == ""
+
+
 class _Probe(AgentRuntime):
     def __init__(self) -> None:
         self.configs: list[AgentConfig | None] = []

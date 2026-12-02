@@ -320,10 +320,13 @@ def with_step_denies(disallowed: Iterable[str] | None, config: AgentConfig | Non
 def with_state_dir_notice(system_prompt: str | None) -> str:
     """Why: MAE-234 (c): a writer step should know the state directory is
     off limits, not discover it through a denied call.
-    What: *system_prompt* with :data:`STATE_DIR_NOTICE` appended once.
-    Test: applying it twice yields the notice once.
+    What: *system_prompt* with :data:`STATE_DIR_NOTICE` appended once. An
+    empty prompt is returned as is: on claude-cli any system prompt replaces
+    Claude Code's default one (``--system-prompt-file``), so a prompt-less
+    agent keeps the default (the deny rules still apply).
+    Test: applying it twice yields the notice once; None -> "".
     """
     base = system_prompt or ""
-    if STATE_DIR_NOTICE in base:
+    if not base.strip() or STATE_DIR_NOTICE in base:
         return base
-    return f"{base}\n\n{STATE_DIR_NOTICE}".strip()
+    return f"{base}\n\n{STATE_DIR_NOTICE}"
