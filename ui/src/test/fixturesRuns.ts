@@ -42,6 +42,8 @@ export function record(over: Partial<RunRecord> & Pick<RunRecord, "id">): RunRec
     notices: [],
     models_seen: [],
     subagent_models: null,
+    critic_gates: [],
+    git_head: null,
     ...over,
   };
 }

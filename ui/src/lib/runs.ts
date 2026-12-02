@@ -7,6 +7,17 @@ export function isLive(status: string | null | undefined): boolean {
   return status === "running" || status === "queued";
 }
 
+/**
+ * Why: one badge colour per critic verdict (PASS/WARN/BLOCK; the server
+ * normalises a pre-e2 APPROVE, but stay lenient).
+ * What: the `StatusBadge` status for `verdict`: "block", "warn" or "pass".
+ * Test: verdictStatus("BLOCK") === "block"; verdictStatus("APPROVE") === "pass".
+ */
+export function verdictStatus(verdict: string): "block" | "warn" | "pass" {
+  const v = verdict.toLowerCase();
+  return v === "block" ? "block" : v === "warn" ? "warn" : "pass";
+}
+
 /** Why/What: the larger of two possibly-unknown cumulative figures (record vs live stream). Test: maxKnown(null, 3) === 3. */
 export function maxKnown(a: number | null, b: number | null): number | null {
   if (a === null) return b;

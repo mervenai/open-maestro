@@ -45,7 +45,15 @@ type LateRunFields =
   | "usage_partial"
   | "notices"
   | "models_seen"
-  | "subagent_models";
+  | "subagent_models"
+  | "critic_gates"
+  | "git_head";
+
+/** e2 B1.2 (DN-e2-4): one critic pass of a run, as `critic_gates[]` rows hold it. */
+export type CriticGate = Schemas["CriticGate"];
+export type CriticFinding = Schemas["CriticFinding"];
+/** e2 B1.2 (DN-e2-5): the `chain.critic_gate` event payload, every critic path. */
+export type CriticGateEvent = Schemas["CriticGateEvent"];
 
 /** Appendix B / `turns/records.py` RunRecord (see `LateRunFields`). */
 export type RunRecord = Optional<Schemas["RunRecord"], LateRunFields>;
@@ -53,7 +61,8 @@ export type RunRecord = Optional<Schemas["RunRecord"], LateRunFields>;
 /**
  * MAE-200 / `turns/records.py` RunStep: what one chain step, swarm worker or
  * counted pass (`agent` = "planner", "swarm.leader", "swarm.aggregate-critic",
- * "swarm.consistency") ran on and spent; `handoff` marks MAE-225's analysis call.
+ * "swarm.consistency", "chain.artifact-critic") ran on and spent; `handoff`
+ * marks MAE-225's analysis call.
  */
 export type RunStep = Optional<Schemas["RunStep"], "verdict" | "is_error" | "handoff" | "models_seen">;
 

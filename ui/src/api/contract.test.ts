@@ -12,6 +12,7 @@
  * Test: this file (`npm test`).
  */
 import { describe, expect, it } from "vitest";
+import { formatEvent, parseFrame, type EventFrame } from "../lib/events";
 import { normalizeSummary } from "../lib/milestones";
 import { agentsOf, catalogOf, eventsOf, interactionsOf, normalizeAwaiting, normalizePromptList, runsOf, sortRunsNewestFirst } from "./normalize";
 import type { WirePromptList } from "./runTypes";
@@ -56,6 +57,8 @@ const EXAMPLE_SCHEMAS: Record<string, keyof Schemas | "ApiError"> = {
   "session-reset": "SessionReset",
   error: "ApiError",
   "invalid-request": "InvalidRequest",
+  // Event payloads (e2 B1.2): `event-<name, dots as dashes>`.
+  "event-chain-critic-gate": "CriticGateEvent",
 };
 
 /** `ApiError` is open and not referenced by any route, so it is not in the document. */
@@ -161,6 +164,23 @@ describe("shared API examples through normalize.ts", () => {
     const runs = sortRunsNewestFirst(runsOf(body));
     expect(runs).toHaveLength(2);
     expect(Date.parse(runs[0]?.started ?? "")).toBeGreaterThanOrEqual(Date.parse(runs[1]?.started ?? ""));
+  });
+
+  it("chain.critic_gate: the log line and findings come from the contract payload (B1.2)", () => {
+    const payload = load("event-chain-critic-gate") as Schemas["CriticGateEvent"];
+    const frame = parseFrame({ seq: 7, run_id: "R", ts: "t", event: "chain.critic_gate", ...payload });
+    expect(frame).not.toBeNull();
+    const line = formatEvent(frame as EventFrame);
+    expect(line.msg).toBe("WARN · artifact-critic · 2 findings · advisory");
+    expect(line.kind).toBe("warn");
+    expect(line.findings.map((f) => f.loc)).toEqual(["docs/contract.md:12", ""]);
+  });
+
+  it("run detail: critic gates carry findings and files (B1.2)", () => {
+    const detail = load("run-detail") as Schemas["RunDetail"];
+    const [gate] = detail.critic_gates;
+    expect(gate).toMatchObject({ n: 1, verdict: "WARN", files: ["docs/contract.md"] });
+    expect(gate?.findings).toHaveLength(2);
   });
 
   it("run events: every frame names its event and is numbered from 1", () => {

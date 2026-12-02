@@ -119,6 +119,58 @@ describe("RunDetail", () => {
     expect(screen.getByText(/Some steps ran off the pinned runtime or model/)).toBeInTheDocument();
   });
 
+  it("lists each critic gate with its findings and files under the steps (B1.2, MAE-132/AC1)", async () => {
+    const routes = baseRoutes();
+    routes[`GET /api/runs/${RUN_DONE}`] = {
+      status: 200,
+      body: {
+        ...record({ id: RUN_DONE, status: "completed", critic_verdict: "BLOCK" }),
+        chained: true,
+        steps: [
+          { index: 1, agent: "engineer", runtime: "claude-cli", model: "claude-haiku", tokens: null, cost: null, verdict: "WARN" },
+          { index: 2, agent: "code-critic", runtime: "claude-cli", model: "claude-haiku", tokens: null, cost: null, verdict: "BLOCK" },
+        ],
+        critic_gates: [
+          {
+            n: 1, verdict: "WARN", critic: "code-critic", scope: "chain", mode: "advisory", step: 1, total: 2, step_agent: "engineer",
+            files: ["src/app.py"], findings: [{ loc: "src/app.py:12", text: "HIGH — hardcoded secret" }], review_path: null,
+          },
+          {
+            n: 2, verdict: "BLOCK", critic: "code-critic", scope: "chain", mode: "advisory", step: 2, total: 2, step_agent: "code-critic",
+            files: [], findings: [], review_path: null,
+          },
+        ],
+        result_text: "done",
+      },
+    };
+    routes[`GET /api/runs/${RUN_DONE}/events`] = { status: 200, body: [] };
+    mockFetch(routes);
+    renderApp(`/runs/${RUN_DONE}`);
+
+    const list = await screen.findByRole("list", { name: "Critic gates" });
+    const [first, second] = within(list).getAllByRole("listitem", { name: /^Critic gate \d$/ });
+    expect(first).toHaveTextContent(/WARN.*code-critic.*step 1\/2 · engineer.*advisory/);
+    expect(within(first as HTMLElement).getByText("src/app.py")).toBeInTheDocument();
+    const findings = screen.getByRole("list", { name: "Findings of critic gate 1" });
+    expect(findings).toHaveTextContent("src/app.py:12 HIGH — hardcoded secret");
+    expect(within(second as HTMLElement).getByText("BLOCK")).toHaveClass("status-badge--block");
+    expect(second).toHaveTextContent("No findings.");
+    // Steps table first, then the gates (one record panel).
+    const table = screen.getByRole("table", { name: "Chain steps" });
+    expect(table.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows no critic gates section for a run without gates", async () => {
+    const routes = baseRoutes();
+    routes[`GET /api/runs/${RUN_DONE}`] = { status: 200, body: { ...record({ id: RUN_DONE }), result_text: "done" } };
+    routes[`GET /api/runs/${RUN_DONE}/events`] = { status: 200, body: [] };
+    mockFetch(routes);
+    renderApp(`/runs/${RUN_DONE}`);
+
+    await screen.findByText("done");
+    expect(screen.queryByRole("list", { name: "Critic gates" })).not.toBeInTheDocument();
+  });
+
   it("the steps table scrolls sideways in its own full-width row (MAE-244)", async () => {
     // D-34: at 1280 px the Calls table's Tokens and Cost columns were clipped.
     const routes = baseRoutes();
