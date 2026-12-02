@@ -163,6 +163,8 @@ flowchart LR
 
 **Exit criterion.** qa-003 round 4: the record cost is within 5% of the jsonl spend on a handoff run; a read-only step cannot modify project files; the console remains usable after design-001.
 
+**Round 4 result (2026-12-02): PASS — (a) the handoff run's record equals its session-log spend ($0.4216 vs $0.4216, 0.0%), (b) read-only steps run in `dontAsk` mode and their two write attempts were denied, (c) after design-001 every page rendered with the plan warning and Restore recovered the plan.** See `docs/qa/e1-console-mvp-uat-playbook.md` §9 ($2.03, all Haiku; new Medium defects D-24, chain planner fails and silently falls back, and D-25, a writer agent can edit `milestones.yaml` directly; Low D-26..D-28). MAE-229 and MAE-224 were not exercised.
+
 **Exit criterion.** A repeat of qa-003 (`docs/qa/e1-console-mvp-uat-playbook.md`) reaches design-001 on the pinned runtime, with cost visible for chained runs, for a total spend ≤ $5.
 
 Delivery follows §3: one story per branch and PR; planning detail for e1.1 is outside this plan.

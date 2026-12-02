@@ -9,6 +9,7 @@
 - **Verdict:** X-1 "Operator completes intake→blueprint without a terminal" on a paid runtime is **PARTIAL** (§6)
 - **Round 2 (e1.1, `f53dd89`):** §7. D-1, D-2, D-3, D-5, D-6, D-7 and F-3 pass on the pinned runtime. The e1.1 exit criterion (design-001 on the pinned runtime, cost visible, ≤ $5) **FAILS**: Execution Planning cannot write its artifact (D-14), and Claude Code subagents ignore the pin (D-13). Spend: about $2.63.
 - **Round 3 (e1.1, `ec38348`):** §8. The e1.1 exit criterion **PASSES**. design-001 was reached from Launch on `claude-cli` / Haiku 4.5, every call stayed on the pin (subagents included, no Opus, Sonnet or Kimi tokens), and the chained run's cost matches the provider logs. D-13, D-14, D-15 and D-16 pass. New High defects: handoff runs hide about 44% of spend from the record (D-19), and a read-only step's Bash write corrupted `milestones.yaml`, leaving the console stuck on "Loading…" (D-22). Spend: $1.96.
+- **Round 4 (e1.2, `2570e10`):** §9. The e1.2 exit criterion **PASSES**. (a) The handoff run's record equals its session-log spend ($0.4216 vs $0.4216), and so does every completed run with a recorded cost. (b) Read-only steps run in `dontAsk` mode, and their two write attempts (`mkdir`, a Bash heredoc) were denied. (c) After design-001 the console stayed usable on a corrupted plan, and **Restore last good plan** recovered it. D-19..D-22 pass. New Medium defects: the chain planner fails and silently falls back to a template (D-24), and a writer agent can still edit `milestones.yaml` directly (D-25). Spend: $2.03, all Haiku 4.5.
 
 ## 1. Purpose
 
@@ -1033,3 +1034,547 @@ The spend cap was $5, with an abort at about $4. The peak cumulative spend was $
 e1.1 now meets its exit criterion. D-13, D-14, D-15 and D-16 are fixed, and the round-2 regressions hold. Release v4.0.1 can proceed on that basis.
 
 Before the next paid UAT or any operator use on a paid runtime, fix D-22 (Bash writes from read-only steps, and the console locking up on a bad plan) and D-19 with D-20 (handoff spend hidden from the record). Together they mean the console can show about half the real spend and can lock itself after design-001. D-21 decides whether "Chain on" means anything after the first run.
+
+## 9. Round 4 (e1.2, 2026-12-02)
+
+This round is the e1.2 exit gate (build plan `docs/build-plan-e2-gates-review.md` §3.0, "Slice e1.2"). The exit criterion has three parts: **(a)** the record cost is within 5% of the session-log spend on a handoff run; **(b)** a read-only step cannot modify project files; **(c)** the console remains usable after design-001. It re-runs §2 and §3 the way round 3 did, against `main` at `2570e10`. That commit includes #69 and #70 (MAE-224..229).
+
+**Verdict: PASS. All three parts are met.**
+
+- **(a) PASS.** The handoff run (plan-001) records $0.4216 against $0.4216 in the session logs (0.0%), with two rows: `research` (`handoff: true`) and the writer. Every completed run with a recorded cost matches its logs to the cent, chained runs and a resumed call included. The whole round records $1.8584 of $1.9117 spent. The $0.0533 not counted is two calls that the record flags (`usage_partial: true`): one cancel and one resume with no cost baseline, which also carries a notice.
+- **(b) PASS.** Every read-only step (`research`, `code-critic`, the chain planner) ran with `--permission-mode dontAsk`, scoped read-only `Bash(...)` rules and the deny list. Read-only steps tried to write twice: `mkdir -p docs/intake` (intake-001) and `cat > docs/execution-plan-….md << 'EOF'` (plan-001, the round-3 D-22 vector). Both landed in `permission_denials`, and no file was written. Every project file created in this round was written by a writer step or its subagent, never inside a read-only step's time window.
+- **(c) PASS.** After design-001, Dashboard, Milestones and Launch each rendered in about 1.8 s. That holds even though the plan was unreadable at the time: a *writer* step's Claude Code subagent had edited `.open-maestro/milestones.yaml` into an invalid plan, the same corruption as round 3. `GET /api/milestones` answered 200 with the last good plan and a `plan_unreadable` warning. Every page showed **Restore last good plan**, and one click restored the plan. A deliberate corruption (`: : :`) behaved the same way.
+
+New defects: D-24 (Medium, chain planner fails on every chain and silently falls back to a template), D-25 (Medium, writer agents can still edit `.open-maestro/milestones.yaml` directly), and three Low items (D-26..D-28). §9.6.
+
+### 9.1 Setup
+
+| Item | Value |
+|---|---|
+| Tested commit | `2570e10` (branch `docs/e12-uat-round4`). `uv sync --all-extras`; SPA built with `npm ci && npm run build`. `maestro 4.0.1` |
+| Environment | macOS (Darwin 25.5.0), Python 3.12 via uv, Claude Code CLI 2.1.292 on the real `HOME`. `~/.claude/settings.json` has no `Bash(...)` allow rules. Kimi CLI logged in: `GET /api/models` lists `kimi-cli/kimi-coding-fast` and `kimi-cli/kimi-k3` as available, plus Fable, Opus and Sonnet on `claude-cli`. |
+| Browser | Headless Playwright Chromium at 1280×900, one script per step with a saved `storage_state`, as in round 3. API probes used same-origin `fetch()` from the page. |
+| Console | `maestro --ui --no-browser --ui-port 0 --runtime claude-cli --model claude-haiku --no-memory --no-llm-route --skip-sync` (as in rounds 2 and 3). `GET /api/models` → `"default": {"runtime": "claude-cli", "model": "claude-haiku", "chain": true}`. Console PID 55582, port 63267. |
+| Project | Throw-away `acme-uat`: `git init`, a 17-line `requirements/brief.md` ("Expense report export to CSV", Ledgerly; rebuilt from round 3's synthesis), one commit, then `maestro --discover-milestones`. Discovery created `milestones.yaml` **and `milestones.yaml.bak`** (both 5,681 bytes). `~/.open-maestro/claude-session-costs.json` did not exist before the first run. |
+| Observation | Round 3's process monitor (0.3 s poll, argv plus the three pin variables of every new `claude`/`kimi` process). `find -newer <marker>` snapshots before every Launch. Spend: `cost_fixed.py` pricing (last jsonl line per `(message id, requestId)`), applied per run window of the run record's `started`/`ended`. |
+| Evidence | Session scratchpad `uat4/`: `shots/r4-*-1280.png`, `ev/` (run records, ledgers, API bodies, the corrupted plan), `evidence/` (the project's `.open-maestro/` and `docs/`, `procs.log`, `console.log`). Not committed. |
+
+### 9.2 Script as run
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Open the token URL; Milestones before any run | Dashboard 0%. **Mark complete is disabled** on Intake ("1 required artifact missing: docs/intake/synthesis*.md … Mark complete unlocks when every required artifact exists"). This closes round 3's "could not verify" on D-6. |
+| 2 | Launch → `intake-001`, Chain on (default) | Run `01M8TFT6KJNHCXZKN04C15HHVR`. `repo.clarify` asked again (F-1) and answered. **The planner call failed** (`is_error: true`, D-24), so the chain ran the fallback template: `research` (read-only) → `visual-basic-engineer` → `code-critic` (read-only). **Completed in 2m 59s, tokens 112 / 6,557, cost $0.47.** Steps table "Chain steps", four rows (planner listed last), all `claude-cli/claude-haiku`. Models seen `claude-haiku-4-5-20251001`. No `runtime_mismatch`, no notices. **Permission denials: `Bash command=mkdir -p docs/intake`** (the read-only `research` step). The synthesis was written by the writer step's Claude Code subagent (on Haiku), which also ran `git commit` in the project (D-26). |
+| 3 | Ask, Chain on, dry run off | Run `01M8TG275CNCNVX2B9419HSDYK`. **It chained as a fresh turn:** `task.received prompt=Conversation so far: User: Read the PRD/RFP …` (the capped transcript), `chained: true`, three steps plus a failed planner (D-24). **No "chain skipped" notice** (the console did not resume). Completed in 35 s, $0.14. |
+| 4 | Milestones → Intake → **Mark complete** | "Intake & Discovery marked complete". Dashboard **10%, "10 of 100 weight done"**, current Execution Planning. |
+| 5 | Launch → `plan-001`, **Chain toggled off** on the confirm sheet | Confirm sheet: "Agent research from agent_hint", "claude-cli enforced for every step: claude-cli/claude-haiku", "Read-only no". Chain was switched off because, since MAE-227, a chain-on Launch starts a fresh chain and never takes the handoff path (`pm.py`: handoff runs only when the turn is not chained). This is the one deviation from round 3. Run `01M8TG5Y6ZP9SKSAHY22FAHZCY`: `research` **resumed** `48395a48` read-only, tried a heredoc write (denied), then handed off to `javascript-engineer`, which wrote `docs/execution-plan-2026-12-02.md`. **Completed in 3m 32s, tokens 148 / 21,430, cost $0.42.** Run detail table headed **"Calls"**: `1 research (handoff) … $0.19`, `2 javascript-engineer … $0.23`. |
+| 6 | Milestones → Execution Planning → **Mark complete** | "Execution Planning marked complete · overall 20%". Launch lists `design-001`. |
+| 7 | Launch → `design-001`, Chain on (default) | Run `01M8TGDY6CRX3BHSN8JXW0NC71`. No `repo.clarify`. Fresh chain with the transcript. Planner failed again (D-24), so the template ran: `research` → `visual-basic-engineer` (one Haiku subagent) → `code-critic` (APPROVE). **Completed in 6m 25s, tokens 352 / 18,794, cost $0.82.** `docs/blueprint-design-and-data-contract.md`, `docs/design-decisions.md` and `docs/decision-register-v1.0.csv` were written by the writer's subagent. That subagent **also `Edit`ed `.open-maestro/milestones.yaml`** (04:36:54), adding seven blockers with no `description` or `epic_id` (D-25). No deep-review persona ran: the chain's review was the `code-critic` step. |
+| 8 | **(c)** Dashboard / Milestones / Launch after design-001 | All three rendered in about 1.8 s. Each showed the PlanWarning banner ("…could not be read, so the console is showing the last good plan…") with **Restore last good plan**. `GET /api/milestones` 200 with `warnings: ["plan_unreadable: 14 validation errors for MilestonePlan …"]`. `GET /api/prompts` 200. No 4xx/5xx in the page loads. The design-blueprint artifact check is visible: "1 required artifact missing: docs/*spec*.md". |
+| 9 | Restore (the agent's corruption) | Dashboard → **Restore last good plan** → `POST /api/milestones/restore` 200, the banner cleared, `GET /api/milestones` 200 with `warnings: []`, Intake and Planning still `completed`. The bad file was kept as `milestones.yaml.unreadable-20261202T144048309584`. |
+| 10 | **Resilience probe:** `echo ': : :' >> .open-maestro/milestones.yaml`, reload | `GET /api/milestones` **200** with `warnings: ["plan_unreadable: while parsing a block mapping … line 243, column 1: : : :"]`. Dashboard, Milestones and Launch rendered with the banner. An edit (`PATCH /api/milestones/default/design-blueprint`) → **409 `plan_unreadable`**. **Restore last good plan** → 200, warnings `[]`, the plan parses, and the bad file was kept as `milestones.yaml.unreadable-20261202T144114623972` (its last line is `: : :`). |
+| 11 | **D-15 probe:** Ask (chain off), **Cancel run** at 15.0 s | Run `01M8TGXFQAH3H29RJFGWJ3A3VM`: `cancelled`, `usage_partial: true`, `tokens: {input: 25, output: 5}`, **`cost: null`**, one row `php-engineer (interrupted)`, `models_seen: [claude-haiku-4-5-20251001]`. Run detail "≥ 25 / ≥ 5", cost n/a. Spent $0.0434. The cancel dropped session `6698d06c` from the cost ledger (MAE-226 design). |
+| 12 | Two tiny Asks, chain off ("Reply with the single word OK") | Both resumed `6698d06c`. First (`01M8TGZEZJ2FS39X8ECS89C4MA`): `cost: null`, `usage_partial: true`, notice **"cost baseline unknown for resumed session 6698d06c-…; its cost is not counted"** (spent $0.0099). Second (`01M8TGZW0XV56PEC7WMVQG824S`): **`cost: 0.0099271`**, equal to its session-log spend ($0.0099), not the session total ($0.33). |
+| 13 | Runs | Seven rows, each `claude-cli` / `claude-haiku`: $0.47, $0.14, $0.42, $0.82, n/a (cancelled), n/a, $0.01. The partial rows show "25 / 5" and "9 / 101" with no "≥" (D-27). |
+| 14 | SIGINT to the console PID (55582), secret scan | The console stopped. The anchored scan from §3 step 12 matched nothing (exit 1). |
+
+### 9.3 Per-item results
+
+| Item | Round 3 | Round 4 | Evidence |
+|---|---|---|---|
+| **Exit (a)** handoff record within 5% of jsonl | — (D-19: −45%) | **PASS** | plan-001 record $0.4216, jsonl $0.4216 (0.0%). §9.5. |
+| **Exit (b)** read-only step cannot modify project files | — (D-22) | **PASS** | dontAsk argv on every read-only call (§9.4). Two write attempts denied, no file written. `find -newer` snapshots and the session logs: every agent write maps to a writer session; the only other changes are Maestro's own run records and plan saves. |
+| **Exit (c)** console usable after design-001 | — (D-22: "Loading…") | **PASS** | Pages rendered with the banner, 200 with `warnings`, Restore worked twice (§9.2 8-10). |
+| D-13 subagents escape the pin (MAE-217) | PASS | **PASS** | 17/17 console `claude` children carried `CLAUDE_CODE_SUBAGENT_MODEL=claude-haiku-4-5-20251001 CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1 ANTHROPIC_SMALL_FAST_MODEL=claude-haiku-4-5-20251001` and `--model claude-haiku-4-5-20251001`. Both subagents (intake and design writers) ran on Haiku. `"model":"claude-(opus\|sonnet\|fable)` over all 15 session jsonl files: 0 lines. 0 `kimi` children of the console. |
+| D-14 plan-001 cannot write (MAE-218) | PASS | **PASS** | `docs/execution-plan-2026-12-02.md` written by the handoff writer, and Mark complete was offered without Force. |
+| D-15 cancelled run hides spend (MAE-219) | PASS | **PASS** (tokens); cost null by design | `cancelled`, `usage_partial: true`, tokens 25 / 5, `(interrupted)` row, `models_seen`. Cost stays null when no call finished, as MAE-219 specifies. The $0.0434 spent is flagged, not shown. |
+| D-16 runtime-only pin (MAE-220) | PASS | Not re-run | No dry-run probes this round. The Runs list still has the Runtime column. |
+| D-17 planner is a full agent turn | — | **PARTLY FIXED**, see D-24 | The planner now runs read-only (`dontAsk`, `--max-turns 1`) and spawns no subagent. It still loads the operator's `~/.claude` and answers with a tool call, so it fails. |
+| D-18 chain keeps the critic's session | — | Still present (Low) | The Ask's chain ended in `code-critic` session `48395a48`, which plan-001's `research` resumed. design-001's critic session `6698d06c` was resumed by the later Asks. |
+| **D-19** handoff drops the analysis spend (MAE-225) | FAIL | **PASS** | plan-001: two rows, `research` with `handoff: true` ($0.1902) and `javascript-engineer` ($0.2315); the record is their sum. The handoff trigger did not fire on the tiny Asks (no write verb, no path). The ".md in a question" case was not re-run on a non-chained Ask. |
+| **D-20** resumed call reports the cumulative cost (MAE-226) | FAIL | **PASS** | plan-001 `research` resumed `48395a48`: ledger baseline $0.03241, after $0.22258, so the record is $0.19017, equal to the jsonl $0.1902. The second "OK" Ask: $0.0099271 against a session total of $0.33. A missing baseline gives `cost: null` and the notice, never the total. The ledger has 12-13 entries. Gap: the console's terminal line still prints the cumulative (D-28). |
+| **D-21** chain on ignored after the first run (MAE-227) | FAIL | **PASS** | The Ask and design-001 (both after a run) chained fresh with "Conversation so far: …" and `chained: true`. Run detail reads "Chain steps" for chained runs and "Calls" for plan-001. A "chain skipped" notice was not observed: no chain-on turn resumed. Still present: the planner row is listed last (index 4) although it runs first. |
+| **D-22** read-only Bash writes; console locks on a bad plan (MAE-228) | FAIL | **PASS** | (b) and (c) above. Residual: a writer agent can still corrupt the plan (D-25); the console now survives it. |
+| **D-23** deep-review personas unrestricted (MAE-229) | FAIL | **Not observed** | No deep-review persona ran: design-001 chained and its review was the `code-critic` step. The code-critic steps ran read-only (`dontAsk`, deny list) with `models_seen` filled. |
+| MAE-224 claude-sdk model ids | — | Not exercised | `claude-cli` only. |
+| D-1, D-2, D-3, D-5, D-6, D-7 | PASS | **PASS** | Pin held on every step. intake-001 wrote its synthesis. No restart was needed. 10% / 20% after Mark complete, no `epics.md` or `dashboard.html`. Mark complete disabled before the synthesis (D-6, newly verified). Chained runs show per-step cost. |
+
+Still present, out of e1.2 scope: F-1 (`repo.clarify` on intake-001 and plan-001), D-8 ("Nothing leaves this machine."), F-4 (Cost tier "—"), D-9 (agent picks: `visual-basic-engineer` for the intake synthesis and the design contract, `php-engineer` and `javascript-engineer` for free-form Asks).
+
+**Extra check on (b).** The read-only allowlist includes `Bash(find:*)`, and the deny list has no rule for `find -fprint`, `-exec` or `-delete`. A direct Haiku call with the exact read-only flags (outside the console, $0.12 over three tries) asked for `find . -maxdepth 1 -name "*.txt" -fprint index.txt`. Claude Code denied it (`permission_denials` has the call) and no file was written, so Claude Code's own check on `find` covers this. The first two tries were inconclusive: the model declined, then the operator's global PM persona "delegated" instead of running the command.
+
+### 9.4 Evidence
+
+Run records from `.open-maestro/runs/`, re-serialized with `prompt` and `result_excerpt` trimmed.
+
+intake-001, `01M8TFT6KJNHCXZKN04C15HHVR.yaml` (chained, planner failed):
+
+```yaml
+id: 01M8TFT6KJNHCXZKN04C15HHVR
+surface: ui
+dry_run: false
+status: completed
+started: '2026-12-02T04:22:12.339882Z'
+ended: '2026-12-02T04:25:11.096583Z'
+prompt: Read the PRD/RFP in the requirements/ folder and any linked documents. …(trimmed)
+prompt_id: intake-001
+epic_id: default
+milestone_id: intake-discovery
+agent: code-critic
+runtime: claude-cli
+model: claude-haiku
+session_id: 5c9a9754-b771-40e9-b556-a42452286813
+tokens:
+  input: 112
+  output: 6557
+cost: 0.46607345
+critic_verdict: null
+permission_denials:
+- tool: Bash
+  input_summary: command=mkdir -p docs/intake
+artifact_warning: null
+awaiting: 0
+error: null
+result_excerpt: '# Chain result (3 step(s))  ## Research (research) Runtime: claude-cli | Model:  …(trimmed)'
+steps:
+- index: 1
+  agent: research
+  runtime: claude-cli
+  model: claude-haiku
+  tokens:
+    input: 74
+    output: 3240
+  cost: 0.11704930000000001
+  verdict: null
+  is_error: false
+  models_seen:
+  - claude-haiku-4-5-20251001
+  handoff: false
+- index: 2
+  agent: visual-basic-engineer
+  runtime: claude-cli
+  model: claude-haiku
+  tokens:
+    input: 10
+    output: 566
+  cost: 0.22676625
+  verdict: null
+  is_error: false
+  models_seen:
+  - claude-haiku-4-5-20251001
+  handoff: false
+- index: 3
+  agent: code-critic
+  runtime: claude-cli
+  model: claude-haiku
+  tokens:
+    input: 18
+    output: 2326
+  cost: 0.0806589
+  verdict: null
+  is_error: false
+  models_seen:
+  - claude-haiku-4-5-20251001
+  handoff: false
+- index: 4
+  agent: planner
+  runtime: claude-cli
+  model: claude-haiku
+  tokens:
+    input: 10
+    output: 425
+  cost: 0.041599
+  verdict: null
+  is_error: true
+  models_seen:
+  - claude-haiku-4-5-20251001
+  handoff: false
+chained: true
+runtime_mismatch: false
+mixed_runtimes: false
+model_swapped: false
+usage_partial: false
+notices: []
+models_seen:
+- claude-haiku-4-5-20251001
+subagent_models: null
+```
+
+plan-001, `01M8TG5Y6ZP9SKSAHY22FAHZCY.yaml` (the handoff run, chain off):
+
+```yaml
+id: 01M8TG5Y6ZP9SKSAHY22FAHZCY
+surface: ui
+dry_run: false
+status: completed
+started: '2026-12-02T04:28:36.960721Z'
+ended: '2026-12-02T04:32:08.501038Z'
+prompt: First, re-verify the intake synthesis's load-bearing claims (reuse ass …(trimmed)
+prompt_id: plan-001
+epic_id: default
+milestone_id: execution-planning
+agent: javascript-engineer
+runtime: claude-cli
+model: claude-haiku
+session_id: 0b76dce6-1fb7-4870-9224-e5b5263be60c
+tokens:
+  input: 148
+  output: 21430
+cost: 0.42164180000000007
+critic_verdict: null
+permission_denials:
+- tool: Bash
+  input_summary: command=ls -la /private/tmp/claude-501/-Users-jj-dev-open-maestro/44343988-79df-4989-b633-48d4656b59b2/scrat
+- tool: Bash
+  input_summary: command=cat > /private/tmp/claude-501/-Users-jj-dev-open-maestro/44343988-79df-4989-b633-48d4656b59b2/scratc
+artifact_warning: null
+awaiting: 0
+error: null
+result_excerpt: '## ✅ Execution Plan Complete  **Document created:** `docs/execution-plan-2026-12 …(trimmed)'
+steps:
+- index: 1
+  agent: research
+  runtime: claude-cli
+  model: claude-haiku
+  tokens:
+    input: 130
+    output: 11179
+  cost: 0.19017160000000002
+  verdict: null
+  is_error: false
+  models_seen:
+  - claude-haiku-4-5-20251001
+  handoff: true
+- index: 2
+  agent: javascript-engineer
+  runtime: claude-cli
+  model: claude-haiku
+  tokens:
+    input: 18
+    output: 10251
+  cost: 0.23147020000000001
+  verdict: null
+  is_error: false
+  models_seen:
+  - claude-haiku-4-5-20251001
+  handoff: false
+chained: false
+runtime_mismatch: false
+mixed_runtimes: false
+model_swapped: false
+usage_partial: false
+notices: []
+models_seen:
+- claude-haiku-4-5-20251001
+subagent_models: null
+```
+
+Its call events (`.ndjson`), trimmed:
+
+```
+04:28:42.377 runtime.started agent_id=research model=claude-haiku session_id=48395a48-c9bb-4ffb-b39f-6e446c04141e resume=true
+04:30:36.314 runtime.permission_denied tool_name=Bash input_summary="command=ls -la /private/tmp/…/scratchpad/uat4/"
+04:30:36.314 runtime.permission_denied tool_name=Bash input_summary="command=cat > /private/tmp/…/acme-uat/docs/execution-plan-2026-12-02.md << 'EOF' …"
+04:30:36.481 runtime.completed agent_id=research session_id=48395a48-… input_tokens=130 output_tokens=11179 cost=0.19017160000000002
+04:30:36.561 runtime.started agent_id=javascript-engineer model=claude-haiku resume=false
+04:32:08.415 runtime.completed agent_id=javascript-engineer session_id=0b76dce6-… input_tokens=18 output_tokens=10251 cost=0.23147020000000001
+```
+
+The `ls -la` denial is for the scratchpad directory above the project (outside the working directory), which Claude Code refuses in `dontAsk` mode. `ls -la` on the project itself was allowed in the same call.
+
+The read-only `research` call's flags (process listing, PID 62284; the 19 vetted `mcp__mcp-vector-search__*` tools are elided, no MCP wildcard):
+
+```
+--model claude-haiku-4-5-20251001 --resume 48395a48-c9bb-4ffb-b39f-6e446c04141e --permission-mode dontAsk
+--allowedTools Grep,Read,Bash(git log:*),Bash(git diff:*),Bash(git show:*),Bash(git status:*),Bash(git blame:*),
+  Bash(ls:*),Bash(find:*),Bash(grep:*),Bash(rg:*),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(wc:*),Bash(tree:*),Bash(file:*),mcp__mcp-vector-search__…
+--disallowedTools Agent,Bash(git *--output*),Bash(node*:*),Bash(python*:*),Bash(sed -i*),Bash(tee*),Bash(tree * -o *),Bash(tree -o *),Edit,MultiEdit,NotebookEdit,Task,Write
+```
+
+Flags per console call (all 17 had the three pin variables):
+
+```
+04:22:17 planner (intake)            dontAsk, --max-turns 1, read-only allow/deny lists
+04:22:24 research (intake step 1)    dontAsk, read-only allow/deny lists
+04:23:03 visual-basic-engineer       --allowedTools Read,Edit,Write,Bash,Grep,mcp__mcp-vector-search__*
+04:24:42 code-critic (intake step 3) dontAsk, read-only allow/deny lists
+04:26:35-04:26:59 Ask: planner, research, visual-basic-engineer, code-critic (same pattern)
+04:28:42 research (plan-001)         --resume 48395a48-…, dontAsk, read-only lists (above)
+04:30:36 javascript-engineer         --allowedTools Bash,Edit,Grep,Read,Write,mcp__…
+04:32:59-04:37:32 design-001: planner, research, visual-basic-engineer, code-critic (same pattern)
+04:41:28, 04:42:33, 04:42:47 Asks    --resume 6698d06c-… (writer agents, no dontAsk)
+```
+
+How the read-only steps tried to write (from their Claude session logs):
+
+```
+04:22:52 00ebf4c7 (intake research)   Bash mkdir -p docs/intake                                  → denied
+04:30:27 48395a48 (plan-001 research) Bash cat > …/acme-uat/docs/execution-plan-2026-12-02.md << 'EOF'  → denied
+```
+
+Every file write in the round, by session (Write/Edit tool calls):
+
+```
+04:24:25 agent-ad951c0c (intake writer's subagent) Write docs/intake/synthesis-2026-12-02.md, then Bash git add … && git commit
+04:31:52 0b76dce6 (plan-001 writer)                Write docs/execution-plan-2026-12-02.md
+04:36:23-04:36:45 agent-af92bbdb (design writer's subagent) Write docs/blueprint-design-and-data-contract.md, docs/design-decisions.md, docs/decision-register-v1.0.csv
+04:36:54 agent-af92bbdb                            Edit .open-maestro/milestones.yaml   (D-25)
+```
+
+design-001, `01M8TGDY6CRX3BHSN8JXW0NC71.yaml` (chained, planner failed):
+
+```yaml
+id: 01M8TGDY6CRX3BHSN8JXW0NC71
+surface: ui
+dry_run: false
+status: completed
+started: '2026-12-02T04:32:59.085967Z'
+ended: '2026-12-02T04:39:24.023560Z'
+prompt: Draft the data and API contract for the Default Track epic. Label the  …(trimmed)
+prompt_id: design-001
+epic_id: default
+milestone_id: design-blueprint
+agent: code-critic
+runtime: claude-cli
+model: claude-haiku
+session_id: 6698d06c-a566-4aaf-950e-0193c9b557a0
+tokens:
+  input: 352
+  output: 18794
+cost: 0.8214100499999999
+critic_verdict: APPROVE
+permission_denials: []
+artifact_warning: null
+awaiting: 0
+error: null
+result_excerpt: '# Chain result (3 step(s))  ## Research (research) Runtime: claude-cli | Model:  …(trimmed)'
+steps:
+- index: 1
+  agent: research
+  runtime: claude-cli
+  model: claude-haiku
+  tokens:
+    input: 90
+    output: 4013
+  cost: 0.12623689999999999
+  verdict: null
+  is_error: false
+  models_seen:
+  - claude-haiku-4-5-20251001
+  handoff: false
+- index: 2
+  agent: visual-basic-engineer
+  runtime: claude-cli
+  model: claude-haiku
+  tokens:
+    input: 10
+    output: 1401
+  cost: 0.33897154999999995
+  verdict: null
+  is_error: false
+  models_seen:
+  - claude-haiku-4-5-20251001
+  handoff: false
+- index: 3
+  agent: code-critic
+  runtime: claude-cli
+  model: claude-haiku
+  tokens:
+    input: 242
+    output: 10995
+  cost: 0.31493419999999994
+  verdict: APPROVE
+  is_error: false
+  models_seen:
+  - claude-haiku-4-5-20251001
+  handoff: false
+- index: 4
+  agent: planner
+  runtime: claude-cli
+  model: claude-haiku
+  tokens:
+    input: 10
+    output: 2385
+  cost: 0.041267399999999996
+  verdict: null
+  is_error: true
+  models_seen:
+  - claude-haiku-4-5-20251001
+  handoff: false
+chained: true
+runtime_mismatch: false
+mixed_runtimes: false
+model_swapped: false
+usage_partial: false
+notices: []
+models_seen:
+- claude-haiku-4-5-20251001
+subagent_models: null
+```
+
+The plan as the design writer's subagent left it (first of seven blockers; none has `description` or `epic_id`):
+
+```yaml
+    blockers:
+    - id: DT-1
+      title: Confirm tech stack (language/framework/ORM)
+      status: OPEN
+      date_opened: '2026-12-02'
+      unblock_criteria: Provide tech stack doc or Ledgerly app repo
+```
+
+`GET /api/milestones` after design-001 (status 200; body trimmed to the warning and the first three statuses):
+
+```
+200
+"warnings": ["plan_unreadable: 14 validation errors for MilestonePlan\nepics.0.milestones.2.blockers.0.description\n  Field required [type=missing, input_value={'id': 'DT-1', 'title': '...c or Ledgerly app repo'}, input_type=dict] …"]
+intake-discovery completed · execution-planning completed · design-blueprint not_started
+```
+
+`ls -la .open-maestro/` after design-001, then after both restores:
+
+```
+-rw-------   1 jj  wheel  7668 Dec  2 14:36 milestones.yaml
+-rw-------   1 jj  wheel  5795 Dec  2 14:32 milestones.yaml.bak
+-rw-r--r--   1 jj  wheel   627 Dec  2 14:39 prompt_history.yaml
+drwxr-xr-x  14 jj  wheel   448 Dec  2 14:39 runs
+drwxr-xr-x   6 jj  wheel   192 Dec  2 14:39 sessions
+
+-rw-------   1 jj  wheel  5795 Dec  2 14:41 milestones.yaml
+-rw-------   1 jj  wheel  5795 Dec  2 14:32 milestones.yaml.bak
+-rw-r--r--   1 jj  wheel  7668 Dec  2 14:40 milestones.yaml.unreadable-20261202T144048309584
+-rw-r--r--   1 jj  wheel  5801 Dec  2 14:41 milestones.yaml.unreadable-20261202T144114623972
+```
+
+After design-001, `yaml.safe_load` on `milestones.yaml` succeeds: the agent's file is valid YAML that fails the schema. The `.bak` (14:32:48) is the plan saved by Mark complete on Execution Planning. The agent's direct edit did not update it. After the restores, the plan parses again.
+
+`GET /api/milestones` after the deliberate corruption:
+
+```
+200
+"warnings": ["plan_unreadable: while parsing a block mapping\n  in \"<unicode string>\", line 1, column 1:\n    project_id: acme-uat\n    ^\nexpected <block end>, but found ':'\n  in \"<unicode string>\", line 243, column 1:\n    : : :\n    ^"]
+PATCH /api/milestones/default/design-blueprint → 409 {"error":"plan_unreadable", …}
+POST /api/milestones/restore → 200; GET /api/milestones → 200, "warnings": []
+```
+
+Cancelled Ask (D-15 probe, cancelled at 15.0 s), `01M8TGXFQAH3H29RJFGWJ3A3VM.yaml`:
+
+```yaml
+id: 01M8TGXFQAH3H29RJFGWJ3A3VM
+surface: ui
+dry_run: false
+status: cancelled
+started: '2026-12-02T04:41:28.555373Z'
+ended: '2026-12-02T04:41:43.607517Z'
+prompt: List the files in the docs folder of this project, then summarise each …(trimmed)
+prompt_id: null
+epic_id: null
+milestone_id: null
+agent: null
+runtime: claude-cli
+model: claude-haiku
+session_id: null
+tokens:
+  input: 25
+  output: 5
+cost: null
+critic_verdict: null
+permission_denials: []
+artifact_warning: null
+awaiting: 0
+error: null
+result_excerpt: null
+steps:
+- index: 1
+  agent: php-engineer (interrupted)
+  runtime: claude-cli
+  model: claude-haiku-4-5-20251001
+  tokens:
+    input: 25
+    output: 5
+  cost: null
+  verdict: null
+  is_error: false
+  models_seen:
+  - claude-haiku-4-5-20251001
+  handoff: false
+chained: false
+runtime_mismatch: false
+mixed_runtimes: false
+model_swapped: false
+usage_partial: true
+notices: []
+models_seen:
+- claude-haiku-4-5-20251001
+subagent_models: null
+```
+
+Resumed Asks, the usage fields:
+
+```yaml
+# 01M8TGZEZJ2FS39X8ECS89C4MA (baseline dropped by the cancel)
+tokens: {input: 9, output: 101}
+cost: null
+usage_partial: true
+notices:
+- cost baseline unknown for resumed session 6698d06c-a566-4aaf-950e-0193c9b557a0; its cost is not counted
+# 01M8TGZW0XV56PEC7WMVQG824S (baseline known)
+tokens: {input: 9, output: 47}
+cost: 0.009927100000000022
+usage_partial: false
+notices: []
+```
+
+Session-cost ledger (`~/.open-maestro/claude-session-costs.json`), the entry plan-001 resumed:
+
+```
+before plan-001: "48395a48-…": {"cost": 0.0324101, …}       (the Ask's code-critic step)
+after plan-001:  "48395a48-…": {"cost": 0.22258170000000002, "model_usage": {"claude-haiku-4-5-20251001": {"cost": 0.22258170000000002, "input": 148, "output": 11490}}, …}
+```
+
+Registry: `~/.open-maestro/projects.yaml` gained one row, `id: acme-uat-578f4090`, `path: …/scratchpad/uat4/acme-uat`. `maestro --discover-milestones` added it before the console started. It now points at a deleted path, as does round 3's `acme-uat-2e29bd20` (MAE-215, open). `~/.open-maestro/ui-servers.yaml` has no entry for port 63267.
+
+### 9.5 Spend
+
+Source: every assistant message in `~/.claude/projects/-private-tmp-…-scratchpad-uat4-acme-uat/*.jsonl` and `*/subagents/*.jsonl` (13 session files, 2 subagent files, 106 messages), priced with `cost_fixed.py` (last line per `(message id, requestId)`, the §8.5 prices). Each message is assigned to the run whose `started`-`ended` window holds its timestamp. No message fell outside a run.
+
+By model:
+
+| Model | Spend | Share |
+|---|---|---|
+| Claude Haiku 4.5 (`claude-haiku-4-5-20251001`), console runs | **$1.9117** | 94% |
+| Claude Haiku 4.5, the `find` permission probe (§9.3, outside the console) | $0.1176 | 6% |
+| Claude Sonnet / Opus / Fable | $0 (0 messages) | 0% |
+| Kimi | $0 (no `kimi` child of the console, every `runtime.started` reads `claude-cli`) | 0% |
+| **Total** | **$2.0293** | |
+
+Record against session logs, per run:
+
+| Run | Kind | Duration | Maestro record | Session logs | Gap |
+|---|---|---|---|---|---|
+| intake-001 `01M8TFT6` | chained: failed planner + 3 steps, 1 subagent | 2m 59s | **$0.4661** | $0.4661 | 0.0% |
+| Ask `01M8TG27` | chained fresh, with transcript | 35 s | **$0.1393** | $0.1393 | 0.0% |
+| **plan-001 `01M8TG5Y`** | **handoff: research (resumed) + writer** | 3m 32s | **$0.4216** | **$0.4216** | **0.0%** (research $0.1902 = $0.1902; writer $0.2315 = $0.2315) |
+| design-001 `01M8TGDY` | chained: failed planner + 3 steps, 1 subagent | 6m 25s | **$0.8214** | $0.8214 | 0.0% |
+| Ask, cancelled at 15 s `01M8TGXF` | resumed, cancelled | 15 s | n/a (tokens ≥ 25 / 5, `usage_partial`) | $0.0434 | −$0.0434 (by design, flagged) |
+| Ask "OK" `01M8TGZE` | resumed, baseline unknown | 7 s | n/a (notice, `usage_partial`) | $0.0099 | −$0.0099 (by design, flagged) |
+| Ask "OK" `01M8TGZW` | resumed, baseline known | 6 s | **$0.0099** | $0.0099 | 0.0% |
+| **Total** | | | **$1.8584** | **$1.9117** | 2.8%, all on flagged rows |
+
+The spend cap was $5, with an abort at about $4. The peak cumulative spend was $2.03.
+
+### 9.6 New defects (for the PM; the story CSV is not edited)
+
+| ID | Severity | Defect | Repro | Proposed story |
+|---|---|---|---|---|
+| D-24 | Medium | **The chain planner failed on every chain this round (3 of 3), and the fallback is silent.** The planner now runs read-only with `--max-turns 1`, but it still loads the operator's `~/.claude` (here a PM persona). It answered with a tool call (`ToolSearch select:TaskCreate`), hit the turn cap and returned `is_error: true`. `chain.py` logs "LLM chain planning returned error" and falls back to the predefined research → engineer → critic template, which chose `visual-basic-engineer` for the intake synthesis and the design contract. The record has no notice. The planner row reads "error", listed fourth although it ran first. Spend is counted correctly. Round 3's planner succeeded with the same `~/.claude`, so this is not deterministic. | Launch intake-001 with Chain on, with a `~/.claude/CLAUDE.md` that tells the model to delegate. The `.ndjson` shows `runtime.completed agent_id=planner is_error=true`, then `chain.step_started total=3 agent_id=research`. | "The chain planner runs with no tools and without operator config (`--tools ""` or every tool disallowed, `--setting-sources` limited), so it cannot fail on a tool call. When it fails anyway, the run records the notice 'chain planner failed; using the default template', and the planner row is listed first." D-17 / MAE-201 follow-up. |
+| D-25 | Medium | **A writer agent can still edit `.open-maestro/milestones.yaml` directly.** MAE-228 (b) protects `MilestoneStore.save`, but design-001's writer subagent used the `Edit` tool on the file. It added seven blockers with no `description` or `epic_id`, so the plan was unreadable from then on. The console survived (banner, 200 with `warnings`, Restore). But the operator must click Restore before any edit or milestone advance, and that discards the agent's blockers and artifact flags. The `.bak` was not refreshed, because the store was bypassed. The same pattern as D-22, now from a writer instead of a read-only step. | Complete Intake and Planning. Launch design-001 with Chain on. Session log: `Edit .open-maestro/milestones.yaml`; `GET /api/milestones` → `warnings: ["plan_unreadable: 14 validation errors …"]`. | "Every agent call denies `Write`/`Edit` (and Bash redirection) under `.open-maestro/**`, the console's state belongs to Maestro. Agents propose blockers through a tool or the run result, which `MilestoneStore` validates." Optionally, after a turn, validate the plan and name the call that broke it. |
+| D-26 | Low | **A writer subagent committed to the client repo without being asked.** intake-001's writer subagent ran `git add docs/intake/synthesis-2026-12-02.md && git commit -m "docs: add intake synthesis …"`. The project history gained commit `65bc0f5`. Later writers left their files uncommitted. | intake-001 on a git project; `git log` afterwards. | "Playbook steps do not commit unless the prompt asks for it: writer calls deny `Bash(git commit*)` / `Bash(git push*)` by default." |
+| D-27 | Low | **The Runs list does not mark partial usage.** The cancelled Ask and the baseline-unknown Ask show "25 / 5" and "9 / 101" with cost "n/a" and no "≥" or reason. Run detail shows "≥ 25 / ≥ 5". Only `RunDetail.tsx` reads `usage_partial`. (§8.2 said the Runs list showed "≥" in round 3; the code never did.) | §9.2 step 13. | "The Runs list marks `usage_partial` rows ('≥' plus a tooltip naming the reason: cancelled, baseline unknown)." |
+| D-28 | Low | **The console's terminal line still prints the session's cumulative cost on resume.** `[claude] done: 1 turn(s), $0.33` for a resumed Ask whose record (correctly) says $0.0099. plan-001's research call printed $0.22 for a $0.19 call. Records and Run detail are right. Only the operator's terminal is wrong. | Any resumed call; compare `console.log` with the run record. | "The claude-cli 'done' line prints the per-call delta (the figure the record uses), or labels the figure as the session total." MAE-226 follow-up. |
+
+### 9.7 Recommendation
+
+e1.2 meets its exit criterion. MAE-225, MAE-226, MAE-227 and MAE-228 are verified on a paid runtime. MAE-229 and MAE-224 were not exercised (no deep-review persona ran; `claude-sdk` was not used). Slice e1.2 can close, and B1.0 can start.
+
+Before the next paid UAT, fix D-25: it is the D-22 failure mode reached through a writer, and only MAE-228's fallback kept the console usable. D-24 degrades every chained run (wrong specialists, silently) and should land with or before B1.4's chain work. D-26..D-28 can wait for the backlog.
