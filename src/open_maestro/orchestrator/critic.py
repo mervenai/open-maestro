@@ -7,7 +7,9 @@ a review pass, and how to read the critic's structured verdict.
 What: ``snapshot_head``, ``in_git_repo``, ``snapshot_mtimes``, ``mtime_snapshot``,
 ``detect_source_changes``, ``should_trigger``, ``detect_artifact_changes``,
 ``filter_artifact_changes``, ``artifact_gate_enabled``, ``parse_diff_stat``,
-``parse_verdict``, ``extract_findings``.
+``parse_verdict``, ``extract_findings``, ``parse_findings``, ``gate_event``
+(the ``chain.critic_gate`` payload every critic path emits, e2 B1.2) and
+``normalize_verdict`` (re-exported from ``turns.critic_gates``).
 Test: ``should_trigger`` respects the >50-lines / >1-file threshold and the
 docs/config-only exclusions; ``filter_artifact_changes`` keeps only >50-line
 docs/*.md files; ``parse_verdict`` falls back to None on garbage; outside a
@@ -23,6 +25,9 @@ import re
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
+
+from open_maestro.turns.critic_gates import normalize_verdict
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +83,22 @@ _MTIME_SNAPSHOTS: dict[str, dict[str, tuple[float, int, str | None]]] = {}
 
 _DIFF_STAT_RE = re.compile(r"^\s*(?P<path>.+?)\s*\|\s*(?P<lines>\d+)")
 _VERDICT_RE = re.compile(r"##\s*Verdict:\s*(?P<verdict>APPROVE|WARN|BLOCK)", re.IGNORECASE)
+# CB-2 / MAE-204 (qa-003 round 3 D-4): a critic step that writes a bare
+# "VERDICT: BLOCK" line (no "## Verdict:" heading), possibly bold or quoted.
+# Line-anchored, so prose such as "the verdict is BLOCK if..." never matches.
+_BARE_VERDICT_RE = re.compile(
+    r"^[ \t>*_#]*verdict[ \t*_]*[:\-–—][ \t*_]*(?P<verdict>APPROVE|PASS|WARN|BLOCK)\b",
+    re.IGNORECASE | re.MULTILINE,
+)
+_FINDINGS_HEADING_RE = re.compile(r"^#+\s*Findings\b", re.IGNORECASE)
+_TABLE_SEPARATOR_RE = re.compile(r"^:?-+:?$")
+_LIST_MARKER_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
+_LOC_WITH_LINE_RE = re.compile(r"`?(?P<loc>[\w./\\-]+\.\w+:\d+(?:-\d+)?)`?")
+_LOC_CELL_RE = re.compile(r"^`?(?P<loc>[\w./\\-]+\.\w+(?::\d+(?:-\d+)?)?)`?$")
+_LOC_BACKTICK_RE = re.compile(r"`(?P<loc>[\w./\\-]+\.\w+)`")
+_NO_FINDINGS_RE = re.compile(r"^(?:none|n/a|no (?:issues|findings)\b.*)\.?$", re.IGNORECASE)
+_FILE_HEADERS = {"file", "path", "location", "loc", "where"}
+_LINE_HEADERS = {"line", "lines"}
 
 
 def parse_diff_stat(stat: str) -> list[tuple[str, int]]:
@@ -370,8 +391,15 @@ def detect_artifact_changes(project_path: Path, before_ref: str | None) -> list[
 
 
 def parse_verdict(text: str) -> str | None:
-    """Extract APPROVE/WARN/BLOCK from the critic's structured output."""
-    match = _VERDICT_RE.search(text)
+    """Why: the record and the gate event need the critic's verdict; a critic
+    step that wrote a bare ``VERDICT: BLOCK`` line lost it (MAE-204, CB-2).
+    What: the ``## Verdict: APPROVE|WARN|BLOCK`` heading's word; failing that,
+    the first line that starts with ``Verdict:`` (or a dash, bold or quoted)
+    followed by APPROVE/PASS/WARN/BLOCK. Upper-case, as written (``APPROVE``
+    stays ``APPROVE`` for the terminal); None when absent.
+    Test: parse_verdict("VERDICT: BLOCK") == "BLOCK"; ("the verdict is BLOCK") is None.
+    """
+    match = _VERDICT_RE.search(text) or _BARE_VERDICT_RE.search(text)
     return match.group("verdict").upper() if match else None
 
 
@@ -394,6 +422,133 @@ def extract_findings(text: str, max_lines: int = 6) -> list[str]:
                     break
             return findings
     return []
+
+
+def _findings_section(text: str) -> list[str]:
+    """Non-blank stripped lines under the first ``Findings`` heading, up to the next heading."""
+    lines = text.splitlines()
+    for idx, line in enumerate(lines):
+        if _FINDINGS_HEADING_RE.match(line.strip()):
+            section: list[str] = []
+            for row in lines[idx + 1 :]:
+                stripped = row.strip()
+                if stripped.startswith("#"):
+                    break
+                if stripped:
+                    section.append(stripped)
+            return section
+    return []
+
+
+def _cells(row: str) -> list[str]:
+    return [c.strip() for c in row.strip().strip("|").split("|")]
+
+
+def _is_separator(row: str) -> bool:
+    cells = [c.replace(" ", "") for c in _cells(row)]
+    return bool(cells) and all(_TABLE_SEPARATOR_RE.match(c) for c in cells)
+
+
+def _finding(loc: str | None, text: str) -> dict[str, str]:
+    return {"loc": loc, "text": text} if loc else {"text": text}
+
+
+def _row_finding(cells: list[str], header: list[str] | None) -> dict[str, str] | None:
+    """One table row as ``{loc?, text}``: the file/line columns (by header name,
+    else the first path-like cell) become ``loc``; the other cells, ``text``."""
+    names = [h.lower() for h in header] if header and len(header) == len(cells) else []
+    file_idx = next((i for i, n in enumerate(names) if n in _FILE_HEADERS), None)
+    line_idx = next((i for i, n in enumerate(names) if n in _LINE_HEADERS), None)
+    if file_idx is None:
+        file_idx = next((i for i, c in enumerate(cells) if _LOC_CELL_RE.match(c)), None)
+    loc_idx = {i for i in (file_idx, line_idx) if i is not None}
+    loc = None
+    if file_idx is not None and cells[file_idx]:
+        loc = cells[file_idx].strip("`")
+        if line_idx is not None and cells[line_idx]:
+            loc = f"{loc}:{cells[line_idx]}"
+    text = " — ".join(c for i, c in enumerate(cells) if i not in loc_idx and c)
+    if not text:
+        return None
+    return _finding(loc, text)
+
+
+def _line_finding(line: str) -> dict[str, str] | None:
+    """One list item or plain line as ``{loc?, text}``; ``loc`` is the first
+    ``path:line`` in it, else the first back-quoted path."""
+    text = _LIST_MARKER_RE.sub("", line).strip()
+    if not text or _NO_FINDINGS_RE.match(text):
+        return None
+    match = _LOC_WITH_LINE_RE.search(text) or _LOC_BACKTICK_RE.search(text)
+    return _finding(match.group("loc") if match else None, text)
+
+
+def parse_findings(text: str) -> list[dict[str, str]]:
+    """Why: the gate event and the run record list every finding with its
+    location (MAE-132/AC1, DN-e2-5); ``extract_findings`` keeps only 6 lines,
+    a markdown table's header and separator included, for the REPL summary.
+    What: every finding under the ``## Findings`` heading (up to the next
+    heading), uncapped, as ``{"loc"?: str, "text": str}``: table rows (header
+    and separator rows skipped), list items and plain lines. "None"/"No
+    issues found" lines are not findings.
+    Test: a 9-row table yields 9 findings and no header or separator row.
+    """
+    section = _findings_section(text)
+    findings: list[dict[str, str]] = []
+    header: list[str] | None = None
+    for idx, line in enumerate(section):
+        if line.startswith("|"):
+            if _is_separator(line):
+                continue
+            nxt = section[idx + 1] if idx + 1 < len(section) else ""
+            if nxt.startswith("|") and _is_separator(nxt):
+                header = _cells(line)
+                continue
+            found = _row_finding(_cells(line), header)
+        else:
+            found = _line_finding(line)
+        if found is not None:
+            findings.append(found)
+    return findings
+
+
+def gate_event(
+    *,
+    verdict: str,
+    scope: str,
+    step_agent: str | None,
+    files: list[str],
+    review_text: str,
+    critic: str = "code-critic",
+    mode: str = "advisory",
+    step: int | None = None,
+    total: int | None = None,
+    review_path: str | None = None,
+) -> dict[str, Any]:
+    """Why: one ``chain.critic_gate`` payload for all four critic paths (DN-e2-5),
+    the shape the demo script emits; the run record keeps it as a gate.
+    What: ``{verdict, critic, scope, mode, step?, total?, step_agent, files,
+    findings, review_path?}`` with the verdict normalised (``APPROVE`` ->
+    ``PASS``; unknown -> ``WARN``, as the chain defaults) and ``findings`` from
+    ``parse_findings(review_text)``; ``step``/``total``/``review_path`` only when set.
+    Test: tests/test_critic_findings.py::test_gate_event_payload.
+    """
+    payload: dict[str, Any] = {
+        "verdict": normalize_verdict(verdict) or "WARN",
+        "critic": critic,
+        "scope": scope,
+        "mode": mode,
+    }
+    if step is not None:
+        payload["step"] = step
+    if total is not None:
+        payload["total"] = total
+    payload["step_agent"] = step_agent
+    payload["files"] = list(files)
+    payload["findings"] = parse_findings(review_text)
+    if review_path is not None:
+        payload["review_path"] = review_path
+    return payload
 
 
 def write_artifact_review(
