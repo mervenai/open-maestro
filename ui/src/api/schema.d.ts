@@ -661,6 +661,21 @@ export interface components {
             value: components["schemas"]["JsonValue"];
         };
         /**
+         * ApiError
+         * @description Why: every refusal shares one envelope (e1 build plan §4.2).
+         *     What: ``{error, detail, ...}``; routes add context keys (``path``,
+         *     ``holder``, ``required_missing``, ``problems``, ``errors``...), so it is open.
+         *     Test: ApiError.model_validate({"error": "drift", "detail": "x", "path": "p"}).
+         */
+        ApiError: {
+            /** Detail */
+            detail: string;
+            /** Error */
+            error: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
          * Artifact
          * @description A deliverable or document associated with a milestone.
          */
@@ -1312,15 +1327,16 @@ export interface components {
         };
         /**
          * PromptInputField
-         * @description One declared prompt input as a Launch form field.
+         * @description One declared prompt input as a Launch form field. ``label`` (the input's
+         *     ``question``, else its name) and ``default`` are raw playbook YAML, so any JSON
+         *     value may arrive: the route JSON-encodes them as e1 did (a YAML date becomes
+         *     its ISO string; lists, mappings and numbers stay as they are).
          */
         PromptInputField: {
-            /** Default */
-            default: string | number | boolean | null;
+            default: components["schemas"]["JsonValue"];
             /** Key */
             key: string;
-            /** Label */
-            label: string;
+            label: components["schemas"]["JsonValue"];
             /** Remembered */
             remembered: string | null;
         };
@@ -1521,12 +1537,14 @@ export interface components {
          *     each event type follow ``event``/``run_id`` at the top level, then ``ts``
          *     (ISO time), so the frame is open (``additionalProperties``). ``ts`` is not
          *     declared so that the serialised key order stays exactly the ndjson line's.
+         *     ``event`` and ``run_id`` are optional: a valid-JSON line without them is
+         *     served as it is in the file (the route excludes unset keys).
          */
         RunEvent: {
             /** Event */
-            event: string;
+            event?: string | null;
             /** Run Id */
-            run_id: string | null;
+            run_id?: string | null;
             /** Seq */
             seq: number;
         } & {
@@ -1808,13 +1826,22 @@ export interface operations {
                     "application/json": components["schemas"]["AgentList"];
                 };
             };
-            /** @description Invalid request. */
-            422: {
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvalidRequest"];
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -1835,13 +1862,22 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Invalid request. */
-            422: {
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvalidRequest"];
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -1864,13 +1900,22 @@ export interface operations {
                     "application/json": components["schemas"]["AwaitingInput"];
                 };
             };
-            /** @description Invalid request. */
-            422: {
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvalidRequest"];
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -1897,13 +1942,31 @@ export interface operations {
                     "application/json": components["schemas"]["RunAccepted"];
                 };
             };
-            /** @description Invalid request. */
+            /** @description Invalid request, or a value this route refuses (its own code). */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvalidRequest"];
+                    "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -1929,13 +1992,31 @@ export interface operations {
                     "text/event-stream": unknown;
                 };
             };
-            /** @description Invalid request. */
+            /** @description Invalid request, or a value this route refuses (its own code). */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvalidRequest"];
+                    "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -1958,13 +2039,22 @@ export interface operations {
                     "application/json": components["schemas"]["Health"];
                 };
             };
-            /** @description Invalid request. */
-            422: {
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvalidRequest"];
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -1987,13 +2077,22 @@ export interface operations {
                     "application/json": components["schemas"]["InteractionList"];
                 };
             };
-            /** @description Invalid request. */
-            422: {
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvalidRequest"];
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -2020,13 +2119,31 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Invalid request. */
+            /** @description Invalid request, or a value this route refuses (its own code). */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvalidRequest"];
+                    "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -2049,13 +2166,22 @@ export interface operations {
                     "application/json": components["schemas"]["MilestonePlanView"];
                 };
             };
-            /** @description Invalid request. */
-            422: {
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvalidRequest"];
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -2078,13 +2204,22 @@ export interface operations {
                     "application/json": components["schemas"]["MilestonePlanView"];
                 };
             };
-            /** @description Invalid request. */
-            422: {
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvalidRequest"];
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -2107,13 +2242,22 @@ export interface operations {
                     "application/json": components["schemas"]["MilestonePlanView"];
                 };
             };
-            /** @description Invalid request. */
-            422: {
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvalidRequest"];
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -2143,13 +2287,31 @@ export interface operations {
                     "application/json": components["schemas"]["StatusChangeResult"];
                 };
             };
-            /** @description Invalid request. */
+            /** @description Invalid request, or a value this route refuses (its own code). */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvalidRequest"];
+                    "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -2179,13 +2341,31 @@ export interface operations {
                     "application/json": components["schemas"]["BlockerAdded"];
                 };
             };
-            /** @description Invalid request. */
+            /** @description Invalid request, or a value this route refuses (its own code). */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvalidRequest"];
+                    "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -2225,6 +2405,24 @@ export interface operations {
                     "application/json": components["schemas"]["InvalidRequest"];
                 };
             };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     models_api_models_get: {
@@ -2245,13 +2443,22 @@ export interface operations {
                     "application/json": components["schemas"]["ModelCatalog"];
                 };
             };
-            /** @description Invalid request. */
-            422: {
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvalidRequest"];
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -2274,13 +2481,22 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectInfo"];
                 };
             };
-            /** @description Invalid request. */
-            422: {
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvalidRequest"];
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -2312,13 +2528,22 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectInitResult"];
                 };
             };
-            /** @description Invalid request. */
-            422: {
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvalidRequest"];
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -2341,13 +2566,22 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectList"];
                 };
             };
-            /** @description Invalid request. */
-            422: {
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvalidRequest"];
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -2379,6 +2613,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvalidRequest"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -2416,6 +2668,24 @@ export interface operations {
                     "application/json": components["schemas"]["InvalidRequest"];
                 };
             };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     prompts_api_prompts_get: {
@@ -2445,6 +2715,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvalidRequest"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -2478,6 +2766,24 @@ export interface operations {
                     "application/json": components["schemas"]["InvalidRequest"];
                 };
             };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     launch_run_api_runs_post: {
@@ -2502,13 +2808,31 @@ export interface operations {
                     "application/json": components["schemas"]["RunAccepted"];
                 };
             };
-            /** @description Invalid request. */
+            /** @description Invalid request, or a value this route refuses (its own code). */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvalidRequest"];
+                    "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -2542,6 +2866,24 @@ export interface operations {
                     "application/json": components["schemas"]["InvalidRequest"];
                 };
             };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     cancel_run_api_runs__run_id__cancel_post: {
@@ -2571,6 +2913,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvalidRequest"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -2604,6 +2964,24 @@ export interface operations {
                     "application/json": components["schemas"]["InvalidRequest"];
                 };
             };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     reset_session_api_session_reset_post: {
@@ -2624,13 +3002,22 @@ export interface operations {
                     "application/json": components["schemas"]["SessionReset"];
                 };
             };
-            /** @description Invalid request. */
-            422: {
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvalidRequest"];
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };

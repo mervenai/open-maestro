@@ -57,6 +57,7 @@ from open_maestro.milestones.store import (
 )
 from open_maestro.ui.auth import error_response
 from open_maestro.ui.contract import (
+    REFUSAL_RESPONSES,
     BlockerAdded,
     BlockerResolution,
     BlockerResolved,
@@ -455,7 +456,11 @@ async def _run(
     return JSONResponse(result, status_code=status_code, headers={"ETag": result["etag"]})
 
 
-@router.patch("/milestones/{epic_id}/{milestone_id}", response_model=StatusChangeResult)
+@router.patch(
+    "/milestones/{epic_id}/{milestone_id}",
+    response_model=StatusChangeResult,
+    responses=REFUSAL_RESPONSES,
+)
 async def patch_milestone(
     request: Request, epic_id: str, milestone_id: str, body: StatusChange
 ) -> JSONResponse:
@@ -479,7 +484,10 @@ async def patch_milestone(
 
 
 @router.post(
-    "/milestones/{epic_id}/{milestone_id}/blockers", status_code=201, response_model=BlockerAdded
+    "/milestones/{epic_id}/{milestone_id}/blockers",
+    status_code=201,
+    response_model=BlockerAdded,
+    responses=REFUSAL_RESPONSES,
 )
 async def post_blocker(
     request: Request, epic_id: str, milestone_id: str, body: NewBlocker

@@ -35,8 +35,9 @@ npm run gen:api && git diff --exit-code -- src/api/schema.d.ts
 
 Either diff fails the build. Locally, `tests/test_api_contract_e2.py` fails first, and also checks that:
 
-- every example validates against its model and dumps back to itself (no key lost or invented);
-- every `/api` route declares a pydantic `response_model` (except `POST /api/auth` and `POST /api/interactions/{id}`, which answer 204, and the SSE stream `GET /api/events`);
+- every example validates against its model, dumps back to itself (no key lost or invented) and has every key the schema lists as required;
+- every `/api` operation in the OpenAPI document has a 2xx JSON response referencing a model (except `POST /api/auth` and `POST /api/interactions/{id}`, which answer 204, and the SSE stream `GET /api/events`). The check reads the document, not `app.routes`: FastAPI 0.165 includes routers lazily, so `app.routes` holds no included `APIRoute`;
+- every operation documents `ApiError` for `4XX` and `5XX`, and its 422 as below;
 - live responses of a scripted console match the models. This matters for the milestone routes, which answer a `JSONResponse` (for the `ETag` header) and so skip FastAPI's own response validation;
 - `turns/` and `milestones/` import nothing from `open_maestro.ui`, and `contract.py` imports no FastAPI.
 
@@ -47,7 +48,7 @@ Contract response models forbid unknown keys (`extra="forbid"`): a handler that 
 - **Additive changes are fine** without a decision: a new endpoint, a new response field, a new optional request field, a new enum member the SPA can ignore. Regenerate, commit, add or extend the example.
 - **Renames, removals, type changes and new required request fields need a plan DN** (a decision row in the current build plan) before the PR, because they break a consumer: the SPA, the REPL's records, or a saved run record.
 - `info.version` stays `"0"`. The contract is versioned by git, not by the package version; the console SPA ships in the same wheel as the server it talks to.
-- Error envelopes are unchanged from e1 (`{"error", "detail", ...}`, e1 build plan §4.2). The 422 for an invalid body is documented as `InvalidRequest` on every route.
+- Error envelopes are unchanged from e1 (`{"error", "detail", ...}`, e1 build plan §4.2). Every operation documents `ApiError` as its `4XX` and `5XX` response (401, 403, 404, 409, 413, 500, 503...). A route that takes a parameter or a body documents its 422 as `InvalidRequest` (the validation envelope); the six routes whose handler also refuses a well-formed value with its own code document `InvalidRequest | ApiError`: `PATCH /api/milestones/{epic}/{ms}` (`invalid_status`), `POST .../blockers` (`invalid_blocker`), `POST /api/runs` (`unknown_pin`), `GET /api/events` (`invalid_since`), `POST /api/awaiting-input` (`unknown_question`), `POST /api/interactions/{id}` (`invalid_value`). A route with neither parameter nor body (`GET /api/health`, `POST /api/session/reset`...) documents no 422.
 
 ## Endpoints and models
 
@@ -80,7 +81,7 @@ Contract response models forbid unknown keys (`extra="forbid"`): a handler that 
 | `GET /api/models` | — | `ModelCatalog` (`models[]: ModelInfo`, `default: ConsoleDefault`) | `models.json` |
 | `GET /api/agents` | — | `AgentList` | `agents.json` |
 | `POST /api/session/reset` | — | `SessionReset` | `session-reset.json` |
-| any (4xx/5xx) | — | `ApiError` (`{error, detail, ...}`, open); 422 `InvalidRequest` | `error.json`, `invalid-request.json` |
+| any (`4XX`/`5XX`) | — | `ApiError` (`{error, detail, ...}`, open), attached to every operation; 422 `InvalidRequest` (or `InvalidRequest \| ApiError`, see the versioning policy) | `error.json`, `invalid-request.json` |
 
 e2 endpoints (§4.2 of the build plan) add their models to `contract.py` and their examples to `tests/fixtures/api/` in the PR that adds the route.
 
@@ -94,4 +95,6 @@ e2 endpoints (§4.2 of the build plan) add their models to `contract.py` and the
 
 The `Wire*` types `normalize.ts` reads stay hand-written because they accept both the brief's and build plan §4.2's spellings and bare arrays. `WireShapesAcceptServer` in `runTypes.ts` fails the typecheck if a canonical server response stops fitting them, and `MilestoneStatusMatchesServer` / `RunStatusMatchesServer` fail it if the server's enums diverge from the SPA's runtime lists.
 
-Known gap: a playbook input's `default` is raw YAML (`PromptInputField.default` is any scalar), wider than `WirePromptInput.default` (`string | null`), so `PromptList` is not in `WireShapesAcceptServer`. Every bundled playbook uses string defaults.
+A playbook input's `question` and `default` are raw YAML, so `PromptInputField.label` and `.default` are any JSON value (`JsonValue`). The route JSON-encodes them as e1 did (a YAML date becomes its ISO string; lists, mappings and numbers stay as they are). Typing them as a scalar union in the first B1.0 draft made a list, mapping or date default, or a numeric `question`, a server 500 for the whole `GET /api/prompts`, not only a TypeScript gap; fixed in the review follow-up (`tests/test_api_contract_e2.py::test_prompts_with_non_string_input_defaults_are_200`). `WirePromptInput` takes them as `unknown`, `normalizePrompt` renders text, and `PromptList` is in `WireShapesAcceptServer`. `ApiErrorMatchesServer` (`types.ts`) fails the typecheck if the server's `ApiError` stops fitting the SPA's `ApiErrorBody`.
+
+`RunEvent.event` and `.run_id` are optional: a valid-JSON ndjson line without them is served as written (`GET /api/runs/{id}/events` excludes unset keys), not a 500.

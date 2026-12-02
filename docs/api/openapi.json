@@ -57,6 +57,26 @@
         "title": "AnswerBody",
         "type": "object"
       },
+      "ApiError": {
+        "additionalProperties": true,
+        "description": "Why: every refusal shares one envelope (e1 build plan §4.2).\nWhat: ``{error, detail, ...}``; routes add context keys (``path``,\n``holder``, ``required_missing``, ``problems``, ``errors``...), so it is open.\nTest: ApiError.model_validate({\"error\": \"drift\", \"detail\": \"x\", \"path\": \"p\"}).",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "detail"
+        ],
+        "title": "ApiError",
+        "type": "object"
+      },
       "Artifact": {
         "description": "A deliverable or document associated with a milestone.",
         "properties": {
@@ -1681,35 +1701,17 @@
       },
       "PromptInputField": {
         "additionalProperties": false,
-        "description": "One declared prompt input as a Launch form field.",
+        "description": "One declared prompt input as a Launch form field. ``label`` (the input's\n``question``, else its name) and ``default`` are raw playbook YAML, so any JSON\nvalue may arrive: the route JSON-encodes them as e1 did (a YAML date becomes\nits ISO string; lists, mappings and numbers stay as they are).",
         "properties": {
           "default": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Default"
+            "$ref": "#/components/schemas/JsonValue"
           },
           "key": {
             "title": "Key",
             "type": "string"
           },
           "label": {
-            "title": "Label",
-            "type": "string"
+            "$ref": "#/components/schemas/JsonValue"
           },
           "remembered": {
             "anyOf": [
@@ -2265,11 +2267,18 @@
       },
       "RunEvent": {
         "additionalProperties": true,
-        "description": "One line of ``<id>.ndjson`` with its 1-based ``seq``. The payload keys of\neach event type follow ``event``/``run_id`` at the top level, then ``ts``\n(ISO time), so the frame is open (``additionalProperties``). ``ts`` is not\ndeclared so that the serialised key order stays exactly the ndjson line's.",
+        "description": "One line of ``<id>.ndjson`` with its 1-based ``seq``. The payload keys of\neach event type follow ``event``/``run_id`` at the top level, then ``ts``\n(ISO time), so the frame is open (``additionalProperties``). ``ts`` is not\ndeclared so that the serialised key order stays exactly the ndjson line's.\n``event`` and ``run_id`` are optional: a valid-JSON line without them is\nserved as it is in the file (the route excludes unset keys).",
         "properties": {
           "event": {
-            "title": "Event",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event"
           },
           "run_id": {
             "anyOf": [
@@ -2288,9 +2297,7 @@
           }
         },
         "required": [
-          "seq",
-          "event",
-          "run_id"
+          "seq"
         ],
         "title": "RunEvent",
         "type": "object"
@@ -2969,15 +2976,25 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "4XX": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequest"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             },
-            "description": "Invalid request."
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Agents"
@@ -2991,15 +3008,25 @@
           "204": {
             "description": "Successful Response"
           },
-          "422": {
+          "4XX": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequest"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             },
-            "description": "Invalid request."
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Exchange Token"
@@ -3020,15 +3047,25 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "4XX": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequest"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             },
-            "description": "Invalid request."
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Awaiting Input"
@@ -3061,11 +3098,39 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequest"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Post Rulings Api Awaiting Input Post"
                 }
               }
             },
-            "description": "Invalid request."
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Post Rulings"
@@ -3107,11 +3172,39 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequest"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Events Api Events Get"
                 }
               }
             },
-            "description": "Invalid request."
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Events"
@@ -3132,15 +3225,25 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "4XX": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequest"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             },
-            "description": "Invalid request."
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Health"
@@ -3161,15 +3264,25 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "4XX": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequest"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             },
-            "description": "Invalid request."
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Interactions"
@@ -3208,11 +3321,39 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequest"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Answer Api Interactions  Interaction Id  Post"
                 }
               }
             },
-            "description": "Invalid request."
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Answer"
@@ -3233,15 +3374,25 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "4XX": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequest"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             },
-            "description": "Invalid request."
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Milestones"
@@ -3262,15 +3413,25 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "4XX": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequest"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             },
-            "description": "Invalid request."
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Acknowledge External"
@@ -3291,15 +3452,25 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "4XX": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequest"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             },
-            "description": "Invalid request."
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Restore Milestones"
@@ -3354,11 +3525,39 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequest"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Patch Milestone Api Milestones  Epic Id   Milestone Id  Patch"
                 }
               }
             },
-            "description": "Invalid request."
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Patch Milestone"
@@ -3413,11 +3612,39 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequest"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Post Blocker Api Milestones  Epic Id   Milestone Id  Blockers Post"
                 }
               }
             },
-            "description": "Invalid request."
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Post Blocker"
@@ -3493,6 +3720,26 @@
               }
             },
             "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Delete Blocker"
@@ -3513,15 +3760,25 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "4XX": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequest"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             },
-            "description": "Invalid request."
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Models"
@@ -3542,15 +3799,25 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "4XX": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequest"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             },
-            "description": "Invalid request."
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Project"
@@ -3581,15 +3848,25 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "4XX": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequest"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             },
-            "description": "Invalid request."
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Init Project"
@@ -3610,15 +3887,25 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "4XX": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequest"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             },
-            "description": "Invalid request."
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "List Projects"
@@ -3659,6 +3946,26 @@
               }
             },
             "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Open Project"
@@ -3709,6 +4016,26 @@
               }
             },
             "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Pin Project"
@@ -3756,6 +4083,26 @@
               }
             },
             "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Prompts"
@@ -3799,6 +4146,26 @@
               }
             },
             "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "List Runs"
@@ -3831,11 +4198,39 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequest"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Launch Run Api Runs Post"
                 }
               }
             },
-            "description": "Invalid request."
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Launch Run"
@@ -3876,6 +4271,26 @@
               }
             },
             "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Get Run"
@@ -3916,6 +4331,26 @@
               }
             },
             "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Cancel Run"
@@ -3956,6 +4391,26 @@
               }
             },
             "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Run Events"
@@ -3976,15 +4431,25 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "4XX": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequest"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             },
-            "description": "Invalid request."
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
           }
         },
         "summary": "Reset Session"

@@ -33,6 +33,7 @@ from open_maestro.turns.models import TurnRequest
 from open_maestro.turns.records import RunRecordStore
 from open_maestro.ui.auth import error_response
 from open_maestro.ui.contract import (
+    REFUSAL_RESPONSES,
     CancelAccepted,
     RunAccepted,
     RunBody,
@@ -204,7 +205,7 @@ def _request_for(
     return req, found.epic_id, found.milestone_id
 
 
-@router.post("/runs", status_code=202, response_model=RunAccepted)
+@router.post("/runs", status_code=202, response_model=RunAccepted, responses=REFUSAL_RESPONSES)
 async def launch_run(body: RunBody, request: Request) -> dict[str, str] | JSONResponse:
     """Why: the Launch and Ask screens start a turn and follow it over SSE.
     What: 202 ``{run_id}``; 409 ``run_in_progress`` (with ``holder``) while
@@ -281,7 +282,12 @@ def get_run(run_id: str, request: Request) -> dict[str, Any] | JSONResponse:
     return {**record.model_dump(mode="json"), "result_text": result_text}
 
 
-@router.get("/runs/{run_id}/events", response_model=RunEventList)
+@router.get(
+    "/runs/{run_id}/events",
+    response_model=RunEventList,
+    # A frame without ``event``/``run_id`` is served as written, not with nulls.
+    response_model_exclude_unset=True,
+)
 def run_events(run_id: str, request: Request) -> dict[str, Any] | JSONResponse:
     """Why: a finished run's log, without needing the SSE buffer (MAE-129).
     What: ``{events: [...]}``: each ``<id>.ndjson`` line (already redacted)
@@ -322,7 +328,10 @@ async def cancel_run(run_id: str, request: Request) -> dict[str, str] | JSONResp
 @router.get(
     "/events",
     response_model=None,
-    responses={200: {"content": {"text/event-stream": {}}, "description": "SSE frames."}},
+    responses={
+        200: {"content": {"text/event-stream": {}}, "description": "SSE frames."},
+        **REFUSAL_RESPONSES,
+    },
 )
 async def events(request: Request, since: str | None = None) -> Any:
     """Why: the live log, the Inbox badge and query invalidation (MAE-125).

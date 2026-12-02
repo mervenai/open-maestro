@@ -107,6 +107,9 @@ export interface ApiErrorBody {
   problems?: string[];
 }
 
+/** Fails to compile if the server's documented error envelope (`ApiError`, every route's 4XX/5XX) stops fitting `ApiErrorBody`. */
+export type ApiErrorMatchesServer = Assert<Schemas["ApiError"] extends ApiErrorBody ? true : false>;
+
 /**
  * `GET /api/projects` item. `summary` is null for an uninitialised or
  * unreadable project; `current_milestone` is a list of `"<epic>/<milestone>"`

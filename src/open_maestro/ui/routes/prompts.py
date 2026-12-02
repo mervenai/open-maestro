@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
@@ -134,8 +135,10 @@ def _inputs(template: PromptTemplate, remembered: dict[str, str]) -> list[dict[s
         fields.append(
             {
                 "key": name,
-                "label": item.get("question", name),
-                "default": item.get("default", ""),
+                # Raw YAML: encode as FastAPI did before PromptList (a date
+                # becomes its ISO string), so the response model accepts it.
+                "label": jsonable_encoder(item.get("question", name)),
+                "default": jsonable_encoder(item.get("default", "")),
                 "remembered": remembered.get(name),
             }
         )

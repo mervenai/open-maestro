@@ -30,7 +30,12 @@ from open_maestro.awaiting_input import (
 )
 from open_maestro.turns.models import TurnRequest
 from open_maestro.ui.auth import error_response
-from open_maestro.ui.contract import AwaitingInput, RulingsBody, RunAccepted
+from open_maestro.ui.contract import (
+    REFUSAL_RESPONSES,
+    AwaitingInput,
+    RulingsBody,
+    RunAccepted,
+)
 from open_maestro.ui.routes.runs import console_unavailable, in_progress_response
 from open_maestro.ui.runs import RunInProgress, RunManager
 
@@ -103,7 +108,9 @@ def awaiting_input(request: Request) -> dict[str, Any]:
     return {"batch": batch_json(batch, source)}
 
 
-@router.post("/awaiting-input", status_code=202, response_model=RunAccepted)
+@router.post(
+    "/awaiting-input", status_code=202, response_model=RunAccepted, responses=REFUSAL_RESPONSES
+)
 async def post_rulings(body: RulingsBody, request: Request) -> dict[str, str] | JSONResponse:
     """Why: rulings go back to the agent in the same session (MAE-127).
     What: 202 ``{run_id}`` of the follow-up turn (started now, or queued behind

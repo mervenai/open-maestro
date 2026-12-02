@@ -27,7 +27,6 @@ import pytest
 pytest.importorskip("fastapi")
 pytest.importorskip("sse_starlette")
 
-from fastapi.routing import APIRoute  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 from ui_console_support import (  # noqa: E402
     ASK_TURN,
@@ -67,10 +66,13 @@ def _dump_script() -> ModuleType:
 
 def assert_matches(model: type[BaseModel], body: Any) -> None:
     """Why: a model that silently drops or adds a key would let drift through.
-    What: ``body`` validates against ``model`` and dumps back to itself.
+    What: ``body`` validates against ``model``, dumps back to itself, and has
+    every key the response schema lists as required.
     Test: used by every test below."""
     parsed = model.model_validate(body)
     assert parsed.model_dump(mode="json", exclude_unset=True) == body
+    required = model.model_json_schema(mode="serialization").get("required", [])
+    assert not set(required) - set(body), (model.__name__, set(required) - set(body))
 
 
 def test_every_example_has_a_model_and_validates() -> None:
@@ -94,19 +96,32 @@ def test_examples_reject_an_unknown_key() -> None:
 
 
 def test_every_api_route_declares_a_response_model() -> None:
-    """Why: a route without one is missing from the generated types."""
+    """Why: a route without one is missing from the generated types.
+    What: every ``/api`` operation of the live app's OpenAPI document (read from
+    the document because FastAPI >= 0.165 includes routers lazily, so
+    ``app.routes`` holds no included ``APIRoute``) has a 2xx JSON response
+    whose schema references a component model."""
     app = create_app(REPO, token="t", port=0, static_dir=REPO / "_none")
+    paths = app.openapi()["paths"]
+    seen: set[tuple[str, str]] = set()
     missing: list[str] = []
-    for route in app.routes:
-        if not isinstance(route, APIRoute) or not route.path.startswith("/api"):
+    for path, item in paths.items():
+        if not path.startswith("/api"):
             continue
-        for method in route.methods:
-            if (method, route.path) in NO_JSON_BODY:
+        for method, operation in item.items():
+            seen.add((method.upper(), path))
+            if (method.upper(), path) in NO_JSON_BODY:
                 continue
-            model = route.response_model
-            if not (isinstance(model, type) and issubclass(model, BaseModel)):
-                missing.append(f"{method} {route.path}")
+            ok = [
+                r
+                for code, r in operation["responses"].items()
+                if code.startswith("2")
+                and "$ref" in r.get("content", {}).get("application/json", {}).get("schema", {})
+            ]
+            if not ok:
+                missing.append(f"{method.upper()} {path}")
     assert missing == []
+    assert len(seen) >= 25 and NO_JSON_BODY <= seen
 
 
 def test_openapi_json_is_current_and_version_pinned() -> None:
@@ -206,3 +221,150 @@ async def test_live_responses_match_the_contract(
         bad = await client.post("/api/runs", json={})
         assert bad.status_code == 422
         assert_matches(contract.InvalidRequest, bad.json())
+
+
+#: Raw YAML inputs whose ``default``/``question`` are not strings: a date (the
+#: YAML loader yields ``datetime.date``), a list, a mapping and a number.
+_ODD_INPUTS_PLAYBOOK = """\
+playbook_id: odd-inputs
+version: "1.0.0"
+milestone_prompts:
+  design-blueprint:
+    - id: design-001
+      title: Odd inputs
+      order: 1
+      inputs:
+        - name: when
+          question: "Start date?"
+          default: 2026-01-01
+        - name: repos
+          question: "Repos?"
+          default: [a, b]
+        - name: opts
+          question: "Options?"
+          default: {a: 1}
+        - name: count
+          question: 42
+          default: 3
+      prompt: "Go {when} {repos} {opts} {count}."
+"""
+
+
+async def test_prompts_with_non_string_input_defaults_are_200(tmp_path: Path) -> None:
+    """Why: playbook inputs are raw YAML; a date, list or mapping ``default`` or a
+    numeric ``question`` must not 500 the whole prompt list (review of PR #77).
+    What: 200 with the values e1 served (FastAPI's encoding: a date as its ISO
+    string, list/dict/number as themselves), and the body matches ``PromptList``."""
+    init_project(tmp_path)
+    (tmp_path / ".open-maestro" / "playbook.yaml").write_text(
+        _ODD_INPUTS_PLAYBOOK, encoding="utf-8"
+    )
+    async with console_client(tmp_path) as (client, _app):
+        resp = await client.get("/api/prompts?milestone=design-blueprint")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["prompts"][0]["inputs"] == [
+        {"key": "when", "label": "Start date?", "default": "2026-01-01", "remembered": None},
+        {"key": "repos", "label": "Repos?", "default": ["a", "b"], "remembered": None},
+        {"key": "opts", "label": "Options?", "default": {"a": 1}, "remembered": None},
+        {"key": "count", "label": 42, "default": 3, "remembered": None},
+    ]
+    assert_matches(contract.PromptList, resp.json())
+
+
+async def test_run_events_tolerate_a_frame_without_event_or_run_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Why: a valid-JSON ndjson line lacking ``event`` or ``run_id`` must not 500
+    the run log (review of PR #77).
+    What: such lines are served as they are in the file (no key added), after
+    the run's own frames, with their ``seq``."""
+    from open_maestro.turns.records import RunRecordStore
+
+    init_project(tmp_path)
+    script = write_script(tmp_path, [design_turn()])
+    monkeypatch.setenv("OPEN_MAESTRO_SCRIPT", str(script))
+    monkeypatch.setenv("OPEN_MAESTRO_SCRIPT_FAST", "1")
+    async with console_client(tmp_path) as (client, app):
+        run_id = (await client.post("/api/runs", json=DESIGN_LAUNCH)).json()["run_id"]
+        await wait_run_done(client, app, run_id)
+        log = RunRecordStore(tmp_path).path(run_id, ".ndjson")
+        with log.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"run_id": run_id, "ts": "2026-12-02T00:00:00"}) + "\n")
+            fh.write('{"event": "x.custom", "ts": "2026-12-02T00:00:01"}\n')
+        resp = await client.get(f"/api/runs/{run_id}/events")
+    assert resp.status_code == 200, resp.text
+    events = resp.json()["events"]
+    seq = len(events)
+    assert events[-2:] == [
+        {"seq": seq - 1, "run_id": run_id, "ts": "2026-12-02T00:00:00"},
+        {"seq": seq, "event": "x.custom", "ts": "2026-12-02T00:00:01"},
+    ]
+    assert_matches(contract.RunEventList, resp.json())
+
+
+#: Routes whose handler also answers 422 with its own ``{error: <code>, ...}``.
+REFUSAL_422 = {
+    ("patch", "/api/milestones/{epic_id}/{milestone_id}"),  # invalid_status
+    ("post", "/api/milestones/{epic_id}/{milestone_id}/blockers"),  # invalid_blocker
+    ("post", "/api/runs"),  # unknown_pin
+    ("get", "/api/events"),  # invalid_since
+    ("post", "/api/awaiting-input"),  # unknown_question
+    ("post", "/api/interactions/{interaction_id}"),  # invalid_value
+}
+
+
+def _schema_refs(schema: dict[str, Any]) -> set[str]:
+    options = schema.get("anyOf", [schema])
+    return {opt["$ref"].rsplit("/", 1)[-1] for opt in options if "$ref" in opt}
+
+
+def _operations() -> list[tuple[str, str, dict[str, Any]]]:
+    paths = json.loads(OPENAPI.read_text(encoding="utf-8"))["paths"]
+    return [
+        (method, path, op)
+        for path, item in paths.items()
+        if path.startswith("/api")
+        for method, op in item.items()
+    ]
+
+
+def _json_schema(response: dict[str, Any]) -> dict[str, Any]:
+    return response["content"]["application/json"]["schema"]  # type: ignore[no-any-return]
+
+
+def test_422_documents_the_envelopes_each_route_can_send() -> None:
+    """Why: six routes refuse a well-formed value with their own code (an
+    ``ApiError``), not the validation envelope; the contract must say so.
+    What: those routes' 422 is ``InvalidRequest | ApiError``; other routes with
+    input document ``InvalidRequest`` only; routes that take no input no 422."""
+    for method, path, op in _operations():
+        response = op["responses"].get("422")
+        if (method, path) in REFUSAL_422:
+            assert response is not None, (method, path)
+            assert _schema_refs(_json_schema(response)) == {"InvalidRequest", "ApiError"}
+        elif op.get("parameters") or op.get("requestBody"):
+            assert response is not None, (method, path)
+            assert _schema_refs(_json_schema(response)) == {"InvalidRequest"}, (method, path)
+        else:
+            assert response is None, (method, path)
+
+
+def test_every_route_documents_the_error_envelope() -> None:
+    """Why: 401/404/409/413/503 all answer ``ApiError``; the SPA derives its error
+    body type from the schema. What: every ``/api`` operation has 4XX and 5XX
+    responses with the ``ApiError`` schema."""
+    for method, path, op in _operations():
+        for key in ("4XX", "5XX"):
+            assert _schema_refs(_json_schema(op["responses"][key])) == {"ApiError"}, (
+                method,
+                path,
+                key,
+            )
+
+
+async def test_refusal_422_bodies_match_api_error(tmp_path: Path) -> None:
+    """What: a handler 422 (``invalid_since``) validates against ``ApiError``."""
+    async with console_client(tmp_path) as (client, _app):
+        resp = await client.get("/api/events?since=-1")
+    assert resp.status_code == 422 and resp.json()["error"] == "invalid_since"
+    assert_matches(contract.ApiError, resp.json())

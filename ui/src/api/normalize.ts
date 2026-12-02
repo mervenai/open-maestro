@@ -22,6 +22,23 @@ import type {
 } from "./runTypes";
 
 /**
+ * Why: a playbook input's `question`/`default` is raw YAML (a number, a list,
+ * a mapping), but the Launch form shows text.
+ * What: null/undefined → null; a string as is; a number or boolean via
+ * `String`; a list joined with "," ("a,b", as the form showed it before); a
+ * mapping as JSON.
+ * Test: normalize.test "renders raw-YAML input labels and defaults as text".
+ */
+function asText(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (Array.isArray(value)) return value.map((item) => asText(item) ?? "").join(",");
+  if (typeof value === "object") return JSON.stringify(value);
+  return null;
+}
+
+/**
  * Why: list endpoints are `{runs:[...]}` in the Slice B brief but bare arrays
  * in build plan §4.2; the screens must not care which ships.
  * What: returns the array under `key`, the value itself if it is an array, or [].
@@ -100,8 +117,8 @@ export function normalizePrompt(p: WirePrompt): Prompt {
       const remembered = typeof i.remembered === "string" && i.remembered !== "" ? i.remembered : null;
       return {
         key,
-        label: i.label ?? i.question ?? key,
-        initial: remembered ?? i.default ?? "",
+        label: asText(i.label ?? i.question) ?? key,
+        initial: remembered ?? asText(i.default) ?? "",
         remembered: remembered !== null,
       };
     }),

@@ -31,7 +31,7 @@ live responses against these models.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
@@ -73,6 +73,7 @@ __all__ = [
     "DataHandling",
     "Epic",
     "EpicView",
+    "ERROR_RESPONSES",
     "FieldError",
     "Health",
     "InitSuggestion",
@@ -104,6 +105,7 @@ __all__ = [
     "PromptInputField",
     "PromptList",
     "PromptMilestone",
+    "REFUSAL_RESPONSES",
     "RulingsBody",
     "RunAccepted",
     "RunBody",
@@ -168,6 +170,23 @@ class InvalidRequest(_Contract):
 #: ``HTTPValidationError`` (which this app never sends).
 VALIDATION_RESPONSES: dict[int | str, dict[str, object]] = {
     422: {"model": InvalidRequest, "description": "Invalid request."}
+}
+
+#: The 422 of a route whose handler also refuses a well-formed value with its
+#: own code (``invalid_status``, ``invalid_blocker``, ``unknown_pin``,
+#: ``invalid_since``, ``unknown_question``, ``invalid_value``): either envelope.
+REFUSAL_RESPONSES: dict[int | str, dict[str, object]] = {
+    422: {
+        # Union, not ``|``: FastAPI takes the response model as a runtime type.
+        "model": Union[InvalidRequest, ApiError],  # noqa: UP007
+        "description": "Invalid request, or a value this route refuses (its own code).",
+    }
+}
+
+#: Every route's refusals (401, 403, 404, 409, 413, 500, 503...) share ``ApiError``.
+ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
+    "4XX": {"model": ApiError, "description": "Refused: ``{error, detail, ...}``."},
+    "5XX": {"model": ApiError, "description": "Failed: ``{error, detail, ...}``."},
 }
 
 
@@ -366,9 +385,6 @@ class OpenResult(_Contract):
 # --------------------------------------------------------------------------
 # Prompts (Launch)
 
-#: A playbook input's ``default`` is raw YAML, so any scalar may arrive.
-PromptDefault = str | int | float | bool | None
-
 
 class PromptMilestone(_Contract):
     """The milestone a ``GET /api/prompts`` answer is for."""
@@ -379,11 +395,14 @@ class PromptMilestone(_Contract):
 
 
 class PromptInputField(_Contract):
-    """One declared prompt input as a Launch form field."""
+    """One declared prompt input as a Launch form field. ``label`` (the input's
+    ``question``, else its name) and ``default`` are raw playbook YAML, so any JSON
+    value may arrive: the route JSON-encodes them as e1 did (a YAML date becomes
+    its ISO string; lists, mappings and numbers stay as they are)."""
 
     key: str
-    label: str
-    default: PromptDefault
+    label: JsonValue
+    default: JsonValue
     remembered: str | None
 
 
@@ -483,13 +502,15 @@ class RunEvent(BaseModel):
     """One line of ``<id>.ndjson`` with its 1-based ``seq``. The payload keys of
     each event type follow ``event``/``run_id`` at the top level, then ``ts``
     (ISO time), so the frame is open (``additionalProperties``). ``ts`` is not
-    declared so that the serialised key order stays exactly the ndjson line's."""
+    declared so that the serialised key order stays exactly the ndjson line's.
+    ``event`` and ``run_id`` are optional: a valid-JSON line without them is
+    served as it is in the file (the route excludes unset keys)."""
 
     model_config = ConfigDict(extra="allow")
 
     seq: int
-    event: str
-    run_id: str | None
+    event: str | None = None
+    run_id: str | None = None
 
 
 class RunEventList(_Contract):

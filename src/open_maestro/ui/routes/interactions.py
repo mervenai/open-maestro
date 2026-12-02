@@ -15,7 +15,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
 from open_maestro.ui.auth import error_response
-from open_maestro.ui.contract import AnswerBody, InteractionList
+from open_maestro.ui.contract import REFUSAL_RESPONSES, AnswerBody, InteractionList
 from open_maestro.ui.routes.runs import console_unavailable
 from open_maestro.ui.webio import (
     InteractionAlreadyResolved,
@@ -46,7 +46,12 @@ def interactions(request: Request) -> dict[str, Any] | JSONResponse:
     return {"pending": [item.to_json() for item in webio.pending()]}
 
 
-@router.post("/interactions/{interaction_id}", status_code=204, response_model=None)
+@router.post(
+    "/interactions/{interaction_id}",
+    status_code=204,
+    response_model=None,
+    responses=REFUSAL_RESPONSES,
+)
 async def answer(interaction_id: str, body: AnswerBody, request: Request) -> Response:
     """Why: unblocks the waiting turn with the operator's answer.
     What: 204; 404 ``unknown_interaction``; 409 ``already_resolved`` (answered,

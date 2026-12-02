@@ -68,7 +68,7 @@ export interface WireEventFrame {
   seq?: number;
   run_id?: string | null;
   ts?: string;
-  event?: string;
+  event?: string | null;
   type?: string;
   payload?: Record<string, unknown>;
   [key: string]: unknown;
@@ -76,12 +76,13 @@ export interface WireEventFrame {
 
 export type WireEventList = { events: WireEventFrame[] } | WireEventFrame[];
 
+/** `label`/`question` and `default` are raw playbook YAML: any JSON value (`normalizePrompt` renders text). */
 export interface WirePromptInput {
   key?: string;
   name?: string;
-  label?: string;
-  question?: string;
-  default?: string | null;
+  label?: unknown;
+  question?: unknown;
+  default?: unknown;
   remembered?: string | null;
 }
 
@@ -256,12 +257,11 @@ export type WireAgents = { agents: AgentInfo[] } | AgentInfo[];
 
 /**
  * Fails to compile if a canonical server response stops fitting the tolerant
- * `Wire*` type `normalize.ts` reads it through. (`PromptList` is not listed:
- * a playbook input `default` is raw YAML, any scalar, wider than the SPA's
- * `string | null`; see docs/api/console-contract-e2.md.)
+ * `Wire*` type `normalize.ts` reads it through.
  */
 export type WireShapesAcceptServer = Assert<
   [
+    Schemas["PromptList"] extends WirePromptList ? true : false,
     Schemas["RunList"] extends WireRunList ? true : false,
     Schemas["RunEventList"] extends WireEventList ? true : false,
     Schemas["AwaitingInput"] extends WireAwaiting ? true : false,
