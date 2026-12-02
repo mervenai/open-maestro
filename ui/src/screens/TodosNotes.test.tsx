@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client";
 import { isMemoryUnavailable } from "../api/memoryQueries";
 import type { MemoryStatus, Todo } from "../api/notesTypes";
-import { ifMatch } from "../api/todoQueries";
+import { driftTodo, ifMatch } from "../api/todoQueries";
 import { invalidationsFor } from "../events";
 import { mockFetch, renderApp, sentBodies, type MockRoutes } from "../test/render";
 import { baseRoutes } from "../test/routesRuns";
@@ -107,19 +107,40 @@ describe("Todos & Notes", () => {
     expect(within(row("Confirm the claims intake SLA")).getByRole("combobox")).toHaveValue("done");
   });
 
-  it("a stale todo (409 drift) rolls the row back and says why", async () => {
+  it("a stale todo (409 drift) shows the server's current todo and says why", async () => {
     const r = routes();
+    const current = { ...ERRORS, status: "blocked", updated_at: "2026-12-03T07:00:00+00:00" };
     r[`PATCH /api/todos/${ERRORS.id}`] = {
       status: 409,
-      body: { error: "drift", detail: "This todo changed since it was loaded.", todo: { ...ERRORS, status: "blocked" } },
+      body: { error: "drift", detail: "This todo changed since it was loaded.", todo: current },
     };
-    mockFetch(r);
+    const spy = mockFetch(r);
     const user = userEvent.setup();
     renderApp("/todos");
     await screen.findByText("Draft the error model section");
+    // Hold the refetch: until it lands, what the row shows comes from the 409 body alone.
+    const serve = spy.getMockImplementation();
+    let release: (res: Response) => void = () => undefined;
+    spy.mockImplementation((input, init) =>
+      (init?.method ?? "GET") === "GET" && String(input).startsWith("/api/todos")
+        ? new Promise<Response>((resolve) => (release = resolve))
+        : serve!(input, init),
+    );
     await user.selectOptions(screen.getByRole("combobox", { name: "Status of Draft the error model section" }), "done");
+    const status = screen.getByRole("combobox", { name: "Status of Draft the error model section" });
+    await waitFor(() => {
+      expect(sentBodies(spy, "GET /api/todos")).toHaveLength(2); // the refetch after the 409 is in flight
+    });
+    expect(status).toHaveValue("blocked"); // the server's current todo, not the stale in_progress
+    release(new Response(JSON.stringify({ todos: [SLA, current] }), { status: 200, headers: { "Content-Type": "application/json" } }));
     expect(await screen.findByText(DRIFT_MESSAGE)).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Status of Draft the error model section" })).toHaveValue("in_progress");
+    expect(status).toHaveValue("blocked");
+  });
+
+  it("a 409 drift without a todo in the body rolls the row back", () => {
+    expect(driftTodo(new ApiError(409, { error: "drift", detail: "changed" }))).toBeNull();
+    expect(driftTodo(new ApiError(409, { error: "todos_unreadable", detail: "x", todo: ERRORS } as never))).toBeNull();
+    expect(driftTodo(new ApiError(409, { error: "drift", detail: "x", todo: ERRORS } as never))).toEqual(ERRORS);
   });
 
   it("edits a title and deletes a todo, each with If-Match", async () => {

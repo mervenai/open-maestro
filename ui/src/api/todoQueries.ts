@@ -1,5 +1,5 @@
 import { useMutation, useMutationState, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { apiFetch } from "./client";
+import { ApiError, apiFetch } from "./client";
 import type { Todo, TodoCreateRequest, TodoList, TodoPatchRequest, TodoResult } from "./notesTypes";
 
 /** Every todo query starts with `todos`, so one prefix invalidates them all (`todo.updated`). */
@@ -102,6 +102,26 @@ export function usePendingTodoIds(): Set<string> {
   return new Set(ids.filter((id): id is string => typeof id === "string"));
 }
 
+/**
+ * Why: a `409 drift` carries the todo as it is now; showing that at once (and
+ * using its `updated_at` for the next `If-Match`) beats rolling back to the
+ * stale copy until the refetch lands (review of B3).
+ * What: the `todo` of a 409 `drift` body, else null.
+ * Test: TodosNotes.test "a stale todo (409 drift) shows the server's current todo".
+ */
+export function driftTodo(err: unknown): Todo | null {
+  if (!(err instanceof ApiError) || err.status !== 409 || err.code !== TODO_DRIFT) return null;
+  const todo = (err.body as { todo?: unknown } | null)?.todo;
+  return todo && typeof todo === "object" && typeof (todo as Todo).id === "string" ? (todo as Todo) : null;
+}
+
+/** What: puts the row back as it was, then, on a `409 drift`, as the server has it now. */
+function rollBack(qc: QueryClient, err: unknown, snapshot: RowSnapshot | undefined): void {
+  restoreRow(qc, snapshot);
+  const current = driftTodo(err);
+  if (current) replaceTodo(qc, current);
+}
+
 function replaceTodo(qc: QueryClient, todo: Todo): void {
   for (const [key, data] of qc.getQueriesData<TodoList>({ queryKey: todoKeys.all })) {
     if (data) qc.setQueryData<TodoList>(key, { todos: data.todos.map((t) => (t.id === todo.id ? todo : t)) });
@@ -130,7 +150,8 @@ export interface UpdateTodoVars {
  * but never overwrite a change made in the REPL meanwhile.
  * What: `PATCH /api/todos/{id}` with `If-Match: "<updated_at>"`; the row
  * changes at once, the server's todo (new `updated_at`) replaces it on
- * success, a refusal (`409 drift`...) restores that row only; lists refetch
+ * success, a refusal restores that row only (as the `409 drift` body's
+ * current todo when it carries one); lists refetch
  * after. A row with a write in flight is locked ({@link usePendingTodoIds}).
  * Test: TodosNotes.test "mark done" and "drift" cases.
  */
@@ -151,8 +172,8 @@ export function useUpdateTodo() {
     onSuccess: (result) => {
       replaceTodo(qc, result.todo);
     },
-    onError: (_err, _vars, snapshot) => {
-      restoreRow(qc, snapshot);
+    onError: (err, _vars, snapshot) => {
+      rollBack(qc, err, snapshot);
     },
     onSettled: () => refetchWhenIdle(qc),
   });
@@ -160,7 +181,8 @@ export function useUpdateTodo() {
 
 /**
  * Why/What: DN-e2-9 — `DELETE /api/todos/{id}` with `If-Match`; the row goes
- * at once and comes back (where it was) if the server refuses.
+ * at once and comes back (where it was; on `409 drift` as the server has it
+ * now) if the server refuses.
  * Test: TodosNotes.test "deletes a todo".
  */
 export function useDeleteTodo() {
@@ -170,8 +192,8 @@ export function useDeleteTodo() {
     mutationFn: ({ todo }: { todo: Todo }) =>
       apiFetch<undefined>(`/api/todos/${encodeURIComponent(todo.id)}`, { method: "DELETE", headers: ifMatch(todo) }),
     onMutate: ({ todo }) => optimistic(qc, todo, () => null),
-    onError: (_err, _vars, snapshot) => {
-      restoreRow(qc, snapshot);
+    onError: (err, _vars, snapshot) => {
+      rollBack(qc, err, snapshot);
     },
     onSettled: () => refetchWhenIdle(qc),
   });
