@@ -88,6 +88,9 @@ from open_maestro.turns.repo_clarify import clarify_repo_path
 
 logger = logging.getLogger(__name__)
 
+# Surfaces where an operator may point an analysis turn at another repository.
+_ASKS_REPO_SURFACES = frozenset({"repl", "cli"})
+
 RuntimeFactory = Callable[..., AgentRuntime]
 TurnCall = Callable[[], Coroutine[Any, Any, AgentResult]]
 
@@ -318,7 +321,9 @@ class TurnService:
         # Playbook prompts queued by /next are already scoped to the current
         # project, so skip the clarification unless they contain an explicit URL
         # or filesystem path. Synthesized awaiting-input rulings are lead prose
-        # that routinely names project files — never clarify those.
+        # that routinely names project files — never clarify those. Only the
+        # terminal surfaces ask: the console and headless turns serve exactly
+        # one project, so the answer is always its root (MAE-212, F-1).
         if not req.synthesized:
             user_input, _ = await clarify_repo_path(
                 self.io,
@@ -327,6 +332,7 @@ class TurnService:
                 self.memory,
                 root,
                 from_playbook=req.from_playbook,
+                ask=req.surface in _ASKS_REPO_SURFACES,
             )
         return user_input, turn_agent_id
 

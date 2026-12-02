@@ -11,7 +11,7 @@ function joinProviders(providers: string[]): string {
 }
 
 /** Why/What: the sentence for the console's runtime (MAE-207). Test: TrustNote tests. */
-export function trustText(dataHandling: DataHandling | undefined): string {
+function trustText(dataHandling: DataHandling | undefined): string {
   if (!dataHandling) return UNKNOWN_TEXT;
   if (dataHandling.runtime_kind === "local" || dataHandling.providers.length === 0) return LOCAL_TEXT;
   return `Prompts and files you select are sent to ${joinProviders(dataHandling.providers)} under your own credentials.`;

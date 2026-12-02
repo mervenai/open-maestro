@@ -251,7 +251,9 @@ export const useConsoleStore = create<ConsoleState>()((set) => ({
     });
   },
   setInteractions: (interactions) => {
-    set({ interactions });
+    // One card per id (MAE-212): a list that repeats an id never renders it twice.
+    const seen = new Set<string>();
+    set({ interactions: interactions.filter((i) => !seen.has(i.id) && Boolean(seen.add(i.id))) });
   },
   removeInteraction: (id) => {
     set((s) => ({ interactions: s.interactions.filter((i) => i.id !== id) }));

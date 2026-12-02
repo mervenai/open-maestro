@@ -3,7 +3,6 @@ import { Link } from "react-router";
 import { useResolveInteraction } from "../api/runQueries";
 import type { PendingInteraction } from "../api/runTypes";
 import { Button } from "../ds/Button";
-import { CodeChip } from "../ds/CodeChip";
 import { shortId } from "../lib/format";
 import { useConsoleStore } from "../state/store";
 
@@ -21,7 +20,10 @@ function initialValue(i: PendingInteraction): unknown {
  * What: renders the prompt with the right control (confirm → Yes/No;
  * select → radio group; checkbox → checkboxes; text → input) and posts
  * `{value}` to `/api/interactions/{id}`; on success the card leaves the store.
- * Test: Inbox.test "mid-turn interactions" posts `{value:false}` for No.
+ * The question is printed once and names the control group (no hidden
+ * legend copy); the raw key and run link are a muted footer (MAE-212).
+ * Test: Inbox.test "mid-turn interactions" posts `{value:false}` for No;
+ * "shows a select interaction's question once".
  */
 export function PendingInteractionCard({ interaction: i, showRun = true }: { interaction: PendingInteraction; showRun?: boolean }) {
   const resolve = useResolveInteraction();
@@ -41,18 +43,6 @@ export function PendingInteractionCard({ interaction: i, showRun = true }: { int
 
   return (
     <article className="interaction-card" aria-labelledby={titleId}>
-      <div className="row">
-        <CodeChip>{i.kind}</CodeChip>
-        {i.key && <CodeChip>{i.key}</CodeChip>}
-        {showRun && i.runId && (
-          <span className="small muted">
-            from run{" "}
-            <Link className="mono-text" to={`/runs/${i.runId}`}>
-              {shortId(i.runId)}
-            </Link>
-          </span>
-        )}
-      </div>
       <p className="q" id={titleId}>
         {i.message}
       </p>
@@ -73,8 +63,7 @@ export function PendingInteractionCard({ interaction: i, showRun = true }: { int
           }}
         >
           {i.kind === "select" && (
-            <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
-              <legend className="visually-hidden">{i.message}</legend>
+            <fieldset className="stack" aria-labelledby={titleId} style={{ border: 0, padding: 0, margin: 0 }}>
               {i.choices.map((c) => (
                 <label key={c.value} className="check" style={{ display: "flex" }}>
                   <input type="radio" name={`ia-${i.id}`} value={c.value} checked={value === c.value} onChange={() => { setValue(c.value); }} /> {c.label}
@@ -83,8 +72,7 @@ export function PendingInteractionCard({ interaction: i, showRun = true }: { int
             </fieldset>
           )}
           {i.kind === "checkbox" && (
-            <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
-              <legend className="visually-hidden">{i.message}</legend>
+            <fieldset className="stack" aria-labelledby={titleId} style={{ border: 0, padding: 0, margin: 0 }}>
               {i.choices.map((c) => {
                 const list = Array.isArray(value) ? (value as string[]) : [];
                 return (
@@ -116,6 +104,24 @@ export function PendingInteractionCard({ interaction: i, showRun = true }: { int
             </Button>
           </div>
         </form>
+      )}
+      {(i.key || (showRun && i.runId)) && (
+        <p className="small muted" style={{ margin: "10px 0 0" }}>
+          {showRun && i.runId && (
+            <>
+              from run{" "}
+              <Link className="mono-text" to={`/runs/${i.runId}`}>
+                {shortId(i.runId)}
+              </Link>
+              {i.key && " · "}
+            </>
+          )}
+          {i.key && (
+            <span className="mono-text muted" title={`Interaction key (${i.kind})`}>
+              {i.key}
+            </span>
+          )}
+        </p>
       )}
       {resolve.isError && (
         <p className="err-line" role="alert" style={{ marginTop: 8 }}>

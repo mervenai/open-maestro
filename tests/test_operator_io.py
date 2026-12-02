@@ -87,6 +87,7 @@ async def test_full_turn_asks_every_interaction_by_key_in_order(
         runtime=None,
         model=None,
         prefer_local=True,
+        surface="repl",  # only the terminal surfaces ask repo.clarify (MAE-212)
     )
     calls: list[dict[str, Any]] = []
 
@@ -165,10 +166,40 @@ async def test_esc_at_repo_clarification_continues_unclarified(project: Path) ->
     calls: list[dict[str, Any]] = []
     text = f"Analyze the codebase at {REMOTE} ."
     outcome = await _service(project, calls, io=io).run(
-        TurnRequest(text=text, runtime="fake", chain=False), ConversationState()
+        TurnRequest(text=text, runtime="fake", chain=False, surface="repl"), ConversationState()
     )
     assert io.keys == [REPO_CLARIFY] and outcome.result is not None and not outcome.cancelled
     assert text in calls[0]["prompt"] and "[Clarified repo location" not in calls[0]["prompt"]
+
+
+@pytest.mark.parametrize("surface", ["ui", "headless"])
+async def test_console_and_headless_turns_never_ask_which_repository(
+    project: Path, surface: str
+) -> None:
+    """Why: MAE-212 (F-1): the console serves exactly one project, yet every
+    Launch opened with "Which repository should I analyze?".
+    What: a ui/headless turn whose prompt would trigger the question raises no
+    interaction and runs on the project root (prompt as typed). Test: this test.
+    """
+    io = StubIO(answers={REPO_CLARIFY: "__other__"})  # would be used if asked
+    calls: list[dict[str, Any]] = []
+    text = f"Analyze the codebase at {REMOTE} ."
+    outcome = await _service(project, calls, io=io).run(
+        TurnRequest(text=text, runtime="fake", chain=False, surface=surface),
+        ConversationState(),
+    )
+    assert io.keys == [] and outcome.result is not None and not outcome.cancelled
+    assert text in calls[0]["prompt"] and "[Clarified repo location" not in calls[0]["prompt"]
+
+
+async def test_unasked_clarification_answers_with_the_project_root(project: Path) -> None:
+    """Why/What: ``ask=False`` is the "Current directory" answer without the
+    question: prompt unchanged, the project root returned, no IO call (MAE-212).
+    Test: this test."""
+    io = StubIO()
+    prompt = f"Analyze the codebase at {REMOTE} ."
+    result = await clarify_repo_path(io, prompt, [], None, project, ask=False)
+    assert result == (prompt, project.resolve()) and io.keys == []
 
 
 async def test_inner_cancellation_notifies_once_but_esc_esc_does_not(project: Path) -> None:

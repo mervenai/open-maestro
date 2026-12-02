@@ -391,12 +391,17 @@ async def clarify_repo_path(
     memory: MemoryClient | None,
     root: Path,
     from_playbook: bool = False,
+    ask: bool = True,
 ) -> tuple[str, Path | None]:
     """Why: an analysis task whose target repo is ambiguous would analyze the
     wrong tree; ask first (key ``repo.clarify``).
     What: returns (updated_prompt, resolved_path), or (prompt, None) when no
     clarification is needed or the operator pressed Esc. *root* is the project.
-    Test: a stub select answering a second existing dir returns that path.
+    ``ask=False`` (the web console and headless turns, which serve exactly one
+    project, MAE-212) never raises the question: where it would ask, it answers
+    "Current directory" itself and returns (prompt, project root).
+    Test: a stub select answering a second existing dir returns that path;
+    ask=False -> (prompt, root) and no IO call.
     """
     remote_urls = _extract_remote_urls(prompt)
 
@@ -443,6 +448,9 @@ async def clarify_repo_path(
     # One clear, existing local path that differs from cwd -> use it without asking.
     if len(candidates) == 1 and candidates[0] != cwd and not remote_urls:
         return _clarified(prompt, candidates[0])
+
+    if not ask:
+        return prompt, cwd
 
     default = str(cwd)
     choices = [Choice(f"Current directory: {default}", default)]
