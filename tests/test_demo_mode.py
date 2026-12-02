@@ -502,3 +502,17 @@ async def test_step_10_mark_complete_without_force(
 def test_fixture_yaml_parses() -> None:
     for path in demo.FIXTURE_DIR.rglob("*.yaml"):
         assert yaml.safe_load(path.read_text(encoding="utf-8")) is not None, path
+
+
+async def test_demo_seeds_todos_and_memory_is_off(
+    demo_console: tuple[httpx.AsyncClient, Any, Path],
+) -> None:
+    """DN-e2-11 (5): the Todos screen has a few seeded todos; DN-e2-8: memory is
+    off in demo mode, so the notes panel shows its notice and nothing 500s."""
+    client, _app, root = demo_console
+    todos = (await client.get("/api/todos")).json()["todos"]
+    assert [t["status"] for t in todos] == ["pending", "in_progress", "blocked"]
+    assert (root / ".open-maestro" / "todos.json").is_file()
+    status = (await client.get("/api/memory/status")).json()
+    assert status["available"] is False and "Demo mode" in status["reason"]
+    assert (await client.get("/api/memory/search?q=x")).status_code == 503

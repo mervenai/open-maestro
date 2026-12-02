@@ -1,0 +1,41 @@
+[
+  {
+    "id": "c1a1e001",
+    "title": "Confirm the claims intake SLA with operations",
+    "description": "The blueprint assumes a 2-business-day triage target; get it in writing.",
+    "status": "pending",
+    "tags": [
+      "intake"
+    ],
+    "created_at": "2026-11-28T09:12:00+00:00",
+    "updated_at": "2026-11-28T09:12:00+00:00",
+    "agent_id": null,
+    "turn": null
+  },
+  {
+    "id": "c1a1e002",
+    "title": "Draft the error model for the intake API",
+    "description": null,
+    "status": "in_progress",
+    "tags": [
+      "api"
+    ],
+    "created_at": "2026-11-28T10:40:00+00:00",
+    "updated_at": "2026-11-29T14:05:00+00:00",
+    "agent_id": "architect",
+    "turn": 4
+  },
+  {
+    "id": "c1a1e003",
+    "title": "Collect sample claim forms from the pilot branch",
+    "description": "Needed for the document-extraction spike.",
+    "status": "blocked",
+    "tags": [
+      "data"
+    ],
+    "created_at": "2026-11-27T16:30:00+00:00",
+    "updated_at": "2026-11-29T08:00:00+00:00",
+    "agent_id": null,
+    "turn": null
+  }
+]
