@@ -214,3 +214,24 @@ async def test_delete_needs_the_current_version(
     assert resp.status_code == 204 and resp.content == b""
     assert _file(project) == []
     assert ("todo.updated", {"id": todo["id"], "status": "deleted"}) in events
+
+
+async def test_unreadable_todos_json_is_409_and_never_overwritten(
+    client: httpx.AsyncClient, project: Path
+) -> None:
+    """B3 review: a write over a file that does not parse is refused with a
+    clear message, not answered by silently replacing the file."""
+    path = project / ".open-maestro" / "todos.json"
+    path.parent.mkdir()
+    path.write_text("{oops")
+    listed = await client.get("/api/todos")
+    assert listed.status_code == 200 and listed.json() == {"todos": []}
+    resp = await client.post("/api/todos", json={"title": "new"})
+    assert resp.status_code == 409, resp.text
+    body = resp.json()
+    contract.ApiError.model_validate(body)
+    assert body["error"] == "todos_unreadable"
+    assert "cannot be read as todos" in body["detail"] and "Nothing was written" in body["detail"]
+    patched = await client.patch("/api/todos/x", json={"title": "y"}, headers={"If-Match": '"t"'})
+    assert patched.status_code == 409 and patched.json()["error"] == "todos_unreadable"
+    assert path.read_text() == "{oops"

@@ -45,6 +45,15 @@ class TodoNotFoundError(KeyError):
     Test: TodoStore(tmp).update_if("nope", "x") raises it."""
 
 
+class TodosUnreadableError(RuntimeError):
+    """Why: a write rewrites the whole file, so a write based on a file that does
+    not parse (or holds an entry that does not) would silently drop its content
+    (B3 review). What: raised by every write (``add``, ``update``, ``save``,
+    ``update_if``...) when ``todos.json`` exists but is not a readable list of
+    todos; nothing is written. Reads (``load``/``list``) stay lenient.
+    Test: tests/test_todo_store.py::test_unreadable_file_is_never_overwritten."""
+
+
 class TodoDrift(Exception):  # noqa: N818 - the name DN-e2-9 and the plan use
     """Why: the console must not overwrite an item someone changed since it rendered it.
     What: raised by ``update_if``/``delete_if`` when the item's ``updated_at`` is
@@ -105,24 +114,41 @@ class TodoStore:
         self._baseline = {i.id: i.model_copy(deep=True) for i in items}
         return items
 
-    def _read(self) -> list[TodoItem]:
+    def _read(self, *, strict: bool = False) -> list[TodoItem]:
+        """What: the items on disk ([] when the file is missing). An unreadable
+        file or entry is skipped with a warning, or with ``strict`` (the write
+        path) raises :class:`TodosUnreadableError`, so it is never overwritten."""
         if not self.path.exists():
             return []
         try:
             with self.path.open("r", encoding="utf-8") as f:
                 raw = json.load(f)
         except (json.JSONDecodeError, OSError) as exc:
-            logger.warning("Failed to load todos from %s: %s", self.path, exc)
-            return []
+            return self._unreadable(f"it does not parse ({exc})", strict)
         if not isinstance(raw, list):
-            return []
+            return self._unreadable("it is not a JSON list", strict)
         items: list[TodoItem] = []
         for entry in raw:
             try:
                 items.append(TodoItem.from_dict(entry))
             except Exception as exc:
+                if strict:
+                    msg = self._unreadable_message(f"an entry: {exc}")
+                    raise TodosUnreadableError(msg) from exc
                 logger.warning("Skipping invalid todo entry: %s", exc)
         return items
+
+    def _unreadable(self, reason: str, strict: bool) -> list[TodoItem]:
+        if strict:
+            raise TodosUnreadableError(self._unreadable_message(reason))
+        logger.warning("Failed to load todos from %s: %s", self.path, reason)
+        return []
+
+    def _unreadable_message(self, reason: str) -> str:
+        return (
+            f"{self.path} cannot be read as todos ({reason}); fix or remove it "
+            "(`/todo clear` removes it). Nothing was written."
+        )
 
     def save(self, items: list[TodoItem]) -> None:
         """Why: the REPL and the console both write this file; a write between
@@ -136,7 +162,8 @@ class TodoStore:
 
     def _mutate(self, change: Callable[[list[TodoItem]], _T]) -> _T:
         """Why: a read-modify-write must not interleave with another writer's.
-        What: under the lock, reads the file, calls ``change(items)`` (which
+        What: under the lock, reads the file (:class:`TodosUnreadableError` when
+        it exists but does not parse), calls ``change(items)`` (which
         edits the list in place, or returns the new list when it returns a
         list), writes the result atomically and makes it the baseline; returns
         what ``change`` returned. If ``change`` raises, nothing is written.
@@ -144,7 +171,7 @@ class TodoStore:
         """
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._locked():
-            items = self._read()
+            items = self._read(strict=True)
             result = change(items)
             final = result if isinstance(result, list) else items
             self._write_atomic([item.to_dict() for item in final])
@@ -298,8 +325,13 @@ class TodoStore:
         return True
 
     def clear(self) -> None:
-        if self.path.exists():
-            self.path.unlink()
+        """Why: ``/todo clear`` must not race a console write (B3 review).
+        What: removes ``todos.json`` under the lock (also an unreadable one).
+        Test: tests/test_todo_store.py::test_clear_takes_the_lock."""
+        if not self.path.parent.is_dir():
+            return
+        with self._locked():
+            self.path.unlink(missing_ok=True)
 
     def format_open(self) -> str:
         """Return a short Markdown summary of open todos for prompt injection."""

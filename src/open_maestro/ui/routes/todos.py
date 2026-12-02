@@ -23,7 +23,12 @@ from fastapi.responses import JSONResponse
 
 from open_maestro.events.bus import EventBus
 from open_maestro.todos.models import TodoItem, TodoStatus
-from open_maestro.todos.store import TodoDrift, TodoNotFoundError, TodoStore
+from open_maestro.todos.store import (
+    TodoDrift,
+    TodoNotFoundError,
+    TodoStore,
+    TodosUnreadableError,
+)
 from open_maestro.ui.auth import error_response
 from open_maestro.ui.contract import (
     REFUSAL_RESPONSES,
@@ -40,6 +45,7 @@ UNKNOWN_TODO = "unknown_todo"
 INVALID_TODO = "invalid_todo"
 INVALID_STATUS = "invalid_status"
 DRIFT = "drift"
+TODOS_UNREADABLE = "todos_unreadable"
 IF_MATCH_REQUIRED = "if_match_required"
 DELETED = "deleted"
 
@@ -112,11 +118,14 @@ async def _respond(
     """Why: one place turns refusals into JSON and announces each change on the
     bus, so another tab (and the Dashboard) refreshes.
     What: runs ``work`` in the threadpool, emits ``todo.updated``, answers
-    ``{"todo": ...}`` with its ``ETag`` (204 when ``deleted``)."""
+    ``{"todo": ...}`` with its ``ETag`` (204 when ``deleted``); ``409
+    todos_unreadable`` when ``todos.json`` exists but does not parse."""
     try:
         item = await run_in_threadpool(work)
     except _RefusalError as refusal:
         return error_response(refusal.status, refusal.error, refusal.detail, **refusal.extra)
+    except TodosUnreadableError as exc:  # never overwrite a file we cannot read
+        return error_response(409, TODOS_UNREADABLE, str(exc))
     status = DELETED if deleted else item.status.value
     await EventBus().emit(EVENT_TODO_UPDATED, {"id": item.id, "status": status})
     if deleted:

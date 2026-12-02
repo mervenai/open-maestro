@@ -18,7 +18,13 @@ import pytest
 from open_maestro.todos import store as store_module
 from open_maestro.todos.commands import handle_todo_command
 from open_maestro.todos.models import TodoItem, TodoStatus
-from open_maestro.todos.store import TodoDrift, TodoNotFoundError, TodoStore, merge_todos
+from open_maestro.todos.store import (
+    TodoDrift,
+    TodoNotFoundError,
+    TodoStore,
+    TodosUnreadableError,
+    merge_todos,
+)
 
 
 def test_add_list_update_round_trip(tmp_path: Path) -> None:
@@ -214,3 +220,59 @@ def test_concurrent_guarded_writes_with_one_version_let_only_one_win(
     assert len(errors) == 1
     (only,) = TodoStore(tmp_path).load()
     assert (only.title, only.status) == ("x", TodoStatus.DONE)
+
+
+UNREADABLE_FILES = [
+    "{not json",
+    '{"todos": []}',
+    '[{"id": "a", "title": "kept", "status": "pending"}, {"status": "no-such-status"}]',
+]
+
+
+@pytest.mark.parametrize("text", UNREADABLE_FILES)
+def test_unreadable_file_is_never_overwritten(tmp_path: Path, text: str) -> None:
+    """B3 review: a write based on a file that does not parse would drop its
+    content; every write refuses instead, and reads stay lenient."""
+    path = tmp_path / ".open-maestro" / "todos.json"
+    path.parent.mkdir()
+    path.write_text(text)
+    store = TodoStore(tmp_path)
+    store.load()  # lenient: no raise
+    with pytest.raises(TodosUnreadableError, match="Nothing was written"):
+        store.add("new")
+    with pytest.raises(TodosUnreadableError):
+        store.update("a", title="x")
+    with pytest.raises(TodosUnreadableError):
+        store.update_if("a", "whenever", title="x")
+    with pytest.raises(TodosUnreadableError):
+        store.save([])
+    assert path.read_text() == text
+    assert "cannot be read as todos" in handle_todo_command(tmp_path, ["add", "x"])
+    assert path.read_text() == text
+    assert handle_todo_command(tmp_path, ["clear"]) == "All todos cleared."
+    assert not path.exists()
+
+
+def test_clear_takes_the_lock(tmp_path: Path) -> None:
+    """B3 review: ``/todo clear`` waits for a write that holds the lock."""
+    store = TodoStore(tmp_path)
+    store.add("a")
+    holder = TodoStore(tmp_path)
+    released = threading.Event()
+    cleared_at: list[float] = []
+
+    def clear() -> None:
+        store.clear()
+        cleared_at.append(time.monotonic())
+
+    with holder._locked():
+        worker = threading.Thread(target=clear)
+        worker.start()
+        time.sleep(0.3)
+        assert store.path.exists() and not cleared_at  # blocked on the lock
+        released_at = time.monotonic()
+        released.set()
+    worker.join(timeout=5)
+    assert cleared_at and cleared_at[0] >= released_at
+    assert not store.path.exists()
+    TodoStore(tmp_path / "fresh").clear()  # no .open-maestro dir: a no-op
