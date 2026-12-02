@@ -49,8 +49,21 @@ type LateRunFields =
   | "critic_gates"
   | "git_head";
 
-/** e2 B1.2 (DN-e2-4): one critic pass of a run, as `critic_gates[]` rows hold it. */
-export type CriticGate = Schemas["CriticGate"];
+/**
+ * e2 B1.2 (DN-e2-4): one critic pass of a run, as `critic_gates[]` rows hold
+ * it. `decisions` (B1.3) is always sent; records seen before B1.3 lack it.
+ */
+export type CriticGate = Optional<Schemas["CriticGate"], "decisions">;
+/** e2 B1.3 (MAE-132/AC3): one decision on a gate (who, when, note, where). */
+export type CriticDecision = Schemas["CriticDecision"];
+/** `POST /api/runs/{id}/critic-gates/{n}/decision` body: a post-hoc decision on an ended run. */
+export type CriticDecisionBody = Schemas["CriticDecisionBody"];
+/** ... its 200 response: the gate with every decision so far. */
+export type CriticDecisionResult = Schemas["CriticDecisionResult"];
+/** e2 B1.3 (spec §5.2): the `critic.decision` event payload. */
+export type CriticDecisionEvent = Schemas["CriticDecisionEvent"];
+/** e2 B1.3 (DN-e2-4): `GET /api/gates?doc=`, ledger personas merged with critic rows. */
+export type GateStatus = Schemas["GateStatus"];
 export type CriticFinding = Schemas["CriticFinding"];
 /** e2 B1.2 (DN-e2-5): the `chain.critic_gate` event payload, every critic path. */
 export type CriticGateEvent = Schemas["CriticGateEvent"];

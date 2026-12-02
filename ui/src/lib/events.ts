@@ -117,6 +117,7 @@ function verdictKind(v: string): LogKind {
  * What: an explicit `msg`/`message` wins; otherwise known events are
  * formatted from their Appendix A payloads (`tool.call` → "Read · {input}",
  * `chain.critic_gate` → "WARN · artifact-critic · 2 findings · advisory",
+ * `critic.decision` → "acknowledged · gate 1 · operator · note" (e2 B1.3),
  * `chain.step_started` → "step 2/3 · code-critic · kimi-cli/kimi-for-coding" (MAE-200),
  * `run.completed` → "status=… · critic_verdict=… · awaiting=N"); unknown
  * events render their payload as `key=value` pairs.
@@ -153,6 +154,11 @@ export function formatEvent(f: EventFrame): { kind: LogKind; msg: string; findin
       msg = joinDot(verdict, p.critic, `${n} finding${n === 1 ? "" : "s"}`, p.mode);
       break;
     }
+    case "critic.decision":
+      // e2 B1.3 (spec §5.2): "overridden · gate 1 · operator · accepted risk".
+      kind = p.decision === "overridden" || p.decision === "rejected" ? "warn" : "done";
+      msg = joinDot(p.decision, `gate ${str(p.n)}`, p.decided_by, p.note);
+      break;
     case "chain.step_started":
     case "chain.step_completed": {
       const done = f.name === "chain.step_completed";

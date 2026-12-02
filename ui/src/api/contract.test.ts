@@ -59,6 +59,10 @@ const EXAMPLE_SCHEMAS: Record<string, keyof Schemas | "ApiError"> = {
   "invalid-request": "InvalidRequest",
   // Event payloads (e2 B1.2): `event-<name, dots as dashes>`.
   "event-chain-critic-gate": "CriticGateEvent",
+  // e2 B1.3: the decision endpoint, the gates view and the decision event.
+  "critic-decision": "CriticDecisionResult",
+  gates: "GateStatus",
+  "event-critic-decision": "CriticDecisionEvent",
 };
 
 /** `ApiError` is open and not referenced by any route, so it is not in the document. */
@@ -181,6 +185,24 @@ describe("shared API examples through normalize.ts", () => {
     const [gate] = detail.critic_gates;
     expect(gate).toMatchObject({ n: 1, verdict: "WARN", files: ["docs/contract.md"] });
     expect(gate?.findings).toHaveLength(2);
+  });
+
+  it("critic.decision: the decision endpoint, the record row and the event agree (B1.3)", () => {
+    const result = load("critic-decision") as Schemas["CriticDecisionResult"];
+    const [decision] = result.gate.decisions;
+    expect(decision).toMatchObject({ decision: "acknowledged", decided_by: "operator", surface: "ui" });
+    const detail = load("run-detail") as Schemas["RunDetail"];
+    expect(detail.critic_gates[0]?.decisions).toEqual(result.gate.decisions);
+    const payload = load("event-critic-decision") as Schemas["CriticDecisionEvent"];
+    expect(payload).toMatchObject({ run_id: detail.id, n: result.gate.n, decision: decision?.decision, note: decision?.note });
+    const frame = parseFrame({ seq: 9, ts: "t", event: "critic.decision", ...payload });
+    expect(formatEvent(frame as EventFrame).msg).toBe("acknowledged · gate 1 · operator · Known gap; tracked as OQ-7.");
+  });
+
+  it("gates: carried personas read carried, critic rows carry sha and current (B1.3)", () => {
+    const status = load("gates") as Schemas["GateStatus"];
+    expect(status.rows.find((r) => r.gate === "persona:fidelity")).toMatchObject({ result: "carried", carried_from: "8655c7e4fac0c8da" });
+    expect(status.rows.filter((r) => r.kind === "critic").every((r) => r.sha === status.sha && typeof r.current === "boolean")).toBe(true);
   });
 
   it("run events: every frame names its event and is numbered from 1", () => {
