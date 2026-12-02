@@ -46,6 +46,21 @@ jobs:
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - run: npm ci
+      # Python first: the contract drift check dumps the OpenAPI document from
+      # the FastAPI app, and the Playwright e2e below serves the demo console.
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Python env with the [ui] extra
+        working-directory: .
+        run: uv sync --all-extras
+      # Committed API contract (DN-e2-10): docs/api/openapi.json and the
+      # generated src/api/schema.d.ts must match the code. On failure, run both
+      # commands locally and commit the result (docs/api/console-contract-e2.md).
+      - name: API contract drift check (openapi.json)
+        run: uv run python ../scripts/dump_openapi.py && git diff --exit-code -- ../docs/api/openapi.json
+      - name: API contract drift check (schema.d.ts)
+        run: npm run gen:api && git diff --exit-code -- src/api/schema.d.ts
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
@@ -60,12 +75,6 @@ jobs:
           retention-days: 7
       # Playwright e2e (MAE-131, design §12): the demo walkthrough and auth/layout/
       # no-egress checks against `maestro --ui --demo --no-browser --ui-port 0`.
-      - uses: astral-sh/setup-uv@v5
-        with:
-          python-version: "3.12"
-      - name: Python env with the [ui] extra
-        working-directory: .
-        run: uv sync --all-extras
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
       - name: Playwright e2e
