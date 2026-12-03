@@ -1,5 +1,4 @@
 import { Link, useSearchParams } from "react-router";
-import { ApiError } from "../api/client";
 import { useGateDocs, useGateStatus, type GateDoc } from "../api/gateQueries";
 import { useMilestones } from "../api/queries";
 import { useRun } from "../api/runQueries";
@@ -11,16 +10,13 @@ import { shortId } from "../lib/format";
 import { resolveCurrentOrLast } from "../lib/milestones";
 import { ArtifactDiffView } from "./gates/ArtifactDiff";
 import { CriticPanel, RunGates } from "./gates/CriticPanel";
-import { docLabel } from "./gates/gateText";
+import { docLabel, errorCode } from "./gates/gateText";
 import { PersonaReviews } from "./gates/PersonaReviews";
 import { ReviewCommand } from "./gates/ReviewCommand";
+import { ReviewsList } from "./gates/ReviewsList";
 import "./gates/gates.css";
 
-type Tab = "gates" | "artifacts";
-
-function errorCode(err: unknown): string {
-  return err instanceof ApiError ? (err.code ?? `HTTP ${String(err.status)}`) : "request failed";
-}
+type Tab = "gates" | "reviews" | "artifacts";
 
 /**
  * Why: the selected doc's whole gate picture (MAE-132, MAE-133).
@@ -158,8 +154,10 @@ function useDiffMilestone(param: string | null): string | null {
  * (findings, files, decisions, Acknowledge / Override on ended runs) and the
  * persona reviews of the project's gated docs, with the review command
  * (DN-e2-7), and the milestone artifact diff (B1.6, MAE-134).
- * What: view switch "Gates & review" / "Artifacts" (pressed toggle buttons,
- * not ARIA tabs), kept in `?view=artifacts` so the Milestones board and Run
+ * What: view switch "Gates & review" / "Reviews" / "Artifacts" (pressed
+ * toggle buttons, not ARIA tabs), kept in `?view=reviews|artifacts`. Reviews
+ * (B1.5) lists every stored persona review; a row opens `?doc=` here.
+ * Artifacts: the Milestones board and Run
  * detail can link to a milestone's diff (`?milestone=<epic>/<id>`, optional
  * `?base=run:<id>`; default the current milestone). The doc comes from a
  * non-empty `?doc=`, else (once the `?run=` record has loaded) the first gate
@@ -172,7 +170,8 @@ function useDiffMilestone(param: string | null): string | null {
  */
 export function GatesReview() {
   const [params, setParams] = useSearchParams();
-  const tab: Tab = params.get("view") === "artifacts" ? "artifacts" : "gates";
+  const view = params.get("view");
+  const tab: Tab = view === "reviews" || view === "artifacts" ? view : "gates";
   const diffMilestone = useDiffMilestone(params.get("milestone"));
   const docs = useGateDocs();
   const runParam = params.get("run");
@@ -202,7 +201,7 @@ export function GatesReview() {
       type="button"
       aria-pressed={tab === id}
       onClick={() => {
-        setParam("view", id === "artifacts" ? "artifacts" : null);
+        setParam("view", id === "gates" ? null : id);
       }}
     >
       {label}
@@ -214,9 +213,12 @@ export function GatesReview() {
       <PageHeader title="Gates & Review" sub="Critic verdicts and persona reviews of the project's docs. Decisions are recorded on the run; reviews run from the terminal." />
       <div className="tabs" role="group" aria-label="Gates & Review views">
         {tabButton("gates", "Gates & review")}
+        {tabButton("reviews", "Reviews")}
         {tabButton("artifacts", "Artifacts")}
       </div>
-      {tab === "artifacts" ? (
+      {tab === "reviews" ? (
+        <ReviewsList />
+      ) : tab === "artifacts" ? (
         <ArtifactDiffView
           milestone={diffMilestone}
           base={params.get("base")}

@@ -218,7 +218,8 @@ export interface paths {
         /**
          * Gate Report
          * @description Why: MAE-133: a persona row links to the report behind its RESULT line.
-         *     What: ``PersonaReport`` (``review.listing.read_report``); 404
+         *     What: ``PersonaReport`` (``review.listing.read_report``; ``persona`` with or
+         *     without the ``persona:`` prefix, MAE-257); 404
          *     ``not_initialized`` / ``unknown_doc`` / ``unknown_report``; 422
          *     ``doc_out_of_scope`` / ``unknown_persona``.
          *     Test: tests/test_ui_gates.py::test_gate_report_reads_current_or_carried_report.
@@ -701,6 +702,55 @@ export interface paths {
          *     Test: tests/test_ui_prompts.py.
          */
         get: operations["prompts_api_prompts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reviews
+         * @description Why: MAE-133: list the persona reviews, not only the current bytes'.
+         *     What: ``ReviewList`` newest first, at most ``limit``; ``doc`` keeps one
+         *     doc's reviews. 404 ``not_initialized`` / ``unknown_doc``; 422
+         *     ``doc_out_of_scope`` (as ``GET /api/gates``).
+         *     Test: tests/test_ui_reviews.py.
+         */
+        get: operations["reviews_api_reviews_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reviews/{review_id}/{persona}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Review Report
+         * @description Why: a listed review whose doc has changed is out of reach of
+         *     ``/api/gates/report`` (current and carried-from bytes only).
+         *     What: ``ReviewReport``; ``persona`` may be ``persona:<name>``. 404
+         *     ``not_initialized``; 404 ``unknown_review`` for an id that is not
+         *     ``<stem>-<sha16>``, an unknown persona or no stored report.
+         *     Test: tests/test_ui_reviews.py::test_review_report_serves_a_stored_report_redacted.
+         */
+        get: operations["review_report_api_reviews__review_id___persona__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2159,6 +2209,92 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /**
+         * ReviewEntry
+         * @description One stored review of ``GET /api/reviews`` (e2 B1.5, MAE-133): a
+         *     ``.open-maestro/reviews/<stem>-<sha16>/`` dir or a ledger version of a known
+         *     doc's current bytes. ``doc`` is null when no known doc has that stem (or
+         *     several do and none has these bytes); ``current``: the sha is the doc's
+         *     current bytes; ``stale``: the doc has changed since (OQ-e2-4);
+         *     ``gate_passed``: the ledger's deep-review verdict on that sha; ``at``
+         *     (UTC): latest ledger time, else the dir's mtime; ``run_id``: the
+         *     ``cli-review`` run that wrote it, when a retained record matches.
+         */
+        ReviewEntry: {
+            /** At */
+            at: string | null;
+            /** Current */
+            current: boolean;
+            /** Doc */
+            doc: string | null;
+            /** Gate Passed */
+            gate_passed: boolean;
+            /** Id */
+            id: string;
+            /** Personas */
+            personas: components["schemas"]["ReviewPersona"][];
+            /** Profile */
+            profile: string;
+            /** Run Id */
+            run_id: string | null;
+            /** Sha */
+            sha: string;
+            /** Stale */
+            stale: boolean;
+        };
+        /**
+         * ReviewList
+         * @description ``GET /api/reviews?doc=&limit=``: newest first.
+         */
+        ReviewList: {
+            /** Reviews */
+            reviews: components["schemas"]["ReviewEntry"][];
+        };
+        /**
+         * ReviewPersona
+         * @description One persona of a ``ReviewEntry``: its latest ledger row on that sha
+         *     (``result`` ``pass|fail|skipped|carried|missing``; ``carried`` rows name
+         *     ``carried_from``; ``at`` is the ledger's local time, no zone) and whether
+         *     the review dir holds its report (``has_report``).
+         */
+        ReviewPersona: {
+            /** At */
+            at: string | null;
+            /** Carried From */
+            carried_from: string | null;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Has Report */
+            has_report: boolean;
+            /** Persona */
+            persona: string;
+            /** Reason */
+            reason: string | null;
+            /** Result */
+            result: string;
+        };
+        /**
+         * ReviewReport
+         * @description ``GET /api/reviews/{review_id}/{persona}`` (e2 B1.5): one stored report
+         *     of any listed review, stale ones included; ``text`` redacted and cut at
+         *     256 KiB as in ``PersonaReport``.
+         */
+        ReviewReport: {
+            /** Path */
+            path: string;
+            /** Persona */
+            persona: string;
+            /** Review Id */
+            review_id: string;
+            /** Sha */
+            sha: string;
+            /** Text */
+            text: string;
+            /** Truncated */
+            truncated: boolean;
         };
         /**
          * RulingsBody
@@ -3986,6 +4122,106 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PromptList"];
+                };
+            };
+            /** @description Invalid request. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequest"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    reviews_api_reviews_get: {
+        parameters: {
+            query?: {
+                doc?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewList"];
+                };
+            };
+            /** @description Invalid request, or a value this route refuses (its own code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    review_report_api_reviews__review_id___persona__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: string;
+                persona: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewReport"];
                 };
             };
             /** @description Invalid request. */

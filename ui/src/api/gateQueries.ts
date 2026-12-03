@@ -58,6 +58,21 @@ export function useGateReport(doc: string, persona: string, enabled: boolean) {
   });
 }
 
+/** `GET /api/reviews?doc=&limit=` (e2 B1.5, MAE-133): every stored persona review across docs. */
+export type ReviewList = Schemas["ReviewList"];
+export type ReviewEntry = Schemas["ReviewEntry"];
+
+/** Under `["gates"]`: a `run.completed` frame (a `cli-review` run may have ended) refreshes the list. */
+export const reviewKeys = { list: ["gates", "reviews"] as const };
+
+/** Why/What: `GET /api/reviews` → the reviews, newest first (server default limit). Test: ReviewsList.test. */
+export function useReviews() {
+  return useQuery({
+    queryKey: reviewKeys.list,
+    queryFn: async ({ signal }) => (await apiFetch<ReviewList>("/api/reviews", { signal })).reviews,
+  });
+}
+
 /** `GET /api/artifacts?milestone=` and `GET /api/artifacts/diff?milestone=&path=&base=` (e2 B1.6, MAE-134). */
 export type ArtifactList = Schemas["ArtifactList"];
 export type ArtifactFile = Schemas["ArtifactFile"];

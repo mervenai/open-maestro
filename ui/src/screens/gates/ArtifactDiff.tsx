@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
-import { ApiError } from "../../api/client";
 import { useArtifactFileDiff, useArtifacts, type ArtifactFile, type DiffBase } from "../../api/gateQueries";
 import { useMilestones } from "../../api/queries";
 import { MonoText } from "../../ds/MonoText";
 import { parseUnifiedDiff } from "../../lib/diff";
 import { fmtWhen, shortId } from "../../lib/format";
+import { errorCode } from "./gateText";
 
 /** Tag text per file status; `untracked` reads "new" like the preview. */
 const STATUS_TAG: Record<ArtifactFile["status"], string> = {
@@ -18,10 +18,6 @@ const STATUS_TAG: Record<ArtifactFile["status"], string> = {
 
 /** Changed files opened on first render (each open file fetches its diff). */
 const OPEN_FIRST = 1;
-
-function errorCode(err: unknown): string {
-  return err instanceof ApiError ? (err.code ?? `HTTP ${String(err.status)}`) : "request failed";
-}
 
 /** Why/What: the base label: "since run 01JE… (Dec 2 07:04) · 8f14e45" or "since HEAD · 8f14e45". Test: ArtifactDiff.test. */
 function BaseLabel({ base }: { base: DiffBase }) {
