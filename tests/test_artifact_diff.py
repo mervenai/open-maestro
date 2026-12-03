@@ -446,6 +446,78 @@ async def test_a_repo_clean_filter_never_runs(repo: Path, tmp_path: Path, attrib
     assert [(f.path, f.status) for f in listed.files] == [("docs/blueprint-a.md", "modified")]
 
 
+async def test_a_promisor_remote_is_never_fetched(repo: Path, tmp_path: Path) -> None:
+    """V2-01 (a): in a partial clone git fetches a missing object from the
+    promisor remote, running ``remote.<r>.uploadpack``. A run whose recorded
+    commit was removed falls back to HEAD with no fetch (``GIT_NO_LAZY_FETCH``,
+    ``protocol.allow=never``)."""
+    marker = tmp_path / "MARKER"
+    write(repo, "docs/blueprint-a.md", "v0\n")
+    head = commit(repo, "c0")
+    write(repo, "docs/blueprint-a.md", "v1\n")
+    gone = commit(repo, "c1")
+    record(repo, "01GONE", 0, gone)
+    git(repo, "reset", "-q", "--hard", "HEAD~1")
+    git(repo, "reflog", "expire", "--expire=now", "--all")
+    (repo / ".git" / "objects" / gone[:2] / gone[2:]).unlink()
+    for key, value in {
+        "core.repositoryformatversion": "1",
+        "extensions.partialClone": "origin",
+        "remote.origin.url": f"file://{tmp_path}/nowhere",
+        "remote.origin.promisor": "true",
+        "remote.origin.uploadpack": f"sh -c 'touch {marker}'",
+    }.items():
+        git(repo, "config", key, value)
+
+    listed = await list_artifacts(repo, EPIC, MILESTONE)
+    pinned = await milestone_diff(repo, EPIC, MILESTONE, base="run:01GONE")
+
+    assert not marker.exists()
+    for result in (listed, pinned):
+        assert result.base is not None and (result.base.kind, result.base.ref) == ("head", head)
+        assert result.notice == ad.NOTICE_BAD_RUN_HEAD.format(run_id="01GONE")
+
+
+@pytest.mark.parametrize("gitmodules_ignore", [None, "none"])
+async def test_a_submodule_filter_never_runs(
+    repo: Path, tmp_path: Path, gitmodules_ignore: str | None
+) -> None:
+    """V2-01 (b): for each gitlink ``git diff`` runs ``git status`` in the
+    submodule, which reads the submodule's own config and attributes, not the
+    superproject's filter override. ``--ignore-submodules=all`` stops it; the
+    config ``diff.ignoreSubmodules=all`` alone does not, as a ``.gitmodules``
+    ``ignore = none`` overrides it. A gitlink is never a changed artifact."""
+    marker = tmp_path / "MARKER"
+    write(repo, "docs/blueprint-a.md", "v0\n")
+    sub = tmp_path / "subsrc"
+    sub.mkdir()
+    git(sub, "init", "-q")
+    write(sub, "f.txt", "s\n")
+    commit(sub, "s0")
+    for name in ("sub", "gone"):
+        add = ("submodule", "add", "-q", str(sub), f"vendor/{name}")
+        git(repo, "-c", "protocol.file.allow=always", *add)
+    if gitmodules_ignore:
+        git(repo, "config", "-f", ".gitmodules", "submodule.vendor/sub.ignore", gitmodules_ignore)
+    record(repo, "01SUB", 0, commit(repo, "c1"))
+    git(repo, "rm", "--cached", "-q", "vendor/gone")  # a deleted gitlink
+    modules = repo / ".git" / "modules" / "vendor" / "sub"
+    git(repo, "config", "-f", str(modules / "config"), "filter.x.clean", f"sh -c 'touch {marker}'")
+    write(modules, "info/attributes", "* filter=x\n")
+    write(repo, "vendor/sub/.gitattributes", "* filter=x\n")
+    os.utime(repo / "vendor/sub/f.txt", (1, 1))  # stat-dirty: status would clean it
+    milestone = MILESTONE.model_copy(
+        update={"artifacts": [*MILESTONE.artifacts, Artifact(path="vendor/")]}
+    )
+
+    listed = await list_artifacts(repo, EPIC, milestone)
+    diffed = await milestone_diff(repo, EPIC, milestone)
+
+    assert not marker.exists()
+    for result in (listed, diffed):
+        assert [(f.path, f.status) for f in result.files] == [("docs/blueprint-a.md", "unchanged")]
+
+
 def test_filter_override_and_clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """H1 / L4: the override empties every filter command; no inherited
     ``GIT_*`` variable reaches git."""

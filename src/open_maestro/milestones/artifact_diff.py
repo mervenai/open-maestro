@@ -40,7 +40,8 @@ What: :func:`list_artifacts` (``GET /api/artifacts``) and
 
 git runs through :mod:`open_maestro.milestones.safe_git`: no shell, no
 inherited ``GIT_*`` environment, repo filters and work-tree attributes off,
-no external diff or textconv, a private index copy, a timeout per call.
+no external diff or textconv, no lazy fetch or network protocol, no
+submodule recursion, a private index copy, a timeout per call.
 
 Pure (no FastAPI); ``ui/routes/artifacts.py`` serves it.
 

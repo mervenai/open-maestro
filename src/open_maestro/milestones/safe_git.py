@@ -5,18 +5,29 @@ Why: the artifact diff runs git in a project whose ``.git/config``,
 written. ``git diff`` runs a repo-configured ``filter.<name>.clean`` /
 ``.process`` on stat-dirty work-tree files, and ``--no-ext-diff
 --no-textconv`` plus ``core.fsmonitor=false`` do not stop it (PR #101 critique
-H1). A view-only request must run no repo-configured command and write
-nothing.
+H1). A view-only request must run no repo-configured command, reach no
+network and write nothing.
 
 What: every call is an argv list (no shell) through :func:`run_git`:
 
 - **Environment** from a clean base: every ``GIT_*`` variable of the console's
   own environment is dropped (``GIT_DIR``, ``GIT_CONFIG_*``, ``GIT_EXTERNAL_DIFF``
   …), then ``GIT_TERMINAL_PROMPT=0``, ``GIT_LITERAL_PATHSPECS=1`` (no pathspec
-  magic from file names), ``GIT_OPTIONAL_LOCKS=0`` and ``LC_ALL=C`` are added.
+  magic from file names), ``GIT_OPTIONAL_LOCKS=0``, ``GIT_NO_LAZY_FETCH=1`` and
+  ``LC_ALL=C`` are added.
 - **Flags**: ``--no-optional-locks``, ``core.fsmonitor=false``,
   ``core.quotePath=false``; diffs add ``--no-ext-diff --no-textconv
   --src-prefix=a/ --dst-prefix=b/``.
+- **No network, no submodules** (v4.2.0 scan V2-01): a missing object is never
+  fetched from a promisor remote (``GIT_NO_LAZY_FETCH=1``, and
+  ``protocol.allow=never`` refuses every transport), so ``uploadpack``,
+  ``core.sshCommand`` and credential helpers never run. Diffs pass
+  ``--ignore-submodules=all``, so git starts no ``git status`` in a submodule
+  (whose own config and ``info/attributes`` the filter override does not
+  reach) and a gitlink is never a changed file. The config
+  ``diff.ignoreSubmodules=all`` is set as well, but on its own it is not
+  enough: ``submodule.<name>.ignore`` in ``.gitmodules`` overrides it, while
+  the flag overrides that.
 - **Filters off** (:func:`open_repo`): the configured filter names are listed
   without running anything (``git config --name-only -z --get-regexp
   ^filter\\.``), and each ``filter.<name>.clean``/``.smudge``/``.process`` is
@@ -36,7 +47,8 @@ What: every call is an argv list (no shell) through :func:`run_git`:
   ``--pathspec-from-file``), so a long list never hits ``E2BIG``. Any other
   ``OSError`` starting git is :class:`GitFailed`.
 
-Test: tests/test_artifact_diff.py (H1 filter, env, index, timeout cases).
+Test: tests/test_artifact_diff.py (H1 filter, env, index, timeout cases;
+V2-01 ::test_a_promisor_remote_is_never_fetched, ::test_a_submodule_filter_never_runs).
 """
 
 from __future__ import annotations
@@ -71,6 +83,7 @@ _GIT_ENV = {
     "GIT_TERMINAL_PROMPT": "0",
     "GIT_LITERAL_PATHSPECS": "1",
     "GIT_OPTIONAL_LOCKS": "0",
+    "GIT_NO_LAZY_FETCH": "1",
     "LC_ALL": "C",
 }
 _GIT_ARGV = (
@@ -84,12 +97,17 @@ _GIT_ARGV = (
     "diff.noprefix=false",
     "-c",
     "diff.mnemonicPrefix=false",
+    "-c",
+    "protocol.allow=never",
+    "-c",
+    "diff.ignoreSubmodules=all",
 )
 DIFF_ARGS = (
     "--no-color",
     "--no-ext-diff",
     "--no-textconv",
     "--no-renames",
+    "--ignore-submodules=all",
     "--relative",
     "--src-prefix=a/",
     "--dst-prefix=b/",
