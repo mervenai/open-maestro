@@ -39,7 +39,9 @@ What: every call is an argv list (no shell) through :func:`run_git`:
   git ignores ``GIT_ATTR_SOURCE``; the override alone still stops the filter.
 - **No index write**: every call reads a private copy of ``.git/index``
   (``GIT_INDEX_FILE``), made with its mtime kept so git's racy-entry check
-  still compares content (build plan X-10).
+  still compares content (build plan X-10). The copy is opened with
+  ``O_NOFOLLOW`` and must be a regular file of at most ``INDEX_MAX_BYTES``
+  (256 MiB); otherwise :class:`IndexRefused` and the diff is a notice (V2-03).
 - **Bounded**: stdin closed, stderr dropped, stdout capped at 32 MiB, a
   ``GIT_TIMEOUT_S`` timeout per call (:class:`GitTimeout`), the child killed on
   timeout *and* on cancellation; path lists are split into argv chunks of at
@@ -57,7 +59,7 @@ import asyncio
 import contextlib
 import os
 import re
-import shutil
+import stat
 import tempfile
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
@@ -69,6 +71,8 @@ GIT_TIMEOUT_S = 10.0
 GIT_OUTPUT_MAX_BYTES = 32 * 1024 * 1024
 #: The most path bytes passed on one git command line.
 ARGV_CHUNK_BYTES = 64 * 1024
+#: The largest ``.git/index`` copied per request (V2-03); a larger one is refused.
+INDEX_MAX_BYTES = 256 * 1024 * 1024
 #: A recorded ``git_head`` must look like a full SHA-1 or SHA-256 object name.
 SHA_RE = re.compile(r"^[0-9a-f]{40,64}$")
 #: The empty tree per object format: ``GIT_ATTR_SOURCE`` (no work-tree attributes).
@@ -125,6 +129,11 @@ class GitFailed(OSError):  # noqa: N818 - reads as a status
 
 class GitMissingError(OSError):
     """The ``git`` binary is missing: treated as a non-git project."""
+
+
+class IndexRefused(Exception):  # noqa: N818 - reads as a status
+    """``.git/index`` is a symlink, not a regular file or over
+    ``INDEX_MAX_BYTES``: answered with a notice, never diffed without it."""
 
 
 def base_env() -> dict[str, str]:
@@ -273,27 +282,59 @@ async def _filter_names(root: Path) -> list[str]:
     return sorted(n for n in names if n)
 
 
+def copy_index(real: str, copy: Path) -> None:
+    """Why: V2-03: ``.git/index`` is agent-writable; a symlink to a huge file
+    must not be copied in full on every view (the worker thread outlives the
+    request timeout).
+    What: copies ``real`` to ``copy`` keeping its times (racy entries are
+    still compared by content, X-10); nothing when it does not exist. Opened
+    with ``O_NOFOLLOW`` and checked by ``fstat``: ``IndexRefused`` for a
+    symlink, a non-regular file or more than ``INDEX_MAX_BYTES``.
+    Test: tests/test_artifact_diff.py::test_a_symlinked_or_oversized_index_is_a_notice.
+    """
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(real, flags)
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        if Path(real).is_symlink():
+            raise IndexRefused(real) from exc
+        raise
+    with os.fdopen(fd, "rb") as src:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > INDEX_MAX_BYTES:
+            raise IndexRefused(real)
+        left = info.st_size  # what fstat saw: a file growing meanwhile is not followed
+        with copy.open("wb") as dst:
+            while left > 0 and (chunk := src.read(min(left, 1 << 20))):
+                dst.write(chunk)
+                left -= len(chunk)
+    os.utime(copy, ns=(info.st_atime_ns, info.st_mtime_ns))
+
+
 @contextlib.asynccontextmanager
 async def open_repo(root: Path) -> AsyncIterator[Repo]:
     """Why/What: a :class:`Repo` whose index is a temp copy of the real one
-    (``copy2``: the mtime is kept, so racy entries are still compared by
-    content; none on an unborn repo with nothing staged), deleted on exit,
-    with filters off and the attribute source the empty tree.
+    (:func:`copy_index`; none on an unborn repo with nothing staged), deleted
+    on exit, with filters off and the attribute source the empty tree.
+    Raises ``IndexRefused`` (a notice) for an index it will not copy.
     Test: as :class:`Repo`; ::test_a_same_size_rewrite_in_the_index_second_is_modified.
     """
-    _, out = await run_git(
-        root, "rev-parse", "--show-object-format", "--path-format=absolute", "--git-path", "index"
-    )
+    # Relative ``--git-path``: ``--path-format=absolute`` resolves a symlinked
+    # index to its target, hiding the link from ``O_NOFOLLOW`` (V2-03).
+    _, out = await run_git(root, "rev-parse", "--show-object-format", "--git-path", "index")
     lines = out.decode("utf-8", "surrogateescape").splitlines()
-    fmt, real = (lines + ["", ""])[:2]
+    fmt, rel = (lines + ["", ""])[:2]
+    real = str(root / rel) if rel else ""
     env = filter_override(await _filter_names(root))
     if fmt.strip() in EMPTY_TREE:
         env["GIT_ATTR_SOURCE"] = EMPTY_TREE[fmt.strip()]
     with tempfile.TemporaryDirectory(prefix="maestro-diff-") as tmp:
         copy = Path(tmp) / "index"
-        if real and Path(real).is_file():
+        if real:
             try:
-                await asyncio.to_thread(shutil.copy2, real, copy)
+                await asyncio.to_thread(copy_index, real, copy)
             except OSError as exc:
                 raise GitFailed(f"cannot copy the git index: {exc.strerror or exc}") from exc
         yield Repo(root, {**env, "GIT_INDEX_FILE": str(copy)})
