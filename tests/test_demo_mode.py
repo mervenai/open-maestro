@@ -15,6 +15,7 @@ import ipaddress
 import json
 import os
 import socket
+import subprocess
 import sys
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -542,3 +543,161 @@ async def test_demo_seeds_todos_and_memory_is_off(
     status = (await client.get("/api/memory/status")).json()
     assert status["available"] is False and "Demo mode" in status["reason"]
     assert (await client.get("/api/memory/search?q=x")).status_code == 503
+
+
+# -- git baseline (DN-e2-11 (3), e2 B4.1) ------------------------------------------
+
+
+def _git(root: Path, *args: str) -> str:
+    out = subprocess.run(
+        ["git", "-C", str(root), *args], capture_output=True, text=True, check=True
+    )
+    return out.stdout.strip()
+
+
+def test_copy_fixture_commits_a_git_baseline(tmp_path: Path) -> None:
+    """Step 9 has a real diff: one baseline commit by the demo identity; the
+    design-blueprint runs' seeded outputs stay uncommitted; ``.open-maestro/``
+    is ignored (its own ``.gitignore``, as maestro writes it)."""
+    root = demo.copy_fixture(tmp_path)
+    assert _git(root, "rev-list", "--count", "HEAD") == "1"
+    assert _git(root, "log", "-1", "--format=%an <%ae>|%s") == (
+        f"{demo.GIT_NAME} <{demo.GIT_EMAIL}>|{demo.BASELINE_MESSAGE}"
+    )
+    tracked = set(_git(root, "ls-files").splitlines())
+    assert "docs/execution-plan-claims-intake.md" in tracked
+    assert not any(p.startswith(".open-maestro") for p in tracked)
+    assert _git(root, "check-ignore", ".open-maestro/milestones.yaml")
+    dirty = sorted(line[3:] for line in _git(root, "status", "--porcelain").splitlines())
+    assert dirty == sorted(demo.GENERATED_ARTIFACTS)
+
+
+def test_seeded_completed_runs_carry_the_baseline_head(tmp_path: Path) -> None:
+    root = demo.copy_fixture(tmp_path)
+    head = _git(root, "rev-parse", "HEAD")
+    records = RunRecordStore(root).list_recent(limit=50)
+    assert {r.git_head for r in records if r.status.value == "completed"} == {head}
+    assert {r.git_head for r in records if r.status.value != "completed"} == {None}
+
+
+async def test_step_09_artifact_diff_shows_the_blueprint(
+    demo_console: tuple[httpx.AsyncClient, Any, Path],
+) -> None:
+    """X-2 / MAE-134 AC1 in demo mode: after design-001 the design-blueprint
+    diff, based on the earliest seeded run, lists the blueprint as new."""
+    client, app, root = demo_console
+    head = _git(root, "rev-parse", "HEAD")
+    design = await _run(client, app, {"prompt_id": "design-001"})
+    assert design["git_head"] == head
+    body = (await client.get("/api/artifacts?milestone=default/design-blueprint")).json()
+    assert body["git"] is True and body["notice"] is None
+    assert body["base"]["kind"] == "run" and body["base"]["ref"] == head
+    assert body["base"]["run_id"] == PAST_IDS[8]  # the earliest completed design run
+    files = {f["path"]: f for f in body["files"]}
+    blueprint = files[BLUEPRINT]
+    assert (blueprint["status"], blueprint["removed"]) == ("untracked", 0)
+    assert blueprint["added"] == len((root / BLUEPRINT).read_text().splitlines())
+    for path in demo.GENERATED_ARTIFACTS:
+        assert files[path]["status"] == "untracked"
+    assert files["docs/intake-api-contract-v0.md"]["status"] == "unchanged"
+    query = f"milestone=default/design-blueprint&path={BLUEPRINT}"
+    [entry] = (await client.get(f"/api/artifacts/diff?{query}")).json()["files"]
+    assert "+# Claims Intake Blueprint" in entry["diff"]
+
+
+def test_git_baseline_ignores_the_users_git_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The user's global config, template dir and hooks never apply, an
+    inherited ``GIT_DIR`` does not steer it, and nothing is written to HOME."""
+    home, hooks, template = tmp_path / "home", tmp_path / "hooks", tmp_path / "template"
+    marker = tmp_path / "hook-ran"
+    for directory in (hooks, template / "hooks"):
+        directory.mkdir(parents=True)
+        hook = directory / "pre-commit"
+        hook.write_text(f"#!/bin/sh\ntouch {marker}\n")
+        hook.chmod(0o755)
+    (template / "template-marker").write_text("x")
+    home.mkdir()
+    (home / ".gitconfig").write_text(
+        "[user]\n\tname = Someone Else\n\temail = someone@example.com\n"
+        f"[core]\n\thooksPath = {hooks}\n[init]\n\ttemplateDir = {template}\n"
+        "[commit]\n\tgpgsign = true\n"
+    )
+    before = _tree_digest(home)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "elsewhere"))
+    out = tmp_path / "out"
+    out.mkdir()
+    root = demo.copy_fixture(out)
+    monkeypatch.delenv("GIT_DIR")
+    assert _git(root, "log", "-1", "--format=%an") == demo.GIT_NAME
+    assert not marker.exists()
+    assert not (root / ".git" / "template-marker").exists()
+    assert not (tmp_path / "elsewhere").exists()
+    assert _tree_digest(home) == before
+
+
+def test_git_baseline_ignores_xdg_ignore_and_attributes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``$XDG_CONFIG_HOME/git/{ignore,attributes}`` are not config files, so
+    ``GIT_CONFIG_GLOBAL`` does not stop them: a hostile one must change neither
+    the tracked set nor the baseline tree."""
+
+    def baseline(name: str) -> tuple[list[str], str]:
+        out = tmp_path / name
+        out.mkdir()
+        root = demo.copy_fixture(out)
+        return _git(root, "ls-files").splitlines(), _git(root, "rev-parse", "HEAD^{tree}")
+
+    pristine = tmp_path / "pristine"
+    (pristine / ".config").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(pristine))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(pristine / ".config"))
+    expected_files, expected_tree = baseline("a")
+    hostile = tmp_path / "hostile"
+    (hostile / ".config" / "git").mkdir(parents=True)
+    (hostile / ".config" / "git" / "ignore").write_text("docs/*.md\n*.yaml\n")
+    (hostile / ".config" / "git" / "attributes").write_text("*.md filter=x\n")
+    monkeypatch.setenv("HOME", str(hostile))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(hostile / ".config"))
+    files, tree = baseline("b")
+    assert len(expected_files) > 5
+    assert files == expected_files
+    assert tree == expected_tree
+
+
+def test_no_git_demo_still_works(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``git`` missing: no repo, no crash, and no run claims a ``git_head``."""
+    empty = tmp_path / "bin"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    root = demo.copy_fixture(tmp_path)
+    assert not (root / ".git").exists()
+    assert {r.git_head for r in RunRecordStore(root).list_recent(limit=50)} == {None}
+
+
+async def test_no_git_artifacts_show_the_notice(
+    fast: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """MAE-134/AC2 in demo mode: step 9 degrades to the non-git notice."""
+    empty = tmp_path / "bin"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    with demo.prepare_demo_project(_demo_args()) as project:
+        app = create_app(project.root, token=TOKEN, port=PORT)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=f"http://127.0.0.1:{PORT}"
+        ) as client:
+            await client.post("/api/auth", json={"token": TOKEN})
+            body = (await client.get("/api/artifacts?milestone=default/design-blueprint")).json()
+    assert body["git"] is False and "not a git repository" in body["notice"]
+
+
+def test_demo_turns_deep_review_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """DN-e2-11 (4): with a git repo the auto deep review would see a new blueprint."""
+    monkeypatch.delenv("MAESTRO_DEEP_REVIEW", raising=False)
+    with demo.prepare_demo_project(_demo_args()):
+        assert os.environ["MAESTRO_DEEP_REVIEW"] == "off"
+    assert "MAESTRO_DEEP_REVIEW" not in os.environ
