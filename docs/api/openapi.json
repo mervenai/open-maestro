@@ -170,12 +170,18 @@
               }
             ],
             "title": "Notice"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
           }
         },
         "required": [
           "git",
           "notice",
           "base",
+          "truncated",
           "files"
         ],
         "title": "ArtifactDiff",
@@ -183,7 +189,7 @@
       },
       "ArtifactFile": {
         "additionalProperties": false,
-        "description": "One matched artifact: its status against the base and its line counts\n(both 0 for a binary or unchanged file).",
+        "description": "One matched artifact: its status against the base and its line counts\n(both 0 for a binary, unchanged or ``excluded`` file; an over-cap\nuntracked file counts the lines of its first 256 KiB).",
         "properties": {
           "added": {
             "title": "Added",
@@ -207,7 +213,8 @@
               "modified",
               "deleted",
               "untracked",
-              "unchanged"
+              "unchanged",
+              "excluded"
             ],
             "title": "Status",
             "type": "string"
@@ -260,7 +267,8 @@
               "modified",
               "deleted",
               "untracked",
-              "unchanged"
+              "unchanged",
+              "excluded"
             ],
             "title": "Status",
             "type": "string"
@@ -284,7 +292,7 @@
       },
       "ArtifactList": {
         "additionalProperties": false,
-        "description": "``GET /api/artifacts?milestone=``: ``git: false`` with a ``notice`` and no\nfiles outside git; ``base`` null when there is no commit to diff against.",
+        "description": "``GET /api/artifacts?milestone=``: ``git: false`` with a ``notice`` and no\nfiles outside git; ``base`` null when there is no commit to diff against;\n``truncated`` when a cap (``MAX_FILES``, ``RESPONSE_DIFF_MAX_BYTES``) cut\nthe response, named in ``notice``.",
         "properties": {
           "base": {
             "anyOf": [
@@ -317,12 +325,18 @@
               }
             ],
             "title": "Notice"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
           }
         },
         "required": [
           "git",
           "notice",
           "base",
+          "truncated",
           "files"
         ],
         "title": "ArtifactList",
@@ -4409,7 +4423,7 @@
     },
     "/api/artifacts": {
       "get": {
-        "description": "Why: MAE-134: the Artifacts view's file list for a milestone.\nWhat: ``ArtifactList`` (``milestones.artifact_diff.list_artifacts``); 404\n``not_initialized`` / ``unknown_milestone`` / ``unknown_run``; 504\n``git_timeout``; 200 ``git: false`` with a notice outside git.\nTest: tests/test_ui_artifacts.py.",
+        "description": "Why: MAE-134: the Artifacts view's file list for a milestone.\nWhat: ``ArtifactList`` (``milestones.artifact_diff.list_artifacts``); 404\n``not_initialized`` / ``unknown_milestone`` / ``unknown_run``; 504\n``git_timeout``; 500 ``diff_failed``; 200 ``git: false`` with a notice\noutside git.\nTest: tests/test_ui_artifacts.py.",
         "operationId": "artifacts_api_artifacts_get",
         "parameters": [
           {

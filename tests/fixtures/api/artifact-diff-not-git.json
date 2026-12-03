@@ -2,5 +2,6 @@
   "git": false,
   "notice": "This project is not a git repository, so there is no artifact diff. Initialise git and commit to see what a milestone's runs change.",
   "base": null,
+  "truncated": false,
   "files": []
 }

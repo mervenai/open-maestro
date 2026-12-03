@@ -38,7 +38,8 @@ export interface paths {
          * @description Why: MAE-134: the Artifacts view's file list for a milestone.
          *     What: ``ArtifactList`` (``milestones.artifact_diff.list_artifacts``); 404
          *     ``not_initialized`` / ``unknown_milestone`` / ``unknown_run``; 504
-         *     ``git_timeout``; 200 ``git: false`` with a notice outside git.
+         *     ``git_timeout``; 500 ``diff_failed``; 200 ``git: false`` with a notice
+         *     outside git.
          *     Test: tests/test_ui_artifacts.py.
          */
         get: operations["artifacts_api_artifacts_get"];
@@ -1013,11 +1014,17 @@ export interface components {
             git: boolean;
             /** Notice */
             notice: string | null;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
         };
         /**
          * ArtifactFile
          * @description One matched artifact: its status against the base and its line counts
-         *     (both 0 for a binary or unchanged file).
+         *     (both 0 for a binary, unchanged or ``excluded`` file; an over-cap
+         *     untracked file counts the lines of its first 256 KiB).
          */
         ArtifactFile: {
             /** Added */
@@ -1032,7 +1039,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "added" | "modified" | "deleted" | "untracked" | "unchanged";
+            status: "added" | "modified" | "deleted" | "untracked" | "unchanged" | "excluded";
         };
         /**
          * ArtifactFileDiff
@@ -1054,14 +1061,16 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "added" | "modified" | "deleted" | "untracked" | "unchanged";
+            status: "added" | "modified" | "deleted" | "untracked" | "unchanged" | "excluded";
             /** Truncated */
             truncated: boolean;
         };
         /**
          * ArtifactList
          * @description ``GET /api/artifacts?milestone=``: ``git: false`` with a ``notice`` and no
-         *     files outside git; ``base`` null when there is no commit to diff against.
+         *     files outside git; ``base`` null when there is no commit to diff against;
+         *     ``truncated`` when a cap (``MAX_FILES``, ``RESPONSE_DIFF_MAX_BYTES``) cut
+         *     the response, named in ``notice``.
          */
         ArtifactList: {
             base: components["schemas"]["DiffBase"] | null;
@@ -1071,6 +1080,11 @@ export interface components {
             git: boolean;
             /** Notice */
             notice: string | null;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
         };
         /**
          * AwaitingBatch

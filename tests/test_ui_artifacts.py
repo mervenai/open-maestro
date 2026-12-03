@@ -210,3 +210,79 @@ async def test_a_run_outside_git_records_no_git_head(
         run_id = (await client.post("/api/runs", json=DESIGN_LAUNCH)).json()["run_id"]
         record = await wait_run_done(client, app, run_id)
     assert record["git_head"] is None
+
+
+async def test_a_repo_clean_filter_never_runs_through_either_route(
+    repo: Path, tmp_path: Path
+) -> None:
+    """H1 (PR #101 critique): both routes, a filter armed in the repo config."""
+    from test_artifact_diff import _arm_filter
+
+    marker = tmp_path / "MARKER"
+    _arm_filter(repo, marker, attributes=".gitattributes")
+    async with console_client(repo) as (client, _app):
+        listed = await client.get(LIST, params={"milestone": MILESTONE})
+        diffed = await client.get(DIFF, params={"milestone": MILESTONE})
+    assert not marker.exists()
+    assert listed.status_code == diffed.status_code == 200
+    files = {f["path"]: f for f in diffed.json()["files"]}
+    assert "+two" in files["docs/blueprint-a.md"]["diff"]
+    assert {f["path"]: f["status"] for f in listed.json()["files"]}["docs/blueprint-a.md"] == (
+        "modified"
+    )
+
+
+async def test_a_file_that_cannot_be_read_is_500_diff_failed(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M1: an ``OSError`` is the error envelope, never an unhandled 500."""
+    write(repo, "docs/api-contract.md", "new\n")
+
+    def broken(*_args: object, **_kwargs: object) -> None:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(ad, "_new_file", broken)
+    async with console_client(repo) as (client, _app):
+        resp = await client.get(DIFF, params={"milestone": MILESTONE})
+    assert resp.status_code == 500
+    assert resp.json() == {
+        "error": "diff_failed",
+        "detail": "cannot read docs/api-contract.md: Permission denied",
+    }
+
+
+async def test_the_whole_request_times_out_at_504(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """L3: a request slower than ``REQUEST_TIMEOUT_S`` in total is 504."""
+    import asyncio
+
+    from open_maestro.ui.routes import artifacts as route
+
+    async def hang(*_args: object, **_kwargs: object) -> None:
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(ad, "_commit", hang)
+    monkeypatch.setattr(route, "REQUEST_TIMEOUT_S", 0.2)
+    async with console_client(repo) as (client, _app):
+        resp = await client.get(LIST, params={"milestone": MILESTONE})
+    assert resp.status_code == 504
+    assert resp.json() == {
+        "error": "git_timeout",
+        "detail": "the artifact diff took longer than 0.2s",
+    }
+
+
+async def test_a_secret_named_artifact_is_listed_excluded(repo: Path) -> None:
+    """M2: ``docs/api-secrets-contract.md`` matches a glob but is never shown."""
+    write(repo, "docs/api-secrets-contract.md", "KEY=abc\n")
+    async with console_client(repo) as (client, _app):
+        listed = (await client.get(LIST, params={"milestone": MILESTONE})).json()
+        one = await client.get(
+            DIFF, params={"milestone": MILESTONE, "path": "docs/api-secrets-contract.md"}
+        )
+    ArtifactList.model_validate(listed)
+    assert {f["path"]: f["status"] for f in listed["files"]}["docs/api-secrets-contract.md"] == (
+        "excluded"
+    )
+    assert [(f["status"], f["diff"]) for f in one.json()["files"]] == [("excluded", None)]

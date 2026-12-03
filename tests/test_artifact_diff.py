@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from open_maestro.milestones import artifact_diff as ad
+from open_maestro.milestones import safe_git
 from open_maestro.milestones.artifact_diff import (
     NOTICE_NO_COMMITS,
     NOTICE_NOT_GIT,
@@ -233,7 +234,7 @@ async def test_not_a_git_repo_is_a_notice(tmp_path: Path) -> None:
 
 
 async def test_missing_git_binary_is_a_notice(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(ad, "_GIT_ARGV", (str(repo / "no-such-git"),))
+    monkeypatch.setattr(safe_git, "_GIT_ARGV", (str(repo / "no-such-git"),))
 
     result = await milestone_diff(repo, EPIC, MILESTONE)
 
@@ -401,8 +402,306 @@ async def test_git_timeout_raises(
 ) -> None:
     slow = write(tmp_path, "slow-git", "#!/bin/sh\nsleep 5\n")
     slow.chmod(slow.stat().st_mode | stat.S_IEXEC)
-    monkeypatch.setattr(ad, "_GIT_ARGV", (str(slow),))
-    monkeypatch.setattr(ad, "GIT_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(safe_git, "_GIT_ARGV", (str(slow),))
+    monkeypatch.setattr(safe_git, "GIT_TIMEOUT_S", 0.2)
 
     with pytest.raises(GitTimeout):
         await milestone_diff(repo, EPIC, MILESTONE)
+
+
+# --- PR #101 critique fix pass ------------------------------------------------
+
+
+def _arm_filter(repo: Path, marker: Path, *, attributes: str) -> None:
+    """Why/What: a repo whose ``*.md`` files go through filter ``x`` (named in
+    ``attributes``: ``.gitattributes`` or ``.git/info/attributes``), with
+    clean, smudge and process commands that each touch ``marker``."""
+    if attributes == ".gitattributes":
+        write(repo, ".gitattributes", "*.md filter=x\n")
+    write(repo, "docs/blueprint-a.md", "one\n")
+    commit(repo, "c1")
+    if attributes != ".gitattributes":
+        write(repo, ".git/info/attributes", "*.md filter=x\n")
+    for key in ("clean", "smudge", "process"):
+        git(repo, "config", f"filter.x.{key}", f"sh -c 'touch {marker}; cat'")
+    git(repo, "config", "filter.x.required", "true")
+    write(repo, "docs/blueprint-a.md", "two\n")
+
+
+@pytest.mark.parametrize("attributes", [".gitattributes", "info/attributes"])
+async def test_a_repo_clean_filter_never_runs(repo: Path, tmp_path: Path, attributes: str) -> None:
+    """H1: ``git diff`` runs ``filter.<x>.clean`` on stat-dirty files; the
+    diff neutralises every configured filter and reads no work-tree
+    attributes, and still shows the change."""
+    marker = tmp_path / "MARKER"
+    _arm_filter(repo, marker, attributes=attributes)
+
+    diffed = by_path(await milestone_diff(repo, EPIC, MILESTONE))
+    listed = await list_artifacts(repo, EPIC, MILESTONE)
+
+    assert not marker.exists()
+    blueprint = diffed["docs/blueprint-a.md"]
+    assert (blueprint.status, blueprint.added, blueprint.removed) == ("modified", 1, 1)
+    assert "+two" in (blueprint.diff or "") and "-one" in (blueprint.diff or "")
+    assert [(f.path, f.status) for f in listed.files] == [("docs/blueprint-a.md", "modified")]
+
+
+def test_filter_override_and_clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """H1 / L4: the override empties every filter command; no inherited
+    ``GIT_*`` variable reaches git."""
+    monkeypatch.setenv("GIT_DIR", "/nowhere")
+    monkeypatch.setenv("GIT_EXTERNAL_DIFF", "touch /tmp/x")
+    env = safe_git.base_env()
+    assert not [k for k in env if k.startswith("GIT_") and k not in safe_git._GIT_ENV]
+    assert "PATH" in env
+    override = safe_git.filter_override(["x", "a.b"])
+    pairs = {
+        override[f"GIT_CONFIG_KEY_{n}"]: override[f"GIT_CONFIG_VALUE_{n}"]
+        for n in range(int(override["GIT_CONFIG_COUNT"]))
+    }
+    assert pairs == {
+        **{f"filter.{n}.{k}": "" for n in ("x", "a.b") for k in ("clean", "smudge", "process")},
+        "filter.x.required": "false",
+        "filter.a.b.required": "false",
+    }
+
+
+async def test_an_inherited_git_dir_does_not_steer_the_diff(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    git(other, "init", "-q")
+    write(repo, "docs/blueprint-a.md", "one\n")
+    commit(repo, "c1")
+    write(repo, "docs/blueprint-a.md", "two\n")
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(tmp_path / "nope"))
+
+    files = by_path(await milestone_diff(repo, EPIC, MILESTONE))
+
+    assert files["docs/blueprint-a.md"].status == "modified"
+
+
+async def test_a_same_size_rewrite_in_the_index_second_is_modified(repo: Path) -> None:
+    """The private index keeps the real one's mtime, so git's racy-entry check
+    still compares content: a same-size rewrite within the index's own
+    timestamp is ``modified`` (``copyfile`` lost it: probe E)."""
+    past = (1_000_000_000, 1_000_000_000)
+    target = write(repo, "docs/blueprint-a.md", "one\n")
+    os.utime(target, past)  # older than the index write: the entry is not smudged
+    commit(repo, "c1")
+    git(repo, "config", "core.trustctime", "false")  # only size + mtime + inode tell
+    write(repo, "docs/blueprint-a.md", "two\n")
+    os.utime(target, past)
+    os.utime(repo / ".git" / "index", past)  # the index is as old: the entry is racy
+
+    files = by_path(await milestone_diff(repo, EPIC, MILESTONE))
+
+    assert files["docs/blueprint-a.md"].status == "modified"
+
+
+async def test_many_files_do_not_overflow_argv_and_are_capped(repo: Path) -> None:
+    """M1: 30k matched files: no ``E2BIG``; the first ``MAX_FILES``, with
+    ``truncated`` and the cap named in the notice."""
+    docs = repo / "docs"
+    docs.mkdir()
+    for i in range(30_000):
+        (docs / f"file-number-{i:08d}-with-a-longish-name.md").write_text("x\n")
+    commit(repo, "c1")
+    milestone = MILESTONE.model_copy(update={"artifacts": [Artifact(path="docs/")]})
+
+    listed = await list_artifacts(repo, EPIC, milestone)
+
+    assert len(listed.files) == ad.MAX_FILES
+    assert listed.truncated and ad.NOTICE_MAX_FILES in (listed.notice or "")
+
+
+async def test_changes_are_right_across_argv_chunks(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M1 / L2: with tiny argv chunks every file still gets its own counts
+    and patch (numstat order pairs each patch with its path)."""
+    for i in range(6):
+        write(repo, f"docs/blueprint-{i}.md", "one\n")
+    commit(repo, "c1")
+    for i in range(6):
+        write(repo, f"docs/blueprint-{i}.md", "one\n" + f"line {i}\n" * (i + 1))
+    monkeypatch.setattr(safe_git, "ARGV_CHUNK_BYTES", 40)
+
+    files = by_path(await milestone_diff(repo, EPIC, MILESTONE))
+
+    for i in range(6):
+        entry = files[f"docs/blueprint-{i}.md"]
+        assert (entry.status, entry.added) == ("modified", i + 1)
+        assert f"+line {i}" in (entry.diff or "") and f"blueprint-{i}.md" in (entry.diff or "")
+
+
+async def test_the_response_diff_bytes_are_capped(repo: Path) -> None:
+    """M1: 400 changed files of ~6 KB diff each: diff text stops at
+    ``RESPONSE_DIFF_MAX_BYTES``; later files keep counts, ``diff: null``."""
+    for i in range(400):
+        write(repo, f"docs/blueprint-{i:03d}.md", "x\n" * 3000)
+    commit(repo, "c1")
+    for i in range(400):
+        write(repo, f"docs/blueprint-{i:03d}.md", "y\n" * 3000)
+
+    result = await milestone_diff(repo, EPIC, MILESTONE)
+
+    assert len(result.files) == 400
+    assert result.truncated and ad.NOTICE_MAX_BYTES in (result.notice or "")
+    assert sum(len((f.diff or "").encode()) for f in result.files) <= ad.RESPONSE_DIFF_MAX_BYTES
+    cut = [f for f in result.files if f.diff is None]
+    assert cut and all(f.truncated and f.added == 3000 for f in cut)
+
+
+@pytest.mark.parametrize(
+    ("rel", "secret"),
+    [
+        ("docs/.env", True),
+        ("docs/.env.local", True),
+        ("keys/ID_RSA.pub", True),
+        ("keys/id_ed25519", True),
+        ("certs/server.pem", True),
+        ("certs/tls.key", True),
+        ("a/b.p12", True),
+        ("a/b.pfx", True),
+        ("home/.netrc", True),
+        ("vault.kdbx", True),
+        ("aws/credentials", True),
+        ("docs/my-secrets.md", True),
+        ("ui/.npmrc", True),
+        (".pypirc", True),
+        ("x/.open-maestro/config.yaml", True),
+        ("docs/blueprint.md", False),
+        ("src/keyboard.py", False),
+        ("docs/environment.md", False),
+    ],
+)
+def test_is_secret_name(rel: str, secret: bool) -> None:
+    assert ad.is_secret_name(rel) is secret
+
+
+async def test_secret_named_files_are_excluded_never_read(repo: Path) -> None:
+    """M2: a secret-named file is listed ``excluded`` with no text, tracked,
+    untracked or deleted; its content never reaches the response."""
+    write(repo, "docs/credentials.json", '{"k": "committed-secret"}\n')
+    write(repo, "docs/blueprint-a.md", "one\n")
+    commit(repo, "c1")
+    (repo / "docs/credentials.json").unlink()
+    write(repo, "docs/.env", "DB=untracked-secret\n")
+    write(repo, "docs/id_rsa", "untracked-key\n")
+    milestone = MILESTONE.model_copy(update={"artifacts": [Artifact(path="docs/")]})
+
+    result = await milestone_diff(repo, EPIC, milestone)
+    one = await milestone_diff(repo, EPIC, milestone, path="docs/.env")
+
+    assert [(f.path, f.status) for f in result.files] == [
+        ("docs/.env", "excluded"),
+        ("docs/blueprint-a.md", "unchanged"),
+        ("docs/credentials.json", "excluded"),
+        ("docs/id_rsa", "excluded"),
+    ]
+    assert (
+        "secret" not in result.model_dump_json() and "untracked-key" not in result.model_dump_json()
+    )
+    assert [(f.status, f.diff) for f in one.files] == [("excluded", None)]
+
+
+async def test_an_odd_file_name_gets_its_diff(repo: Path) -> None:
+    """L2: a quoted ``diff --git`` header (``"`` and ``\\`` in the name) and a
+    repo ``diff.srcPrefix``/``noprefix`` do not lose the patch."""
+    odd = 'docs/blueprint-we"ird\\name.md'
+    write(repo, odd, "one\n")
+    commit(repo, "c1")
+    write(repo, odd, "two\n")
+    git(repo, "config", "diff.srcPrefix", "SRC/")
+    git(repo, "config", "diff.dstPrefix", "DST/")
+    git(repo, "config", "diff.noprefix", "true")
+
+    entry = by_path(await milestone_diff(repo, EPIC, MILESTONE))[odd]
+
+    assert entry.status == "modified" and "+two" in (entry.diff or "")
+
+
+def test_split_patch_pairs_by_order() -> None:
+    patch = 'diff --git "a/x\\"y" "b/x\\"y"\n+1\ndiff --git a/z b/z\n+2\n'
+    assert ad._split_patch(patch, ['x"y', "z"]) == {
+        'x"y': 'diff --git "a/x\\"y" "b/x\\"y"\n+1\n',
+        "z": "diff --git a/z b/z\n+2\n",
+    }
+    assert ad._split_patch(patch, ["only-one"]) == {}
+
+
+async def test_a_new_file_keeps_a_lone_cr_in_its_line(repo: Path) -> None:
+    """L1: ``splitlines`` split on ``\\r``/``\\f`` and broke the hunk count."""
+    write(repo, "docs/blueprint-a.md", b"a\rb\nc\fd\n")
+
+    entry = by_path(await milestone_diff(repo, EPIC, MILESTONE))["docs/blueprint-a.md"]
+
+    assert entry.added == 2
+    assert entry.diff is not None
+    assert entry.diff.endswith("@@ -0,0 +1,2 @@\n+a\rb\n+c\fd\n")
+
+
+def test_an_untracked_file_swapped_for_a_symlink_is_not_read(repo: Path, tmp_path: Path) -> None:
+    """L5: ``O_NOFOLLOW``: a file replaced by a symlink after listing is refused."""
+    outside = write(tmp_path, "outside.md", "outside\n")
+    (repo / "docs").mkdir()
+    (repo / "docs" / "blueprint-a.md").symlink_to(outside)
+
+    with pytest.raises(OSError):
+        ad._read_untracked(repo, "docs/blueprint-a.md")
+
+
+async def test_an_unreadable_file_is_git_failed(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M1: an ``OSError`` reading a matched file is ``GitFailed`` (500
+    ``diff_failed``), a vanished one is dropped."""
+    write(repo, "docs/blueprint-a.md", "x\n")
+    write(repo, "docs/blueprint-b.md", "x\n")
+
+    def broken(_root: Path, rel: str, **_kw: object) -> ad.ArtifactFileDiff:
+        if rel.endswith("a.md"):
+            raise FileNotFoundError(rel)
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(ad, "_new_file", broken)
+    with pytest.raises(ad.GitFailed, match="blueprint-b.md"):
+        await milestone_diff(repo, EPIC, MILESTONE)
+
+
+async def test_a_git_that_cannot_start_is_git_failed(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M1: ``E2BIG``/``EACCES`` starting git is ``GitFailed``, never a crash."""
+    not_exec = write(tmp_path, "git-not-executable", "#!/bin/sh\n")
+    monkeypatch.setattr(safe_git, "_GIT_ARGV", (str(not_exec),))
+
+    with pytest.raises(ad.GitFailed):
+        await milestone_diff(repo, EPIC, MILESTONE)
+
+
+async def test_a_cancelled_request_kills_git(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """L3: a cancelled diff (the route's request timeout) kills its git child."""
+    import asyncio
+
+    pid_file = tmp_path / "pid"
+    slow = write(tmp_path, "slow-git", f"#!/bin/sh\necho $$ > {pid_file}\nexec sleep 30\n")
+    slow.chmod(slow.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setattr(safe_git, "_GIT_ARGV", (str(slow),))
+
+    task = asyncio.create_task(milestone_diff(repo, EPIC, MILESTONE))
+    for _ in range(200):
+        if pid_file.exists() and pid_file.read_text().strip():
+            break
+        await asyncio.sleep(0.02)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid_file.read_text()), 0)

@@ -11,9 +11,17 @@ What: :func:`list_artifacts` (``GET /api/artifacts``) and
   directory expands to its files), in a worker thread. Globs that are
   absolute or contain ``..`` are skipped (``milestones.yaml`` is
   agent-writable); every file must resolve inside the root, outside ``.git/``
-  and ``.open-maestro/``, and must not be a symlink. Git-ignored files are
-  dropped. Matched files deleted since the base are found with ``git diff
-  --diff-filter=D`` and the same glob semantics (``segments_match``).
+  and ``.open-maestro/`` (so never a ``PROTECTED_STATE_PATHS`` file), and
+  must not be a symlink. Git-ignored files are dropped. Matched files deleted
+  since the base are found with ``git diff --diff-filter=D`` and the same glob
+  semantics (``segments_match``).
+- **Secret-named files** (:data:`SECRET_NAME_PATTERNS`: ``.env``, ``*.pem``,
+  ``id_rsa*``, ``*secret*`` …, by base name, case-insensitively) are listed
+  with status ``excluded`` and are never read, diffed or passed to git.
+- **Caps**: at most ``MAX_FILES`` (500) files per milestone and
+  ``RESPONSE_DIFF_MAX_BYTES`` (2 MiB) of diff text per response; past either,
+  the response has ``truncated: true`` and a notice naming the cap (files past
+  the byte cap keep their counts, with ``diff: null`` and ``truncated``).
 - **Base** = the ``git_head`` of the milestone's earliest retained run record
   that has one, else ``HEAD``; ``base="head"`` or ``base="run:<id>"``
   overrides. A record's ``git_head`` is untrusted (records are agent- and
@@ -22,19 +30,17 @@ What: :func:`list_artifacts` (``GET /api/artifacts``) and
   otherwise the base is ``HEAD`` with a notice. An unborn ``HEAD`` (no
   commits) has no base: notice ``no commits yet`` and every file is new.
 - **Diff** = ``git diff <base> -- <files>`` (committed and uncommitted), plus
-  untracked files rendered here as new-file diffs (never ``git add -N``). A
-  matched file with no change is ``unchanged``. Per file: 256 KiB cap
-  (``truncated``) and git's NUL-byte binary test (``binary``, no text).
-  Diff text is served redacted (``redact_text``).
+  untracked files rendered here as new-file diffs (never ``git add -N``; read
+  with ``O_NOFOLLOW``, at most the per-file cap). A matched file with no
+  change is ``unchanged``. Per file: 256 KiB cap (``truncated``) and git's
+  NUL-byte binary test (``binary``, no text). Diff text is served redacted
+  (``redact_text``).
 - **Not a git repo** (or no ``git`` binary): ``git: false`` with a notice
   (MAE-134/AC2), never an error.
 
-Every git call is an argv list (no shell) through :func:`_git`:
-``--no-optional-locks`` (no index refresh write), ``--no-ext-diff
---no-textconv`` (no repo-configured commands), ``core.fsmonitor=false``,
-``GIT_LITERAL_PATHSPECS=1`` (no pathspec magic from file names),
-``GIT_TERMINAL_PROMPT=0``, ``--`` before paths and a 10 s timeout
-(:class:`GitTimeout`).
+git runs through :mod:`open_maestro.milestones.safe_git`: no shell, no
+inherited ``GIT_*`` environment, repo filters and work-tree attributes off,
+no external diff or textconv, a private index copy, a timeout per call.
 
 Pure (no FastAPI); ``ui/routes/artifacts.py`` serves it.
 
@@ -44,14 +50,12 @@ Test: tests/test_artifact_diff.py, tests/test_ui_artifacts.py.
 from __future__ import annotations
 
 import asyncio
-import contextlib
+import fnmatch
 import logging
 import os
-import re
-import shutil
-import tempfile
-from collections.abc import AsyncIterator, Iterable
-from dataclasses import dataclass
+import stat
+from collections.abc import Iterable
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
@@ -60,24 +64,54 @@ from pydantic import BaseModel, ConfigDict
 from open_maestro.events.redact import redact_text
 from open_maestro.milestones.detector import match_artifact, segments_match
 from open_maestro.milestones.models import Milestone
+from open_maestro.milestones.safe_git import (
+    DIFF_ARGS,
+    SHA_RE,
+    GitFailed,
+    Repo,
+    argv_chunks,
+    in_work_tree,
+    nul_list,
+    open_repo,
+)
+from open_maestro.milestones.safe_git import (
+    GitTimeout as GitTimeout,  # re-exported: the route and tests catch it here
+)
+from open_maestro.milestones.safe_git import commit as _commit
+from open_maestro.security.shell_match import path_is_protected_state
 from open_maestro.turns.records import DEFAULT_KEEP, RunRecord, RunRecordStore
 
 logger = logging.getLogger(__name__)
 
-#: Every git call is killed after this many seconds (``GitTimeout``, 504).
-GIT_TIMEOUT_S = 10.0
 #: The largest unified diff served per file; the rest is cut (``truncated``).
 FILE_DIFF_MAX_BYTES = 256 * 1024
-#: The most git output read per call; the rest is drained and dropped.
-GIT_OUTPUT_MAX_BYTES = 32 * 1024 * 1024
+#: The most files listed per milestone (the rest: ``truncated`` + notice).
+MAX_FILES = 500
+#: The most diff text served per response (later files: ``diff: null``).
+RESPONSE_DIFF_MAX_BYTES = 2 * 1024 * 1024
 #: Bytes git inspects for a NUL to call a file binary.
 BINARY_SNIFF_BYTES = 8000
-#: A recorded ``git_head`` must look like a full SHA-1 or SHA-256 object name.
-SHA_RE = re.compile(r"^[0-9a-f]{40,64}$")
 HEAD_BASE = "head"
 RUN_BASE_PREFIX = "run:"
 #: Never listed or diffed, whatever a glob says.
 EXCLUDED_DIRS = frozenset({".git", ".open-maestro"})
+#: Base names listed as ``excluded``: never read or diffed (critique M2).
+SECRET_NAME_PATTERNS = (
+    ".env",
+    ".env.*",
+    "*.pem",
+    "*.key",
+    "*.p12",
+    "*.pfx",
+    "id_rsa*",
+    "id_ed25519*",
+    ".netrc",
+    "*.kdbx",
+    "credentials*",
+    "*secret*",
+    ".npmrc",
+    ".pypirc",
+)
 
 NOTICE_NOT_GIT = (
     "This project is not a git repository, so there is no artifact diff. "
@@ -89,28 +123,13 @@ NOTICE_BAD_RUN_HEAD = (
     "Run {run_id} recorded a git_head that is not a commit of this repository; "
     "showing changes since HEAD."
 )
-
-_GIT_ENV = {
-    "GIT_TERMINAL_PROMPT": "0",
-    "GIT_LITERAL_PATHSPECS": "1",
-    "GIT_OPTIONAL_LOCKS": "0",
-    "LC_ALL": "C",
-}
-_GIT_ARGV = (
-    "git",
-    "--no-optional-locks",
-    "-c",
-    "core.quotePath=false",
-    "-c",
-    "core.fsmonitor=false",
-    "-c",
-    "diff.noprefix=false",
-    "-c",
-    "diff.mnemonicPrefix=false",
+NOTICE_MAX_FILES = f"Showing the first {MAX_FILES} matched files (the per-milestone cap)."
+NOTICE_MAX_BYTES = (
+    f"Diff text stops at {RESPONSE_DIFF_MAX_BYTES // (1024 * 1024)} MiB per response; "
+    "open a file to load its diff on its own."
 )
-_DIFF_ARGS = ("--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--relative")
 
-FileStatus = Literal["added", "modified", "deleted", "untracked", "unchanged"]
+FileStatus = Literal["added", "modified", "deleted", "untracked", "unchanged", "excluded"]
 _GIT_STATUS: dict[str, FileStatus] = {"A": "added", "D": "deleted"}
 
 
@@ -130,7 +149,8 @@ class DiffBase(_Strict):
 
 class ArtifactFile(_Strict):
     """One matched artifact: its status against the base and its line counts
-    (both 0 for a binary or unchanged file)."""
+    (both 0 for a binary, unchanged or ``excluded`` file; an over-cap
+    untracked file counts the lines of its first 256 KiB)."""
 
     path: str
     status: FileStatus
@@ -149,11 +169,14 @@ class ArtifactFileDiff(ArtifactFile):
 
 class ArtifactList(_Strict):
     """``GET /api/artifacts?milestone=``: ``git: false`` with a ``notice`` and no
-    files outside git; ``base`` null when there is no commit to diff against."""
+    files outside git; ``base`` null when there is no commit to diff against;
+    ``truncated`` when a cap (``MAX_FILES``, ``RESPONSE_DIFF_MAX_BYTES``) cut
+    the response, named in ``notice``."""
 
     git: bool
     notice: str | None
     base: DiffBase | None
+    truncated: bool = False
     files: list[ArtifactFile]
 
 
@@ -164,6 +187,7 @@ class ArtifactDiff(_Strict):
     git: bool
     notice: str | None
     base: DiffBase | None
+    truncated: bool = False
     files: list[ArtifactFileDiff]
 
 
@@ -175,105 +199,19 @@ class UnknownArtifact(LookupError):  # noqa: N818 - reads as a status
     """``path`` is not one of the milestone's matched files."""
 
 
-class GitTimeout(TimeoutError):  # noqa: N818 - reads as a status
-    """A git call ran past ``GIT_TIMEOUT_S``."""
-
-
-class _GitMissingError(OSError):
-    """The ``git`` binary is missing: treated as a non-git project."""
-
-
-async def _drain(stream: asyncio.StreamReader, cap: int) -> bytes:
-    buf = bytearray()
-    while chunk := await stream.read(65536):
-        if len(buf) < cap:
-            buf += chunk[: cap - len(buf)]
-    return bytes(buf)
-
-
-async def _git(root: Path, *args: str, env: dict[str, str] | None = None) -> tuple[int, bytes]:
-    """Why: one hardened, non-blocking way to ask git (DN-e2-6, build plan §7).
-    What: runs ``git <hardening> -C root <args>`` without a shell, stdin closed,
-    stderr dropped, stdout capped, ``env`` over the hardened environment;
-    returns (exit code, stdout). Raises
-    ``GitTimeout`` after ``GIT_TIMEOUT_S`` (the process is killed) and
-    ``_GitMissingError`` when git is not installed.
-    Test: tests/test_artifact_diff.py::test_git_timeout_raises.
+def is_secret_name(rel: str) -> bool:
+    """Why: critique M2: a glob such as ``config/`` or ``docs/*`` must not put
+    a key file or an env file on screen (the redactor is a second line only).
+    What: True when the base name of ``rel`` matches a
+    :data:`SECRET_NAME_PATTERNS` entry (case-insensitively), or ``rel`` is a
+    ``PROTECTED_STATE_PATHS`` file.
+    Test: True for "docs/.env.local", "keys/ID_RSA.pub", "a/my-secrets.md";
+    False for "docs/blueprint.md", "src/keyboard.py".
     """
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *_GIT_ARGV,
-            "-C",
-            str(root),
-            *args,
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
-            env={**os.environ, **_GIT_ENV, **(env or {})},
-        )
-    except FileNotFoundError as exc:
-        raise _GitMissingError(str(exc)) from exc
-    assert proc.stdout is not None
-    try:
-        out = await asyncio.wait_for(_drain(proc.stdout, GIT_OUTPUT_MAX_BYTES), GIT_TIMEOUT_S)
-        code = await asyncio.wait_for(proc.wait(), GIT_TIMEOUT_S)
-    except TimeoutError as exc:
-        proc.kill()
-        await proc.wait()
-        raise GitTimeout(f"git {args[0]} timed out after {GIT_TIMEOUT_S:g}s") from exc
-    return code, out
-
-
-def _nul_list(out: bytes) -> list[str]:
-    return [p for p in out.decode("utf-8", "surrogateescape").split("\0") if p]
-
-
-async def _in_work_tree(root: Path) -> bool:
-    try:
-        code, out = await _git(root, "rev-parse", "--is-inside-work-tree")
-    except _GitMissingError:
-        return False
-    return code == 0 and out.strip() == b"true"
-
-
-@dataclass(frozen=True)
-class _Repo:
-    """Why: porcelain ``git diff <commit>`` rewrites ``.git/index`` to refresh
-    stat-dirty entries even with ``--no-optional-locks``; a view-only request
-    must not write the project (build plan X-10).
-    What: a work tree plus the private index copy every call reads
-    (``GIT_INDEX_FILE``), so git refreshes the copy, never the real index.
-    Test: tests/test_artifact_diff.py::test_a_diff_request_does_not_touch_the_index.
-    """
-
-    root: Path
-    index: Path
-
-    async def git(self, *args: str) -> tuple[int, bytes]:
-        """Why/What: ``_git`` in this work tree on the private index. Test: above."""
-        return await _git(self.root, *args, env={"GIT_INDEX_FILE": str(self.index)})
-
-
-@contextlib.asynccontextmanager
-async def _private_index(root: Path) -> AsyncIterator[_Repo]:
-    """Why/What: a ``_Repo`` whose index is a temp copy of the real one (none
-    on an unborn repo with nothing staged), deleted on exit. Test: as _Repo."""
-    _, out = await _git(root, "rev-parse", "--path-format=absolute", "--git-path", "index")
-    real = Path(out.decode("utf-8", "surrogateescape").strip())
-    with tempfile.TemporaryDirectory(prefix="maestro-diff-") as tmp:
-        copy = Path(tmp) / "index"
-        if real.is_file():
-            await asyncio.to_thread(shutil.copyfile, real, copy)
-        yield _Repo(root, copy)
-
-
-async def _commit(repo: _Repo, ref: str) -> str | None:
-    """Why/What: the full sha ``ref`` names when it is a commit, else None.
-    ``--end-of-options`` keeps a ref from being read as an option.
-    Test: _commit(repo, "HEAD") on an unborn repo is None."""
-    code, out = await repo.git("rev-parse", "--verify", "--quiet", "--end-of-options", ref)
-    sha = out.decode("ascii", "replace").strip()
-    return sha if code == 0 and SHA_RE.match(sha) else None
+    name = rel.rsplit("/", 1)[-1].casefold()
+    return path_is_protected_state(rel) or any(
+        fnmatch.fnmatchcase(name, pattern) for pattern in SECRET_NAME_PATTERNS
+    )
 
 
 def _is_safe_file(root: Path, path: Path) -> bool:
@@ -298,13 +236,15 @@ def _safe_patterns(milestone: Milestone) -> list[str]:
     return patterns
 
 
-def matched_files(root: Path, milestone: Milestone) -> list[str]:
+def matched_files(root: Path, milestone: Milestone, limit: int | None = None) -> list[str]:
     """Why: the files a milestone's artifact globs name today, as the detector
     sees them, but only regular in-project files (build plan §7).
-    What: sorted root-relative POSIX paths (directories expanded to files).
+    What: sorted root-relative POSIX paths (directories expanded to files);
+    with ``limit``, the walk stops once more than ``limit`` files are found
+    (the caller sees ``limit + 1`` and reports the cap).
     Blocking (filesystem walk): call it in a thread.
     Test: tests/test_artifact_diff.py::test_matched_files_equal_the_detector,
-    ::test_unsafe_globs_and_symlinks_are_skipped.
+    ::test_unsafe_globs_and_symlinks_are_skipped, ::test_the_file_cap_truncates.
     """
     root = root.resolve()
     found: set[str] = set()
@@ -314,7 +254,11 @@ def matched_files(root: Path, milestone: Milestone) -> list[str]:
             walk: Iterable[Path] = (
                 hit.rglob("*") if hit.is_dir() and not hit.is_symlink() else (hit,)
             )
-            found.update(p.relative_to(root).as_posix() for p in walk if _is_safe_file(root, p))
+            for path in walk:
+                if _is_safe_file(root, path):
+                    found.add(path.relative_to(root).as_posix())
+                    if limit is not None and len(found) > limit:
+                        return sorted(found)
     return sorted(found)
 
 
@@ -350,7 +294,7 @@ def _load_run(root: Path, run_id: str) -> RunRecord:
 
 
 async def resolve_base(
-    repo: _Repo, epic_id: str, milestone_id: str, base: str | None, head: str | None
+    repo: Repo, epic_id: str, milestone_id: str, base: str | None, head: str | None
 ) -> tuple[DiffBase | None, str | None]:
     """Why: DN-e2-6: "changed" means since the milestone's first recorded run,
     so a commit in between does not empty the diff; the record is untrusted.
@@ -384,6 +328,8 @@ async def resolve_base(
 
 
 def _cap(text: str) -> tuple[str, bool]:
+    """Why/What: ``text`` cut at ``FILE_DIFF_MAX_BYTES`` on a line end; (text,
+    cut?). Test: _cap("a\\n" * 200_000)[1] is True."""
     raw = text.encode("utf-8")
     if len(raw) <= FILE_DIFF_MAX_BYTES:
         return text, False
@@ -392,34 +338,39 @@ def _cap(text: str) -> tuple[str, bool]:
     return cut.decode("utf-8", "ignore"), True
 
 
+def _read_untracked(root: Path, rel: str) -> tuple[bytes, bool]:
+    """Why: critique L5: the file was checked for a symlink when listed; it may
+    have been swapped for one since. What: (the first ``FILE_DIFF_MAX_BYTES``
+    + 1 bytes, the file is longer than that), opened with ``O_NOFOLLOW`` and
+    checked as a regular file by ``fstat``; ``OSError`` otherwise.
+    Test: ::test_an_untracked_file_swapped_for_a_symlink_is_not_read."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(root / rel, flags)
+    with os.fdopen(fd, "rb") as handle:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"{rel} is not a regular file")
+        head = handle.read(FILE_DIFF_MAX_BYTES + 1)
+    return head[:FILE_DIFF_MAX_BYTES], len(head) > FILE_DIFF_MAX_BYTES
+
+
 def _new_file(root: Path, rel: str, *, with_diff: bool) -> ArtifactFileDiff:
     """Why: untracked files are not in ``git diff``, and ``git add -N`` would
     write the index; render them here as git would show a new file.
-    What: the file's line count as ``added`` and, when asked, a new-file
-    unified diff (binary: no text). Status is set by the caller.
+    What: the line count of the file's first ``FILE_DIFF_MAX_BYTES`` as
+    ``added`` and, when asked, a new-file unified diff (binary: no text; an
+    over-cap file is ``truncated``). Status is set by the caller.
     Test: tests/test_artifact_diff.py::test_untracked_file_renders_as_new."""
-    lines, last, head = 0, b"", b""
-    with (root / rel).open("rb") as handle:
-        while chunk := handle.read(1 << 20):
-            if not head:
-                head = chunk[: FILE_DIFF_MAX_BYTES + 1]
-            lines += chunk.count(b"\n")
-            last = chunk[-1:]
-    if last not in (b"", b"\n"):
-        lines += 1
+    head, over = _read_untracked(root, rel)
     if b"\0" in head[:BINARY_SNIFF_BYTES]:
-        return ArtifactFileDiff(
-            path=rel,
-            status="untracked",
-            added=0,
-            removed=0,
-            binary=True,
-            truncated=False,
-            diff=None,
-        )
+        return _plain(rel, "untracked", binary=True)
+    lines = head.count(b"\n") + (1 if head and not head.endswith(b"\n") else 0)
+    no_eol = not over and bool(head) and not head.endswith(b"\n")
     diff: str | None = None
     if with_diff:
-        body = head.decode("utf-8", "replace").splitlines()
+        # ``split("\n")``, not ``splitlines``: a lone CR or a form feed stays in its line.
+        body = head.decode("utf-8", "replace").split("\n")
+        if body and body[-1] == "":
+            body.pop()
         text = "\n".join(
             [
                 f"diff --git a/{rel} b/{rel}",
@@ -428,7 +379,7 @@ def _new_file(root: Path, rel: str, *, with_diff: bool) -> ArtifactFileDiff:
                 f"+++ b/{rel}",
                 *([f"@@ -0,0 +1,{lines} @@"] if lines else []),
                 *(f"+{line}" for line in body),
-                *([r"\ No newline at end of file"] if last not in (b"", b"\n") else []),
+                *([r"\ No newline at end of file"] if no_eol else []),
             ]
         )
         diff = text + "\n"
@@ -439,58 +390,82 @@ def _new_file(root: Path, rel: str, *, with_diff: bool) -> ArtifactFileDiff:
         added=lines,
         removed=0,
         binary=False,
-        truncated=truncated,
+        truncated=truncated or (over and with_diff),
         diff=redact_text(capped, max_bytes=None) if capped else None,
     )
 
 
-def _split_patch(patch: str, paths: Iterable[str]) -> dict[str, str]:
-    """Why/What: one ``git diff`` output -> {path: its chunk}, keyed by the
-    ``diff --git a/<p> b/<p>`` header (renames are off, so both sides match).
-    Test: two files' patch splits into two chunks keyed by path."""
-    headers = {f"diff --git a/{p} b/{p}": p for p in paths}
-    chunks: dict[str, str] = {}
-    current: str | None = None
-    lines: list[str] = []
-    for line in [*patch.splitlines(keepends=True), "diff --git \n"]:
+def _split_patch(patch: str, order: list[str]) -> dict[str, str]:
+    """Why: a ``diff --git`` header quotes odd names (``"a/we\\"ird"``), so
+    it cannot be matched against the path (critique L2).
+    What: one ``git diff`` output cut at each ``diff --git `` line (content
+    lines always carry a `` ``/``+``/``-`` prefix) and paired, in order, with
+    ``order`` (the ``--numstat`` paths of the same diff: git emits both in
+    one order); a count mismatch pairs nothing (logged).
+    Test: ::test_split_patch_pairs_by_order, ::test_an_odd_file_name_gets_its_diff.
+    """
+    chunks: list[list[str]] = []
+    for line in patch.splitlines(keepends=True):
         if line.startswith("diff --git "):
-            if current is not None:
-                chunks[current] = "".join(lines)
-            current, lines = headers.get(line.rstrip("\n")), []
-        lines.append(line)
-    return chunks
+            chunks.append([])
+        if chunks:
+            chunks[-1].append(line)
+    if len(chunks) != len(order):
+        logger.warning("Artifact diff: %d patches for %d files", len(chunks), len(order))
+        return {}
+    return {path: "".join(chunk) for path, chunk in zip(order, chunks, strict=True)}
 
 
-async def _tracked_changes(
-    repo: _Repo, base: str, paths: list[str], *, with_diff: bool
-) -> tuple[dict[str, FileStatus], dict[str, tuple[int, int, bool]], dict[str, str]]:
-    _, status_out = await repo.git("diff", *_DIFF_ARGS, "--name-status", "-z", base, "--", *paths)
-    tokens = _nul_list(status_out)
-    statuses = {
+@dataclass
+class _GitView:
+    """Why/What: what git says about the readable matched files: tracked and
+    untracked sets, and for changed tracked files their status, counts
+    (added, removed, binary) and patch. Test: via _collect_in."""
+
+    tracked: set[str] = field(default_factory=set)
+    untracked: set[str] = field(default_factory=set)
+    statuses: dict[str, FileStatus] = field(default_factory=dict)
+    counts: dict[str, tuple[int, int, bool]] = field(default_factory=dict)
+    patches: dict[str, str] = field(default_factory=dict)
+
+
+async def _git_view(repo: Repo, base: str | None, paths: list[str], *, with_diff: bool) -> _GitView:
+    view = _GitView()
+    if not paths:
+        return view
+    view.tracked = set(nul_list(await repo.git_paths("ls-files", "-z", "--cached", paths=paths)))
+    others = await repo.git_paths("ls-files", "-z", "--others", "--exclude-standard", paths=paths)
+    view.untracked = set(nul_list(others))
+    if base is None:
+        return view
+    changed_args = ("diff", *DIFF_ARGS, "--name-status", "-z", base)
+    tokens = nul_list(
+        await repo.git_paths(*changed_args, paths=[p for p in paths if p not in view.untracked])
+    )
+    view.statuses = {
         path: _GIT_STATUS.get(code[:1], "modified")
         for code, path in zip(tokens[::2], tokens[1::2], strict=False)
     }
-    if not statuses:
-        return {}, {}, {}
-    changed = sorted(statuses)
-    _, num_out = await repo.git("diff", *_DIFF_ARGS, "--numstat", "-z", base, "--", *changed)
-    counts: dict[str, tuple[int, int, bool]] = {}
-    for entry in _nul_list(num_out):
-        added, removed, path = (entry.split("\t", 2) + ["", ""])[:3]
-        binary = added == "-"
-        counts[path] = (0 if binary else int(added), 0 if binary else int(removed), binary)
-    patches: dict[str, str] = {}
-    if with_diff:
-        _, patch = await repo.git("diff", *_DIFF_ARGS, base, "--", *changed)
-        patches = _split_patch(patch.decode("utf-8", "replace"), changed)
-    return statuses, counts, patches
+    # numstat and patch per chunk, so each patch pairs with its numstat order.
+    for chunk in argv_chunks(sorted(view.statuses)):
+        _, num_out = await repo.git("diff", *DIFF_ARGS, "--numstat", "-z", base, "--", *chunk)
+        order: list[str] = []
+        for entry in nul_list(num_out):
+            added, removed, path = (entry.split("\t", 2) + ["", ""])[:3]
+            binary = added == "-"
+            view.counts[path] = (0 if binary else int(added), 0 if binary else int(removed), binary)
+            order.append(path)
+        if with_diff:
+            _, patch = await repo.git("diff", *DIFF_ARGS, base, "--", *chunk)
+            view.patches.update(_split_patch(patch.decode("utf-8", "replace"), order))
+    return view
 
 
-async def _deleted(repo: _Repo, base: str, patterns: list[str]) -> list[str]:
-    _, out = await repo.git("diff", *_DIFF_ARGS, "--name-only", "--diff-filter=D", "-z", base, "--")
+async def _deleted(repo: Repo, base: str, patterns: list[str]) -> list[str]:
+    _, out = await repo.git("diff", *DIFF_ARGS, "--name-only", "--diff-filter=D", "-z", base, "--")
     return [
         p
-        for p in _nul_list(out)
+        for p in nul_list(out)
         if not EXCLUDED_DIRS.intersection(p.split("/"))
         and any(_glob_names(p, pat) for pat in patterns)
     ]
@@ -506,14 +481,26 @@ async def _collect(
     with_diff: bool,
 ) -> ArtifactDiff:
     root = root.resolve()
-    if not await _in_work_tree(root):
+    if not await in_work_tree(root):
         return ArtifactDiff(git=False, notice=NOTICE_NOT_GIT, base=None, files=[])
-    async with _private_index(root) as repo:
+    async with open_repo(root) as repo:
         return await _collect_in(repo, epic_id, milestone, base, path, with_diff=with_diff)
 
 
+async def _matched(
+    repo: Repo, milestone: Milestone, base: DiffBase | None
+) -> tuple[list[str], bool]:
+    """Why/What: the matched files plus those deleted since ``base``, sorted,
+    at most ``MAX_FILES``; (files, capped?). Test: ::test_the_file_cap_truncates."""
+    matched = await asyncio.to_thread(matched_files, repo.root, milestone, MAX_FILES)
+    if base is not None:
+        deleted = await _deleted(repo, base.ref, _safe_patterns(milestone))
+        matched = sorted({*matched, *deleted})
+    return matched[:MAX_FILES], len(matched) > MAX_FILES
+
+
 async def _collect_in(
-    repo: _Repo,
+    repo: Repo,
     epic_id: str,
     milestone: Milestone,
     base: str | None,
@@ -521,63 +508,85 @@ async def _collect_in(
     *,
     with_diff: bool,
 ) -> ArtifactDiff:
-    root = repo.root
     head = await _commit(repo, "HEAD^{commit}")
     diff_base, notice = await resolve_base(repo, epic_id, milestone.id, base, head)
-    matched = await asyncio.to_thread(matched_files, root, milestone)
-    if diff_base is not None:
-        matched = sorted(
-            {*matched, *await _deleted(repo, diff_base.ref, _safe_patterns(milestone))}
-        )
+    matched, capped = await _matched(repo, milestone, diff_base)
+    notices = [n for n in (notice, NOTICE_MAX_FILES if capped else None) if n]
     if path is not None:
         if path not in matched:
             raise UnknownArtifact(path)
         matched = [path]
-    if not matched:
-        return ArtifactDiff(git=True, notice=notice, base=diff_base, files=[])
-    _, cached = await repo.git("ls-files", "-z", "--cached", "--", *matched)
-    _, others = await repo.git("ls-files", "-z", "--others", "--exclude-standard", "--", *matched)
-    tracked, untracked = set(_nul_list(cached)), set(_nul_list(others))
-    statuses: dict[str, FileStatus] = {}
-    counts: dict[str, tuple[int, int, bool]] = {}
-    patches: dict[str, str] = {}
-    if diff_base is not None:
-        statuses, counts, patches = await _tracked_changes(
-            repo, diff_base.ref, [p for p in matched if p not in untracked], with_diff=with_diff
-        )
+    readable = [p for p in matched if not is_secret_name(p)]
+    ref = diff_base.ref if diff_base else None
+    view = await _git_view(repo, ref, readable, with_diff=with_diff)
+    budget = RESPONSE_DIFF_MAX_BYTES
     files: list[ArtifactFileDiff] = []
     for rel in matched:
-        if rel in statuses:
-            added, removed, binary = counts.get(rel, (0, 0, False))
-            text, truncated = _cap(patches[rel]) if rel in patches and not binary else (None, False)
-            files.append(
-                ArtifactFileDiff(
-                    path=rel,
-                    status=statuses[rel],
-                    added=added,
-                    removed=removed,
-                    binary=binary,
-                    truncated=truncated,
-                    diff=redact_text(text, max_bytes=None) if text else None,
-                )
-            )
-        elif rel in untracked or (diff_base is None and rel in tracked):
+        entry = await _entry(
+            repo.root, rel, view, has_base=diff_base is not None, with_diff=with_diff
+        )
+        if entry is None:
+            continue
+        size = len(entry.diff.encode("utf-8")) if entry.diff else 0
+        if size > budget:
+            entry, budget = entry.model_copy(update={"diff": None, "truncated": True}), -1
+        else:
+            budget -= size
+        files.append(entry)
+    if budget < 0:
+        notices.append(NOTICE_MAX_BYTES)
+    return ArtifactDiff(
+        git=True,
+        notice=" ".join(notices) or None,
+        base=diff_base,
+        truncated=capped or budget < 0,
+        files=files,
+    )
+
+
+async def _entry(
+    root: Path, rel: str, view: _GitView, *, has_base: bool, with_diff: bool
+) -> ArtifactFileDiff | None:
+    """Why/What: one matched file's entry: ``excluded`` (secret name, never
+    read), a changed tracked file with its counts and capped, redacted patch,
+    a new file (untracked, or tracked with no base), ``unchanged``, or None
+    (git-ignored, or an untracked file gone since it was listed). A file that
+    cannot be read raises ``GitFailed`` (500 ``diff_failed``).
+    Test: tests/test_artifact_diff.py status cases."""
+    if is_secret_name(rel):
+        return _plain(rel, "excluded")
+    if rel in view.statuses:
+        added, removed, binary = view.counts.get(rel, (0, 0, False))
+        patch = view.patches.get(rel) if not binary else None
+        text, truncated = _cap(patch) if patch else (None, False)
+        diff = redact_text(text, max_bytes=None) if text else None
+        return ArtifactFileDiff(
+            path=rel,
+            status=view.statuses[rel],
+            added=added,
+            removed=removed,
+            binary=binary,
+            truncated=truncated,
+            diff=diff,
+        )
+    if rel in view.untracked or (not has_base and rel in view.tracked):
+        try:
             entry = await asyncio.to_thread(_new_file, root, rel, with_diff=with_diff)
-            files.append(entry.model_copy(update={"status": _new_status(rel, untracked)}))
-        elif rel in tracked:
-            files.append(_plain(rel, "unchanged"))
-        # Else git-ignored: not an artifact the milestone produced for review.
-    return ArtifactDiff(git=True, notice=notice, base=diff_base, files=files)
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            raise GitFailed(f"cannot read {rel}: {exc.strerror or exc}") from exc
+        status: FileStatus = "untracked" if rel in view.untracked else "added"
+        return entry.model_copy(update={"status": status})
+    if rel in view.tracked:
+        return _plain(rel, "unchanged")
+    return None  # git-ignored: not an artifact the milestone produced for review.
 
 
 def _plain(rel: str, status: FileStatus, *, binary: bool = False) -> ArtifactFileDiff:
     return ArtifactFileDiff(
         path=rel, status=status, added=0, removed=0, binary=binary, truncated=False, diff=None
     )
-
-
-def _new_status(rel: str, untracked: set[str]) -> FileStatus:
-    return "untracked" if rel in untracked else "added"
 
 
 async def list_artifacts(
@@ -591,6 +600,7 @@ async def list_artifacts(
         git=result.git,
         notice=result.notice,
         base=result.base,
+        truncated=result.truncated,
         files=[ArtifactFile(**f.model_dump(exclude={"truncated", "diff"})) for f in result.files],
     )
 
@@ -601,6 +611,6 @@ async def milestone_diff(
     """Why: MAE-134/AC1: the unified diff of a milestone's changed artifacts.
     What: ``ArtifactDiff``; ``path`` narrows to one matched file
     (``UnknownArtifact`` otherwise); ``base`` as :func:`resolve_base`.
-    Raises ``UnknownRun`` and ``GitTimeout``.
+    Raises ``UnknownRun``, ``GitTimeout`` and ``GitFailed``.
     Test: tests/test_artifact_diff.py."""
     return await _collect(root, epic_id, milestone, base, path, with_diff=True)
