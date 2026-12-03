@@ -184,8 +184,17 @@ class TestCriticBlockingFlag:
 
         clean_env.setattr(cli, "ProjectManager", spy)
         clean_env.setattr(cli, "create_runtime", lambda *a, **k: _AvailableRuntime())
+        # Pinned, so no installed backend is needed to reach the ProjectManager.
         with pytest.raises(SystemExit):
-            await _main(clean_env, "hello", "--no-memory", "--no-llm-route", "--skip-sync")
+            await _main(
+                clean_env,
+                "hello",
+                "--runtime",
+                "scripted",
+                "--no-memory",
+                "--no-llm-route",
+                "--skip-sync",
+            )
         assert seen == [None]
 
     async def test_env_turns_the_flag_on_for_a_spawned_console(
