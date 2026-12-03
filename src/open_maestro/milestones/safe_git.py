@@ -22,7 +22,7 @@ What: every call is an argv list (no shell) through :func:`run_git`:
   fetched from a promisor remote, so ``uploadpack``, ``core.sshCommand``,
   credential helpers and ``ext::`` commands never run. Three layers, each
   enough on its own: an empty ``GIT_ALLOW_PROTOCOL`` allows no transport and
-  overrides every ``protocol.*`` config, the repo's included (a repo-level
+  overrides every ``protocol.*`` config, including the repo's own (a repo-level
   ``protocol.<name>.allow=always`` beats ``-c protocol.allow=never``, and a
   ``url.<base>.insteadOf`` may rewrite a remote to ``ext::``);
   ``GIT_NO_LAZY_FETCH=1`` skips the fetch (git >= 2.44; older git ignores

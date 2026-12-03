@@ -293,7 +293,7 @@ As in e0 and e1, no scanner found the Medium; the probes did.
 
 ## 8. Remediation
 
-Branch `fix/sec-v4.2.0-git-lazy-fetch-submodules`, based on `main` at `9ed08d3` (#105). One commit per finding. Every new test failed before its fix and passes after it. Release condition 1 (V2-01) is met by this PR **with the verification fix pass** (below): the first V2-01 commit alone was bypassable by a repo-level `protocol.file.allow=always` on git before 2.44, where `GIT_NO_LAZY_FETCH` does not exist. With the empty `GIT_ALLOW_PROTOCOL` it holds on any git that honours `GIT_ALLOW_PROTOCOL` (git 2.12 and later), whether or not it knows `GIT_NO_LAZY_FETCH`. Stories: **MAE-266** (V2-01 + V2-03) and **MAE-267** (V2-02) are filed `In Progress`; MAE-262 moves to `In Progress` because V2-04 covers all of its acceptance criteria. The PM sets all three to `Done` on merge.
+Branch `fix/sec-v4.2.0-git-lazy-fetch-submodules`, based on `main` at `9ed08d3` (#105). One commit per finding. Every new test failed before its fix and passes after it. Release condition 1 (V2-01) is met by this PR **with the verification fix pass** (below): the first V2-01 commit alone was bypassable by a repo-level `protocol.file.allow=always` on git before 2.44, where `GIT_NO_LAZY_FETCH` does not exist. With the empty `GIT_ALLOW_PROTOCOL` it holds on any git that honours that variable (added in git 2.6.1, 2015, for CVE-2015-7545), whether or not it knows `GIT_NO_LAZY_FETCH`. Stories: **MAE-266** (V2-01 + V2-03) and **MAE-267** (V2-02) are filed `In Progress`; MAE-262 moves to `In Progress` because V2-04 covers all of its acceptance criteria. The PM sets all three to `Done` on merge.
 
 | Finding | Commit | Change | Tests (`tests/…`) |
 |---|---|---|---|
