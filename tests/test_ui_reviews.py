@@ -149,6 +149,9 @@ async def test_reviews_lists_dirs_and_ledger_versions_across_docs(project: Path)
     write_ledger(project, bp_sha, ledger_rows("2026-12-03T09:00:00")[:1])
     write_report(project, "spec-gone-0123456789abcdef", "fidelity", "gone\n")
     (project / ".open-maestro" / "reviews" / "not-a-review").mkdir()
+    outside = project.parent / f"{project.name}-outside"
+    outside.mkdir()
+    (project / ".open-maestro" / "reviews" / "spec-x-fedcba9876543210").symlink_to(outside)
 
     async with console_client(project) as (client, _app):
         resp = await client.get("/api/reviews")

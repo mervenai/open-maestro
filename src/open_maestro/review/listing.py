@@ -427,8 +427,12 @@ def list_reviews(root: Path, doc: str | None = None, limit: int = 100) -> list[d
     by_stem = _review_docs(root, records)
     reviews = _reviews_root(root)
     ids: dict[str, Path | None] = {}
-    if reviews.is_dir():
-        ids = {f.name: f for f in reviews.iterdir() if REVIEW_ID_RE.match(f.name) and f.is_dir()}
+    if reviews.is_dir():  # a symlinked dir may point outside the project: not a review
+        ids = {
+            f.name: f
+            for f in reviews.iterdir()
+            if REVIEW_ID_RE.match(f.name) and f.is_dir() and not f.is_symlink()
+        }
     ledger = GateLedger(default_store(root))
     for stem, docs in by_stem.items():
         for _clean, digest in docs:
