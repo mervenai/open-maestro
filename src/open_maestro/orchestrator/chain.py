@@ -833,8 +833,6 @@ class ChainExecutor:
         # The run's gate numbers (R3): ``ProjectManager`` shares its counter so
         # a quota re-run's new executor keeps counting; standalone, our own.
         self.gate_counter = gate_counter or GateCounter()
-        # The gate the last per-step critic pass emitted (None: no gate).
-        self._last_gate: CriticGateInfo | None = None
         # Pinned-runtime availability, checked once per executor (a turn).
         self._pin_status: tuple[str | None] | None = None
         # At most one pin ``notice`` per executor (a turn), not one per step.
@@ -922,7 +920,7 @@ class ChainExecutor:
                 runtime_name, config = selection.runtime_name, AgentConfig(model=selection.model)
 
             # Per-step critic gate: review only the delta this step produced.
-            self._last_gate = None
+            gate: CriticGateInfo | None = None
             if self.critic_gate and baseline is not None and not result.is_error:
                 current = dict(critic_mod.detect_source_changes(Path.cwd(), before_ref))
                 step_changes = [
@@ -931,7 +929,7 @@ class ChainExecutor:
                     if lines - baseline.get(path, 0) > 0
                 ]
                 if step_changes and critic_mod.should_trigger(step_changes):
-                    result = await self._run_critic_pass(
+                    result, gate = await self._run_critic_pass(
                         result,
                         step=step,
                         agent=agent,
@@ -948,7 +946,7 @@ class ChainExecutor:
                     )
 
             # e2 B1.4: a BLOCK between two steps waits for the gate's answer.
-            rejected = await self._await_gate(idx, len(plan.steps))
+            rejected = await self._await_gate(gate, idx, len(plan.steps))
 
             step_result = StepResult(
                 step=step,
@@ -988,18 +986,20 @@ class ChainExecutor:
 
         return self._synthesize(plan, step_results)
 
-    async def _await_gate(self, step: int, total: int) -> CriticGateInfo | None:
+    async def _await_gate(
+        self, gate: CriticGateInfo | None, step: int, total: int
+    ) -> CriticGateInfo | None:
         """Why: DN-e2-1: with a hook, a per-step BLOCK pauses the chain before
         the next step starts; never after the last step, never on WARN/PASS,
         never without a gate (a failed critic pass, a planner-chosen
         ``code-critic`` step).
-        What: when this step's gate is a BLOCK, a hook is set and ``step <
-        total``, awaits the hook (an exception from it = reject, ``auto``: fail
-        closed; cancellation propagates), emits one ``critic.decision`` and
+        What: when this step's ``gate`` (returned by ``_run_critic_pass``) is
+        a BLOCK, a hook is set and ``step < total``, awaits the hook (an
+        exception from it = reject, ``auto``: fail closed; cancellation
+        propagates), emits one ``critic.decision`` and
         returns the gate when the answer is reject, else None.
         Test: tests/test_critic_blocking.py (approve, reject, WARN, last step).
         """
-        gate = self._last_gate
         hook = self.critic_gate_hook
         if hook is None or gate is None or gate.verdict != "BLOCK" or step >= total:
             return None
@@ -1292,18 +1292,19 @@ class ChainExecutor:
         deny_dangerous: bool = False,
         max_turns: int | None = None,
         mcp_servers: dict[str, Any] | None = None,
-    ) -> AgentResult:
+    ) -> tuple[AgentResult, CriticGateInfo | None]:
         """Review one chain step's changes with the code-critic agent.
 
         The step purpose is the spec (not the original prompt), preserving
         per-agent attribution. BLOCK verdicts are surfaced loudly but never
-        auto-revert code.
+        auto-revert code. Returns the step result and the gate it emitted
+        (None when no gate was emitted: no critic agent, a failed pass).
         """
         try:
             critic = self.registry.get("code-critic")
         except KeyError:
             logger.warning("Chain critic gate: 'code-critic' agent not in registry; skipping")
-            return result
+            return result, None
 
         change_lines = "\n".join(f"- {path} ({lines} lines)" for path, lines in changes)
         critic_prompt = (
@@ -1344,7 +1345,7 @@ class ChainExecutor:
         }
         if critic_result.is_error:
             logger.warning("Chain critic gate: critic pass failed: %s", critic_result.text)
-            return result
+            return result, None
 
         verdict = critic_mod.parse_verdict(critic_result.text) or "WARN"
         findings = critic_mod.extract_findings(critic_result.text)
@@ -1371,7 +1372,7 @@ class ChainExecutor:
             review_text=critic_result.text,
         )
         # The run's gate number (R3), counted as the recorder counts the events.
-        self._last_gate = CriticGateInfo(
+        gate = CriticGateInfo(
             gate=self.gate_counter.take(),
             step=position[0],
             total=position[1],
@@ -1387,7 +1388,7 @@ class ChainExecutor:
             verdict,
             len(findings),
         )
-        return result
+        return result, gate
 
     def _step_profile(
         self,

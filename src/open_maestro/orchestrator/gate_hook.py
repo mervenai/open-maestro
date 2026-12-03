@@ -77,6 +77,15 @@ class GateCounter:
     ``handle`` twice in one run.
     What: ``take()`` returns the next 1-based number for the bound run id
     (``events.context.run_id``), restarting at 1 when the run id changes.
+    Invariant: ``take()`` is called exactly once per ``chain.critic_gate``
+    event, and only by the code that emits it (the PM, chain and swarm critic
+    paths), so ``n`` here equals ``RunRecorder``'s count of the run's gate
+    events and a live ``critic.decision {n}`` lands on the right gate. An
+    emitter that skips ``take()`` shifts every later number: a scripted
+    runtime must therefore not replay ``chain.critic_gate`` itself in a run
+    that has a gate hook (``--critic-blocking``); let the chain's critic pass
+    emit it. (``n`` is not derived from the recorder: the orchestrator has no
+    handle on it, and the advisory path must not depend on one.)
     Test: two takes in run A -> 1, 2; then one in run B -> 1.
     """
 
