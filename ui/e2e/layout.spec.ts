@@ -6,13 +6,17 @@
  */
 import { expect, SCREENS, test } from "./fixtures";
 
-const NARROW = SCREENS.filter((s) => s.path !== "/ask"); // the walkthrough screens (design §9)
+// The walkthrough screens (design §9), plus Gates & Review's Artifacts view (e2 B1.6, step 9).
+const NARROW = [
+  ...SCREENS.filter((s) => s.path !== "/ask").map((s) => ({ ...s, name: s.heading })),
+  { path: "/gates?view=artifacts", heading: "Gates & Review", name: "Gates & Review Artifacts view" },
+];
 
 test.describe("400 px viewport", () => {
   test.use({ viewport: { width: 400, height: 860 } });
 
   for (const screen of NARROW) {
-    test(`${screen.heading} has no page-level horizontal overflow`, async ({ page }) => {
+    test(`${screen.name} has no page-level horizontal overflow`, async ({ page }) => {
       await page.goto(screen.path);
       await expect(page.getByRole("heading", { name: screen.heading, level: 1 })).toBeVisible();
       await page.waitForLoadState("networkidle");

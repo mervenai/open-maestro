@@ -213,4 +213,10 @@ describe("Milestones board", () => {
     const current = await column("Design Blueprint");
     expect(within(current).queryByRole("button", { name: /^(Start|Reopen)/ })).not.toBeInTheDocument();
   });
+
+  it("links each milestone with artifacts to its diff on Gates & Review (e2 B1.6)", async () => {
+    setup(gateReady());
+    const current = await column("Design Blueprint");
+    expect(within(current).getByRole("link", { name: "View diff of Design Blueprint" })).toHaveAttribute("href", "/gates?view=artifacts&milestone=claims-intake%2Fdesign-blueprint");
+  });
 });

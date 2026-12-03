@@ -5,7 +5,7 @@
  * One test per step, run in order on one page against a console this spec
  * starts itself: the walkthrough launches runs, answers the Inbox and
  * completes a milestone, so it needs pristine demo state (and a CI retry gets
- * a fresh console). Step 9 (Artifact diff) is Phase 2 (B1.6/B2.2).
+ * a fresh console). Step 9 (Artifact diff) waits for the demo git baseline (B4.1).
  *
  * Fixture numbers asserted here come from src/open_maestro/ui/demo/
  * fixture-project: overall 26% (20 of 100 weight done + Design Blueprint 40%
@@ -221,7 +221,10 @@ test.describe("demo walkthrough (design §9)", () => {
   });
 
   test.skip("step 09 Artifact diff for the milestone", () => {
-    // Phase 2 (design §9, §11): the Artifacts screen ships in Phase 2.
+    // The Artifacts view and its API shipped in e2 B1.6, but the demo's temp
+    // copy is not a git repo yet, so it shows the non-git notice (MAE-134/AC2).
+    // The git baseline commit (DN-e2-11) is build plan B4.1, which un-skips this
+    // step: `docs/blueprint-claims-intake.md` as a new file, +40 −0 (X-2).
   });
 
   test("step 10 mark the milestone complete and the Dashboard % moves", async () => {

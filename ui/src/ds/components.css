@@ -156,6 +156,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .tabs button[aria-selected="true"], .tabs button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--teal); font-weight: 500; }
 .finding { border-left: 3px solid var(--warn); padding: 6px 10px; background: var(--surface-2); border-radius: 0 var(--r-md) var(--r-md) 0; font-size: 0.84rem; }
 .finding + .finding { margin-top: 8px; }
+/* Unified diff (preview `.diff`; `.del` added with the crit tokens). Scrolls inside itself. */
+.diff { font-family: var(--font-mono); font-size: 0.76rem; line-height: 1.55; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+.diff table { border-collapse: collapse; min-width: 100%; }
+.diff td { padding: 0 10px; white-space: pre; vertical-align: top; }
+.diff .ln { color: var(--ink-3); text-align: right; user-select: none; width: 1%; font-variant-numeric: tabular-nums; border-right: 1px solid var(--line); }
+.diff .add { background: var(--diff-add); color: var(--diff-add-ink); }
+.diff .del { background: var(--crit-soft); color: var(--crit); }
+.diff .meta-line td { color: var(--ink-3); background: var(--surface-2); }
+.diff .hunk td { color: var(--teal-ink); background: var(--teal-soft); }
 
 
 /* LogStream */

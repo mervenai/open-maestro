@@ -15,6 +15,7 @@ import { DataTable, type Column } from "../ds/DataTable";
 import { MonoText } from "../ds/MonoText";
 import { PageHeader } from "../ds/PageHeader";
 import { StatusBadge } from "../ds/StatusBadge";
+import { artifactDiffHref } from "../lib/diff";
 import { parseFrame, type EventFrame, type LogLine } from "../lib/events";
 import { elapsedSeconds, fmtClock, fmtCost, fmtDur, fmtInt, fmtWhen, promptTitle, shortId } from "../lib/format";
 import { atLeast, isLive, maxKnown, verdictStatus } from "../lib/runs";
@@ -155,6 +156,14 @@ function RunRecordPanel({ rec, status }: { rec: RunDetailRecord; status: RunStat
           <>
             <dt>Ended</dt>
             <dd>{fmtWhen(rec.ended)}</dd>
+          </>
+        )}
+        {rec.epic_id && rec.milestone_id && (
+          <>
+            <dt>Artifacts</dt>
+            <dd>
+              <Link to={artifactDiffHref(rec.epic_id, rec.milestone_id, rec.git_head ? rec.id : undefined)}>{rec.git_head ? "Diff since this run" : "Milestone diff"}</Link>
+            </dd>
           </>
         )}
         <dt>Critic verdict</dt>

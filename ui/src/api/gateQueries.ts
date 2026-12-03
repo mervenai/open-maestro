@@ -57,3 +57,51 @@ export function useGateReport(doc: string, persona: string, enabled: boolean) {
     retry: false,
   });
 }
+
+/** `GET /api/artifacts?milestone=` and `GET /api/artifacts/diff?milestone=&path=&base=` (e2 B1.6, MAE-134). */
+export type ArtifactList = Schemas["ArtifactList"];
+export type ArtifactFile = Schemas["ArtifactFile"];
+export type ArtifactDiff = Schemas["ArtifactDiff"];
+export type ArtifactFileDiff = Schemas["ArtifactFileDiff"];
+export type DiffBase = Schemas["DiffBase"];
+
+/**
+ * Artifact keys sit under `["gates"]`, so a `run.completed` (a run may have
+ * written artifacts) or `reset` frame refreshes the Artifacts view as well.
+ */
+export const artifactKeys = {
+  list: (milestone: string, base: string | null) => ["gates", "artifacts", milestone, base ?? ""] as const,
+  diff: (milestone: string, path: string, base: string | null) => ["gates", "artifacts", milestone, base ?? "", path] as const,
+};
+
+/** Why/What: the `milestone` (and optional `base`, `path`) query string, encoded. Test: ArtifactDiff.test. */
+function artifactQuery(milestone: string, base: string | null, path?: string): string {
+  const q = new URLSearchParams({ milestone });
+  if (base) q.set("base", base);
+  if (path !== undefined) q.set("path", path);
+  return q.toString();
+}
+
+/** Why/What: `GET /api/artifacts?milestone=` → the milestone's matched files with status and counts; idle with no milestone. Test: ArtifactDiff.test. */
+export function useArtifacts(milestone: string | null, base: string | null) {
+  return useQuery({
+    queryKey: artifactKeys.list(milestone ?? "", base),
+    queryFn: ({ signal }) => apiFetch<ArtifactList>(`/api/artifacts?${artifactQuery(milestone ?? "", base)}`, { signal }),
+    enabled: milestone !== null,
+    retry: false,
+  });
+}
+
+/**
+ * Why: a milestone can match many files; each diff is fetched only when its
+ * file is expanded. What: `GET /api/artifacts/diff?milestone=&path=&base=` →
+ * that file's entry (`files[0]`, or null). Test: ArtifactDiff.test.
+ */
+export function useArtifactFileDiff(milestone: string, path: string, base: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: artifactKeys.diff(milestone, path, base),
+    queryFn: async ({ signal }) => (await apiFetch<ArtifactDiff>(`/api/artifacts/diff?${artifactQuery(milestone, base, path)}`, { signal })).files[0] ?? null,
+    enabled,
+    retry: false,
+  });
+}
