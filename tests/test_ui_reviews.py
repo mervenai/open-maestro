@@ -83,6 +83,13 @@ def local(dt: datetime) -> str:
     return dt.astimezone().strftime("%Y-%m-%dT%H:%M:%S")
 
 
+def days_ago(n: int) -> str:
+    """Why/What: a ledger ``at`` n days before now, in local time like the
+    ledger writes it; fixed dates sort after "now" on a UTC runner early in the
+    day. Test: helper."""
+    return local(datetime.now().astimezone() - timedelta(days=n))
+
+
 def seed_review_run(
     root: Path, run_id: str, doc_arg: str, started: datetime, ended: datetime, surface: str
 ) -> None:
@@ -137,16 +144,16 @@ async def test_reviews_lists_dirs_and_ledger_versions_across_docs(project: Path)
     since), a ledger-only version of another doc, and a dir whose doc is gone."""
     old = write_doc(project, SPEC, "# Spec v1\n")
     old_sha = gate_mod.sha(old)
-    write_ledger(project, old_sha, ledger_rows("2026-12-01T09:00:00", fidelity="fail"))
+    write_ledger(project, old_sha, ledger_rows(days_ago(3), fidelity="fail"))
     write_report(project, f"spec-claims-{old_sha}", "fidelity", "old\nRESULT blockers=1\n")
     spec = write_doc(project, SPEC, "# Spec v2\n")
     spec_sha = gate_mod.sha(spec)
-    write_ledger(project, spec_sha, ledger_rows("2026-12-02T09:00:00"))
+    write_ledger(project, spec_sha, ledger_rows(days_ago(2)))
     write_report(project, f"spec-claims-{spec_sha}", "blind-reader", "br\nRESULT correct=10\n")
     write_report(project, f"spec-claims-{spec_sha}", "fidelity", "fid\nRESULT blockers=0\n")
     blueprint = write_doc(project, BLUEPRINT, "# Blueprint\n")
     bp_sha = gate_mod.sha(blueprint)
-    write_ledger(project, bp_sha, ledger_rows("2026-12-03T09:00:00")[:1])
+    write_ledger(project, bp_sha, ledger_rows(days_ago(1))[:1])
     write_report(project, "spec-gone-0123456789abcdef", "fidelity", "gone\n")
     (project / ".open-maestro" / "reviews" / "not-a-review").mkdir()
     outside = project.parent / f"{project.name}-outside"
@@ -276,9 +283,9 @@ async def test_reviews_link_the_cli_review_run(project: Path) -> None:
 
 async def test_reviews_filter_by_doc_and_limit(project: Path) -> None:
     spec = write_doc(project, SPEC, "# Spec\n")
-    write_ledger(project, gate_mod.sha(spec), ledger_rows("2026-12-01T09:00:00"))
+    write_ledger(project, gate_mod.sha(spec), ledger_rows(days_ago(3)))
     blueprint = write_doc(project, BLUEPRINT, "# Blueprint\n")
-    write_ledger(project, gate_mod.sha(blueprint), ledger_rows("2026-12-02T09:00:00"))
+    write_ledger(project, gate_mod.sha(blueprint), ledger_rows(days_ago(2)))
 
     async with console_client(project) as (client, _app):
         only = await client.get("/api/reviews", params={"doc": f"./{SPEC}"})
