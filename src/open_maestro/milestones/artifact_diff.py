@@ -37,8 +37,9 @@ What: :func:`list_artifacts` (``GET /api/artifacts``) and
   NUL-byte binary test (``binary``, no text). Diff text is served redacted
   (``redact_text``).
 - **Not a git repo** (or no ``git`` binary): ``git: false`` with a notice
-  (MAE-134/AC2), never an error. The same for a ``.git/index`` that is a
-  symlink, not a regular file or over 256 MiB (``NOTICE_INDEX_REFUSED``, V2-03).
+  (MAE-134/AC2), never an error. The same for a git index that is a
+  symlink, unreadable, not a regular file (a directory, a FIFO) or over 256 MiB
+  (``NOTICE_INDEX_REFUSED``, V2-03).
 
 git runs through :mod:`open_maestro.milestones.safe_git`: no shell, no
 inherited ``GIT_*`` environment, repo filters and work-tree attributes off,
@@ -139,7 +140,7 @@ NOTICE_NOT_GIT = (
     "Initialise git and commit to see what a milestone's runs change."
 )
 NOTICE_INDEX_REFUSED = (
-    "The git index (.git/index) is a symlink, not a regular file or larger than "
+    "The git index is a symlink, is not a regular readable file, or is larger than "
     f"{INDEX_MAX_BYTES // (1024 * 1024)} MiB, so there is no artifact diff."
 )
 NOTICE_NO_COMMITS = "no commits yet"

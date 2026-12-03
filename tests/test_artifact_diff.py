@@ -586,22 +586,36 @@ async def test_a_submodule_filter_never_runs(
         assert [(f.path, f.status) for f in result.files] == [("docs/blueprint-a.md", "unchanged")]
 
 
-@pytest.mark.parametrize("kind", ["symlink", "oversized"])
+def _spoil_index(repo: Path, tmp_path: Path, kind: str) -> Path:
+    """Why/What: turn the repo's ``.git/index`` into a ``kind`` that
+    ``copy_index`` refuses; returns its path. Test: helper."""
+    index = repo / ".git" / "index"
+    if kind == "symlink":
+        index.symlink_to(index.rename(tmp_path / "real-index"))
+    elif kind == "oversized":
+        with index.open("r+b") as handle:
+            handle.truncate(300 * 1024 * 1024)  # sparse: nothing is written
+    elif kind == "directory":
+        index.unlink()
+        index.mkdir()
+    else:
+        index.chmod(0)
+    return index
+
+
+@pytest.mark.parametrize("kind", ["symlink", "oversized", "directory", "unreadable"])
 async def test_a_symlinked_or_oversized_index_is_a_notice(
     repo: Path, tmp_path: Path, kind: str
 ) -> None:
-    """V2-03: ``.git/index`` is agent-writable. A symlink or an index over
-    ``INDEX_MAX_BYTES`` is never copied: both routes answer a notice, never a
-    500 and never a diff against an empty index."""
+    """V2-03: ``.git/index`` is agent-writable. A symlink, an index over
+    ``INDEX_MAX_BYTES``, a directory or an unreadable index is never copied:
+    both routes answer a notice, never a 500 and never a diff against an
+    empty index."""
+    if kind == "unreadable" and os.geteuid() == 0:
+        pytest.skip("root reads a mode-000 file")
     write(repo, "docs/blueprint-a.md", "v1\n")
     commit(repo, "c1")
-    index = repo / ".git" / "index"
-    if kind == "symlink":
-        real = index.rename(tmp_path / "real-index")
-        index.symlink_to(real)
-    else:
-        with index.open("r+b") as handle:
-            handle.truncate(300 * 1024 * 1024)  # sparse: nothing is written
+    index = _spoil_index(repo, tmp_path, kind)
 
     listed = await list_artifacts(repo, EPIC, MILESTONE)
     diffed = await milestone_diff(repo, EPIC, MILESTONE)
@@ -616,6 +630,23 @@ async def test_a_symlinked_or_oversized_index_is_a_notice(
     with pytest.raises(safe_git.IndexRefused):
         safe_git.copy_index(str(index), tmp_path / "copy")
     assert not (tmp_path / "copy").exists()
+
+
+async def test_a_refused_index_leaks_no_file_descriptor(repo: Path, tmp_path: Path) -> None:
+    """V2-03: a refused index closes the descriptor it opened; a directory
+    index used to leak one per view (``os.fdopen`` raised before owning it)."""
+    fd_dir = "/proc/self/fd" if Path("/proc/self/fd").is_dir() else "/dev/fd"
+    write(repo, "docs/blueprint-a.md", "v1\n")
+    commit(repo, "c1")
+    _spoil_index(repo, tmp_path, "directory")
+    await list_artifacts(repo, EPIC, MILESTONE)  # warm up the loop's own fds
+    before = len(os.listdir(fd_dir))
+
+    for _ in range(50):
+        result = await list_artifacts(repo, EPIC, MILESTONE)
+        assert result.notice == ad.NOTICE_INDEX_REFUSED
+
+    assert len(os.listdir(fd_dir)) == before
 
 
 def test_filter_override_and_clean_env(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -140,7 +140,7 @@ class GitMissingError(OSError):
 
 
 class IndexRefused(Exception):  # noqa: N818 - reads as a status
-    """``.git/index`` is a symlink, not a regular file or over
+    """The git index is a symlink, unreadable, not a regular file or over
     ``INDEX_MAX_BYTES``: answered with a notice, never diffed without it."""
 
 
@@ -296,23 +296,33 @@ def copy_index(real: str, copy: Path) -> None:
     request timeout).
     What: copies ``real`` to ``copy`` keeping its times (racy entries are
     still compared by content, X-10); nothing when it does not exist. Opened
-    with ``O_NOFOLLOW`` and checked by ``fstat``: ``IndexRefused`` for a
-    symlink, a non-regular file or more than ``INDEX_MAX_BYTES``.
-    Test: tests/test_artifact_diff.py::test_a_symlinked_or_oversized_index_is_a_notice.
+    with ``O_NOFOLLOW`` and checked by ``fstat`` before ``fdopen`` (which
+    raises on a directory without closing the descriptor): ``IndexRefused``
+    for a symlink, an unreadable or non-regular file or more than
+    ``INDEX_MAX_BYTES``; the descriptor is closed on every path.
+    Test: tests/test_artifact_diff.py::test_a_symlinked_or_oversized_index_is_a_notice,
+    ::test_a_refused_index_leaks_no_file_descriptor.
     """
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         fd = os.open(real, flags)
     except FileNotFoundError:
         return
+    except PermissionError as exc:
+        raise IndexRefused(real) from exc
     except OSError as exc:
         if Path(real).is_symlink():
             raise IndexRefused(real) from exc
         raise
-    with os.fdopen(fd, "rb") as src:
+    try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_size > INDEX_MAX_BYTES:
             raise IndexRefused(real)
+        src = os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+    with src:
         left = info.st_size  # what fstat saw: a file growing meanwhile is not followed
         with copy.open("wb") as dst:
             while left > 0 and (chunk := src.read(min(left, 1 << 20))):
