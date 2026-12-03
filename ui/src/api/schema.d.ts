@@ -2438,6 +2438,10 @@ export interface components {
             result_excerpt: string | null;
             /** Result Text */
             result_text: string | null;
+            /** Review Doc */
+            review_doc: string | null;
+            /** Review Sha */
+            review_sha: string | null;
             /** Runtime */
             runtime: string | null;
             /**
@@ -2578,6 +2582,10 @@ export interface components {
             prompt_id: string | null;
             /** Result Excerpt */
             result_excerpt: string | null;
+            /** Review Doc */
+            review_doc: string | null;
+            /** Review Sha */
+            review_sha: string | null;
             /** Runtime */
             runtime: string | null;
             /**

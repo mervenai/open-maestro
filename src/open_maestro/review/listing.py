@@ -87,6 +87,9 @@ REVIEW_ID_RE = re.compile(r"(?P<stem>[^/\\\x00]{1,100})-(?P<sha>[0-9a-f]{16})")
 REVIEW_ID_MAX = 200
 #: Ledger ``at`` has whole seconds; a review run's window is widened by this much.
 RUN_MATCH_SLACK = timedelta(seconds=2)
+#: A ``running`` review record younger than this is still open; an older one
+#: was orphaned (killed before it finalized) and matches no review.
+OPEN_RUN_MAX = timedelta(hours=1)
 
 
 def _matches(clean: str, patterns: list[str] | tuple[str, ...]) -> bool:
@@ -361,12 +364,18 @@ def _iso(dt: datetime | None) -> str | None:
 
 
 def _review_doc(root: Path, record: RunRecord) -> str | None:
-    """Why/What: the root-relative doc a ``cli-review`` record reviewed, from
-    its ``--review <doc>`` prompt (relative to the project, where the CLI runs,
-    or absolute); None for another surface or a path outside the project.
+    """Why/What: the root-relative doc a ``cli-review`` record reviewed: its
+    ``review_doc`` (stamped since the PR #103 fix pass), else parsed from its
+    ``--review <doc>`` prompt (relative to the project, where the CLI runs, or
+    absolute); None for another surface or a path outside the project.
+    Callers check the result with ``resolve_doc`` (records are writable).
     Test: tests/test_ui_reviews.py::test_reviews_link_the_cli_review_run."""
     prompt = record.prompt or ""
-    if record.surface != REVIEW_SURFACE or not prompt.startswith("--review "):
+    if record.surface != REVIEW_SURFACE:
+        return None
+    if record.review_doc:
+        return record.review_doc
+    if not prompt.startswith("--review "):
         return None
     arg = Path(prompt.removeprefix("--review ").strip()).expanduser()
     try:
@@ -427,12 +436,10 @@ def list_reviews(root: Path, doc: str | None = None, limit: int = 100) -> list[d
     doc's current bytes; ``stale``: the doc exists and changed since
     (OQ-e2-4). ``gate_passed`` is ``GateLedger.check_sha`` (deep-review).
     ``personas``: the profile personas, then any other ledger gate. ``at``:
-    the latest ledger time (UTC), else the dir's mtime. ``run_id``: the newest
-    retained ``cli-review`` record of that stem whose window holds the latest
-    non-carried ledger time (the dir's mtime when there is no ledger row).
-    ``doc`` filters (``resolve_doc`` refusals propagate). Newest first, at
-    most ``limit``; every entry is built first (records parsed and docs hashed
-    once per call), then cut.
+    the latest ledger time (UTC), else the dir's mtime. ``run_id``: see
+    :func:`_review_run`. ``doc`` filters (``resolve_doc`` refusals
+    propagate). Newest first, at most ``limit``; every entry is built first
+    (records parsed and docs hashed once per call), then cut.
     Test: tests/test_ui_reviews.py.
     """
     root = Path(root).resolve()
@@ -453,8 +460,9 @@ def list_reviews(root: Path, doc: str | None = None, limit: int = 100) -> list[d
             match = REVIEW_ID_RE.fullmatch(f"{stem}-{digest}")
             if match and ledger.history_sha(digest):  # an over-long stem is no review id
                 ids.setdefault(match.string, (match, None))
+    now = datetime.now(UTC)
     entries = [
-        _review_entry(match, folder, by_stem, ledger, records, reviewed)
+        _review_entry(match, folder, by_stem, ledger, records, reviewed, now)
         for match, folder in ids.values()
     ]
     if wanted is not None:
@@ -470,6 +478,7 @@ def _review_entry(
     ledger: GateLedger,
     records: list[RunRecord],
     reviewed: dict[str, str | None],
+    now: datetime,
 ) -> dict[str, Any]:
     """Why/What: one ``ReviewEntry`` of :func:`list_reviews` (fields there)
     for a ``REVIEW_ID_RE`` full match.
@@ -493,7 +502,7 @@ def _review_entry(
         "current": current,
         "stale": doc is not None and not current,
         "at": _iso(max((t for t in times.values() if t), default=None) or mtime),
-        "run_id": _review_run(records, reviewed, stem, ran),
+        "run_id": _review_run(records, reviewed, (stem, doc, digest), ran, now),
         "personas": [
             _review_persona(g, history.get(g), folder)
             for g in [*profile, *(g for g in history if g not in profile)]
@@ -502,22 +511,39 @@ def _review_entry(
 
 
 def _review_run(
-    records: list[RunRecord], reviewed: dict[str, str | None], stem: str, ran: datetime | None
+    records: list[RunRecord],
+    reviewed: dict[str, str | None],
+    review: tuple[str, str | None, str],
+    ran: datetime | None,
+    now: datetime,
 ) -> str | None:
     """Why: MAE-248 records each ``maestro --review`` as a ``cli-review`` run;
     the listing links a review to the run that produced it (and its spend).
-    What: the id of the newest such record whose doc (``reviewed``: record id
-    -> ``_review_doc``, parsed once per request) has ``stem`` and whose
-    ``started``..``ended`` (widened by ``RUN_MATCH_SLACK``; open-ended while it
-    runs) holds ``ran``; else None.
-    Test: tests/test_ui_reviews.py::test_reviews_link_the_cli_review_run."""
-    if ran is None:
+    What: for ``review`` = ``(stem, doc, sha)``, the newest record stamped
+    with ``review_sha`` == sha and ``review_doc`` == doc (the doc's stem when
+    ``doc`` is unknown). Else, for records written before the stamp only, the
+    newest whose reviewed doc (``reviewed``: id -> ``_review_doc``) is ``doc``
+    and whose ``started``..``ended`` (widened by ``RUN_MATCH_SLACK``) holds
+    ``ran``; a record with no ``ended`` is open until ``now`` only while
+    younger than ``OPEN_RUN_MAX`` (else orphaned, never matched). Else None.
+    Test: tests/test_ui_reviews.py::test_reviews_link_the_cli_review_run,
+    ::test_reviews_prefer_the_stamped_run.
+    """
+    stem, doc, digest = review
+    newest = sorted(records, key=lambda r: r.started, reverse=True)
+    for record in newest:
+        stamped = record.review_doc
+        if record.review_sha == digest and stamped is not None:
+            if stamped == doc or (doc is None and PurePosixPath(stamped).stem == stem):
+                return record.id
+    if ran is None or doc is None:
         return None
-    for record in sorted(records, key=lambda r: r.started, reverse=True):
-        doc = reviewed.get(record.id)
-        if doc is None or PurePosixPath(doc).stem != stem:
+    for record in newest:
+        if record.review_sha is not None or reviewed.get(record.id) != doc:
             continue
-        ended = record.ended or datetime.now(UTC)
+        ended = record.ended or (now if now - record.started < OPEN_RUN_MAX else None)
+        if ended is None:
+            continue
         if record.started - RUN_MATCH_SLACK <= ran <= ended + RUN_MATCH_SLACK:
             return record.id
     return None

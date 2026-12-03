@@ -13,9 +13,11 @@ finalize), not ``RunRecorder``: a review emits no bus events and has no
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from open_maestro.review.blueprint import DeepReviewResult
+from open_maestro.review.gate import sha
 from open_maestro.turns.critic_gates import Verdict
 from open_maestro.turns.records import RunRecord, RunStatus, RunStep, TokenUsage
 
@@ -72,11 +74,21 @@ def usage_line(review: DeepReviewResult) -> str | None:
     return "review: " + " · ".join([*parts, total])
 
 
-def open_record(run_id: str, doc_arg: str, pin: tuple[str, str | None] | None) -> RunRecord:
+def open_record(
+    run_id: str,
+    doc_arg: str,
+    pin: tuple[str, str | None] | None,
+    project: Path | None = None,
+) -> RunRecord:
     """Why/What: the ``running`` record a review opens with: surface
-    ``cli-review``, agent ``review``, prompt ``--review <doc>`` and the pin.
-    Test: open_record("A", "d.md", None).surface == "cli-review"."""
-    return RunRecord(
+    ``cli-review``, agent ``review``, prompt ``--review <doc>`` and the pin;
+    with ``project``, ``review_doc`` (the doc's project-relative POSIX path)
+    and ``review_sha`` (its sha16) so the reviews listing links the review
+    exactly. Both stay None for a doc outside the project or unreadable.
+    Test: open_record("A", "d.md", None).surface == "cli-review";
+    tests/test_ui_reviews.py::test_open_record_stamps_the_reviewed_doc.
+    """
+    record = RunRecord(
         id=run_id,
         surface=SURFACE,
         prompt=f"--review {doc_arg}",
@@ -84,6 +96,14 @@ def open_record(run_id: str, doc_arg: str, pin: tuple[str, str | None] | None) -
         runtime=pin[0] if pin else None,
         model=pin[1] if pin else None,
     )
+    if project is not None:
+        try:
+            doc = (project / Path(doc_arg).expanduser()).resolve()
+            record.review_doc = doc.relative_to(project.resolve()).as_posix()
+            record.review_sha = sha(doc)
+        except (OSError, ValueError):  # outside the project, or unreadable
+            record.review_doc = record.review_sha = None
+    return record
 
 
 def _step(index: int, persona: str, row: dict[str, Any], review: DeepReviewResult) -> RunStep:

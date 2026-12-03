@@ -100,5 +100,7 @@
     }
   ],
   "git_head": null,
+  "review_doc": null,
+  "review_sha": null,
   "result_text": "Contract drafted; 2 questions for the lead.\n\n---\nVendor: scripted\nModel: smart\nRuntime: scripted"
 }

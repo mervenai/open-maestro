@@ -465,3 +465,93 @@ def test_list_reviews_parses_each_record_once(
     entries = list_reviews(project)
     assert len(entries) == 6
     assert sorted(calls) == ["01R0", "01R1", "01R2"]
+
+
+# -- critique fix pass: exact run linking ------------------------------------------
+
+
+def seed_stamped_run(
+    root: Path, run_id: str, doc: str, digest: str, started: datetime, ended: datetime | None
+) -> None:
+    """Why/What: a ``cli-review`` record stamped with ``review_doc``/``review_sha``
+    (as ``open_record`` writes them); ``ended=None`` leaves it running."""
+    store = RunRecordStore(root)
+    record = RunRecord(id=run_id, surface="cli-review", prompt=f"--review {doc}", agent="review")
+    record.started, record.review_doc, record.review_sha = started, doc, digest
+    store.open(record)
+    if ended is not None:
+        record.ended, record.status = ended, RunStatus.COMPLETED
+        store.finalize(record)
+
+
+def test_open_record_stamps_the_reviewed_doc(tmp_path: Path) -> None:
+    """``maestro --review`` stamps the doc's project-relative path and sha16 on
+    its record; a doc outside the project gets neither."""
+    from open_maestro.review.run_record import open_record
+
+    doc = write_doc(tmp_path, SPEC, "# Spec\n")
+    rec = open_record("A", SPEC, None, tmp_path)
+    assert (rec.review_doc, rec.review_sha) == (SPEC, gate_mod.sha(doc))
+    assert open_record("B", str(doc), None, tmp_path).review_doc == SPEC
+    outside = open_record("C", str(tmp_path.parent / "x.md"), None, tmp_path)
+    assert (outside.review_doc, outside.review_sha) == (None, None)
+    assert open_record("D", SPEC, None).review_doc is None
+
+
+async def test_reviews_prefer_the_stamped_run(project: Path) -> None:
+    """An exact ``review_sha``/``review_doc`` match wins over an unstamped
+    record whose window is closer to the ledger time; a stamped record of
+    other bytes never window-matches."""
+    spec = write_doc(project, SPEC, "# Spec\n")
+    digest = gate_mod.sha(spec)
+    at = datetime.now().astimezone().replace(microsecond=0) - timedelta(hours=2)
+    write_ledger(project, digest, ledger_rows(local(at)))
+    seed_stamped_run(
+        project, "01EXACT", SPEC, digest, at - timedelta(hours=1), at - timedelta(hours=1)
+    )
+    seed_stamped_run(project, "01OTHERSHA", SPEC, "f" * 16, at - timedelta(minutes=1), at)
+    seed_review_run(project, "01WINDOW", SPEC, at - timedelta(minutes=1), at, "cli-review")
+    async with console_client(project) as (client, _app):
+        resp = await client.get("/api/reviews")
+    (row,) = resp.json()["reviews"]
+    assert row["run_id"] == "01EXACT"
+
+
+async def test_reviews_do_not_cross_link_same_stem_docs(project: Path) -> None:
+    """Window matching (records without the stamp) compares the full doc
+    path: a review of ``notes/spec-claims.md`` is not ``docs/spec-claims.md``'s run."""
+    spec = write_doc(project, SPEC, "# Spec\n")
+    write_doc(project, "notes/spec-claims.md", "# Other\n")
+    at = datetime.now().astimezone().replace(microsecond=0) - timedelta(hours=2)
+    write_ledger(project, gate_mod.sha(spec), ledger_rows(local(at)))
+    seed_review_run(
+        project, "01NOTES", "notes/spec-claims.md", at - timedelta(minutes=1), at, "cli-review"
+    )
+    async with console_client(project) as (client, _app):
+        resp = await client.get("/api/reviews")
+    (row,) = resp.json()["reviews"]
+    assert (row["doc"], row["run_id"]) == (SPEC, None)
+
+
+async def test_reviews_ignore_a_stale_running_record(project: Path) -> None:
+    """A ``running`` record with no ``ended`` older than ``OPEN_RUN_MAX`` was
+    orphaned: it no longer matches every later review; a young one does."""
+    spec = write_doc(project, SPEC, "# Spec\n")
+    blueprint = write_doc(project, BLUEPRINT, "# Blueprint\n")
+    now = datetime.now().astimezone().replace(microsecond=0)
+    write_ledger(project, gate_mod.sha(spec), ledger_rows(local(now - timedelta(minutes=30))))
+    write_ledger(project, gate_mod.sha(blueprint), ledger_rows(local(now - timedelta(minutes=5))))
+    store = RunRecordStore(project)
+    for run_id, doc, started in (
+        ("01ORPHAN", SPEC, now - timedelta(hours=2)),
+        ("01LIVE", BLUEPRINT, now - timedelta(minutes=10)),
+    ):
+        record = RunRecord(
+            id=run_id, surface="cli-review", prompt=f"--review {doc}", agent="review"
+        )
+        record.started = started
+        store.open(record)
+    async with console_client(project) as (client, _app):
+        resp = await client.get("/api/reviews")
+    runs = {r["doc"]: r["run_id"] for r in resp.json()["reviews"]}
+    assert runs == {SPEC: None, BLUEPRINT: "01LIVE"}

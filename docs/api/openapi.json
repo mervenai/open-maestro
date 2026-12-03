@@ -3497,6 +3497,28 @@
             ],
             "title": "Result Text"
           },
+          "review_doc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Doc"
+          },
+          "review_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Sha"
+          },
           "runtime": {
             "anyOf": [
               {
@@ -3613,6 +3635,8 @@
           "subagent_models",
           "critic_gates",
           "git_head",
+          "review_doc",
+          "review_sha",
           "result_text"
         ],
         "title": "RunDetail",
@@ -3894,6 +3918,28 @@
             ],
             "title": "Result Excerpt"
           },
+          "review_doc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Doc"
+          },
+          "review_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Sha"
+          },
           "runtime": {
             "anyOf": [
               {
@@ -4009,7 +4055,9 @@
           "models_seen",
           "subagent_models",
           "critic_gates",
-          "git_head"
+          "git_head",
+          "review_doc",
+          "review_sha"
         ],
         "title": "RunRecord",
         "type": "object"

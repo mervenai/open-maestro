@@ -36,7 +36,9 @@
       "models_seen": [],
       "subagent_models": null,
       "critic_gates": [],
-      "git_head": null
+      "git_head": null,
+      "review_doc": null,
+      "review_sha": null
     },
     {
       "id": "01M8TS40D2KSXH47FS9NMDDBVX",
@@ -131,7 +133,9 @@
           "decisions": []
         }
       ],
-      "git_head": null
+      "git_head": null,
+      "review_doc": null,
+      "review_sha": null
     }
   ]
 }
