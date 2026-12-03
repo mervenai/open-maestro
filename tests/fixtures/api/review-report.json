@@ -1,0 +1,8 @@
+{
+  "review_id": "spec-claims-intake-4c2e91b07a5d3f18",
+  "persona": "blind-reader",
+  "sha": "4c2e91b07a5d3f18",
+  "path": ".open-maestro/reviews/spec-claims-intake-4c2e91b07a5d3f18/blind-reader.md",
+  "text": "# Blind reader: docs/spec-claims-intake.md\n\n1. BLOCKING: the intake SLA is 24 h in §2 and 48 h in §5.\n\nRESULT correct=9/10 reconciles=1 confusions=4 blocking=1\n",
+  "truncated": false
+}

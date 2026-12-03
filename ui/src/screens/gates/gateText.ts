@@ -1,5 +1,11 @@
+import { ApiError } from "../../api/client";
 import type { GateDoc, GateRow } from "../../api/gateQueries";
 import type { CriticGate } from "../../api/runTypes";
+
+/** Why/What: the refusal code a failed Gates & Review request shows (`HTTP <n>` without one; "request failed" off the API). Test: GatesReview/ArtifactDiff/ReviewsList error cases. */
+export function errorCode(err: unknown): string {
+  return err instanceof ApiError ? (err.code ?? `HTTP ${String(err.status)}`) : "request failed";
+}
 
 /** Persona rows of `GET /api/gates` name their gate `persona:<name>`. */
 export const PERSONA_PREFIX = "persona:";

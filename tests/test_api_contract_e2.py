@@ -374,6 +374,7 @@ REFUSAL_422 = {
     ("post", "/api/runs/{run_id}/critic-gates/{n}/decision"),  # invalid_decision (e2 B1.3)
     ("get", "/api/gates"),  # doc_out_of_scope (e2 B1.3)
     ("get", "/api/gates/report"),  # unknown_persona, doc_out_of_scope (e2 B2)
+    ("get", "/api/reviews"),  # doc_out_of_scope (e2 B1.5)
 }
 
 

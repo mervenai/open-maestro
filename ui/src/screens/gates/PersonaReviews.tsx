@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { ApiError } from "../../api/client";
 import { useGateReport, type GateRow } from "../../api/gateQueries";
 import { Button } from "../../ds/Button";
@@ -6,6 +6,28 @@ import { MonoText } from "../../ds/MonoText";
 import { StatusBadge } from "../../ds/StatusBadge";
 import { fmtWhen, shortId } from "../../lib/format";
 import { PERSONA_PREFIX, personaDetail, personaStatus } from "./gateText";
+
+/**
+ * Why: both report drawers (this panel's and the Reviews list's) must show
+ * model-written markdown the same safe way: never rendered as HTML.
+ * What: an optional `note`, the report's path (and "cut at 256 KiB"), then
+ * the text as a text node in a scrollable, focusable `<pre>`.
+ * Test: GatesReview.test "opens a persona report as text"; ReviewsList.test.
+ */
+export function ReportText({ id, persona, report, note }: { id?: string; persona: string; report: { path: string; text: string; truncated: boolean }; note?: ReactNode }) {
+  return (
+    <div className="gate-report" id={id}>
+      {note}
+      <p className="small muted" style={{ margin: "0 0 6px" }}>
+        <MonoText>{report.path}</MonoText>
+        {report.truncated && " · cut at 256 KiB"}
+      </p>
+      <pre className="gate-report-text" role="region" tabIndex={0} aria-label={`${persona} report`}>
+        {report.text}
+      </pre>
+    </div>
+  );
+}
 
 /**
  * Why: MAE-133: a persona's RESULT line says pass or fail; the quoted findings
@@ -30,20 +52,18 @@ function ReportDrawer({ id, doc, docSha, persona }: { id: string; doc: string; d
     );
   }
   return (
-    <div className="gate-report" id={id}>
-      {report.data.sha !== docSha && (
-        <p className="small" style={{ margin: "0 0 6px" }}>
-          Report of an earlier version (sha <MonoText>{shortId(report.data.sha)}</MonoText>); the result was carried over.
-        </p>
-      )}
-      <p className="small muted" style={{ margin: "0 0 6px" }}>
-        <MonoText>{report.data.path}</MonoText>
-        {report.data.truncated && " · cut at 256 KiB"}
-      </p>
-      <pre className="gate-report-text" role="region" tabIndex={0} aria-label={`${persona} report`}>
-        {report.data.text}
-      </pre>
-    </div>
+    <ReportText
+      id={id}
+      persona={persona}
+      report={report.data}
+      note={
+        report.data.sha !== docSha && (
+          <p className="small" style={{ margin: "0 0 6px" }}>
+            Report of an earlier version (sha <MonoText>{shortId(report.data.sha)}</MonoText>); the result was carried over.
+          </p>
+        )
+      }
+    />
   );
 }
 

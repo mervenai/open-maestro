@@ -714,6 +714,62 @@ class PersonaReport(_Contract):
     truncated: bool
 
 
+class ReviewPersona(_Contract):
+    """One persona of a ``ReviewEntry``: its latest ledger row on that sha
+    (``result`` ``pass|fail|skipped|carried|missing``; ``carried`` rows name
+    ``carried_from``; ``at`` is the ledger's local time, no zone) and whether
+    the review dir holds its report (``has_report``)."""
+
+    persona: str
+    result: str
+    counts: dict[str, int]
+    reason: str | None
+    carried_from: str | None
+    at: str | None
+    has_report: bool
+
+
+class ReviewEntry(_Contract):
+    """One stored review of ``GET /api/reviews`` (e2 B1.5, MAE-133): a
+    ``.open-maestro/reviews/<stem>-<sha16>/`` dir or a ledger version of a known
+    doc's current bytes. ``doc`` is null when no known doc has that stem (or
+    several do and none has these bytes); ``current``: the sha is the doc's
+    current bytes; ``stale``: the doc has changed since (OQ-e2-4);
+    ``gate_passed``: the ledger's deep-review verdict on that sha; ``at``
+    (UTC): latest ledger time, else the dir's mtime; ``run_id``: the
+    ``cli-review`` run that wrote it, when a retained record matches."""
+
+    id: str
+    doc: str | None
+    sha: str
+    profile: str
+    gate_passed: bool
+    current: bool
+    stale: bool
+    at: str | None
+    run_id: str | None
+    personas: list[ReviewPersona]
+
+
+class ReviewList(_Contract):
+    """``GET /api/reviews?doc=&limit=``: newest first."""
+
+    reviews: list[ReviewEntry]
+
+
+class ReviewReport(_Contract):
+    """``GET /api/reviews/{review_id}/{persona}`` (e2 B1.5): one stored report
+    of any listed review, stale ones included; ``text`` redacted and cut at
+    256 KiB as in ``PersonaReport``."""
+
+    review_id: str
+    persona: str
+    sha: str
+    path: str
+    text: str
+    truncated: bool
+
+
 # --------------------------------------------------------------------------
 # Inbox: awaiting input and mid-turn interactions
 
@@ -1000,6 +1056,9 @@ _EXAMPLES: dict[str, type[BaseModel]] = {
     # e2 B2: the Gates & Review doc picker and one persona report.
     "gate-docs": GateDocList,
     "gate-report": PersonaReport,
+    # e2 B1.5: the persona-review listing and one stored report.
+    "reviews": ReviewList,
+    "review-report": ReviewReport,
     # e2 B1.6: the milestone artifact list and diff (git and non-git).
     "artifacts": ArtifactList,
     "artifact-diff": ArtifactDiff,

@@ -47,7 +47,9 @@ type LateRunFields =
   | "models_seen"
   | "subagent_models"
   | "critic_gates"
-  | "git_head";
+  | "git_head"
+  | "review_doc"
+  | "review_sha";
 
 /**
  * e2 B1.2 (DN-e2-4): one critic pass of a run, as `critic_gates[]` rows hold

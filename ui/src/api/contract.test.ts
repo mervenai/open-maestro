@@ -73,6 +73,9 @@ const EXAMPLE_SCHEMAS: Record<string, keyof Schemas | "ApiError"> = {
   // e2 B2: the Gates & Review doc picker and one persona report.
   "gate-docs": "GateDocList",
   "gate-report": "PersonaReport",
+  // e2 B1.5: the persona-review listing and one stored report.
+  reviews: "ReviewList",
+  "review-report": "ReviewReport",
   // e2 B1.6: the milestone artifact list and diff (git and non-git).
   artifacts: "ArtifactList",
   "artifact-diff": "ArtifactDiff",
@@ -217,6 +220,14 @@ describe("shared API examples through normalize.ts", () => {
     const status = load("gates") as Schemas["GateStatus"];
     expect(status.rows.find((r) => r.gate === "persona:fidelity")).toMatchObject({ result: "carried", carried_from: "8655c7e4fac0c8da" });
     expect(status.rows.filter((r) => r.kind === "critic").every((r) => r.sha === status.sha && typeof r.current === "boolean")).toBe(true);
+  });
+
+  it("reviews: current and stale exclude each other; a doc-less review is neither (B1.5)", () => {
+    const { reviews } = load("reviews") as Schemas["ReviewList"];
+    expect(reviews.every((r) => !(r.current && r.stale) && (r.doc !== null || (!r.current && !r.stale)))).toBe(true);
+    expect(reviews.every((r) => r.id === `${r.id.slice(0, -17)}-${r.sha}`)).toBe(true);
+    const report = load("review-report") as Schemas["ReviewReport"];
+    expect(reviews.some((r) => r.id === report.review_id && r.stale)).toBe(true);
   });
 
   it("run events: every frame names its event and is numbered from 1", () => {

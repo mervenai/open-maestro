@@ -256,6 +256,12 @@ class RunRecord(BaseModel):
     # ``TurnService.run`` and the one-shot CLI read it at open (e2 B1.6); null
     # outside git or on an unborn HEAD. Untrusted on read (records are writable).
     git_head: str | None = None
+    # ``cli-review`` only (PR #103 fix pass, additive): the reviewed doc's
+    # project-relative POSIX path and its sha16 when the review opened, so the
+    # reviews listing links a review to its run exactly (else null; null for
+    # a doc outside the project). Untrusted on read (records are writable).
+    review_doc: str | None = None
+    review_sha: str | None = None
 
     @field_validator("prompt")
     @classmethod

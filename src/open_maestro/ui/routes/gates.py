@@ -16,7 +16,8 @@
 - ``GET /api/gates/docs`` (e2 B2): the docs the Gates & Review screen can pick
   (``review.listing.list_gate_docs``).
 - ``GET /api/gates/report?doc=&persona=`` (e2 B2, MAE-133): one persona's
-  stored report text (``review.listing.read_report``). Read-only: reviews are
+  stored report text (``review.listing.read_report``); ``persona`` may be the
+  ``persona:<name>`` gate name of a ``GateRow`` (MAE-257). Read-only: reviews are
   not started from the console (DN-e2-7).
 
 Nothing is printed: the REPL and CLI goldens are untouched (spec §7).
@@ -186,12 +187,11 @@ def gates(
     resets mtimes).
     Test: tests/test_ui_gates.py (gates view cases).
     """
-    # TODO(B1.6, MAE-133): decide ``current`` from the record's ``git_head``, not mtimes.
+    # TODO(e2 follow-up, MAE-133; not B1.5): decide ``current`` from the record's
+    # ``git_head`` (captured since B1.6), not mtimes.
     root: Path = request.app.state.project_root
     if not MilestoneStore(root).exists():
-        return error_response(
-            404, NOT_INITIALIZED, "Initialise the project first.", code=NOT_INITIALIZED
-        )
+        return not_initialized()
     try:
         return gate_status(root, doc)
     except DocOutOfScope:
@@ -202,7 +202,9 @@ def gates(
         return error_response(404, UNKNOWN_DOC, f"No doc {doc!r}.", doc=doc)
 
 
-def _not_initialized() -> JSONResponse:
+def not_initialized() -> JSONResponse:
+    """Why/What: the 404 ``not_initialized`` every gates and reviews route
+    answers before the project has a plan. Test: test_gate_docs_needs_an_initialised_project."""
     return error_response(
         404, NOT_INITIALIZED, "Initialise the project first.", code=NOT_INITIALIZED
     )
@@ -218,7 +220,7 @@ def gate_docs(request: Request) -> dict[str, Any] | JSONResponse:
     """
     root: Path = request.app.state.project_root
     if not MilestoneStore(root).exists():
-        return _not_initialized()
+        return not_initialized()
     return {"docs": list_gate_docs(root)}
 
 
@@ -229,14 +231,15 @@ def gate_report(
     persona: str = Query(..., min_length=1, max_length=64),
 ) -> dict[str, Any] | JSONResponse:
     """Why: MAE-133: a persona row links to the report behind its RESULT line.
-    What: ``PersonaReport`` (``review.listing.read_report``); 404
+    What: ``PersonaReport`` (``review.listing.read_report``; ``persona`` with or
+    without the ``persona:`` prefix, MAE-257); 404
     ``not_initialized`` / ``unknown_doc`` / ``unknown_report``; 422
     ``doc_out_of_scope`` / ``unknown_persona``.
     Test: tests/test_ui_gates.py::test_gate_report_reads_current_or_carried_report.
     """
     root: Path = request.app.state.project_root
     if not MilestoneStore(root).exists():
-        return _not_initialized()
+        return not_initialized()
     try:
         return read_report(root, doc, persona)
     except UnknownPersona:

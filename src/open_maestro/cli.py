@@ -641,7 +641,7 @@ async def _run_review_command(args: argparse.Namespace) -> int:
         return 2
     project = Path.cwd()
     store = RunRecordStore(project)
-    record = review_record.open_record(new_run_id(), args.review, pin)
+    record = review_record.open_record(new_run_id(), args.review, pin, project)
     _write_review_record(store, record, final=False)
     try:
         review = await review_blueprint.deep_review(doc, project_path=project, pin=pin)

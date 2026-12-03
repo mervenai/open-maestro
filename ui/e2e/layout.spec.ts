@@ -6,10 +6,11 @@
  */
 import { expect, SCREENS, test } from "./fixtures";
 
-// The walkthrough screens (design §9), plus Gates & Review's Artifacts view (e2 B1.6, step 9).
+// The walkthrough screens (design §9), plus Gates & Review's Artifacts (e2 B1.6, step 9) and Reviews (B1.5) views.
 const NARROW = [
   ...SCREENS.filter((s) => s.path !== "/ask").map((s) => ({ ...s, name: s.heading })),
   { path: "/gates?view=artifacts", heading: "Gates & Review", name: "Gates & Review Artifacts view" },
+  { path: "/gates?view=reviews", heading: "Gates & Review", name: "Gates & Review Reviews view" },
 ];
 
 test.describe("400 px viewport", () => {
