@@ -17,6 +17,7 @@ from pydantic import ValidationError
 
 import open_maestro
 from open_maestro.milestones.store import MilestoneStore
+from open_maestro.turns.critic_gates import critic_blocking_from_env, critic_mode
 from open_maestro.turns.lock import LockHolder, RunLock, pid_alive
 from open_maestro.ui.auth import error_response
 from open_maestro.ui.contract import Health, ProjectInfo, ProjectInitResult
@@ -76,6 +77,9 @@ def project(request: Request) -> dict[str, Any]:
     ``name`` is the fixture's display name. ``data_handling`` (MAE-207) is
     ``{runtime_kind: local|paid, providers}`` for the header trust note; a
     server without turn support runs nothing, so it reads local.
+    ``critic_mode`` (e2 B1.4) is ``off|advisory|blocking`` from
+    ``MAESTRO_CRITIC_GATE`` and the console's ``--critic-blocking`` (the
+    environment's ``MAESTRO_CRITIC_BLOCKING`` without a console).
     Test: empty project -> initialized False, lock None, demo False, no files created.
     """
     root: Path = request.app.state.project_root
@@ -93,6 +97,9 @@ def project(request: Request) -> dict[str, Any]:
             console.default_runtime if console else None,
             console.default_model if console else None,
             demo=demo or console is None,
+        ),
+        "critic_mode": critic_mode(
+            console.settings.critic_blocking if console else critic_blocking_from_env()
         ),
     }
 

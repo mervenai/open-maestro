@@ -37,6 +37,7 @@ from open_maestro.search.vector_client import VectorSearchClient
 from open_maestro.session.store import SessionStore
 from open_maestro.sources.config import SourceRegistry
 from open_maestro.sources.sync import sync_source
+from open_maestro.turns.critic_gates import critic_blocking_from_env
 from open_maestro.turns.models import TurnSettings
 
 logger = logging.getLogger(__name__)
@@ -154,7 +155,12 @@ async def build_console_context(
     return ConsoleContext(
         project_root=project_root,
         settings=TurnSettings.from_args(
-            args, mcp_servers=load_mcp_config(_arg(args, "mcp_config"))
+            args,
+            mcp_servers=load_mcp_config(_arg(args, "mcp_config")),
+            # DN-e2-3: a switcher-spawned console (fixed argv) inherits
+            # --critic-blocking through MAESTRO_CRITIC_BLOCKING.
+            critic_blocking=bool(_arg(args, "critic_blocking", False))
+            or critic_blocking_from_env(),
         ),
         registry=agents,
         memory=await open_memory(project_root, disabled=no_memory),

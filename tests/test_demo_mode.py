@@ -301,6 +301,8 @@ async def test_project_reports_demo(demo_console: tuple[httpx.AsyncClient, Any, 
     body = (await client.get("/api/project")).json()
     assert body["demo"] is True
     assert body["name"] == demo.DEMO_PROJECT_NAME
+    # e2 B1.4 (DN-e2-3): the demo turns the critic gate off, so it never pauses.
+    assert body["critic_mode"] == "off"
     assert body["initialized"] is True
     runs = (await client.get("/api/runs")).json()["runs"]
     assert [r["id"] for r in runs] == PAST_IDS[::-1]

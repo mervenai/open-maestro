@@ -53,6 +53,7 @@ from open_maestro.turns.critic_gates import (
     CriticFinding,
     CriticGate,
     CriticGatePayload,
+    CriticModeSetting,
     DecidedBy,
     DecisionWord,
 )
@@ -268,6 +269,10 @@ class ProjectInfo(_Contract):
     lock: LockStatus | None
     demo: bool
     data_handling: DataHandling
+    #: e2 B1.4 (DN-e2-3): ``off`` with the critic gate disabled (the demo),
+    #: ``blocking`` under ``--critic-blocking``, else ``advisory``. Read-only:
+    #: no per-run toggle in the console.
+    critic_mode: CriticModeSetting
 
 
 class InitSuggestion(_Contract):

@@ -56,7 +56,7 @@ Contract response models forbid unknown keys (`extra="forbid"`): a handler that 
 |---|---|---|---|
 | `GET /api/health` | — | `Health` | `health.json` |
 | `POST /api/auth` | `{token}` | 204 | — |
-| `GET /api/project` | — | `ProjectInfo` (`lock: LockStatus`, `data_handling: DataHandling`) | `project.json` |
+| `GET /api/project` | — | `ProjectInfo` (`lock: LockStatus`, `data_handling: DataHandling`, `critic_mode`: `off` \| `advisory` \| `blocking`, from B1.4) | `project.json` |
 | `POST /api/project/init` | — | `ProjectInitResult` (201 created, 200 already initialised) | `project-init.json` |
 | `GET /api/milestones` | — | `MilestonePlanView` (`epics[].milestones[]: MilestoneView` with `artifact_check`, `gate_advisory`; `etag`, `warnings`) | `milestones.json` |
 | `POST /api/milestones/restore` | — | `MilestonePlanView` | `milestones.json` |

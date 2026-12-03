@@ -9,8 +9,9 @@ dialogues (playbook inputs, repo clarification, awaiting-input rulings) live in
 Each interaction has a stable ``key``. Returning ``None`` or raising
 ``OperatorCancelled`` means the operator pressed Esc. What Esc does depends on
 the interaction: at ``repo.clarify*`` it skips the clarification, at
-``awaiting.rulings`` it postpones the rulings, and everywhere else it cancels
-the turn (``TurnOutcome.cancelled``).
+``awaiting.rulings`` it postpones the rulings, at ``critic.gate`` it rejects
+the paused chain step (the run ends ``failed`` / ``critic_rejected``, e2
+B1.4), and everywhere else it cancels the turn (``TurnOutcome.cancelled``).
 """
 
 from __future__ import annotations
@@ -44,6 +45,8 @@ PROMPTS_SELECT = "prompts.select"
 PROMPT_ACTION = "prompt.action"
 PROMPT_EDIT = "prompt.edit"
 MILESTONE_REVISIT = "milestone.revisit"
+# e2 B1.4 (spec §4.2): a paused chain's BLOCK gate (confirm; Esc/None = reject).
+CRITIC_GATE = "critic.gate"
 
 
 def playbook_input_key(prompt_id: str, name: str) -> str:
@@ -122,6 +125,10 @@ class HeadlessIO:
     Test: HeadlessIO(answers={"playbook.input:golden-001:client": "Acme"}) drives
     the golden playbook turn without a terminal.
     """
+
+    #: Answers without owning a terminal, so ``--critic-blocking`` may ask it
+    #: ``critic.gate`` (e2 B1.4, DN-e2-3; unseeded = reject, R2).
+    answers_without_terminal = True
 
     def __init__(self, answers: Mapping[str, Any] | None = None) -> None:
         self.answers = dict(answers or {})

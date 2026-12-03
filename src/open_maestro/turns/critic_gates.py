@@ -25,6 +25,7 @@ on read) and tests/test_critic_findings.py.
 from __future__ import annotations
 
 import logging
+import os
 from datetime import datetime
 from typing import Any, Literal
 
@@ -50,6 +51,16 @@ DecisionWord = Literal["approved", "rejected", "acknowledged", "overridden"]
 POST_HOC_DECISIONS: tuple[str, ...] = ("acknowledged", "overridden")
 #: ``operator`` when a person answered; ``auto`` for a timeout, Esc or a fail-closed stop.
 DecidedBy = Literal["operator", "auto"]
+
+#: ``GET /api/project`` ``critic_mode`` (e2 B1.4, DN-e2-3).
+CriticModeSetting = Literal["off", "advisory", "blocking"]
+#: ``--no-critic-gate`` exports this as ``off`` (cli.py).
+CRITIC_GATE_ENV = "MAESTRO_CRITIC_GATE"
+#: ``--critic-blocking`` exports this as ``1``, so switcher-spawned consoles
+#: (fixed argv, ui/consoles.py) inherit the flag (e2 B1.4, DN-e2-3).
+CRITIC_BLOCKING_ENV = "MAESTRO_CRITIC_BLOCKING"
+_OFF_WORDS = frozenset({"off", "0", "false", "no"})
+_ON_WORDS = frozenset({"1", "true", "yes", "on"})
 
 _RANK: dict[str, int] = {"PASS": 0, "WARN": 1, "BLOCK": 2}
 _WORDS: dict[str, Verdict] = {"APPROVE": "PASS", "PASS": "PASS", "WARN": "WARN", "BLOCK": "BLOCK"}
@@ -84,6 +95,36 @@ def worst_verdict(verdicts: list[Any]) -> Verdict | None:
     """
     known = [v for v in (normalize_verdict(x) for x in verdicts) if v is not None]
     return max(known, key=_RANK.__getitem__) if known else None
+
+
+def critic_gate_enabled() -> bool:
+    """Why: ``--no-critic-gate`` (and the demo) turn every critic pass off
+    through ``MAESTRO_CRITIC_GATE``; ``ProjectManager`` and ``critic_mode`` must agree.
+    What: False when the variable is ``off``/``0``/``false``/``no`` (any case), else True.
+    Test: with MAESTRO_CRITIC_GATE=off -> False; unset -> True.
+    """
+    return os.environ.get(CRITIC_GATE_ENV, "").strip().lower() not in _OFF_WORDS
+
+
+def critic_blocking_from_env() -> bool:
+    """Why: a console spawned from the project switcher gets a fixed argv, so
+    it learns ``--critic-blocking`` from the environment (DN-e2-3).
+    What: True when ``MAESTRO_CRITIC_BLOCKING`` is ``1``/``true``/``yes``/``on``.
+    Test: with MAESTRO_CRITIC_BLOCKING=1 -> True; unset or "0" -> False.
+    """
+    return os.environ.get(CRITIC_BLOCKING_ENV, "").strip().lower() in _ON_WORDS
+
+
+def critic_mode(blocking: bool) -> CriticModeSetting:
+    """Why: the Launch sheet shows "Critic: blocking/advisory/off" read-only
+    (DN-e2-3); the demo sets the gate off, so it reads ``off``.
+    What: ``off`` when the critic gate is disabled, else ``blocking`` when
+    ``blocking``, else ``advisory``.
+    Test: critic_mode(True) == "blocking"; with MAESTRO_CRITIC_GATE=off -> "off".
+    """
+    if not critic_gate_enabled():
+        return "off"
+    return "blocking" if blocking else "advisory"
 
 
 class CriticFinding(BaseModel):

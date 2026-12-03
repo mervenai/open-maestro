@@ -1016,7 +1016,9 @@ class SwarmExecutor(ChainExecutor):
             passes.append(
                 pass_result(AGGREGATE_CRITIC_ROW, critic, runtime_name, config.model, critic_result)
             )
-        # DN-e2-5: the aggregate critic is a gate too (scope swarm, advisory).
+        # DN-e2-5: the aggregate critic is a gate too (scope swarm, advisory);
+        # it takes the run's next gate number (R3) though it never pauses.
+        self.gate_counter.take()
         await self._emit(
             CRITIC_GATE_EVENT,
             critic_mod.gate_event(

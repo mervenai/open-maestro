@@ -10,5 +10,6 @@
     "runtime_kind": "local",
     "providers": [],
     "pinned": true
-  }
+  },
+  "critic_mode": "advisory"
 }

@@ -52,6 +52,7 @@ from open_maestro.milestones.commands import format_load_warnings, plan_unreadab
 from open_maestro.milestones.models import MilestonePlan
 from open_maestro.milestones.store import PlanUnreadableError
 from open_maestro.monitor.live import Monitor
+from open_maestro.orchestrator.gate_hook import CriticGateHook, fail_closed_hook
 from open_maestro.runtime.base import AgentResult
 from open_maestro.runtime.factory import (
     create_runtime,
@@ -88,6 +89,34 @@ except ImportError:  # pragma: no cover
     readline = None  # type: ignore[assignment]
 
 _HISTORY_FILE = Path.home() / ".open-maestro" / "interactive_history"
+
+
+def _repl_gate_hook(
+    args: Any,
+    indicator: ProgressIndicator | None = None,
+    bus: EventBus | None = None,
+) -> CriticGateHook | None:
+    """Why: DN-e2-3: the REPL never prompts at a critic gate (a questionary
+    prompt would fight the spinner and the Esc-Esc reader), yet
+    ``--critic-blocking`` must stop the chain before more code is written.
+    What: with the flag set, ``fail_closed_hook`` whose notice is printed
+    through the spinner (``indicator.print_line``; stderr without one) and
+    emitted as a warning ``notice`` on ``bus`` (the run record keeps it);
+    without the flag None (no hook: the golden's path).
+    Test: tests/test_turn_service.py::test_repl_gate_hook_is_fail_closed_only_with_the_flag.
+    """
+    if not getattr(args, "critic_blocking", False):
+        return None
+
+    async def notify(message: str) -> None:
+        if indicator is not None:
+            await indicator.print_line(message)
+        else:
+            print(message, file=sys.stderr)
+        if bus is not None:
+            await bus.emit("notice", {"level": "warning", "message": message})
+
+    return fail_closed_hook(notify)
 
 
 def _setup_readline() -> None:
@@ -1439,6 +1468,9 @@ async def run_interactive(args: Any) -> int:
         ),
         renderer=TerminalRenderer(indicator, event_bus, monitor=args.monitor),
         runtime_factory=create_runtime,
+        # DN-e2-3: never a terminal prompt under the spinner; with
+        # --critic-blocking a BLOCK between steps stops the chain instead.
+        critic_gate_hook=_repl_gate_hook(args, indicator, event_bus),
     )
 
     # Chain mode defaults to ON in interactive (the /chain toggle and swarm
