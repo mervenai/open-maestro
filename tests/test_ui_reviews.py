@@ -434,3 +434,34 @@ async def test_review_report_refuses_symlinks_and_odd_ids(project: Path) -> None
         assert resp.status_code == 404, resp.text
         assert resp.json()["error"] == "unknown_review"
     assert refused[4].status_code == 404  # no such doc: unknown_doc, not a 500
+
+
+# -- critique fix pass: scan cost ---------------------------------------------------
+
+
+def test_list_reviews_parses_each_record_once(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Scan cost: ``_review_doc`` runs once per retained record per request, not
+    once per (review, record) pair."""
+    from open_maestro.review import listing
+
+    calls: list[str] = []
+    real = listing._review_doc
+
+    def counting(root: Path, record: RunRecord) -> str | None:
+        calls.append(record.id)
+        return real(root, record)
+
+    monkeypatch.setattr(listing, "_review_doc", counting)
+    at = datetime.now().astimezone().replace(microsecond=0) - timedelta(hours=2)
+    for i, rel in enumerate((SPEC, BLUEPRINT, "docs/spec-three.md")):
+        doc = write_doc(project, rel, f"# {i}\n")
+        write_ledger(project, gate_mod.sha(doc), ledger_rows(local(at - timedelta(hours=i))))
+        write_report(project, f"spec-gone{i}-{i:016x}", "fidelity", "x\n")
+        seed_review_run(
+            project, f"01R{i}", rel, at - timedelta(hours=9), at - timedelta(hours=8), "cli-review"
+        )
+    entries = list_reviews(project)
+    assert len(entries) == 6
+    assert sorted(calls) == ["01R0", "01R1", "01R2"]

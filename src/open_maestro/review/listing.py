@@ -396,13 +396,14 @@ def _review_persona(gate: str, rec: dict[str, Any] | None, folder: Path | None) 
     }
 
 
-def _review_docs(root: Path, records: list[RunRecord]) -> dict[str, list[tuple[str, str]]]:
+def _review_docs(root: Path, reviewed: dict[str, str | None]) -> dict[str, list[tuple[str, str]]]:
     """Why/What: the docs a stored review can belong to, by stem: blueprint
-    artifacts on disk and the docs ``cli-review`` records name, each as
-    ``(doc, current sha)``; out-of-scope or missing ones are left out.
+    artifacts on disk and the docs ``cli-review`` records name (``reviewed``:
+    record id -> ``_review_doc``), each as ``(doc, current sha)`` hashed once;
+    out-of-scope or missing ones are left out.
     Test: tests/test_ui_reviews.py (several docs)."""
     names = {p.relative_to(root).as_posix() for p in find_blueprint_artifacts(root)}
-    names |= {d for d in (_review_doc(root, r) for r in records) if d is not None}
+    names |= {d for d in reviewed.values() if d is not None}
     by_stem: dict[str, list[tuple[str, str]]] = {}
     for name in sorted(names):
         try:
@@ -430,13 +431,15 @@ def list_reviews(root: Path, doc: str | None = None, limit: int = 100) -> list[d
     retained ``cli-review`` record of that stem whose window holds the latest
     non-carried ledger time (the dir's mtime when there is no ledger row).
     ``doc`` filters (``resolve_doc`` refusals propagate). Newest first, at
-    most ``limit``.
+    most ``limit``; every entry is built first (records parsed and docs hashed
+    once per call), then cut.
     Test: tests/test_ui_reviews.py.
     """
     root = Path(root).resolve()
     wanted = resolve_doc(root, doc)[0] if doc is not None else None
     records = RunRecordStore(root).list_recent(limit=DEFAULT_KEEP)
-    by_stem = _review_docs(root, records)
+    reviewed = {r.id: _review_doc(root, r) for r in records}
+    by_stem = _review_docs(root, reviewed)
     reviews = _reviews_root(root)
     ids: dict[str, tuple[re.Match[str], Path | None]] = {}
     if reviews.is_dir():  # a symlinked dir may point outside the project: not a review
@@ -451,7 +454,7 @@ def list_reviews(root: Path, doc: str | None = None, limit: int = 100) -> list[d
             if match and ledger.history_sha(digest):  # an over-long stem is no review id
                 ids.setdefault(match.string, (match, None))
     entries = [
-        _review_entry(root, match, folder, by_stem, ledger, records)
+        _review_entry(match, folder, by_stem, ledger, records, reviewed)
         for match, folder in ids.values()
     ]
     if wanted is not None:
@@ -461,12 +464,12 @@ def list_reviews(root: Path, doc: str | None = None, limit: int = 100) -> list[d
 
 
 def _review_entry(
-    root: Path,
     match: re.Match[str],
     folder: Path | None,
     by_stem: dict[str, list[tuple[str, str]]],
     ledger: GateLedger,
     records: list[RunRecord],
+    reviewed: dict[str, str | None],
 ) -> dict[str, Any]:
     """Why/What: one ``ReviewEntry`` of :func:`list_reviews` (fields there)
     for a ``REVIEW_ID_RE`` full match.
@@ -490,7 +493,7 @@ def _review_entry(
         "current": current,
         "stale": doc is not None and not current,
         "at": _iso(max((t for t in times.values() if t), default=None) or mtime),
-        "run_id": _review_run(root, records, stem, ran),
+        "run_id": _review_run(records, reviewed, stem, ran),
         "personas": [
             _review_persona(g, history.get(g), folder)
             for g in [*profile, *(g for g in history if g not in profile)]
@@ -499,19 +502,20 @@ def _review_entry(
 
 
 def _review_run(
-    root: Path, records: list[RunRecord], stem: str, ran: datetime | None
+    records: list[RunRecord], reviewed: dict[str, str | None], stem: str, ran: datetime | None
 ) -> str | None:
     """Why: MAE-248 records each ``maestro --review`` as a ``cli-review`` run;
     the listing links a review to the run that produced it (and its spend).
-    What: the id of the newest such record whose doc has ``stem`` and whose
+    What: the id of the newest such record whose doc (``reviewed``: record id
+    -> ``_review_doc``, parsed once per request) has ``stem`` and whose
     ``started``..``ended`` (widened by ``RUN_MATCH_SLACK``; open-ended while it
     runs) holds ``ran``; else None.
     Test: tests/test_ui_reviews.py::test_reviews_link_the_cli_review_run."""
     if ran is None:
         return None
     for record in sorted(records, key=lambda r: r.started, reverse=True):
-        reviewed = _review_doc(root, record)
-        if reviewed is None or PurePosixPath(reviewed).stem != stem:
+        doc = reviewed.get(record.id)
+        if doc is None or PurePosixPath(doc).stem != stem:
             continue
         ended = record.ended or datetime.now(UTC)
         if record.started - RUN_MATCH_SLACK <= ran <= ended + RUN_MATCH_SLACK:
