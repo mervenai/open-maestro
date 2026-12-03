@@ -34,6 +34,10 @@ without Force, and a project ``playbook.yaml`` (the bundled one plus design-001
 ``inputs``) so the Launch form shows the remembered answers. The past design-003
 run carries one artifact-critic WARN gate with an ``acknowledged`` decision
 (e2 B1.3), so Run detail shows a recorded decision before any demo turn runs.
+``reviews/<doc-stem>-<sha>/{blind-reader,fidelity}.md`` hold persona reports
+for the blueprint's and the contract's ledgers (``RESULT`` lines match their
+counts; quote-context stays skipped), so guided-demo step 8 opens real report
+text on the Gates & Review screen (DN-e2-11, e2 B2).
 
 On exit it restores the working directory and the environment and deletes the
 temporary directory.

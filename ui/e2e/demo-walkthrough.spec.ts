@@ -1,10 +1,11 @@
 /**
- * Demo walkthrough, design §9 steps 1-7 and 10 (Phase 1 exit criterion X-2).
+ * Demo walkthrough, design §9 steps 1-8 and 10 (Phase 1 exit criterion X-2;
+ * step 8, Gates, from e2 B2).
  *
  * One test per step, run in order on one page against a console this spec
  * starts itself: the walkthrough launches runs, answers the Inbox and
  * completes a milestone, so it needs pristine demo state (and a CI retry gets
- * a fresh console). Steps 8-9 (Gates, Artifact diff) are Phase 2.
+ * a fresh console). Step 9 (Artifact diff) is Phase 2 (B1.6/B2.2).
  *
  * Fixture numbers asserted here come from src/open_maestro/ui/demo/
  * fixture-project: overall 26% (20 of 100 weight done + Design Blueprint 40%
@@ -14,6 +15,8 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { collectErrors, OwnConsole, RUN_URL, sessionCookie } from "./fixtures";
 
 const ACME = "Acme Claims Portal (demo)";
+const BLUEPRINT = "docs/blueprint-claims-intake.md";
+const TEMPLATE_SPEC = "docs/template-spec.md";
 
 test.describe.configure({ mode: "serial" });
 
@@ -169,8 +172,52 @@ test.describe("demo walkthrough (design §9)", () => {
     await expect(page.getByRole("link", { name: /^Inbox\s*,\s*0 pending$/ })).toBeVisible();
   });
 
-  test.skip("step 08 Gates: critic verdict and persona reviews", () => {
-    // Phase 2 (design §9, §11): the Gates screen ships with MAE-133/134.
+  test("step 08 Gates: critic verdict and persona reviews", async () => {
+    // e2 B2 (MAE-132, MAE-133): Run detail's verdict badge opens the run's
+    // gates on the blueprint it judged (B2.1 deep link).
+    await page.getByRole("link", { name: "Runs", exact: true }).click();
+    await page.locator(`a[href="/runs/${designRun}"]`).first().click();
+    await page.waitForURL((u) => u.pathname.endsWith(designRun));
+    await page.getByTestId("run-critic-verdict").getByRole("link", { name: "WARN" }).click();
+    await expect(page.getByRole("heading", { name: "Gates & Review", level: 1 })).toBeVisible();
+    const url = new URL(page.url());
+    expect(url.searchParams.get("doc")).toBe(BLUEPRINT);
+    expect(url.searchParams.get("run")).toBe(designRun);
+    await expect(page.getByRole("combobox", { name: "Document" })).toHaveValue(BLUEPRINT);
+
+    // Persona reviews: the fixture's ledger for the rulings turn's final bytes
+    // (b66aac51…) passes; the seeded report backs the RESULT line (DN-e2-11).
+    await expect(page.getByText("Gate passed", { exact: true })).toBeVisible();
+    const personas = page.getByRole("list", { name: "Persona reviews" });
+    await expect(personas.getByRole("listitem", { name: "Persona blind-reader" })).toContainText("pass");
+    await expect(personas.getByRole("listitem", { name: "Persona fidelity" })).toContainText("pass");
+    await expect(personas.getByRole("listitem", { name: "Persona quote-context" })).toContainText("skipped");
+    const blind = personas.getByRole("listitem", { name: "Persona blind-reader" });
+    await blind.getByRole("button", { name: "Report" }).click();
+    await expect(blind.getByLabel("blind-reader report")).toContainText("RESULT correct=10 reconciles=0 blocking=0 confusions=1");
+
+    // The design run's live critic WARN on the blueprint: findings, current, acknowledge with a note.
+    const run = page.getByRole("region", { name: `Critic gates of run ${designRun}` });
+    await expect(run).toHaveAttribute("aria-current", "true");
+    const gate = run.getByRole("listitem", { name: "Critic gate 1" });
+    await expect(gate).toContainText("WARN");
+    await expect(gate).toContainText("artifact-critic");
+    await expect(gate).toContainText("current");
+    await expect(gate.getByRole("list", { name: "Findings of critic gate 1" })).toContainText(`${BLUEPRINT}:12`);
+    await gate.getByRole("textbox", { name: "Note for critic gate 1" }).fill("Mechanism mismatch tracked for design-005.");
+    const decided = page.waitForResponse((r) => r.url().includes(`/api/runs/${designRun}/critic-gates/1/decision`));
+    await gate.getByRole("button", { name: "Acknowledge" }).click();
+    expect((await decided).status()).toBe(200);
+    await expect(gate.getByRole("list", { name: "Decisions on critic gate 1" })).toContainText("acknowledged · operator · ui");
+    await expect(gate.getByRole("list", { name: "Decisions on critic gate 1" })).toContainText("Mechanism mismatch tracked");
+
+    // The past design-003 run's WARN on the template spec, acknowledged in B1.3, judged older bytes.
+    await page.getByRole("combobox", { name: "Document" }).selectOption(TEMPLATE_SPEC);
+    const past = page.getByRole("region", { name: "Critic gates", exact: true }).getByRole("region", { name: /^Critic gates of run / });
+    await expect(past).toHaveCount(1);
+    await expect(past).toContainText("older bytes");
+    await expect(past.getByRole("list", { name: "Decisions on critic gate 1" })).toContainText("acknowledged · operator · ui");
+    await expect(page.getByRole("region", { name: "Run review" }).getByLabel("Review command")).toContainText(`maestro --review ${TEMPLATE_SPEC}`);
   });
 
   test.skip("step 09 Artifact diff for the milestone", () => {

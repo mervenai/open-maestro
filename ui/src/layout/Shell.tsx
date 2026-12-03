@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { useMilestones, useProject } from "../api/queries";
+import { CriticGateAlerts } from "../components/CriticGateAlerts";
 import { PlanWarning } from "../components/PlanWarning";
 import type { LockInfo } from "../api/types";
 import { CountBadge } from "../ds/CountBadge";
@@ -86,6 +87,7 @@ export function Shell() {
         Skip to content
       </a>
       <DemoBanner demo={project.data?.demo === true} />
+      <CriticGateAlerts />
       <div className="shell shell--no-guide">
         <Sidebar>
           <NavItem to="/" end icon="dashboard" label="Dashboard" />
@@ -96,7 +98,7 @@ export function Shell() {
           <NavItem to="/runs" icon="runs" label="Runs" />
           <NavItem to="/inbox" icon="inbox" label="Inbox" trailing={<CountBadge count={pending} />} />
           <NavSection label="Phase 2" />
-          <PlannedNavItem icon="gates" label="Gates & Review" phase="P2" />
+          <NavItem to="/gates" icon="gates" label="Gates & Review" />
           <NavItem to="/todos" icon="todos" label="Todos & Notes" />
           <NavSection label="Phase 3" />
           <PlannedNavItem icon="admin" label="Admin" phase="P3" />

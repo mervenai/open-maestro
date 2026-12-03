@@ -1,0 +1,31 @@
+{
+  "docs": [
+    {
+      "doc": "docs/spec-claims-intake.md",
+      "gated": true,
+      "sha": "1e951e3d851cd395",
+      "reviewed": false,
+      "gate_passed": false,
+      "critic_gates": 2,
+      "open_blocks": 1
+    },
+    {
+      "doc": "docs/blueprint-claims-intake.md",
+      "gated": true,
+      "sha": "b66aac51b92a6895",
+      "reviewed": true,
+      "gate_passed": true,
+      "critic_gates": 1,
+      "open_blocks": 0
+    },
+    {
+      "doc": "docs/design-decisions.md",
+      "gated": false,
+      "sha": "cb292d482fb8a49a",
+      "reviewed": false,
+      "gate_passed": true,
+      "critic_gates": 1,
+      "open_blocks": 0
+    }
+  ]
+}

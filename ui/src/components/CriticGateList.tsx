@@ -1,4 +1,4 @@
-import { useState, type SyntheticEvent } from "react";
+import { useState, type ReactNode, type SyntheticEvent } from "react";
 import { ApiError } from "../api/client";
 import { useCriticDecision } from "../api/runQueries";
 import type { CriticDecision, CriticDecisionBody, CriticGate } from "../api/runTypes";
@@ -43,7 +43,7 @@ function DecisionList({ n, decisions }: { n: number; decisions: CriticDecision[]
  * (409 `run_in_progress`, 404) shows its code. An override of a BLOCK on an
  * ended run changes nothing else (OQ-e2-2): it is recorded only.
  */
-function DecisionForm({ runId, n }: { runId: string; n: number }) {
+function DecisionForm({ runId, n, verdict }: { runId: string; n: number; verdict: string }) {
   const [note, setNote] = useState("");
   const decide = useCriticDecision(runId);
   const send = (decision: CriticDecisionBody["decision"]) => {
@@ -84,6 +84,7 @@ function DecisionForm({ runId, n }: { runId: string; n: number }) {
       >
         Override
       </Button>
+      {verdict === "BLOCK" && <span className="small muted">Override is recorded only; no effect on the milestone.</span>}
       {decide.isError && (
         <span className="err-line" role="alert">
           Decision refused: {decide.error instanceof ApiError ? (decide.error.code ?? `HTTP ${String(decide.error.status)}`) : "request failed"}
@@ -102,11 +103,22 @@ function DecisionForm({ runId, n }: { runId: string; n: number }) {
  * ran (scope or step n/N, step agent), mode, files, every finding (`loc` in
  * mono, then the text) and the decisions; with `runId` and `canDecide` (the
  * run has ended; the server refuses a live run with 409) a decision form.
- * Renders nothing for no gates.
+ * Renders nothing for no gates. `extra` adds chips to a gate's heading row
+ * (the Gates & Review screen's `current` chip, e2 B2).
  * Test: RunDetail.test "lists each critic gate with its findings and files",
- * "records an acknowledge with a note on an ended run's gate".
+ * "records an acknowledge with a note on an ended run's gate"; GatesReview.test.
  */
-export function CriticGateList({ gates, runId, canDecide = false }: { gates: CriticGate[]; runId?: string; canDecide?: boolean }) {
+export function CriticGateList({
+  gates,
+  runId,
+  canDecide = false,
+  extra,
+}: {
+  gates: CriticGate[];
+  runId?: string;
+  canDecide?: boolean;
+  extra?: (gate: CriticGate) => ReactNode;
+}) {
   if (gates.length === 0) return null;
   return (
     <ol className="list critic-gates" aria-label="Critic gates">
@@ -117,6 +129,7 @@ export function CriticGateList({ gates, runId, canDecide = false }: { gates: Cri
             <b>{gate.critic}</b>
             <span className="small muted">{where(gate)}</span>
             <span className="small muted">{gate.mode}</span>
+            {extra?.(gate)}
           </div>
           {gate.files.length > 0 && (
             <div className="row small" style={{ gap: 4, flexWrap: "wrap", marginTop: 4 }}>
@@ -139,7 +152,7 @@ export function CriticGateList({ gates, runId, canDecide = false }: { gates: Cri
             </p>
           )}
           <DecisionList n={gate.n} decisions={gate.decisions ?? []} />
-          {runId && canDecide && <DecisionForm runId={runId} n={gate.n} />}
+          {runId && canDecide && <DecisionForm runId={runId} n={gate.n} verdict={gate.verdict} />}
         </li>
       ))}
     </ol>

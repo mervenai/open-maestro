@@ -158,6 +158,8 @@ describe("RunDetail", () => {
     // Steps table first, then the gates (one record panel).
     const table = screen.getByRole("table", { name: "Chain steps" });
     expect(table.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // B2.1: the verdict badge opens the run's gates on Gates & Review (no .md gate file: run only).
+    expect(within(screen.getByTestId("run-critic-verdict")).getByRole("link", { name: "BLOCK" })).toHaveAttribute("href", `/gates?run=${RUN_DONE}`);
   });
 
   it("records an acknowledge with a note on an ended run's gate (B1.3, MAE-132/AC3)", async () => {

@@ -3,6 +3,7 @@ import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { createQueryClient, queryKeys } from "./api/queries";
 import { runKeys } from "./api/runQueries";
+import { gateKeys } from "./api/gateQueries";
 import { EVENTS_URL, invalidationsFor, RETRY_BASE_MS, SUBSCRIBED_EVENTS, useEventStream } from "./events";
 import { LOG_CAP, useConsoleStore } from "./state/store";
 import { FakeEventSource } from "./test/fakeEventSource";
@@ -226,6 +227,14 @@ describe("invalidationsFor", () => {
     expect(invalidationsFor("awaiting.cleared")).toEqual([runKeys.awaiting]);
     expect(invalidationsFor("run.started")).toEqual([runKeys.runs, queryKeys.project]);
     expect(invalidationsFor("tool.call")).toEqual([]);
+  });
+
+  it("refreshes the Gates & Review queries on critic frames and run completion (e2 B2)", () => {
+    expect(invalidationsFor("critic.decision", "r1")).toEqual([gateKeys.all, runKeys.detail("r1")]);
+    expect(invalidationsFor("critic.decision")).toEqual([gateKeys.all]);
+    expect(invalidationsFor("chain.critic_gate")).toEqual([gateKeys.all]);
+    expect(invalidationsFor("run.completed")).toContainEqual(gateKeys.all);
+    expect(SUBSCRIBED_EVENTS).toContain("critic.decision");
   });
 });
 

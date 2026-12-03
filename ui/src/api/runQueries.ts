@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "./client";
+import { gateKeys } from "./gateQueries";
 import {
   agentsOf,
   eventsOf,
@@ -51,11 +52,16 @@ export function useRuns(limit = RUNS_LIMIT) {
   });
 }
 
-/** Why/What: `GET /api/runs/{id}`: the record plus `result_text`. Test: RunDetail.test. */
-export function useRun(id: string) {
+/**
+ * Why/What: `GET /api/runs/{id}`: the record plus `result_text`; idle for
+ * `null` (the Gates screen reads only the runs a row or `?run=` names).
+ * Test: RunDetail.test; GatesReview.test deep-link case.
+ */
+export function useRun(id: string | null) {
   return useQuery({
-    queryKey: runKeys.detail(id),
-    queryFn: ({ signal }) => apiFetch<RunDetailRecord>(`/api/runs/${encodeURIComponent(id)}`, { signal }),
+    queryKey: runKeys.detail(id ?? ""),
+    queryFn: ({ signal }) => apiFetch<RunDetailRecord>(`/api/runs/${encodeURIComponent(id ?? "")}`, { signal }),
+    enabled: id !== null,
   });
 }
 
@@ -144,7 +150,8 @@ export function useCancelRun(id: string) {
  * gate, with an optional note, recorded on the run record.
  * What: `POST /api/runs/{id}/critic-gates/{n}/decision {decision, note?}` →
  * `{gate}`; 409 `run_in_progress` reaches the caller as an `ApiError`. On
- * success the run's detail and log (the new `critic.decision` line) refetch.
+ * success the run's detail and log (the new `critic.decision` line) and the
+ * Gates & Review queries refetch.
  * Test: RunDetail.test "records an acknowledge with a note on an ended run's gate".
  */
 export function useCriticDecision(runId: string) {
@@ -158,6 +165,8 @@ export function useCriticDecision(runId: string) {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: runKeys.detail(runId) });
       void qc.invalidateQueries({ queryKey: runKeys.events(runId) });
+      // e2 B2: the Gates & Review panel shows the latest decision per gate.
+      void qc.invalidateQueries({ queryKey: gateKeys.all });
     },
   });
 }

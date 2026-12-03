@@ -1,7 +1,9 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { fixtureAwaiting, fixtureLiveRecord, RUN_FOLLOW, RUN_LIVE } from "../test/fixturesRuns";
+import { clearToast } from "../ds/toastStore";
+import { CRITIC_GATE_TOAST } from "../lib/criticGate";
 import { mockFetch, renderApp, sentBodies } from "../test/render";
 import { baseRoutes } from "../test/routesRuns";
 
@@ -130,5 +132,39 @@ describe("Inbox", () => {
     expect(send).toBeDisabled();
     await user.type(screen.getByLabelText("Your ruling"), "GraphQL is out of scope.");
     expect(send).toBeEnabled();
+  });
+
+  it("counts a pending critic gate in the badge and the title and toasts once (DN-e2-14)", async () => {
+    clearToast();
+    document.title = "Maestro Operator Console";
+    const routes = baseRoutes();
+    const gate = {
+      id: "ia-gate",
+      run_id: RUN_LIVE,
+      key: "critic.gate",
+      kind: "confirm",
+      message: "Critic BLOCK at step 1/2 (gate 1): 2 findings in src/intake.ts. Continue the chain? Times out in 30 min.",
+      default: false,
+    };
+    routes["GET /api/interactions"] = { status: 200, body: { pending: [gate] } };
+    routes["POST /api/interactions/ia-gate"] = { status: 204 };
+    mockFetch(routes);
+    const user = userEvent.setup();
+    renderApp("/inbox");
+
+    const card = await screen.findByRole("article", { name: gate.message });
+    expect(screen.getByRole("link", { name: "Inbox, 1 pending" })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.title).toBe("(1) Maestro Operator Console");
+    });
+    // One toast host renders app-wide, so the message is announced once.
+    expect(screen.getAllByText(CRITIC_GATE_TOAST)).toHaveLength(1);
+
+    routes["GET /api/interactions"] = { status: 200, body: { pending: [] } };
+    await user.click(within(card).getByRole("button", { name: "Yes" }));
+    await waitFor(() => {
+      expect(document.title).toBe("Maestro Operator Console");
+    });
+    expect(screen.getByRole("link", { name: "Inbox, 0 pending" })).toBeInTheDocument();
   });
 });

@@ -153,7 +153,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .planned { border: 1px dashed var(--line-strong); border-radius: var(--r-lg); padding: 16px; background: var(--surface); }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; overflow-x: auto; }
 .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; cursor: pointer; color: var(--ink-2); white-space: nowrap; }
-.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--teal); font-weight: 500; }
+.tabs button[aria-selected="true"], .tabs button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--teal); font-weight: 500; }
 .finding { border-left: 3px solid var(--warn); padding: 6px 10px; background: var(--surface-2); border-radius: 0 var(--r-md) var(--r-md) 0; font-size: 0.84rem; }
 .finding + .finding { margin-top: 8px; }
 

@@ -39,6 +39,7 @@ export const SCREENS = [
   { path: "/launch", heading: "Launch" },
   { path: "/ask", heading: "Ask" },
   { path: "/runs", heading: "Runs" },
+  { path: "/gates", heading: "Gates & Review" },
   { path: "/inbox", heading: "Inbox" },
   { path: "/todos", heading: "Todos & Notes" },
 ] as const;

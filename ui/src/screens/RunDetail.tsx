@@ -20,6 +20,7 @@ import { elapsedSeconds, fmtClock, fmtCost, fmtDur, fmtInt, fmtWhen, promptTitle
 import { atLeast, isLive, maxKnown, verdictStatus } from "../lib/runs";
 import { useNow } from "../lib/useNow";
 import { useConsoleStore, type RunLive } from "../state/store";
+import { gatesHref } from "./gates/gateText";
 
 /**
  * Why: the record lags the stream: `run.completed` arrives before the
@@ -158,7 +159,11 @@ function RunRecordPanel({ rec, status }: { rec: RunDetailRecord; status: RunStat
         )}
         <dt>Critic verdict</dt>
         <dd data-testid="run-critic-verdict">
-          {rec.critic_verdict ? (
+          {rec.critic_verdict && (rec.critic_gates?.length ?? 0) > 0 ? (
+            <Link to={gatesHref(rec.id, rec.critic_gates ?? [])} title="Open this run's critic gates on Gates & Review">
+              <StatusBadge status={verdictStatus(rec.critic_verdict)} label={rec.critic_verdict} />
+            </Link>
+          ) : rec.critic_verdict ? (
             <StatusBadge status={verdictStatus(rec.critic_verdict)} label={rec.critic_verdict} />
           ) : (
             <span className="muted">{running ? "pending" : "none"}</span>

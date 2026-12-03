@@ -135,6 +135,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/gates/docs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Gate Docs
+         * @description Why: the Gates & Review screen's doc picker (e2 B2); B1.5's review
+         *     listing is not built, so this is the minimum the screen needs.
+         *     What: ``{docs: [GateDoc]}`` (``review.listing.list_gate_docs``); 404
+         *     ``not_initialized``.
+         *     Test: tests/test_ui_gates.py::test_gate_docs_lists_blueprints_and_critic_docs.
+         */
+        get: operations["gate_docs_api_gates_docs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/gates/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Gate Report
+         * @description Why: MAE-133: a persona row links to the report behind its RESULT line.
+         *     What: ``PersonaReport`` (``review.listing.read_report``); 404
+         *     ``not_initialized`` / ``unknown_doc`` / ``unknown_report``; 422
+         *     ``doc_out_of_scope`` / ``unknown_persona``.
+         *     Test: tests/test_ui_gates.py::test_gate_report_reads_current_or_carried_report.
+         */
+        get: operations["gate_report_api_gates_report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -1279,6 +1327,40 @@ export interface components {
             msg: string;
         };
         /**
+         * GateDoc
+         * @description One doc of ``GET /api/gates/docs`` (e2 B2, the Gates & Review doc
+         *     picker): a blueprint artifact on disk or an in-scope doc named in a
+         *     retained run's critic gate ``files``. ``reviewed``: the ledger has a row
+         *     for the current ``sha``; ``gate_passed``: ``GateLedger.check(doc,
+         *     "deep-review")`` (true when not ``gated``); ``critic_gates``: gates of
+         *     retained runs that touched it; ``open_blocks``: BLOCK gates without a
+         *     decision.
+         */
+        GateDoc: {
+            /** Critic Gates */
+            critic_gates: number;
+            /** Doc */
+            doc: string;
+            /** Gate Passed */
+            gate_passed: boolean;
+            /** Gated */
+            gated: boolean;
+            /** Open Blocks */
+            open_blocks: number;
+            /** Reviewed */
+            reviewed: boolean;
+            /** Sha */
+            sha: string;
+        };
+        /**
+         * GateDocList
+         * @description ``GET /api/gates/docs``: open BLOCKs first, then gates not passed, then by path.
+         */
+        GateDocList: {
+            /** Docs */
+            docs: components["schemas"]["GateDoc"][];
+        };
+        /**
          * GateRow
          * @description One row of ``GET /api/gates?doc=``. ``kind: persona``: a review-ledger
          *     gate (``gate`` is ``persona:<name>``, ``mode: review``, ``result`` is
@@ -1721,6 +1803,28 @@ export interface components {
             input_summary: string;
             /** Tool */
             tool: string;
+        };
+        /**
+         * PersonaReport
+         * @description ``GET /api/gates/report?doc=&persona=`` (e2 B2, MAE-133): the persona's
+         *     report under ``.open-maestro/reviews/<doc-stem>-<sha>/<persona>.md`` for the
+         *     doc's current bytes, or for the ``sha`` a ``carried`` row was moved from.
+         *     ``text`` is model-written markdown, redacted, cut at 256 KiB
+         *     (``truncated``); the console renders it as text, never as HTML.
+         */
+        PersonaReport: {
+            /** Doc */
+            doc: string;
+            /** Path */
+            path: string;
+            /** Persona */
+            persona: string;
+            /** Sha */
+            sha: string;
+            /** Text */
+            text: string;
+            /** Truncated */
+            truncated: boolean;
         };
         /**
          * PinRequest
@@ -2667,6 +2771,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GateStatus"];
+                };
+            };
+            /** @description Invalid request, or a value this route refuses (its own code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    gate_docs_api_gates_docs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GateDocList"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    gate_report_api_gates_report_get: {
+        parameters: {
+            query: {
+                doc: string;
+                persona: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonaReport"];
                 };
             };
             /** @description Invalid request, or a value this route refuses (its own code). */
