@@ -1,11 +1,11 @@
 /**
- * Demo walkthrough, design §9 steps 1-8 and 10 (Phase 1 exit criterion X-2;
- * step 8, Gates, from e2 B2).
+ * Demo walkthrough, design §9 steps 1-10 (Phase 1 exit criterion X-2;
+ * step 8, Gates, from e2 B2; step 9, Artifact diff, from e2 B4.1).
  *
  * One test per step, run in order on one page against a console this spec
  * starts itself: the walkthrough launches runs, answers the Inbox and
  * completes a milestone, so it needs pristine demo state (and a CI retry gets
- * a fresh console). Step 9 (Artifact diff) waits for the demo git baseline (B4.1).
+ * a fresh console). Step 9 needs `git` (the demo's baseline commit, DN-e2-11).
  *
  * Fixture numbers asserted here come from src/open_maestro/ui/demo/
  * fixture-project: overall 26% (20 of 100 weight done + Design Blueprint 40%
@@ -220,11 +220,20 @@ test.describe("demo walkthrough (design §9)", () => {
     await expect(page.getByRole("region", { name: "Run review" }).getByLabel("Review command")).toContainText(`maestro --review ${TEMPLATE_SPEC}`);
   });
 
-  test.skip("step 09 Artifact diff for the milestone", () => {
-    // The Artifacts view and its API shipped in e2 B1.6, but the demo's temp
-    // copy is not a git repo yet, so it shows the non-git notice (MAE-134/AC2).
-    // The git baseline commit (DN-e2-11) is build plan B4.1, which un-skips this
-    // step: `docs/blueprint-claims-intake.md` as a new file, +40 −0 (X-2).
+  test("step 09 Artifact diff: what the run wrote to the blueprint", async () => {
+    // e2 B4.1 (DN-e2-11, MAE-134/AC1): the demo copy has a git baseline commit
+    // and the seeded runs carry it as git_head, so the diff is real.
+    await page.getByRole("link", { name: "Milestones", exact: true }).click();
+    await page.getByRole("link", { name: "View diff of Design Blueprint" }).click();
+    await expect(page.getByRole("heading", { name: "Artifact diff", level: 2 })).toBeVisible();
+    await expect(page.getByTestId("artifact-base")).toContainText("Changes since run");
+    const changed = page.getByRole("list", { name: "Changed artifacts" });
+    const file = changed.getByRole("listitem", { name: `Artifact ${BLUEPRINT}` });
+    await expect(file).toContainText("new");
+    await expect(file.getByLabel("40 added, 0 removed")).toHaveText("+40 −0");
+    const diff = file.getByRole("region", { name: `Unified diff of ${BLUEPRINT}` });
+    await expect(diff.locator("tr.add").filter({ hasText: "# Claims Intake Blueprint" })).toBeVisible();
+    await expect(page.getByRole("list", { name: "Unchanged artifacts" })).toContainText("docs/intake-api-contract-v0.md");
   });
 
   test("step 10 mark the milestone complete and the Dashboard % moves", async () => {

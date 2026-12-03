@@ -15,12 +15,20 @@ written.
 - rebases the fixture's history: every timestamp in the state files moves by
   one offset so that the newest past run ended 10 minutes ago (the preview's
   "Today 09:41"), keeping the spacing between runs; demo runs then list first;
+- makes the copy a git repo with one baseline commit (DN-e2-11, e2 B4.1,
+  :func:`_git_baseline`): the design-blueprint runs' seeded outputs
+  (``GENERATED_ARTIFACTS``) stay uncommitted, ``.open-maestro/`` ignores
+  itself, and every completed seeded run records the baseline as its
+  ``git_head``, so guided-demo step 9's artifact diff (and "Diff since this
+  run") is real. Without ``git`` the demo runs without a baseline and the
+  Artifacts view shows its non-git notice;
 - points ``HOME`` (and ``USERPROFILE``) at ``<tmp>/home``, so the project
   registry (which lists the demo as "Acme Claims Portal (demo)"), the console
   record, sessions and latency/quota files land in the sandbox, never in the
   real ``~/.open-maestro``;
-- sets ``OPEN_MAESTRO_SCRIPT`` to the packaged script and
-  ``MAESTRO_CRITIC_GATE=off``, and changes into the project (the scripted
+- sets ``OPEN_MAESTRO_SCRIPT`` to the packaged script,
+  ``MAESTRO_CRITIC_GATE=off`` and ``MAESTRO_DEEP_REVIEW=off`` (with a git repo
+  the auto deep review would see the new blueprint), and changes into the project (the scripted
   runtime writes relative to the current directory);
 - forces the parsed CLI flags: ``runtime=scripted``, ``skip_sync``,
   ``no_memory``, ``no_llm_route`` and no ``search``. ``RunManager`` also pins
@@ -47,8 +55,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import shutil
+import subprocess
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -59,8 +69,11 @@ from typing import Any
 
 import yaml
 
+from open_maestro.milestones.safe_git import base_env
 from open_maestro.project_state import ensure_state_gitignore
 from open_maestro.runtime.scripted import RUNTIME_NAME, SCRIPT_ENV
+
+logger = logging.getLogger(__name__)
 
 DEMO_DIR = Path(__file__).resolve().parent
 FIXTURE_DIR = DEMO_DIR / "fixture-project"
@@ -72,6 +85,15 @@ PROJECT_DIR_NAME = "acme-claims-portal"
 #: Also the fixture plan's ``project_name``, so the Projects picker shows it.
 DEMO_PROJECT_NAME = "Acme Claims Portal (demo)"
 CRITIC_GATE_ENV = "MAESTRO_CRITIC_GATE"
+DEEP_REVIEW_ENV = "MAESTRO_DEEP_REVIEW"
+#: The baseline commit's identity and message (never the user's git config).
+GIT_NAME = "Maestro demo"
+GIT_EMAIL = "demo@open-maestro.local"
+BASELINE_MESSAGE = "chore: demo baseline"
+#: Written by the seeded design-blueprint runs (design-003, design-004): left
+#: out of the baseline, so the milestone's diff has changes before step 4.
+GENERATED_ARTIFACTS = ("docs/template-spec.md", "docs/jira-stories.csv")
+GIT_TIMEOUT_S = 30.0
 #: State-file keys holding timestamps (run records, prompt history, the plan).
 TIME_KEYS = frozenset(
     {
@@ -153,13 +175,15 @@ def _shift_tree(node: Any, delta: timedelta) -> Any:
     return node
 
 
-def _rebase_history(state: Path, now: datetime) -> None:
+def _rebase_history(state: Path, now: datetime, git_head: str | None = None) -> None:
     """Why: a fixed fixture date goes stale, and a "future" past run would list
     above the demo's own runs (records sort by ``started``).
     What: shifts every timestamp in the state YAML files and the review
     ledgers (``gates/*.json`` ``at``) by one offset so the newest run record
-    ends ``NEWEST_RUN_AGE`` before ``now``.
-    Test: tests/test_demo_mode.py::test_copy_fixture_rebases_history_to_now.
+    ends ``NEWEST_RUN_AGE`` before ``now``; with ``git_head``, every completed
+    run record gets it (the artifact diff's base, DN-e2-6).
+    Test: tests/test_demo_mode.py::test_copy_fixture_rebases_history_to_now,
+    ::test_seeded_completed_runs_carry_the_baseline_head.
     """
     # The playbook holds no timestamps; keep it byte-identical (comments too).
     files = sorted(p for p in state.rglob("*.yaml") if p.name != "playbook.yaml")
@@ -174,6 +198,8 @@ def _rebase_history(state: Path, now: datetime) -> None:
         return
     delta = (now - NEWEST_RUN_AGE) - newest
     for path, doc in docs.items():
+        if git_head and path.parent.name == "runs" and doc.get("status") == "completed":
+            doc["git_head"] = git_head
         path.write_text(
             yaml.safe_dump(_shift_tree(doc, delta), sort_keys=False, allow_unicode=True),
             encoding="utf-8",
@@ -186,13 +212,65 @@ def _rebase_history(state: Path, now: datetime) -> None:
         path.write_text(json.dumps(_shift_tree(records, delta), indent=1), encoding="utf-8")
 
 
+def _git_baseline(root: Path) -> str | None:
+    """Why: DN-e2-11 (3): step 9 needs a commit to diff against; a demo-only
+    baseline is the smallest change that makes the real diff path work.
+    What: ``git init`` + one commit of everything but ``GENERATED_ARTIFACTS``
+    (``.open-maestro/`` ignores itself) by the demo identity, isolated from
+    the user's git: no inherited ``GIT_*``, no global or system config, an
+    empty template dir, no hooks, no signing. Returns the commit sha, or None
+    (logged; no ``.git`` left) when git is missing or fails.
+    Test: tests/test_demo_mode.py::test_copy_fixture_commits_a_git_baseline,
+    ::test_git_baseline_ignores_the_users_git_config, ::test_no_git_demo_still_works.
+    """
+    git = shutil.which("git")
+    if git is None:
+        logger.warning("Demo: git not found; the artifact diff (step 9) shows its notice")
+        return None
+    env = {
+        **base_env(),
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_AUTHOR_NAME": GIT_NAME,
+        "GIT_AUTHOR_EMAIL": GIT_EMAIL,
+        "GIT_COMMITTER_NAME": GIT_NAME,
+        "GIT_COMMITTER_EMAIL": GIT_EMAIL,
+    }
+    flags = ["-c", f"core.hooksPath={os.devnull}", "-c", "commit.gpgsign=false"]
+    flags += ["-c", "init.defaultBranch=main", "-C", str(root)]
+
+    def run(*args: str) -> str:
+        done = subprocess.run(
+            [git, *flags, *args],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=GIT_TIMEOUT_S,
+        )
+        return done.stdout.strip()
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="maestro-demo-git-") as template:
+            run("init", "-q", f"--template={template}")
+        run("add", "-A")
+        run("rm", "-q", "--cached", "--ignore-unmatch", "--", *GENERATED_ARTIFACTS)
+        run("commit", "-q", "--no-verify", "-m", BASELINE_MESSAGE)
+        return run("rev-parse", "HEAD")
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("Demo: no git baseline (%s); the artifact diff shows its notice", exc)
+        shutil.rmtree(root / ".git", ignore_errors=True)
+        return None
+
+
 def copy_fixture(dest_parent: Path, *, now: datetime | None = None) -> Path:
     """Why: the packaged fixture must never be written to (it may be read-only
     in an installed wheel), and its state directory is stored under another name.
     What: copies the fixture to ``dest_parent/acme-claims-portal``, renames
     ``dot-open-maestro`` to ``.open-maestro``, writes its self-ignoring
-    ``.gitignore`` and rebases its history to ``now`` (default: the current
-    time); returns the project root.
+    ``.gitignore``, commits the git baseline (:func:`_git_baseline`) and
+    rebases its history to ``now`` (default: the current time), stamping the
+    baseline on the completed runs; returns the project root.
     Test: the copy has ``.open-maestro/milestones.yaml``; the package tree is unchanged.
     """
     root = dest_parent / PROJECT_DIR_NAME
@@ -200,7 +278,7 @@ def copy_fixture(dest_parent: Path, *, now: datetime | None = None) -> Path:
     state = root / STATE_DIR
     (root / FIXTURE_STATE_DIR).rename(state)
     ensure_state_gitignore(state)
-    _rebase_history(state, now or datetime.now(UTC))
+    _rebase_history(state, now or datetime.now(UTC), _git_baseline(root))
     return root
 
 
@@ -247,6 +325,7 @@ def prepare_demo_project(args: argparse.Namespace) -> Iterator[DemoProject]:
             "USERPROFILE": str(home),
             SCRIPT_ENV: str(SCRIPT_PATH),
             CRITIC_GATE_ENV: "off",
+            DEEP_REVIEW_ENV: "off",
         }
         with _patched_env(env):
             _force_demo_flags(args)
