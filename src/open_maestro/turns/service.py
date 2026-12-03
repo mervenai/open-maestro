@@ -37,6 +37,7 @@ from open_maestro.milestones import (
     advance_milestone_on_prompt,
     apply_input_answers,
 )
+from open_maestro.orchestrator.critic import snapshot_head
 from open_maestro.orchestrator.gate_hook import CRITIC_REJECTED, CriticGateHook
 from open_maestro.orchestrator.load import apply_source_load, estimate_source_load
 from open_maestro.orchestrator.pm import ProjectManager
@@ -265,6 +266,9 @@ class TurnService:
         """
         rid = run_id or new_run_id()
         with bound_run_id(rid):
+            # DN-e2-6: HEAD at open is the artifact diff base. Read off the loop
+            # and before the lock, so a cancellation here cannot leak the lock.
+            git_head = await asyncio.to_thread(snapshot_head, self.project_root)
             # MAE-116: one run per project across surfaces; refuse, never wait.
             try:
                 lock = RunLock(self.project_root).acquire(req.surface, rid)
@@ -274,7 +278,13 @@ class TurnService:
             # MAE-113: runs/<id>.yaml (+ .ndjson event log, .md result). The
             # lock is released on any exit, CancelledError included.
             recorder = RunRecorder.for_turn(
-                self.project_root, self.bus, rid, req, state, dry_run=self._dry_run(req)
+                self.project_root,
+                self.bus,
+                rid,
+                req,
+                state,
+                dry_run=self._dry_run(req),
+                git_head=git_head,
             )
             with lock, recorder as record:
                 if on_started is not None:

@@ -124,6 +124,7 @@ def create_app(
     from open_maestro.ui.auth import AUTH_PATH, AuthState, GuardMiddleware, exchange_token
     from open_maestro.ui.contract import ERROR_RESPONSES, VALIDATION_RESPONSES
     from open_maestro.ui.routes import (
+        artifacts,
         awaiting,
         catalog,
         gates,
@@ -194,6 +195,7 @@ def create_app(
         interactions,
         catalog,
         gates,
+        artifacts,
         session,
         todos,
         memory,

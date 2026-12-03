@@ -12,8 +12,9 @@ What: request bodies, response envelopes and the UI-only view models. Models
 the domain already owns are **imported and re-exported**, never redefined:
 ``RunRecord``/``RunStep``/``TokenUsage``/``PermissionDenial`` from
 ``turns.records``, ``MilestonePlan``/``Milestone``/``Blocker``/``Summary`` from
-``milestones.models``, ``ProjectEntry`` from ``ui.registry``, ``LiveServer``
-from ``ui.consoles``. The dependency only points this way: ``turns/`` and
+``milestones.models``, the artifact diff models from ``milestones.artifact_diff``,
+``ProjectEntry`` from ``ui.registry``, ``LiveServer`` from ``ui.consoles``.
+The dependency only points this way: ``turns/`` and
 ``milestones/`` never import ``open_maestro.ui`` (the ``[ui]`` extra is optional).
 
 Contract models forbid unknown keys (``extra="forbid"``), so a handler that
@@ -35,6 +36,13 @@ from typing import Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
+from open_maestro.milestones.artifact_diff import (
+    ArtifactDiff,
+    ArtifactFile,
+    ArtifactFileDiff,
+    ArtifactList,
+    DiffBase,
+)
 from open_maestro.milestones.models import (
     Artifact,
     Blocker,
@@ -74,6 +82,10 @@ __all__ = [
     "ApiError",
     "Artifact",
     "ArtifactCheck",
+    "ArtifactDiff",
+    "ArtifactFile",
+    "ArtifactFileDiff",
+    "ArtifactList",
     "AwaitingBatch",
     "AwaitingInput",
     "AwaitingQuestion",
@@ -91,6 +103,7 @@ __all__ = [
     "CriticGate",
     "CriticGateEvent",
     "DataHandling",
+    "DiffBase",
     "Epic",
     "EpicView",
     "ERROR_RESPONSES",
@@ -987,4 +1000,8 @@ _EXAMPLES: dict[str, type[BaseModel]] = {
     # e2 B2: the Gates & Review doc picker and one persona report.
     "gate-docs": GateDocList,
     "gate-report": PersonaReport,
+    # e2 B1.6: the milestone artifact list and diff (git and non-git).
+    "artifacts": ArtifactList,
+    "artifact-diff": ArtifactDiff,
+    "artifact-diff-not-git": ArtifactDiff,
 }

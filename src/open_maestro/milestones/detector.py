@@ -8,6 +8,7 @@ confirmation is required before a suggestion becomes the stored state.
 
 from __future__ import annotations
 
+import fnmatch
 import logging
 import subprocess
 from dataclasses import dataclass, field
@@ -37,6 +38,55 @@ class DetectionSuggestion:
     reason: str
     detected_artifacts: list[str] = field(default_factory=list)
     missing_required: list[str] = field(default_factory=list)
+
+
+def segments_match(parts: tuple[str, ...], pattern: tuple[str, ...]) -> bool:
+    """Why: ``fnmatch``'s ``*`` crosses ``/``, so ``docs/*spec*.md`` would admit
+    ``docs/a/x-spec.md``. What: glob match one segment at a time; ``**``
+    matches zero or more segments; a trailing ``/`` (a directory) matches no file.
+    Test: (("docs", "a", "x-spec.md"), ("docs", "*spec*.md")) is False."""
+    if not pattern:
+        return not parts
+    if pattern[0] == "**":
+        return any(segments_match(parts[i:], pattern[1:]) for i in range(len(parts) + 1))
+    return (
+        bool(parts)
+        and fnmatch.fnmatchcase(parts[0], pattern[0])
+        and segments_match(parts[1:], pattern[1:])
+    )
+
+
+def match_artifact(project_path: Path, pattern: str) -> list[str]:
+    """Why: the detector and the artifact diff (e2 B1.6, DN-e2-6) must agree on
+    which files a milestone artifact glob names, so there is one matcher.
+    What: root-relative paths for *pattern*: an existing file, or an existing
+    non-empty directory (the directory itself), else ``rglob`` then ``glob``.
+    Test: tests/test_milestones.py detector cases; tests/test_artifact_diff.py
+    ``test_matched_files_equal_the_detector``.
+    """
+    target = project_path / pattern
+
+    # Exact file or directory.
+    if target.exists():
+        if target.is_dir():
+            # Return any non-empty content as evidence.
+            try:
+                if any(target.iterdir()):
+                    return [str(target.relative_to(project_path))]
+            except OSError:
+                pass
+        else:
+            return [str(target.relative_to(project_path))]
+
+    # Glob pattern (recursive if ** is present).
+    try:
+        matches = list(project_path.rglob(pattern.lstrip("/")))
+        if not matches:
+            matches = list(project_path.glob(pattern.lstrip("/")))
+    except ValueError:
+        matches = []
+
+    return [str(m.relative_to(project_path)) for m in matches]
 
 
 class MilestoneDetector:
@@ -88,31 +138,7 @@ class MilestoneDetector:
 
     def _match_artifact(self, artifact: Artifact) -> list[str]:
         """Return matching paths (relative to project root) for an artifact pattern."""
-        pattern = artifact.path
-        target = self.project_path / pattern
-
-        # Exact file or directory.
-        if target.exists():
-            if target.is_dir():
-                # Return any non-empty content as evidence.
-                try:
-                    children = list(target.iterdir())
-                    if children:
-                        return [str(target.relative_to(self.project_path))]
-                except OSError:
-                    pass
-            else:
-                return [str(target.relative_to(self.project_path))]
-
-        # Glob pattern (recursive if ** is present).
-        try:
-            matches = list(self.project_path.rglob(pattern.lstrip("/")))
-            if not matches:
-                matches = list(self.project_path.glob(pattern.lstrip("/")))
-        except ValueError:
-            matches = []
-
-        return [str(m.relative_to(self.project_path)) for m in matches]
+        return match_artifact(self.project_path, artifact.path)
 
     def _infer_status(
         self,

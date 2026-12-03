@@ -252,8 +252,9 @@ class RunRecord(BaseModel):
     # e2 B1.2 (DN-e2-4, additive): one row per ``chain.critic_gate`` event of
     # the run, in order (``n`` is 1-based), collected by ``RunRecorder``.
     critic_gates: list[CriticGate] = Field(default_factory=list)
-    # The project's HEAD when the run opened (the artifact diff base, DN-e2-6);
-    # declared in B1.2 with the record contract, captured from B1.6.
+    # The project's HEAD when the run opened (the artifact diff base, DN-e2-6):
+    # ``TurnService.run`` and the one-shot CLI read it at open (e2 B1.6); null
+    # outside git or on an unborn HEAD. Untrusted on read (records are writable).
     git_head: str | None = None
 
     @field_validator("prompt")
@@ -515,10 +516,13 @@ class RunRecorder:
         state: ConversationState,
         *,
         dry_run: bool = False,
+        git_head: str | None = None,
     ) -> RunRecorder:
         """Why/What: the opening record for one ``TurnService.run`` call. Epic and
         milestone come from ``state`` only for playbook prompts (as prompt history);
-        ``dry_run`` is the turn's effective dry-run/show-plan flag (DN-12).
+        ``dry_run`` is the turn's effective dry-run/show-plan flag (DN-12);
+        ``git_head`` the project's HEAD when the turn opened (DN-e2-6, the
+        artifact diff base; the caller reads it off the event loop).
         Test: a free-form request yields epic_id None even with state context."""
         playbook = req.prompt_id is not None
         record = RunRecord(
@@ -532,6 +536,7 @@ class RunRecorder:
             agent=req.agent_id,
             runtime=req.runtime,
             model=req.model,
+            git_head=git_head,
         )
         return cls(RunRecordStore(project_root), bus, record)
 

@@ -445,6 +445,32 @@ async def test_one_shot_scripted_golden(
     [record] = _run_records(cli_project)
     _assert_cli_record(cli_project, record, RunStatus.COMPLETED, dry=False)
     assert record.runtime == "scripted"
+    assert record.git_head is None  # not a git project (DN-e2-6)
+
+
+async def test_one_shot_records_the_git_head(
+    cli_project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Why: DN-e2-6 / OQ-e2-5: the one-shot CLI record carries HEAD at open,
+    the artifact diff base, like a console or REPL run (e2 B1.6).
+    What: the scripted one-shot run in a git project with one commit.
+    Test: record.git_head equals ``git rev-parse HEAD``; outside git it is None
+    (``test_one_shot_scripted_golden``'s project)."""
+    from test_artifact_diff import commit, git, write
+
+    git(cli_project, "init", "-q")
+    write(cli_project, "README.md", "x\n")
+    head = commit(cli_project, "baseline")
+    monkeypatch.setenv("OPEN_MAESTRO_SCRIPT", str(SCRIPTED_FIXTURE))
+    monkeypatch.setenv("OPEN_MAESTRO_SCRIPT_FAST", "1")
+    exit_code, _out, _err = await _run_cli(
+        monkeypatch, capsys, ["Reply OK", "--runtime", "scripted", *COMMON], fake=False
+    )
+    assert exit_code == 0
+    [record] = _run_records(cli_project)
+    assert record.git_head == head
 
 
 async def test_one_shot_scripted_unavailable_golden(

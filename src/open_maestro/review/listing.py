@@ -36,12 +36,12 @@ Test: tests/test_ui_gates.py (gates view cases).
 
 from __future__ import annotations
 
-import fnmatch
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from open_maestro.events.redact import redact_text
+from open_maestro.milestones.detector import segments_match
 from open_maestro.milestones.store import MilestoneStore
 from open_maestro.orchestrator.critic import ARTIFACT_EXTENSIONS
 from open_maestro.review.blueprint import BLUEPRINT_PATTERNS, find_blueprint_artifacts
@@ -73,25 +73,9 @@ class UnknownReport(LookupError):  # noqa: N818 - reads as a status
 REPORT_MAX_BYTES = 256 * 1024
 
 
-def _segments_match(parts: tuple[str, ...], pattern: tuple[str, ...]) -> bool:
-    """Why: ``fnmatch``'s ``*`` crosses ``/``, so ``docs/*spec*.md`` would admit
-    ``docs/a/x-spec.md``. What: glob match one segment at a time; ``**``
-    matches zero or more segments; a trailing ``/`` (a directory) matches no file.
-    Test: (("docs", "a", "x-spec.md"), ("docs", "*spec*.md")) is False."""
-    if not pattern:
-        return not parts
-    if pattern[0] == "**":
-        return any(_segments_match(parts[i:], pattern[1:]) for i in range(len(parts) + 1))
-    return (
-        bool(parts)
-        and fnmatch.fnmatchcase(parts[0], pattern[0])
-        and _segments_match(parts[1:], pattern[1:])
-    )
-
-
 def _matches(clean: str, patterns: list[str] | tuple[str, ...]) -> bool:
     parts = tuple(clean.split("/"))
-    return any(_segments_match(parts, tuple(p.lstrip("/").split("/"))) for p in patterns)
+    return any(segments_match(parts, tuple(p.lstrip("/").split("/"))) for p in patterns)
 
 
 def _artifact_patterns(root: Path) -> list[str]:
