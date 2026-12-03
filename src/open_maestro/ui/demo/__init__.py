@@ -236,7 +236,9 @@ def _git_baseline(root: Path) -> str | None:
         "GIT_COMMITTER_NAME": GIT_NAME,
         "GIT_COMMITTER_EMAIL": GIT_EMAIL,
     }
+    # os.devnull is NUL on Windows, which git also accepts as "no file".
     flags = ["-c", f"core.hooksPath={os.devnull}", "-c", "commit.gpgsign=false"]
+    flags += ["-c", f"core.excludesFile={os.devnull}", "-c", f"core.attributesFile={os.devnull}"]
     flags += ["-c", "init.defaultBranch=main", "-C", str(root)]
 
     def run(*args: str) -> str:
@@ -252,11 +254,14 @@ def _git_baseline(root: Path) -> str | None:
 
     try:
         with tempfile.TemporaryDirectory(prefix="maestro-demo-git-") as template:
+            # An empty XDG_CONFIG_HOME: git reads <it>/git/{ignore,attributes}
+            # regardless of GIT_CONFIG_GLOBAL.
+            env["XDG_CONFIG_HOME"] = template
             run("init", "-q", f"--template={template}")
-        run("add", "-A")
-        run("rm", "-q", "--cached", "--ignore-unmatch", "--", *GENERATED_ARTIFACTS)
-        run("commit", "-q", "--no-verify", "-m", BASELINE_MESSAGE)
-        return run("rev-parse", "HEAD")
+            run("add", "-A")
+            run("rm", "-q", "--cached", "--ignore-unmatch", "--", *GENERATED_ARTIFACTS)
+            run("commit", "-q", "--no-verify", "-m", BASELINE_MESSAGE)
+            return run("rev-parse", "HEAD")
     except (OSError, subprocess.SubprocessError) as exc:
         logger.warning("Demo: no git baseline (%s); the artifact diff shows its notice", exc)
         shutil.rmtree(root / ".git", ignore_errors=True)

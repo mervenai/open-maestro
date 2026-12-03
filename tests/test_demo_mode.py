@@ -638,6 +638,36 @@ def test_git_baseline_ignores_the_users_git_config(
     assert _tree_digest(home) == before
 
 
+def test_git_baseline_ignores_xdg_ignore_and_attributes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``$XDG_CONFIG_HOME/git/{ignore,attributes}`` are not config files, so
+    ``GIT_CONFIG_GLOBAL`` does not stop them: a hostile one must change neither
+    the tracked set nor the baseline tree."""
+
+    def baseline(name: str) -> tuple[list[str], str]:
+        out = tmp_path / name
+        out.mkdir()
+        root = demo.copy_fixture(out)
+        return _git(root, "ls-files").splitlines(), _git(root, "rev-parse", "HEAD^{tree}")
+
+    pristine = tmp_path / "pristine"
+    (pristine / ".config").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(pristine))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(pristine / ".config"))
+    expected_files, expected_tree = baseline("a")
+    hostile = tmp_path / "hostile"
+    (hostile / ".config" / "git").mkdir(parents=True)
+    (hostile / ".config" / "git" / "ignore").write_text("docs/*.md\n*.yaml\n")
+    (hostile / ".config" / "git" / "attributes").write_text("*.md filter=x\n")
+    monkeypatch.setenv("HOME", str(hostile))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(hostile / ".config"))
+    files, tree = baseline("b")
+    assert len(expected_files) > 5
+    assert files == expected_files
+    assert tree == expected_tree
+
+
 def test_no_git_demo_still_works(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """``git`` missing: no repo, no crash, and no run claims a ``git_head``."""
     empty = tmp_path / "bin"
