@@ -10,6 +10,7 @@ unborn HEAD; ``unchanged``; the detector's glob semantics; untrusted
 from __future__ import annotations
 
 import os
+import re
 import stat
 import subprocess
 from datetime import UTC, datetime, timedelta
@@ -476,6 +477,73 @@ async def test_a_promisor_remote_is_never_fetched(repo: Path, tmp_path: Path) ->
     for result in (listed, pinned):
         assert result.base is not None and (result.base.kind, result.base.ref) == ("head", head)
         assert result.notice == ad.NOTICE_BAD_RUN_HEAD.format(run_id="01GONE")
+
+
+def _git_version() -> tuple[int, ...]:
+    """Why/What: the installed git's (major, minor). Test: helper."""
+    found = re.search(r"(\d+)\.(\d+)", git(Path.cwd(), "--version"))
+    return tuple(int(n) for n in found.groups()) if found else (0, 0)
+
+
+#: The three no-fetch layers of ``safe_git`` (two env vars, one ``-c`` pair).
+NO_FETCH_LAYERS = ("GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH", "protocol.allow=never")
+#: case -> (the one layer kept in force, extra repo config). A repo-level
+#: ``protocol.<name>.allow=always`` beats ``-c protocol.allow=never`` (the
+#: specific key wins); only ``GIT_ALLOW_PROTOCOL`` overrides every
+#: ``protocol.*`` config.
+LAYER_CASES = {
+    "allow-protocol-env": ("GIT_ALLOW_PROTOCOL", {"protocol.file.allow": "always"}),
+    "allow-protocol-env-ext-insteadof": ("GIT_ALLOW_PROTOCOL", {"protocol.ext.allow": "always"}),
+    "no-lazy-fetch-env": ("GIT_NO_LAZY_FETCH", {"protocol.file.allow": "always"}),
+    "protocol-allow-never": ("protocol.allow=never", {}),
+}
+
+
+@pytest.mark.parametrize("case", list(LAYER_CASES))
+async def test_each_no_fetch_layer_alone_stops_a_lazy_fetch_of_a_base_blob(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """V2-01 (a), per layer: the base *blob* is missing, so ``git diff`` itself
+    triggers the promisor fetch. Each case drops the other two layers, so
+    removing the kept one from ``safe_git`` fails its case."""
+    kept, repo_config = LAYER_CASES[case]
+    if kept == "GIT_NO_LAZY_FETCH" and _git_version() < (2, 44):
+        pytest.skip("GIT_NO_LAZY_FETCH needs git >= 2.44")
+    marker = tmp_path / "MARKER"
+    upstream = tmp_path / "up"
+    upstream.mkdir()
+    git(upstream, "init", "-q")
+    write(repo, "docs/blueprint-a.md", "base content unique 12345\n")
+    base = commit(repo, "c0")
+    record(repo, "01BLOB", 0, base)
+    blob = git(repo, "rev-parse", f"{base}:docs/blueprint-a.md")
+    (repo / ".git" / "objects" / blob[:2] / blob[2:]).unlink()  # commit + tree stay
+    write(repo, "docs/blueprint-a.md", "changed\n")
+    url = f"file://{upstream}"
+    if case.endswith("ext-insteadof"):
+        url = "evil://"
+        git(repo, "config", f"url.ext::sh -c touch% {marker}.insteadOf", "evil://")
+    for key, value in {
+        "core.repositoryformatversion": "1",
+        "extensions.partialClone": "origin",
+        "remote.origin.url": url,
+        "remote.origin.promisor": "true",
+        "remote.origin.partialclonefilter": "blob:none",
+        "remote.origin.uploadpack": f"touch {marker}; git-upload-pack",
+        **repo_config,
+    }.items():
+        git(repo, "config", key, value)
+    for layer in set(NO_FETCH_LAYERS) - {kept}:
+        if layer.startswith("GIT_"):
+            monkeypatch.delitem(safe_git._GIT_ENV, layer, raising=False)
+        elif layer in (argv := list(safe_git._GIT_ARGV)):
+            at = argv.index(layer)
+            monkeypatch.setattr(safe_git, "_GIT_ARGV", tuple(argv[: at - 1] + argv[at + 1 :]))
+
+    await list_artifacts(repo, EPIC, MILESTONE)
+    await milestone_diff(repo, EPIC, MILESTONE)
+
+    assert not marker.exists()
 
 
 @pytest.mark.parametrize("gitmodules_ignore", [None, "none"])

@@ -13,15 +13,20 @@ What: every call is an argv list (no shell) through :func:`run_git`:
 - **Environment** from a clean base: every ``GIT_*`` variable of the console's
   own environment is dropped (``GIT_DIR``, ``GIT_CONFIG_*``, ``GIT_EXTERNAL_DIFF``
   …), then ``GIT_TERMINAL_PROMPT=0``, ``GIT_LITERAL_PATHSPECS=1`` (no pathspec
-  magic from file names), ``GIT_OPTIONAL_LOCKS=0``, ``GIT_NO_LAZY_FETCH=1`` and
-  ``LC_ALL=C`` are added.
+  magic from file names), ``GIT_OPTIONAL_LOCKS=0``, ``GIT_NO_LAZY_FETCH=1``,
+  ``GIT_ALLOW_PROTOCOL=`` (empty) and ``LC_ALL=C`` are added.
 - **Flags**: ``--no-optional-locks``, ``core.fsmonitor=false``,
   ``core.quotePath=false``; diffs add ``--no-ext-diff --no-textconv
   --src-prefix=a/ --dst-prefix=b/``.
 - **No network, no submodules** (v4.2.0 scan V2-01): a missing object is never
-  fetched from a promisor remote (``GIT_NO_LAZY_FETCH=1``, and
-  ``protocol.allow=never`` refuses every transport), so ``uploadpack``,
-  ``core.sshCommand`` and credential helpers never run. Diffs pass
+  fetched from a promisor remote, so ``uploadpack``, ``core.sshCommand``,
+  credential helpers and ``ext::`` commands never run. Three layers, each
+  enough on its own: an empty ``GIT_ALLOW_PROTOCOL`` allows no transport and
+  overrides every ``protocol.*`` config, the repo's included (a repo-level
+  ``protocol.<name>.allow=always`` beats ``-c protocol.allow=never``, and a
+  ``url.<base>.insteadOf`` may rewrite a remote to ``ext::``);
+  ``GIT_NO_LAZY_FETCH=1`` skips the fetch (git >= 2.44; older git ignores
+  it); ``-c protocol.allow=never`` covers the rest. Diffs pass
   ``--ignore-submodules=all``, so git starts no ``git status`` in a submodule
   (whose own config and ``info/attributes`` the filter override does not
   reach) and a gitlink is never a changed file. The config
@@ -50,7 +55,9 @@ What: every call is an argv list (no shell) through :func:`run_git`:
   ``OSError`` starting git is :class:`GitFailed`.
 
 Test: tests/test_artifact_diff.py (H1 filter, env, index, timeout cases;
-V2-01 ::test_a_promisor_remote_is_never_fetched, ::test_a_submodule_filter_never_runs).
+V2-01 ::test_a_promisor_remote_is_never_fetched,
+::test_each_no_fetch_layer_alone_stops_a_lazy_fetch_of_a_base_blob,
+::test_a_submodule_filter_never_runs).
 """
 
 from __future__ import annotations
@@ -88,6 +95,7 @@ _GIT_ENV = {
     "GIT_LITERAL_PATHSPECS": "1",
     "GIT_OPTIONAL_LOCKS": "0",
     "GIT_NO_LAZY_FETCH": "1",
+    "GIT_ALLOW_PROTOCOL": "",
     "LC_ALL": "C",
 }
 _GIT_ARGV = (
