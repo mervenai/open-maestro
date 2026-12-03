@@ -1,0 +1,346 @@
+"""The persona-review listing (e2 B1.5, MAE-133).
+
+Build plan ``docs/build-plan-e2-gates-review.md`` §3.1 row B1.5 and §4.2:
+``GET /api/reviews?doc=&limit=`` lists every stored review
+(``.open-maestro/reviews/<stem>-<sha16>/``) and every ledger version of a
+known doc, with persona results, the ledger verdict, the matching
+``cli-review`` run and whether the sha is the doc's current bytes;
+``GET /api/reviews/{review_id}/{persona}`` serves one stored report. Also
+MAE-257: ``GET /api/gates/report`` accepts the ``persona:`` gate name.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("sse_starlette")
+
+from ui_console_support import console_client, init_project  # noqa: E402
+
+from open_maestro.review import gate as gate_mod  # noqa: E402
+from open_maestro.review.listing import list_reviews  # noqa: E402
+from open_maestro.turns.records import RunRecord, RunRecordStore, RunStatus  # noqa: E402
+from open_maestro.ui.contract import PersonaReport, ReviewList, ReviewReport  # noqa: E402
+
+SPEC = "docs/spec-claims.md"
+BLUEPRINT = "docs/blueprint-claims.md"
+PASS_COUNTS = {
+    "blind-reader": {"correct": 10, "reconciles": 0, "blocking": 0},
+    "fidelity": {"blockers": 0, "contradictions": 0, "weakened": 0},
+}
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    """Why/What: the initialised fixture project. Test: fixture."""
+    init_project(tmp_path)
+    return tmp_path
+
+
+def write_doc(root: Path, rel: str, text: str) -> Path:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def write_ledger(root: Path, digest: str, rows: list[dict[str, Any]]) -> None:
+    """Why/What: ledger rows with explicit ``at`` (local, no zone, as
+    ``time.strftime`` writes them), so run-window matching is deterministic."""
+    store = gate_mod.default_store(root)
+    store.mkdir(parents=True, exist_ok=True)
+    (store / f"{digest}.json").write_text(json.dumps(rows), encoding="utf-8")
+
+
+def ledger_rows(at: str, *, fidelity: str = "pass") -> list[dict[str, Any]]:
+    fid_counts = PASS_COUNTS["fidelity"] | ({"blockers": 1} if fidelity == "fail" else {})
+    return [
+        {"gate": "blind-reader", "result": "pass", "counts": PASS_COUNTS["blind-reader"], "at": at},
+        {"gate": "fidelity", "result": fidelity, "counts": fid_counts, "at": at},
+        {
+            "gate": "quote-context",
+            "result": "skipped",
+            "reason": "no companion document",
+            "counts": {},
+            "at": at,
+        },
+    ]
+
+
+def write_report(root: Path, review_id: str, persona: str, text: str) -> None:
+    folder = root / ".open-maestro" / "reviews" / review_id
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{persona}.md").write_text(text, encoding="utf-8")
+
+
+def local(dt: datetime) -> str:
+    return dt.astimezone().strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def seed_review_run(
+    root: Path, run_id: str, doc_arg: str, started: datetime, ended: datetime, surface: str
+) -> None:
+    store = RunRecordStore(root)
+    record = RunRecord(id=run_id, surface=surface, prompt=f"--review {doc_arg}", agent="review")  # type: ignore[arg-type]
+    record.started = started
+    store.open(record)
+    record.ended, record.status = ended, RunStatus.FAILED
+    store.finalize(record)
+
+
+def by_id(body: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {r["id"]: r for r in body["reviews"]}
+
+
+# -- the ledger accessors ---------------------------------------------------------
+
+
+def test_sha_accessors_agree_with_the_doc_ones(tmp_path: Path) -> None:
+    """B1.5 reads stored versions by sha; ``history_sha``/``check_sha`` are
+    ``history``/``check`` keyed by the sha (no route reads ``_records``)."""
+    ledger = gate_mod.GateLedger(tmp_path / "gates")
+    doc = write_doc(tmp_path, "d.md", "x\n")
+    ledger.record_counts(doc, "blind-reader", PASS_COUNTS["blind-reader"])
+    h = gate_mod.sha(doc)
+    assert ledger.history_sha(h) == ledger.history(doc)
+    assert ledger.check_sha(h, "deep-review") == ledger.check(doc, "deep-review")
+    assert len(ledger.check_sha("0" * 16, "deep-review")) == 3
+
+
+# -- GET /api/reviews ---------------------------------------------------------------
+
+
+async def test_reviews_needs_an_initialised_project(tmp_path: Path) -> None:
+    async with console_client(tmp_path) as (client, _app):
+        resp = await client.get("/api/reviews")
+        report = await client.get("/api/reviews/spec-0123456789abcdef/fidelity")
+    assert resp.status_code == 404 and resp.json()["error"] == "not_initialized"
+    assert report.status_code == 404 and report.json()["error"] == "not_initialized"
+
+
+async def test_reviews_is_empty_without_reviews(project: Path) -> None:
+    write_doc(project, SPEC, "# Spec\n")  # a blueprint doc never reviewed
+    async with console_client(project) as (client, _app):
+        resp = await client.get("/api/reviews")
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"reviews": []}
+
+
+async def test_reviews_lists_dirs_and_ledger_versions_across_docs(project: Path) -> None:
+    """Several docs: a current review with reports, a stale one (the doc changed
+    since), a ledger-only version of another doc, and a dir whose doc is gone."""
+    old = write_doc(project, SPEC, "# Spec v1\n")
+    old_sha = gate_mod.sha(old)
+    write_ledger(project, old_sha, ledger_rows("2026-12-01T09:00:00", fidelity="fail"))
+    write_report(project, f"spec-claims-{old_sha}", "fidelity", "old\nRESULT blockers=1\n")
+    spec = write_doc(project, SPEC, "# Spec v2\n")
+    spec_sha = gate_mod.sha(spec)
+    write_ledger(project, spec_sha, ledger_rows("2026-12-02T09:00:00"))
+    write_report(project, f"spec-claims-{spec_sha}", "blind-reader", "br\nRESULT correct=10\n")
+    write_report(project, f"spec-claims-{spec_sha}", "fidelity", "fid\nRESULT blockers=0\n")
+    blueprint = write_doc(project, BLUEPRINT, "# Blueprint\n")
+    bp_sha = gate_mod.sha(blueprint)
+    write_ledger(project, bp_sha, ledger_rows("2026-12-03T09:00:00")[:1])
+    write_report(project, "spec-gone-0123456789abcdef", "fidelity", "gone\n")
+    (project / ".open-maestro" / "reviews" / "not-a-review").mkdir()
+
+    async with console_client(project) as (client, _app):
+        resp = await client.get("/api/reviews")
+    assert resp.status_code == 200, resp.text
+    body = ReviewList.model_validate(resp.json()).model_dump(mode="json")
+    rows = by_id(body)
+    assert set(rows) == {
+        f"spec-claims-{old_sha}",
+        f"spec-claims-{spec_sha}",
+        f"blueprint-claims-{bp_sha}",
+        "spec-gone-0123456789abcdef",
+    }
+    current = rows[f"spec-claims-{spec_sha}"]
+    assert (current["doc"], current["sha"], current["profile"]) == (SPEC, spec_sha, "deep-review")
+    assert (current["current"], current["stale"], current["gate_passed"]) == (True, False, True)
+    assert [(p["persona"], p["result"], p["has_report"]) for p in current["personas"]] == [
+        ("blind-reader", "pass", True),
+        ("fidelity", "pass", True),
+        ("quote-context", "skipped", False),
+    ]
+    assert current["personas"][2]["reason"] == "no companion document"
+    assert current["personas"][0]["counts"] == PASS_COUNTS["blind-reader"]
+    stale = rows[f"spec-claims-{old_sha}"]
+    assert (stale["doc"], stale["current"], stale["stale"], stale["gate_passed"]) == (
+        SPEC,
+        False,
+        True,
+        False,
+    )
+    ledger_only = rows[f"blueprint-claims-{bp_sha}"]
+    assert (ledger_only["doc"], ledger_only["current"], ledger_only["gate_passed"]) == (
+        BLUEPRINT,
+        True,
+        False,
+    )
+    assert [(p["persona"], p["result"]) for p in ledger_only["personas"]] == [
+        ("blind-reader", "pass"),
+        ("fidelity", "missing"),
+        ("quote-context", "missing"),
+    ]
+    gone = rows["spec-gone-0123456789abcdef"]
+    assert (gone["doc"], gone["current"], gone["stale"], gone["gate_passed"]) == (
+        None,
+        False,
+        False,
+        False,
+    )
+    assert [p["has_report"] for p in gone["personas"]] == [False, True, False]
+    assert gone["at"] is not None  # no ledger row: the dir's mtime
+    # Newest first: the orphan dir's mtime (now), then by ledger time.
+    assert [r["id"] for r in body["reviews"]] == [
+        "spec-gone-0123456789abcdef",
+        f"blueprint-claims-{bp_sha}",
+        f"spec-claims-{spec_sha}",
+        f"spec-claims-{old_sha}",
+    ]
+
+
+async def test_reviews_show_carried_rows(project: Path) -> None:
+    """DN-e2-4: rows ``carry()`` wrote read ``carried`` with ``carried_from``,
+    still pass the gate, and link no review run (a carry runs no persona)."""
+    ledger = gate_mod.GateLedger(gate_mod.default_store(project))
+    old = write_doc(project, "snap/spec-claims.md", "# Spec v1\n")
+    for persona, counts in PASS_COUNTS.items():
+        ledger.record_counts(old, persona, counts)
+    ledger.record_skip(old, "quote-context", "no companion document")
+    spec = write_doc(project, SPEC, "# Spec v2\n")
+    ledger.carry(old, spec, {"changed": 1, "should_fix": 0, "blockers": 0})
+    now = datetime.now().astimezone()
+    seed_review_run(
+        project, "01CARRY", SPEC, now - timedelta(hours=1), now + timedelta(hours=1), "cli-review"
+    )
+
+    rows = by_id({"reviews": list_reviews(project)})
+    row = rows[f"spec-claims-{gate_mod.sha(spec)}"]
+    assert row["current"] is True and row["gate_passed"] is True
+    assert [(p["result"], p["carried_from"]) for p in row["personas"]] == [
+        ("carried", gate_mod.sha(old)),
+        ("carried", gate_mod.sha(old)),
+        ("carried", gate_mod.sha(old)),
+    ]
+    assert row["run_id"] is None
+
+
+async def test_reviews_link_the_cli_review_run(project: Path) -> None:
+    """MAE-248: a ``cli-review`` record whose ``--review <doc>`` names the
+    doc's stem and whose window holds the ledger time is the row's run; a
+    REPL run or a review run outside the window is not."""
+    spec = write_doc(project, SPEC, "# Spec\n")
+    digest = gate_mod.sha(spec)
+    at = datetime.now().astimezone().replace(microsecond=0) - timedelta(hours=2)
+    write_ledger(project, digest, ledger_rows(local(at)))
+    seed_review_run(
+        project, "01EARLIER", SPEC, at - timedelta(hours=3), at - timedelta(hours=2), "cli-review"
+    )
+    seed_review_run(
+        project, "01REPL", SPEC, at - timedelta(minutes=5), at + timedelta(minutes=1), "repl"
+    )
+    seed_review_run(
+        project,
+        "01OTHER",
+        "docs/other.md",
+        at - timedelta(minutes=5),
+        at + timedelta(minutes=1),
+        "cli-review",
+    )
+    absolute = str(project / SPEC)
+    seed_review_run(
+        project,
+        "01REVIEW",
+        absolute,
+        at - timedelta(minutes=5),
+        at + timedelta(seconds=1),
+        "cli-review",
+    )
+
+    async with console_client(project) as (client, _app):
+        resp = await client.get("/api/reviews")
+    (row,) = resp.json()["reviews"]
+    assert row["run_id"] == "01REVIEW"
+
+
+async def test_reviews_filter_by_doc_and_limit(project: Path) -> None:
+    spec = write_doc(project, SPEC, "# Spec\n")
+    write_ledger(project, gate_mod.sha(spec), ledger_rows("2026-12-01T09:00:00"))
+    blueprint = write_doc(project, BLUEPRINT, "# Blueprint\n")
+    write_ledger(project, gate_mod.sha(blueprint), ledger_rows("2026-12-02T09:00:00"))
+
+    async with console_client(project) as (client, _app):
+        only = await client.get("/api/reviews", params={"doc": f"./{SPEC}"})
+        newest = await client.get("/api/reviews", params={"limit": 1})
+        outside = await client.get("/api/reviews", params={"doc": "../x.md"})
+        gone = await client.get("/api/reviews", params={"doc": "docs/spec-gone.md"})
+        zero = await client.get("/api/reviews", params={"limit": 0})
+    assert [r["doc"] for r in only.json()["reviews"]] == [SPEC]
+    assert [r["doc"] for r in newest.json()["reviews"]] == [BLUEPRINT]
+    assert outside.status_code == 422 and outside.json()["error"] == "doc_out_of_scope"
+    assert gone.status_code == 404 and gone.json()["error"] == "unknown_doc"
+    assert zero.status_code == 422
+
+
+# -- GET /api/reviews/{review_id}/{persona} ----------------------------------------
+
+
+async def test_review_report_serves_a_stored_report_redacted(project: Path) -> None:
+    """Plan §4.2: any stored review's report, the stale ones included (which
+    ``/api/gates/report`` cannot reach); ids are checked, never joined raw."""
+    key = "OPENAI_API_KEY=sk-" + "a" * 30
+    write_report(
+        project, "spec-gone-0123456789abcdef", "fidelity", f"# Fid\n{key}\nRESULT blockers=0\n"
+    )
+
+    async with console_client(project) as (client, _app):
+        ok = await client.get("/api/reviews/spec-gone-0123456789abcdef/fidelity")
+        prefixed = await client.get("/api/reviews/spec-gone-0123456789abcdef/persona:fidelity")
+        no_report = await client.get("/api/reviews/spec-gone-0123456789abcdef/blind-reader")
+        bad_persona = await client.get("/api/reviews/spec-gone-0123456789abcdef/x")
+        bad_id = await client.get("/api/reviews/spec-gone-0123/fidelity")
+        unknown = await client.get("/api/reviews/spec-gone-fedcba9876543210/fidelity")
+        traversal = await client.get("/api/reviews/..%2F..%2Fspec-0123456789abcdef/fidelity")
+    assert ok.status_code == 200, ok.text
+    report = ReviewReport.model_validate(ok.json())
+    assert (report.review_id, report.persona, report.sha) == (
+        "spec-gone-0123456789abcdef",
+        "fidelity",
+        "0123456789abcdef",
+    )
+    assert report.path == ".open-maestro/reviews/spec-gone-0123456789abcdef/fidelity.md"
+    assert "sk-aaaa" not in report.text and "[REDACTED]" in report.text
+    assert prefixed.status_code == 200 and prefixed.json()["persona"] == "fidelity"
+    for resp in (no_report, bad_persona, bad_id, unknown, traversal):
+        assert resp.status_code == 404, resp.text
+        assert resp.json()["error"] in {"unknown_review", "not_found"}
+    assert {r.json()["error"] for r in (no_report, bad_persona, bad_id, unknown)} == {
+        "unknown_review"
+    }
+
+
+async def test_gate_report_accepts_the_persona_prefix(project: Path) -> None:
+    """MAE-257: ``persona=persona:fidelity`` (the ``GateRow.gate`` name) reads
+    the same report as ``persona=fidelity``."""
+    spec = write_doc(project, SPEC, "# Spec\n")
+    write_report(project, f"spec-claims-{gate_mod.sha(spec)}", "fidelity", "fid\n")
+    async with console_client(project) as (client, _app):
+        plain = await client.get("/api/gates/report", params={"doc": SPEC, "persona": "fidelity"})
+        prefixed = await client.get(
+            "/api/gates/report", params={"doc": SPEC, "persona": "persona:fidelity"}
+        )
+        bad = await client.get("/api/gates/report", params={"doc": SPEC, "persona": "persona:x"})
+    assert prefixed.status_code == 200, prefixed.text
+    assert PersonaReport.model_validate(prefixed.json()) == PersonaReport.model_validate(
+        plain.json()
+    )
+    assert prefixed.json()["persona"] == "fidelity"
+    assert bad.status_code == 422 and bad.json()["error"] == "unknown_persona"

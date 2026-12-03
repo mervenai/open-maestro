@@ -207,7 +207,13 @@ class GateLedger:
 
     def check(self, doc: str | Path, profile: str = "review") -> list[str]:
         """Return problems; empty means the artifact may pass the gate."""
-        h = sha(doc)
+        return self.check_sha(sha(doc), profile)
+
+    def check_sha(self, h: str, profile: str = "review") -> list[str]:
+        """Why: the console's review listing (e2 B1.5) judges stored versions
+        whose bytes are gone, so it can only name them by sha.
+        What: ``check`` for the records keyed ``h``.
+        Test: check_sha(sha(doc)) == check(doc); an unknown sha lists every gate."""
         latest: dict[str, dict] = {}
         for rec in self._records(h):
             latest[rec["gate"]] = rec
@@ -232,8 +238,13 @@ class GateLedger:
         Test: tests/test_ui_gates.py (carry -> carried rows; a later fresh record
         on the same sha replaces the carried one).
         """
+        return self.history_sha(sha(doc))
+
+    def history_sha(self, h: str) -> list[dict]:
+        """Why/What: ``history`` for the records keyed ``h`` (e2 B1.5: a stored
+        review whose doc has changed since). Test: tests/test_review_listing.py."""
         latest: dict[str, dict] = {}
-        for rec in self._records(sha(doc)):
+        for rec in self._records(h):
             if isinstance(rec, dict) and isinstance(rec.get("gate"), str):
                 latest[rec["gate"]] = rec
         rows: list[dict] = []

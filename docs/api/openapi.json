@@ -2904,6 +2904,217 @@
         "title": "PromptMilestone",
         "type": "object"
       },
+      "ReviewEntry": {
+        "additionalProperties": false,
+        "description": "One stored review of ``GET /api/reviews`` (e2 B1.5, MAE-133): a\n``.open-maestro/reviews/<stem>-<sha16>/`` dir or a ledger version of a known\ndoc's current bytes. ``doc`` is null when no known doc has that stem (or\nseveral do and none has these bytes); ``current``: the sha is the doc's\ncurrent bytes; ``stale``: the doc has changed since (OQ-e2-4);\n``gate_passed``: the ledger's deep-review verdict on that sha; ``at``\n(UTC): latest ledger time, else the dir's mtime; ``run_id``: the\n``cli-review`` run that wrote it, when a retained record matches.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "doc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc"
+          },
+          "gate_passed": {
+            "title": "Gate Passed",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "personas": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewPersona"
+            },
+            "title": "Personas",
+            "type": "array"
+          },
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "sha": {
+            "title": "Sha",
+            "type": "string"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "doc",
+          "sha",
+          "profile",
+          "gate_passed",
+          "current",
+          "stale",
+          "at",
+          "run_id",
+          "personas"
+        ],
+        "title": "ReviewEntry",
+        "type": "object"
+      },
+      "ReviewList": {
+        "additionalProperties": false,
+        "description": "``GET /api/reviews?doc=&limit=``: newest first.",
+        "properties": {
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewEntry"
+            },
+            "title": "Reviews",
+            "type": "array"
+          }
+        },
+        "required": [
+          "reviews"
+        ],
+        "title": "ReviewList",
+        "type": "object"
+      },
+      "ReviewPersona": {
+        "additionalProperties": false,
+        "description": "One persona of a ``ReviewEntry``: its latest ledger row on that sha\n(``result`` ``pass|fail|skipped|carried|missing``; ``carried`` rows name\n``carried_from``; ``at`` is the ledger's local time, no zone) and whether\nthe review dir holds its report (``has_report``).",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "carried_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carried From"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "has_report": {
+            "title": "Has Report",
+            "type": "boolean"
+          },
+          "persona": {
+            "title": "Persona",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "result": {
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "persona",
+          "result",
+          "counts",
+          "reason",
+          "carried_from",
+          "at",
+          "has_report"
+        ],
+        "title": "ReviewPersona",
+        "type": "object"
+      },
+      "ReviewReport": {
+        "additionalProperties": false,
+        "description": "``GET /api/reviews/{review_id}/{persona}`` (e2 B1.5): one stored report\nof any listed review, stale ones included; ``text`` redacted and cut at\n256 KiB as in ``PersonaReport``.",
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "persona": {
+            "title": "Persona",
+            "type": "string"
+          },
+          "review_id": {
+            "title": "Review Id",
+            "type": "string"
+          },
+          "sha": {
+            "title": "Sha",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "review_id",
+          "persona",
+          "sha",
+          "path",
+          "text",
+          "truncated"
+        ],
+        "title": "ReviewReport",
+        "type": "object"
+      },
       "RulingsBody": {
         "description": "Why/What: ``{batch_id, answers: {question id: text | \"DEFER\"}}``.\nTest: missing batch_id -> 422.",
         "properties": {
@@ -4922,7 +5133,7 @@
     },
     "/api/gates/report": {
       "get": {
-        "description": "Why: MAE-133: a persona row links to the report behind its RESULT line.\nWhat: ``PersonaReport`` (``review.listing.read_report``); 404\n``not_initialized`` / ``unknown_doc`` / ``unknown_report``; 422\n``doc_out_of_scope`` / ``unknown_persona``.\nTest: tests/test_ui_gates.py::test_gate_report_reads_current_or_carried_report.",
+        "description": "Why: MAE-133: a persona row links to the report behind its RESULT line.\nWhat: ``PersonaReport`` (``review.listing.read_report``; ``persona`` with or\nwithout the ``persona:`` prefix, MAE-257); 404\n``not_initialized`` / ``unknown_doc`` / ``unknown_report``; 422\n``doc_out_of_scope`` / ``unknown_persona``.\nTest: tests/test_ui_gates.py::test_gate_report_reads_current_or_carried_report.",
         "operationId": "gate_report_api_gates_report_get",
         "parameters": [
           {
@@ -6088,6 +6299,164 @@
           }
         },
         "summary": "Prompts"
+      }
+    },
+    "/api/reviews": {
+      "get": {
+        "description": "Why: MAE-133: list the persona reviews, not only the current bytes'.\nWhat: ``ReviewList`` newest first, at most ``limit``; ``doc`` keeps one\ndoc's reviews. 404 ``not_initialized`` / ``unknown_doc``; 422\n``doc_out_of_scope`` (as ``GET /api/gates``).\nTest: tests/test_ui_reviews.py.",
+        "operationId": "reviews_api_reviews_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "doc",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Doc"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Reviews Api Reviews Get"
+                }
+              }
+            },
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Reviews"
+      }
+    },
+    "/api/reviews/{review_id}/{persona}": {
+      "get": {
+        "description": "Why: a listed review whose doc has changed is out of reach of\n``/api/gates/report`` (current and carried-from bytes only).\nWhat: ``ReviewReport``; ``persona`` may be ``persona:<name>``. 404\n``not_initialized``; 404 ``unknown_review`` for an id that is not\n``<stem>-<sha16>``, an unknown persona or no stored report.\nTest: tests/test_ui_reviews.py::test_review_report_serves_a_stored_report_redacted.",
+        "operationId": "review_report_api_reviews__review_id___persona__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "title": "Review Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "persona",
+            "required": true,
+            "schema": {
+              "title": "Persona",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequest"
+                }
+              }
+            },
+            "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Review Report"
       }
     },
     "/api/runs": {
