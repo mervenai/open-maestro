@@ -13,6 +13,7 @@ import os
 import time
 from argparse import Namespace
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -1068,6 +1069,16 @@ class TestCriticGateHook:
         )
         # An IO without a timeout omits the last sentence.
         assert gate_message(GATE_INFO, None).endswith("reject (No) stops the chain.")
+
+    def test_message_names_at_most_five_files(self) -> None:
+        """Review: a wide step must not bury the deadline; it stays last."""
+        files = [f"src/m{i}.py" for i in range(1, 8)]
+        message = gate_message(replace(GATE_INFO, files=files), 1800)
+        assert "in src/m1.py, src/m2.py, src/m3.py, src/m4.py, src/m5.py and 2 more. " in message
+        assert "src/m6.py" not in message
+        assert message.endswith("No answer in 30 minutes = reject.")
+        six = gate_message(replace(GATE_INFO, files=files[:6]), None)
+        assert "src/m5.py and 1 more. Approve" in six
 
     def test_repl_gate_hook_is_fail_closed_only_with_the_flag(self) -> None:
         from open_maestro.interactive import _repl_gate_hook

@@ -20,6 +20,9 @@ from __future__ import annotations
 from open_maestro.orchestrator.gate_hook import CriticGateAnswer, CriticGateHook, CriticGateInfo
 from open_maestro.turns.io import CRITIC_GATE, HeadlessIO, OperatorIO, esc_as_none
 
+#: Files named in a gate's confirm message before "and N more".
+MESSAGE_FILES = 5
+
 
 def _plural(count: int, word: str) -> str:
     return f"{count} {word}{'' if count == 1 else 's'}"
@@ -30,11 +33,14 @@ def gate_message(info: CriticGateInfo, timeout_seconds: float | None) -> str:
     the gate's verdict, step, files and deadline there.
     What: "Critic BLOCK (gate n) after step s/t (agent): k findings in files.
     Approve (Yes) to continue with step s+1; reject (No) stops the chain. No
-    answer in m minutes = reject." The last sentence only when the IO has a
-    timeout (``m`` from it, not hard-coded).
+    answer in m minutes = reject." ``files`` names at most ``MESSAGE_FILES``
+    (then "and N more"), so the deadline stays visible and last; it is only
+    there when the IO has a timeout (``m`` from it, not hard-coded).
     Test: gate_message(info, 1800) ends "No answer in 30 minutes = reject."
     """
-    files = ", ".join(info.files) or "the step's changes"
+    files = ", ".join(info.files[:MESSAGE_FILES]) or "the step's changes"
+    if len(info.files) > MESSAGE_FILES:
+        files += f" and {len(info.files) - MESSAGE_FILES} more"
     text = (
         f"Critic {info.verdict} (gate {info.gate}) after step {info.step}/{info.total} "
         f"({info.agent_id}): {_plural(len(info.findings), 'finding')} in {files}. "
