@@ -1,7 +1,7 @@
 # e2 Gates & Review Build Plan
 
 - **Date:** 2026-12-01
-- **Version:** 0.3.20 (e2 build complete; release v4.2.0 pending; decisions DN-e2-1..17 ratified 2026-12-01; e1.1, e1.2 and e1.3 closed; B1.4, B2, B3, B1.6 with B2.2 (#101) and B4.1 (#102), B1.5 remainder (#103) and B4.2 (PR #105) merged; see §10)
+- **Version:** 0.3.20 (e2 build complete; release v4.2.0 pending; decisions DN-e2-1..17 ratified 2026-12-01; e1.1, e1.2 and e1.3 closed; B1.4, B2, B3, B1.6 with B2.2 (#101) and B4.1 (#102), B1.5 remainder (#103) and B4.2 (PR #105); see §10)
 - **Status:** Decided (DN-e2-1..17 decided 2026-12-01, owner: product owner via PM; the e1.1 hardening slice, §3.0, is closed (v4.0.1); the e1.2 slice, §3.0, is closed (v4.0.2); the e1.3 demo-prep slice, §3.0, is closed (v4.1.0, 2026-12-02); B1.0 to B1.4, B2.1 and B3 are merged (B1.4 #99, B2 #98, B3 #97, 2026-12-03); B1.6 with the B2.2 screen has PR #101 open)
 - **Epic / milestone:** `e2-gates-review` / `build-planning` (playbook prompt `build-001`; the matrix is `build-002`)
 - **Baseline:** `main` at `800d030` (v4.0.0, Phase 1 / e1 complete; QA in `docs/qa/e1-console-mvp-test-report.md`, scan in `docs/security/scan-report-e1-2026-12-01.md`, retro in `docs/findings/e1-console-mvp-retrospective-2026-12-01.md`)
