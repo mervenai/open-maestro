@@ -137,6 +137,13 @@ async def _main(monkeypatch: pytest.MonkeyPatch, *argv: str) -> int:
     return await cli.main_async()
 
 
+class _AvailableRuntime:
+    runtime_name = "fake"
+
+    def is_available(self) -> bool:
+        return True
+
+
 class TestCriticBlockingFlag:
     def test_flag_parsed_and_off_by_default(self) -> None:
         parser = cli._build_parser()
@@ -162,6 +169,24 @@ class TestCriticBlockingFlag:
         clean_env.setattr(cli, "list_runtimes", lambda: {})
         assert await _main(clean_env, "--critic-blocking", "--list-runtimes") == 0
         assert os.environ[CRITIC_BLOCKING_ENV] == "1"
+
+    async def test_env_alone_does_not_block_a_one_shot_run(
+        self, clean_env: pytest.MonkeyPatch
+    ) -> None:
+        """Review: the exported variable reaches every child process (an agent's
+        own ``maestro``); only a console reads it (DN-e2-3)."""
+        clean_env.setenv(CRITIC_BLOCKING_ENV, "1")
+        seen: list[Any] = []
+
+        def spy(*args: Any, **kwargs: Any) -> Any:
+            seen.append(kwargs.get("critic_gate_hook"))
+            raise SystemExit(0)
+
+        clean_env.setattr(cli, "ProjectManager", spy)
+        clean_env.setattr(cli, "create_runtime", lambda *a, **k: _AvailableRuntime())
+        with pytest.raises(SystemExit):
+            await _main(clean_env, "hello", "--no-memory", "--no-llm-route", "--skip-sync")
+        assert seen == [None]
 
     async def test_env_turns_the_flag_on_for_a_spawned_console(
         self, clean_env: pytest.MonkeyPatch
@@ -244,3 +269,4 @@ async def test_one_shot_critic_blocking_stops_after_step_1_without_prompting(
     assert [(d.decision, d.decided_by, d.surface) for d in gate.decisions] == [
         ("rejected", "auto", "cli")
     ]
+    assert "Chain stopped after step 1/2: critic BLOCK (--critic-blocking)" in record.notices

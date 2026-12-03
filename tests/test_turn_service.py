@@ -1087,6 +1087,31 @@ class TestCriticGateHook:
         err = capsys.readouterr().err
         assert "Chain stopped after step 1/3: critic BLOCK (--critic-blocking)" in err
 
+    async def test_repl_gate_hook_prints_through_the_spinner_and_records_a_notice(
+        self,
+    ) -> None:
+        """Review: the notice must not interleave with the spinner frame, and
+        the run record keeps it (``notices``)."""
+        from open_maestro.interactive import _repl_gate_hook
+
+        printed: list[str] = []
+        emitted: list[tuple[str, dict[str, Any]]] = []
+
+        class Indicator:
+            async def print_line(self, text: str) -> None:
+                printed.append(text)
+
+        class Bus:
+            async def emit(self, event_type: str, payload: dict[str, Any]) -> None:
+                emitted.append((event_type, payload))
+
+        hook = _repl_gate_hook(Namespace(critic_blocking=True), Indicator(), Bus())  # type: ignore[arg-type]
+        assert hook is not None
+        await hook(GATE_INFO)
+        message = "Chain stopped after step 1/3: critic BLOCK (--critic-blocking)"
+        assert printed == [message]
+        assert emitted == [("notice", {"level": "warning", "message": message})]
+
 
 async def test_rejected_playbook_turn_skips_history_and_milestone(project: Path) -> None:
     """Spec §8 case 8 / §4.2 step 10: a turn whose chain stopped at a rejected

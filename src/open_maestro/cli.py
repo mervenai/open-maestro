@@ -8,6 +8,7 @@ import functools
 import logging
 import os
 import sys
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -687,8 +688,10 @@ async def main_async() -> int:
     if args.critic_blocking and args.no_critic_gate:
         parser.error("--critic-blocking cannot be combined with --no-critic-gate")
     # DN-e2-3: a console spawned from the switcher has a fixed argv and learns
-    # --critic-blocking from the environment its parent exported.
-    args.critic_blocking = args.critic_blocking or critic_blocking_from_env()
+    # --critic-blocking from the environment its parent exported. Only a
+    # console: a one-shot ``maestro`` an agent runs inherits the variable too.
+    if args.ui:
+        args.critic_blocking = args.critic_blocking or critic_blocking_from_env()
 
     if args.verbose:
         log_level = logging.DEBUG
@@ -1102,9 +1105,7 @@ async def main_async() -> int:
         # DN-e2-3: the one-shot path never prompts; with --critic-blocking a
         # BLOCK between steps stops the chain (the result fails, exit 1).
         critic_gate_hook=(
-            fail_closed_hook(lambda message: print(message, file=sys.stderr))
-            if args.critic_blocking
-            else None
+            fail_closed_hook(_stop_notice(event_bus)) if args.critic_blocking else None
         ),
     )
 
@@ -1170,6 +1171,21 @@ async def main_async() -> int:
     if not dry_run and result.session_id:
         print(f"\nSession: {result.session_id}")
     return 1 if result.is_error else 0
+
+
+def _stop_notice(bus: EventBus) -> Callable[[str], Awaitable[None]]:
+    """Why: DN-e2-3: the one-shot CLI says why its chain stopped at a critic
+    BLOCK, on the terminal and in the run record.
+    What: an async notify that prints the message to stderr and emits it as a
+    warning ``notice`` (kept in the record's ``notices``).
+    Test: tests/test_cli.py::test_one_shot_critic_blocking_stops_after_step_1_without_prompting.
+    """
+
+    async def notify(message: str) -> None:
+        print(message, file=sys.stderr)
+        await bus.emit("notice", {"level": "warning", "message": message})
+
+    return notify
 
 
 def main() -> int:
