@@ -11,9 +11,19 @@
  * fixture-project: overall 26% (20 of 100 weight done + Design Blueprint 40%
  * of 15), 8 milestones with 2 completed, blocker on build-planning.
  */
+import { execFileSync } from "node:child_process";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { collectErrors, OwnConsole, RUN_URL, sessionCookie } from "./fixtures";
 
+/** Without `git` the demo has no baseline commit and step 9 shows the non-git notice (DN-e2-11). */
+const HAS_GIT = (() => {
+  try {
+    execFileSync("git", ["--version"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+})();
 const ACME = "Acme Claims Portal (demo)";
 const BLUEPRINT = "docs/blueprint-claims-intake.md";
 const TEMPLATE_SPEC = "docs/template-spec.md";
@@ -223,6 +233,7 @@ test.describe("demo walkthrough (design §9)", () => {
   test("step 09 Artifact diff: what the run wrote to the blueprint", async () => {
     // e2 B4.1 (DN-e2-11, MAE-134/AC1): the demo copy has a git baseline commit
     // and the seeded runs carry it as git_head, so the diff is real.
+    test.skip(!HAS_GIT, "git is not installed: the demo has no baseline, so step 9 shows the non-git notice");
     await page.getByRole("link", { name: "Milestones", exact: true }).click();
     await page.getByRole("link", { name: "View diff of Design Blueprint" }).click();
     await expect(page.getByRole("heading", { name: "Artifact diff", level: 2 })).toBeVisible();
