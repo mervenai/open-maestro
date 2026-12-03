@@ -95,9 +95,10 @@ _AWS_SECRET_RE = re.compile(
     r"(?=.{0,39}[A-Z])(?=.{0,39}[a-z])(?=.{0,39}[0-9/+])[A-Za-z0-9/+]{40}"
 )
 # A kubeconfig ``client-key-data`` (a base64 PEM key) or a docker ``"auth"``
-# (base64 ``user:password``) value: literal names then one base64 run, so linear.
+# (base64 ``user:password``) value of at least 8 base64 chars (so ``"auth":
+# "basic"`` stays): literal names then one base64 run, so linear.
 _B64_FIELD_RE = re.compile(
-    r"""(?i)(\bclient-key-data["']?\s*:\s*["']?|"auth"\s*:\s*")([A-Za-z0-9+/=]+)"""
+    r"""(?i)(\bclient-key-data["']?\s*:\s*["']?|"auth"\s*:\s*")([A-Za-z0-9+/=]{8,})"""
 )
 _TOKEN_PATTERNS = (
     _AWS_SECRET_RE,

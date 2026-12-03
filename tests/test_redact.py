@@ -112,6 +112,7 @@ def test_secret_shapes_are_redacted(text: str, expected: str) -> None:
         "pk_live is a prefix, sk_test_short too",
         "client-certificate-data: LS0tLS1CRUdJTiBDRVJU",  # a certificate, not a key
         '{"authors": "dXNlcjpwYXNz", "oauth": "dXNlcjpwYXNz"}',
+        '{"auth": "basic", "client-key-data": "none"}',  # under 8 base64 chars: a word
     ],
 )
 def test_ordinary_text_is_unchanged(text: str) -> None:
