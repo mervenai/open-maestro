@@ -33,6 +33,12 @@ GHP = "ghp_" + "a1B2" * 9
 AKIA = "AKIA" + "ABCDEFGHIJKLMNOP"
 SLACK = "xoxb-1234567890-abcdefghij"
 HEX40 = "0123456789abcdef" * 2 + "01234567"
+# Fake keys built at run time, so no literal key shape sits in the source
+# (GitHub push protection rejects even an obviously fake one).
+AWS_SECRET = "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY"
+STRIPE_RK = "rk_" + "live_" + "51H8abcdefghijklmnopqrstu"
+STRIPE_PK = "pk_" + "test_" + "abcdefghijklmnop1234"
+STRIPE_SK = "sk_" + "live_" + "ABCDEFGHIJKLMNOP99"
 PEM = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA7\n-----END RSA PRIVATE KEY-----"
 
 
@@ -57,6 +63,27 @@ PEM = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA7\n-----END RSA PRIVATE 
         ("Cookie: session=abc; theme=dark", f"Cookie: {REDACTED}"),
         (f"before\n{PEM}\nafter", f"before\n{REDACTED}\nafter"),
         ("-----BEGIN PRIVATE KEY-----\nMIIcut-off", REDACTED),
+        # PR #101 critique M2: AWS secret keys, Stripe keys, URL passwords, tokens.
+        (f"AWS_SECRET_ACCESS_KEY={AWS_SECRET}", f"AWS_SECRET_ACCESS_KEY={REDACTED}"),
+        (f"aws_secret_access_key = {AWS_SECRET}", f"aws_secret_access_key = {REDACTED}"),
+        (f"key {AWS_SECRET} end", f"key {REDACTED} end"),
+        (f"STRIPE_KEY={STRIPE_RK}", f"STRIPE_KEY={REDACTED}"),
+        (
+            f"{STRIPE_PK} and {STRIPE_SK}",
+            f"{REDACTED} and {REDACTED}",
+        ),
+        (
+            "DATABASE_URL=postgres://app:p4ssw0rd@db:5432/x",
+            f"DATABASE_URL=postgres://app:{REDACTED}@db:5432/x",
+        ),
+        (
+            "git remote https://bot:s3cr3t@example.com/r.git",
+            f"git remote https://bot:{REDACTED}@example.com/r.git",
+        ),
+        ("Authorization: Bearer abc.def.ghi1", f"Authorization: {REDACTED}"),
+        ("send Bearer 0123456789abcdefABCDEF now", f"send Bearer {REDACTED} now"),
+        ("token ghp_" + "a1" * 18, f"token {REDACTED}"),
+        ("pat github_pat_" + "A1_" * 10, f"pat {REDACTED}"),
     ],
 )
 def test_secret_shapes_are_redacted(text: str, expected: str) -> None:
@@ -72,6 +99,9 @@ def test_secret_shapes_are_redacted(text: str, expected: str) -> None:
         "Use a bearer token for auth.",
         "sk-short",
         "session 123e4567-e89b-12d3-a456-426614174000",
+        "empty tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904 here",  # 40 lower hex
+        "see https://example.com/a:b@c and mailto:me@example.com",  # no user:pass@
+        "pk_live is a prefix, sk_test_short too",
     ],
 )
 def test_ordinary_text_is_unchanged(text: str) -> None:

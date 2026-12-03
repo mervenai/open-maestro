@@ -1,4 +1,4 @@
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { createQueryClient, queryKeys } from "./api/queries";
@@ -24,13 +24,43 @@ function mount() {
       <Probe />
     </QueryClientProvider>,
   );
-  return { view, invalidate, es: FakeEventSource.latest() };
+  return { view, client, invalidate, es: FakeEventSource.latest() };
 }
 
 const RUN = "01JE1C4M7P2QX8RT5VW9YZ3B6D";
 const invalidatedKeys = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((c) => (c[0] as { queryKey: unknown }).queryKey);
 
 describe("useEventStream", () => {
+  it("refetches a run record still loading when run.completed arrives (CI race, PR #101)", async () => {
+    // TanStack joins an invalidation onto a first fetch still in flight, so the
+    // record read before the run ended would stay on screen for good.
+    FakeEventSource.install();
+    const { client: qc, es } = mount();
+    let release: (v: string) => void = () => undefined;
+    const fetcher = vi.fn(({ signal }: { signal: AbortSignal }) =>
+      fetcher.mock.calls.length > 1
+        ? Promise.resolve("final")
+        : new Promise<string>((resolve, reject) => {
+            release = resolve;
+            signal.addEventListener("abort", () => {
+              reject(new DOMException("aborted", "AbortError"));
+            });
+          }),
+    );
+    const stop = new QueryObserver(qc, { queryKey: runKeys.detail(RUN), queryFn: fetcher }).subscribe(() => undefined);
+
+    act(() => {
+      es.emit("run.completed", { seq: 7, run_id: RUN, event: "run.completed", status: "completed" });
+    });
+    release("running");
+
+    await vi.waitFor(() => {
+      expect(qc.getQueryData(runKeys.detail(RUN))).toBe("final");
+    });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
   it("is a no-op where EventSource does not exist", () => {
     vi.stubGlobal("EventSource", undefined);
     render(
@@ -144,7 +174,7 @@ describe("useEventStream", () => {
     expect(lines[0]?.seq).toBe(6);
   });
 
-  it("run.completed clears the active run, records the status and invalidates run, milestone and Inbox queries", () => {
+  it("run.completed clears the active run, records the status and invalidates run, milestone and Inbox queries", async () => {
     FakeEventSource.install();
     const { es, invalidate } = mount();
     act(() => {
@@ -159,7 +189,10 @@ describe("useEventStream", () => {
     expect(s.runs[RUN]?.status).toBe("awaiting_input");
     expect(s.runs[RUN]?.usage).toEqual({ tokensIn: 41210, tokensOut: 6893, cost: 0.3 });
     expect(s.inboxCount).toBe(2);
-    expect(invalidatedKeys(invalidate)).toEqual(expect.arrayContaining([runKeys.runs, queryKeys.milestones, queryKeys.project, runKeys.awaiting, runKeys.prompts]));
+    // After cancelling an in-flight fetch of the run's record (a microtask).
+    await vi.waitFor(() => {
+      expect(invalidatedKeys(invalidate)).toEqual(expect.arrayContaining([runKeys.runs, queryKeys.milestones, queryKeys.project, runKeys.awaiting, runKeys.prompts]));
+    });
   });
 
   it("interaction.requested adds a pending card and invalidates interactions; resolved removes it", () => {

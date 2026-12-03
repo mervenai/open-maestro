@@ -9,3 +9,18 @@
 .gate-report-text { font-family: var(--font-mono); font-size: 0.76rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow: auto; margin: 0; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md); }
 .review-command { font-family: var(--font-mono); font-size: 0.8rem; flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md); user-select: all; }
 .critic-gates li, .gate-personas li { min-width: 0; overflow-wrap: anywhere; }
+/* Artifacts view (e2 B1.6/B2.2): file list and disclosure rows; the diff table is ds `.diff`. */
+.artifact-files, .artifact-unchanged { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.artifact-file { border: 1px solid var(--line); border-radius: var(--r-md); min-width: 0; }
+.artifact-file summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 8px 10px; cursor: pointer; overflow-wrap: anywhere; min-width: 0; }
+.artifact-file details[open] > summary { border-bottom: 1px solid var(--line); }
+.artifact-file .diff { border: 0; border-radius: 0 0 var(--r-md) var(--r-md); }
+.artifact-file details > p { margin: 0; padding: 8px 10px; }
+.artifact-tag { font-family: var(--font-mono); font-size: 0.68rem; padding: 1px 6px; border-radius: var(--r-sm); background: var(--surface-2); color: var(--ink-2); white-space: nowrap; }
+.artifact-tag--added, .artifact-tag--untracked { background: var(--good-soft); color: var(--good); }
+.artifact-tag--modified { background: var(--teal-soft); color: var(--teal-ink); }
+.artifact-tag--deleted { background: var(--crit-soft); color: var(--crit); }
+.artifact-tag--warn { background: var(--warn-soft); color: var(--warn); }
+.artifact-add { color: var(--good); }
+.artifact-del { color: var(--crit); }
+.artifact-unchanged li { overflow-wrap: anywhere; }

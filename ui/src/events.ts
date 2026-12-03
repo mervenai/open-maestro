@@ -105,7 +105,9 @@ export const RETRY_MAX_MS = 30_000;
  * What: opens `/api/events`, listens for SUBSCRIBED_EVENTS (and unnamed
  * frames), reduces each frame into the store (`ingest`: log lines, active
  * run, interactions, inbox count, last seq) and invalidates the queries from
- * `invalidationsFor`. On an open after the first (a reconnect) it refetches
+ * `invalidationsFor` (on `run.completed`, after cancelling an in-flight
+ * fetch of that run's record, which would otherwise absorb the refetch and
+ * keep the "running" record). On an open after the first (a reconnect) it refetches
  * runs, awaiting-input, interactions, project and milestones. When the server
  * closes the stream outright (readyState CLOSED: a 404 before the backend has
  * SSE, a proxy 502 during a restart) the browser gives up, so we mark it
@@ -129,7 +131,15 @@ export function useEventStream(): void {
       const frame = parseSseData(ev.data, named, ev.lastEventId);
       if (!frame) return;
       useConsoleStore.getState().ingest(frame);
-      invalidate(queryClient, invalidationsFor(frame.name, frame.runId));
+      const keys = invalidationsFor(frame.name, frame.runId);
+      if (frame.name === "run.completed" && frame.runId) {
+        // A first `GET /api/runs/{id}` still in flight would absorb the
+        // invalidation (no data yet: TanStack joins it) and keep the running
+        // record for good; cancel it so the refetch reads the final one.
+        void queryClient.cancelQueries({ queryKey: runKeys.detail(frame.runId) }).finally(() => {
+          invalidate(queryClient, keys);
+        });
+      } else invalidate(queryClient, keys);
     };
 
     const connect = () => {

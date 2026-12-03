@@ -37,6 +37,7 @@ from open_maestro.milestones import (
     advance_milestone_on_prompt,
     apply_input_answers,
 )
+from open_maestro.orchestrator.critic import snapshot_head
 from open_maestro.orchestrator.gate_hook import CRITIC_REJECTED, CriticGateHook
 from open_maestro.orchestrator.load import apply_source_load, estimate_source_load
 from open_maestro.orchestrator.pm import ProjectManager
@@ -277,6 +278,18 @@ class TurnService:
                 self.project_root, self.bus, rid, req, state, dry_run=self._dry_run(req)
             )
             with lock, recorder as record:
+                # DN-e2-6: HEAD at open, the artifact diff base. Read off the
+                # loop, after the record is open (the console has answered 202
+                # and the SPA is already fetching it), then written at once, so
+                # a killed run keeps its base and "Diff since this run" works
+                # mid-run. Best-effort: the run goes on without it.
+                try:
+                    record.record.git_head = await asyncio.to_thread(
+                        snapshot_head, self.project_root
+                    )
+                    recorder.store.open(record.record)
+                except Exception as exc:
+                    logger.warning("Run %s: could not record git_head: %s", rid, exc)
                 if on_started is not None:
                     await on_started(rid)
                 record.outcome = await self._run(req, state, rid)

@@ -7,6 +7,7 @@ import { VISIBLE_RUNS } from "./gates/CriticPanel";
 import { FakeEventSource } from "../test/fakeEventSource";
 import { record, RUN_DONE, RUN_LIVE } from "../test/fixturesRuns";
 import { mockFetch, renderApp, sentBodies, type MockRoutes } from "../test/render";
+import { artifactRoutes } from "../test/routesArtifacts";
 import { criticRow, exampleGateDocs, exampleGateReport, exampleGateStatus, gateRoutes as sharedGateRoutes, personaRow as persona } from "../test/routesGates";
 
 /**
@@ -395,8 +396,8 @@ describe("Gates & Review", () => {
     await vi_waitFor(() => gateCalls(spy) > mid);
   });
 
-  it("has an Artifacts view placeholder until B1.6", async () => {
-    mockFetch(gateRoutes());
+  it("switches to the Artifacts view and keeps the choice in ?view= (B1.6)", async () => {
+    mockFetch(artifactRoutes());
     const user = userEvent.setup();
     renderApp("/gates");
     const views = await screen.findByRole("group", { name: "Gates & Review views" });
@@ -404,7 +405,10 @@ describe("Gates & Review", () => {
     await user.click(within(views).getByRole("button", { name: "Artifacts" }));
     expect(within(views).getByRole("button", { name: "Artifacts" })).toHaveAttribute("aria-pressed", "true");
     expect(within(views).getByRole("button", { name: "Gates & review" })).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByText("Artifacts — coming in B1.6")).toBeInTheDocument();
+    expect(new URLSearchParams(window.location.search).get("view")).toBe("artifacts");
+    expect(await screen.findByRole("heading", { name: "Artifact diff", level: 2 })).toBeInTheDocument();
+    await user.click(within(views).getByRole("button", { name: "Gates & review" }));
+    expect(new URLSearchParams(window.location.search).has("view")).toBe(false);
   });
 });
 

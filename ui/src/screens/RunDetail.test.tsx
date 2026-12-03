@@ -446,4 +446,18 @@ describe("RunDetail", () => {
     expect(await screen.findByRole("status", { name: "Status: running" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel run" })).toBeEnabled();
   });
+
+  it("links a milestone run to the artifact diff since it started (e2 B1.6)", async () => {
+    const routes = baseRoutes();
+    const head = "8f14e45fceea167a5a36dedd4bea2543c0a3b9e1";
+    routes[`GET /api/runs/${RUN_DONE}`] = { status: 200, body: record({ id: RUN_DONE, git_head: head }) };
+    routes[`GET /api/runs/${RUN_DONE}/events`] = { status: 200, body: [] };
+    mockFetch(routes);
+    renderApp(`/runs/${RUN_DONE}`);
+
+    expect(await screen.findByRole("link", { name: "Diff since this run" })).toHaveAttribute(
+      "href",
+      `/gates?view=artifacts&milestone=claims-intake%2Fdesign-blueprint&base=run%3A${RUN_DONE}`,
+    );
+  });
 });

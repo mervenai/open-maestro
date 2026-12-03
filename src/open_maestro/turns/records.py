@@ -252,8 +252,9 @@ class RunRecord(BaseModel):
     # e2 B1.2 (DN-e2-4, additive): one row per ``chain.critic_gate`` event of
     # the run, in order (``n`` is 1-based), collected by ``RunRecorder``.
     critic_gates: list[CriticGate] = Field(default_factory=list)
-    # The project's HEAD when the run opened (the artifact diff base, DN-e2-6);
-    # declared in B1.2 with the record contract, captured from B1.6.
+    # The project's HEAD when the run opened (the artifact diff base, DN-e2-6):
+    # ``TurnService.run`` and the one-shot CLI read it at open (e2 B1.6); null
+    # outside git or on an unborn HEAD. Untrusted on read (records are writable).
     git_head: str | None = None
 
     @field_validator("prompt")

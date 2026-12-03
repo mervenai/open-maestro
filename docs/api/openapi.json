@@ -135,6 +135,213 @@
         "title": "ArtifactCheck",
         "type": "object"
       },
+      "ArtifactDiff": {
+        "additionalProperties": false,
+        "description": "``GET /api/artifacts/diff?milestone=&path=&base=``: as ``ArtifactList``,\neach file with its diff (only ``path`` when given).",
+        "properties": {
+          "base": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiffBase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ArtifactFileDiff"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "git": {
+            "title": "Git",
+            "type": "boolean"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notice"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "git",
+          "notice",
+          "base",
+          "truncated",
+          "files"
+        ],
+        "title": "ArtifactDiff",
+        "type": "object"
+      },
+      "ArtifactFile": {
+        "additionalProperties": false,
+        "description": "One matched artifact: its status against the base and its line counts\n(both 0 for a binary, unchanged or ``excluded`` file; an over-cap\nuntracked file counts the lines of its first 256 KiB).",
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "binary": {
+            "title": "Binary",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "added",
+              "modified",
+              "deleted",
+              "untracked",
+              "unchanged",
+              "excluded"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "status",
+          "added",
+          "removed",
+          "binary"
+        ],
+        "title": "ArtifactFile",
+        "type": "object"
+      },
+      "ArtifactFileDiff": {
+        "additionalProperties": false,
+        "description": "An ``ArtifactFile`` with its unified ``diff`` text (redacted; null when\nbinary or unchanged), cut at 256 KiB (``truncated``).",
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "binary": {
+            "title": "Binary",
+            "type": "boolean"
+          },
+          "diff": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diff"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "added",
+              "modified",
+              "deleted",
+              "untracked",
+              "unchanged",
+              "excluded"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "status",
+          "added",
+          "removed",
+          "binary",
+          "truncated",
+          "diff"
+        ],
+        "title": "ArtifactFileDiff",
+        "type": "object"
+      },
+      "ArtifactList": {
+        "additionalProperties": false,
+        "description": "``GET /api/artifacts?milestone=``: ``git: false`` with a ``notice`` and no\nfiles outside git; ``base`` null when there is no commit to diff against;\n``truncated`` when a cap (``MAX_FILES``, ``RESPONSE_DIFF_MAX_BYTES``) cut\nthe response, named in ``notice``.",
+        "properties": {
+          "base": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiffBase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ArtifactFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "git": {
+            "title": "Git",
+            "type": "boolean"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notice"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "git",
+          "notice",
+          "base",
+          "truncated",
+          "files"
+        ],
+        "title": "ArtifactList",
+        "type": "object"
+      },
       "AwaitingBatch": {
         "additionalProperties": false,
         "description": "The open awaiting-input marker (``id`` = ``created`` = the marker's ``created_at``).",
@@ -892,6 +1099,54 @@
           "pinned"
         ],
         "title": "DataHandling",
+        "type": "object"
+      },
+      "DiffBase": {
+        "additionalProperties": false,
+        "description": "What the diff is taken against: ``kind: run`` (the ``git_head`` of run\n``run_id``, started at ``at``) or ``kind: head``; ``ref`` is the commit sha.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "kind": {
+            "enum": [
+              "run",
+              "head"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          }
+        },
+        "required": [
+          "kind",
+          "ref",
+          "run_id",
+          "at"
+        ],
+        "title": "DiffBase",
         "type": "object"
       },
       "EpicView": {
@@ -4164,6 +4419,186 @@
           }
         },
         "summary": "Agents"
+      }
+    },
+    "/api/artifacts": {
+      "get": {
+        "description": "Why: MAE-134: the Artifacts view's file list for a milestone.\nWhat: ``ArtifactList`` (``milestones.artifact_diff.list_artifacts``); 404\n``not_initialized`` / ``unknown_milestone`` / ``unknown_run``; 504\n``git_timeout``; 500 ``diff_failed``; 200 ``git: false`` with a notice\noutside git.\nTest: tests/test_ui_artifacts.py.",
+        "operationId": "artifacts_api_artifacts_get",
+        "parameters": [
+          {
+            "description": "``<epic>/<milestone>``",
+            "in": "query",
+            "name": "milestone",
+            "required": true,
+            "schema": {
+              "description": "``<epic>/<milestone>``",
+              "maxLength": 256,
+              "minLength": 1,
+              "title": "Milestone",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "base",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(head|run:[A-Za-z0-9_.-]{1,64})$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Base"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequest"
+                }
+              }
+            },
+            "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Artifacts"
+      }
+    },
+    "/api/artifacts/diff": {
+      "get": {
+        "description": "Why: MAE-134/AC1: the unified diff of a milestone's changed artifacts.\nWhat: ``ArtifactDiff`` (``milestones.artifact_diff.milestone_diff``); as\n``GET /api/artifacts`` plus 404 ``unknown_artifact`` when ``path`` is not\na matched file (an allow-list: never read as a filesystem path).\nTest: tests/test_ui_artifacts.py.",
+        "operationId": "artifacts_diff_api_artifacts_diff_get",
+        "parameters": [
+          {
+            "description": "``<epic>/<milestone>``",
+            "in": "query",
+            "name": "milestone",
+            "required": true,
+            "schema": {
+              "description": "``<epic>/<milestone>``",
+              "maxLength": 256,
+              "minLength": 1,
+              "title": "Milestone",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Path"
+            }
+          },
+          {
+            "in": "query",
+            "name": "base",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(head|run:[A-Za-z0-9_.-]{1,64})$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Base"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactDiff"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequest"
+                }
+              }
+            },
+            "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Artifacts Diff"
       }
     },
     "/api/auth": {

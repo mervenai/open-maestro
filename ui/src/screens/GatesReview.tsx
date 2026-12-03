@@ -1,13 +1,15 @@
-import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ApiError } from "../api/client";
 import { useGateDocs, useGateStatus, type GateDoc } from "../api/gateQueries";
+import { useMilestones } from "../api/queries";
 import { useRun } from "../api/runQueries";
 import { CodeChip } from "../ds/CodeChip";
 import { MonoText } from "../ds/MonoText";
 import { PageHeader } from "../ds/PageHeader";
 import { StatusBadge } from "../ds/StatusBadge";
 import { shortId } from "../lib/format";
+import { resolveCurrentOrLast } from "../lib/milestones";
+import { ArtifactDiffView } from "./gates/ArtifactDiff";
 import { CriticPanel, RunGates } from "./gates/CriticPanel";
 import { docLabel } from "./gates/gateText";
 import { PersonaReviews } from "./gates/PersonaReviews";
@@ -143,13 +145,23 @@ function useRunDocs(runId: string | null): { settled: boolean; docs: string[] | 
   return { settled: true, docs: (run.data.critic_gates ?? []).flatMap((g) => g.files.map((f) => f.replace(/^\.\//, ""))) };
 }
 
+/** Why/What: `?milestone=`, else the plan's current milestone, else its last one when all are done (`<epic>/<id>`), else null. Test: ArtifactDiff.test default and all-completed cases. */
+function useDiffMilestone(param: string | null): string | null {
+  const plan = useMilestones();
+  if (param) return param;
+  const current = plan.data ? resolveCurrentOrLast(plan.data) : null;
+  return current ? `${current.epic.id}/${current.milestone.id}` : null;
+}
+
 /**
  * Why: MAE-132 / MAE-133, build plan §3.2 B2.1: one screen for critic verdicts
  * (findings, files, decisions, Acknowledge / Override on ended runs) and the
  * persona reviews of the project's gated docs, with the review command
- * (DN-e2-7) and, in B1.6, the artifact diff.
+ * (DN-e2-7), and the milestone artifact diff (B1.6, MAE-134).
  * What: view switch "Gates & review" / "Artifacts" (pressed toggle buttons,
- * not ARIA tabs; Artifacts is a placeholder until B1.6). The doc comes from a
+ * not ARIA tabs), kept in `?view=artifacts` so the Milestones board and Run
+ * detail can link to a milestone's diff (`?milestone=<epic>/<id>`, optional
+ * `?base=run:<id>`; default the current milestone). The doc comes from a
  * non-empty `?doc=`, else (once the `?run=` record has loaded) the first gate
  * file of the run that the picker lists, else the first listed doc. `?run=` highlights that run in the doc's
  * critic panel, or, when no gate of the run touched the doc, shows the run's
@@ -160,7 +172,8 @@ function useRunDocs(runId: string | null): { settled: boolean; docs: string[] | 
  */
 export function GatesReview() {
   const [params, setParams] = useSearchParams();
-  const [tab, setTab] = useState<Tab>("gates");
+  const tab: Tab = params.get("view") === "artifacts" ? "artifacts" : "gates";
+  const diffMilestone = useDiffMilestone(params.get("milestone"));
   const docs = useGateDocs();
   const runParam = params.get("run");
   const run = useRunDocs(runParam);
@@ -172,10 +185,16 @@ export function GatesReview() {
   // The run's own card only when the doc panel does not already list it.
   const showRunCard = runParam !== null && runDocs !== null && (doc === null || !runDocs.includes(doc));
 
-  const pick = (next: string) => {
+  const setParam = (key: string, value: string | null) => {
     const p = new URLSearchParams(params);
-    p.set("doc", next);
+    if (value === null) p.delete(key);
+    else p.set(key, value);
+    // A run baseline belongs to the milestone it was opened for.
+    if (key === "milestone") p.delete("base");
     setParams(p, { replace: true });
+  };
+  const pick = (next: string) => {
+    setParam("doc", next);
   };
 
   const tabButton = (id: Tab, label: string) => (
@@ -183,7 +202,7 @@ export function GatesReview() {
       type="button"
       aria-pressed={tab === id}
       onClick={() => {
-        setTab(id);
+        setParam("view", id === "artifacts" ? "artifacts" : null);
       }}
     >
       {label}
@@ -198,14 +217,13 @@ export function GatesReview() {
         {tabButton("artifacts", "Artifacts")}
       </div>
       {tab === "artifacts" ? (
-        <div className="card">
-          <div className="empty">
-            <p>
-              <b style={{ color: "var(--ink)" }}>Artifacts — coming in B1.6</b>
-            </p>
-            <p className="small">The diff of what a run changed (MAE-134) lands with the artifact capture.</p>
-          </div>
-        </div>
+        <ArtifactDiffView
+          milestone={diffMilestone}
+          base={params.get("base")}
+          onMilestone={(ref) => {
+            setParam("milestone", ref);
+          }}
+        />
       ) : (
         <div>
           {showRunCard && <RunCard runId={runParam} />}

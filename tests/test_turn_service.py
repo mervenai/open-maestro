@@ -626,6 +626,30 @@ async def test_given_run_id_and_on_started_hook(project: Path) -> None:
     assert _record_of(project, given)["surface"] == "ui"
 
 
+@pytest.mark.parametrize("surface", ["ui", "repl"])
+async def test_git_head_is_on_disk_while_the_run_is_running(project: Path, surface: str) -> None:
+    """Why: DN-e2-6 / critique M3: a run killed mid-turn must keep its diff
+    base, and "Diff since this run" must work while it runs; the REPL records
+    it through the same TurnService (critique L6).
+    What: in a git project, ``on_started`` (the turn body has not run) reads
+    ``runs/<id>.yaml`` from disk.
+    Test: the YAML is ``running`` with ``git_head`` == ``git rev-parse HEAD``."""
+    from test_artifact_diff import commit, git, write
+
+    git(project, "init", "-q")
+    write(project, "README.md", "x\n")
+    head = commit(project, "baseline")
+    seen: list[dict[str, object]] = []
+
+    async def started(rid: str) -> None:
+        path = project / ".open-maestro" / "runs" / f"{rid}.yaml"
+        seen.append(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+    req = TurnRequest(text="hello", runtime="fake", chain=False, surface=surface)
+    await _service(project, []).run(req, ConversationState(), on_started=started)
+    assert [(r["status"], r["git_head"]) for r in seen] == [("running", head)]
+
+
 def test_remember_prompt_inputs_merges_and_keeps_stored_answers(project: Path) -> None:
     """Why: R-2: the console's Launch form and the REPL both write
     prompt_inputs.yaml; neither may lose the other's answers.

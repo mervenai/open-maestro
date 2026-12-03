@@ -1,8 +1,10 @@
+import { Link } from "react-router";
 import type { Artifact, Epic, Milestone, MilestonePlan } from "../api/types";
 import { CodeChip } from "../ds/CodeChip";
 import { PageHeader } from "../ds/PageHeader";
 import { StatusBadge } from "../ds/StatusBadge";
 import { ToastHost } from "../ds/Toast";
+import { artifactDiffHref } from "../lib/diff";
 import { isArtifactDetected, normalizeSummary, resolveCurrent } from "../lib/milestones";
 import { MilestonesBoundary } from "./MilestonesBoundary";
 import { Blockers } from "./milestones/Blockers";
@@ -37,7 +39,8 @@ interface ColumnProps {
  * Why: MAE-122's board: status changes and blockers without editing YAML.
  * What: one `.milestone-column` per milestone: order, status, name, id,
  * weight, Start/Reopen, progress bar (in progress), exit criteria, artifacts
- * (live check), open blockers with Resolve, Add blocker, and on the current
+ * (live check) with a "View diff" link to the milestone's artifact diff (e2 B1.6),
+ * open blockers with Resolve, Add blocker, and on the current
  * milestone the artifact-check gate box with Mark complete.
  * Exit criteria have no per-item state in `milestones.yaml`, so they show met
  * only when the milestone is completed.
@@ -109,6 +112,11 @@ function MilestoneColumn({ epic, m, isCurrent, etag }: ColumnProps) {
             );
           })}
         </ul>
+        {m.artifacts.length > 0 && (
+          <Link className="small" to={artifactDiffHref(epic.id, m.id)} aria-label={`View diff of ${m.name}`}>
+            View diff
+          </Link>
+        )}
       </div>
       <Blockers epic={epic} milestone={m} etag={etag} />
       {gated && <GateBox epic={epic} milestone={m} etag={etag} />}

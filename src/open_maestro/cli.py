@@ -41,6 +41,7 @@ from open_maestro.milestones import (
 )
 from open_maestro.milestones.discovery import discover_milestones, format_discovery_report
 from open_maestro.monitor.live import Monitor
+from open_maestro.orchestrator.critic import snapshot_head
 from open_maestro.orchestrator.gate_hook import fail_closed_hook
 from open_maestro.orchestrator.pm import ProjectManager
 from open_maestro.orchestrator.router import LLMTaskRouter
@@ -1150,6 +1151,8 @@ async def main_async() -> int:
         runtime=args.runtime,
         model=args.model,
         session_id=session_id or fork_session_id,
+        # DN-e2-6 / OQ-e2-5: HEAD at open, the artifact diff base; off the loop.
+        git_head=await asyncio.to_thread(snapshot_head, Path.cwd()),
     )
     recorder = RunRecorder(RunRecordStore(Path.cwd()), event_bus, record)
     # MAE-116: the one-shot path shares the project's run lock with the REPL/UI.

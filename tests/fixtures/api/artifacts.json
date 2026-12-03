@@ -1,0 +1,48 @@
+{
+  "git": true,
+  "notice": null,
+  "base": {
+    "kind": "run",
+    "ref": "8f14e45fceea167a5a36dedd4bea2543c0a3b9e1",
+    "run_id": "01M8TS40G1CEHRPX59AG998AM8",
+    "at": "2026-12-02T07:04:50.945605+00:00"
+  },
+  "truncated": false,
+  "files": [
+    {
+      "path": "docs/blueprint-claims-intake.md",
+      "status": "added",
+      "added": 5,
+      "removed": 0,
+      "binary": false
+    },
+    {
+      "path": "docs/claims-spec.md",
+      "status": "untracked",
+      "added": 2,
+      "removed": 0,
+      "binary": false
+    },
+    {
+      "path": "docs/intake-api-contract.md",
+      "status": "modified",
+      "added": 3,
+      "removed": 2,
+      "binary": false
+    },
+    {
+      "path": "docs/jira-export.csv",
+      "status": "deleted",
+      "added": 0,
+      "removed": 0,
+      "binary": true
+    },
+    {
+      "path": "docs/template-spec.md",
+      "status": "unchanged",
+      "added": 0,
+      "removed": 0,
+      "binary": false
+    }
+  ]
+}
