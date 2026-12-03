@@ -5,18 +5,34 @@ Why: the artifact diff runs git in a project whose ``.git/config``,
 written. ``git diff`` runs a repo-configured ``filter.<name>.clean`` /
 ``.process`` on stat-dirty work-tree files, and ``--no-ext-diff
 --no-textconv`` plus ``core.fsmonitor=false`` do not stop it (PR #101 critique
-H1). A view-only request must run no repo-configured command and write
-nothing.
+H1). A view-only request must run no repo-configured command, reach no
+network and write nothing.
 
 What: every call is an argv list (no shell) through :func:`run_git`:
 
 - **Environment** from a clean base: every ``GIT_*`` variable of the console's
   own environment is dropped (``GIT_DIR``, ``GIT_CONFIG_*``, ``GIT_EXTERNAL_DIFF``
   …), then ``GIT_TERMINAL_PROMPT=0``, ``GIT_LITERAL_PATHSPECS=1`` (no pathspec
-  magic from file names), ``GIT_OPTIONAL_LOCKS=0`` and ``LC_ALL=C`` are added.
+  magic from file names), ``GIT_OPTIONAL_LOCKS=0``, ``GIT_NO_LAZY_FETCH=1``,
+  ``GIT_ALLOW_PROTOCOL=`` (empty) and ``LC_ALL=C`` are added.
 - **Flags**: ``--no-optional-locks``, ``core.fsmonitor=false``,
   ``core.quotePath=false``; diffs add ``--no-ext-diff --no-textconv
   --src-prefix=a/ --dst-prefix=b/``.
+- **No network, no submodules** (v4.2.0 scan V2-01): a missing object is never
+  fetched from a promisor remote, so ``uploadpack``, ``core.sshCommand``,
+  credential helpers and ``ext::`` commands never run. Three layers, each
+  enough on its own: an empty ``GIT_ALLOW_PROTOCOL`` allows no transport and
+  overrides every ``protocol.*`` config, including the repo's own (a repo-level
+  ``protocol.<name>.allow=always`` beats ``-c protocol.allow=never``, and a
+  ``url.<base>.insteadOf`` may rewrite a remote to ``ext::``);
+  ``GIT_NO_LAZY_FETCH=1`` skips the fetch (git >= 2.44; older git ignores
+  it); ``-c protocol.allow=never`` covers the rest. Diffs pass
+  ``--ignore-submodules=all``, so git starts no ``git status`` in a submodule
+  (whose own config and ``info/attributes`` the filter override does not
+  reach) and a gitlink is never a changed file. The config
+  ``diff.ignoreSubmodules=all`` is set as well, but on its own it is not
+  enough: ``submodule.<name>.ignore`` in ``.gitmodules`` overrides it, while
+  the flag overrides that.
 - **Filters off** (:func:`open_repo`): the configured filter names are listed
   without running anything (``git config --name-only -z --get-regexp
   ^filter\\.``), and each ``filter.<name>.clean``/``.smudge``/``.process`` is
@@ -28,7 +44,9 @@ What: every call is an argv list (no shell) through :func:`run_git`:
   git ignores ``GIT_ATTR_SOURCE``; the override alone still stops the filter.
 - **No index write**: every call reads a private copy of ``.git/index``
   (``GIT_INDEX_FILE``), made with its mtime kept so git's racy-entry check
-  still compares content (build plan X-10).
+  still compares content (build plan X-10). The copy is opened with
+  ``O_NOFOLLOW`` and must be a regular file of at most ``INDEX_MAX_BYTES``
+  (256 MiB); otherwise :class:`IndexRefused` and the diff is a notice (V2-03).
 - **Bounded**: stdin closed, stderr dropped, stdout capped at 32 MiB, a
   ``GIT_TIMEOUT_S`` timeout per call (:class:`GitTimeout`), the child killed on
   timeout *and* on cancellation; path lists are split into argv chunks of at
@@ -36,7 +54,10 @@ What: every call is an argv list (no shell) through :func:`run_git`:
   ``--pathspec-from-file``), so a long list never hits ``E2BIG``. Any other
   ``OSError`` starting git is :class:`GitFailed`.
 
-Test: tests/test_artifact_diff.py (H1 filter, env, index, timeout cases).
+Test: tests/test_artifact_diff.py (H1 filter, env, index, timeout cases;
+V2-01 ::test_a_promisor_remote_is_never_fetched,
+::test_each_no_fetch_layer_alone_stops_a_lazy_fetch_of_a_base_blob,
+::test_a_submodule_filter_never_runs).
 """
 
 from __future__ import annotations
@@ -45,7 +66,7 @@ import asyncio
 import contextlib
 import os
 import re
-import shutil
+import stat
 import tempfile
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
@@ -57,6 +78,8 @@ GIT_TIMEOUT_S = 10.0
 GIT_OUTPUT_MAX_BYTES = 32 * 1024 * 1024
 #: The most path bytes passed on one git command line.
 ARGV_CHUNK_BYTES = 64 * 1024
+#: The largest ``.git/index`` copied per request (V2-03); a larger one is refused.
+INDEX_MAX_BYTES = 256 * 1024 * 1024
 #: A recorded ``git_head`` must look like a full SHA-1 or SHA-256 object name.
 SHA_RE = re.compile(r"^[0-9a-f]{40,64}$")
 #: The empty tree per object format: ``GIT_ATTR_SOURCE`` (no work-tree attributes).
@@ -71,6 +94,8 @@ _GIT_ENV = {
     "GIT_TERMINAL_PROMPT": "0",
     "GIT_LITERAL_PATHSPECS": "1",
     "GIT_OPTIONAL_LOCKS": "0",
+    "GIT_NO_LAZY_FETCH": "1",
+    "GIT_ALLOW_PROTOCOL": "",
     "LC_ALL": "C",
 }
 _GIT_ARGV = (
@@ -84,12 +109,17 @@ _GIT_ARGV = (
     "diff.noprefix=false",
     "-c",
     "diff.mnemonicPrefix=false",
+    "-c",
+    "protocol.allow=never",
+    "-c",
+    "diff.ignoreSubmodules=all",
 )
 DIFF_ARGS = (
     "--no-color",
     "--no-ext-diff",
     "--no-textconv",
     "--no-renames",
+    "--ignore-submodules=all",
     "--relative",
     "--src-prefix=a/",
     "--dst-prefix=b/",
@@ -107,6 +137,11 @@ class GitFailed(OSError):  # noqa: N818 - reads as a status
 
 class GitMissingError(OSError):
     """The ``git`` binary is missing: treated as a non-git project."""
+
+
+class IndexRefused(Exception):  # noqa: N818 - reads as a status
+    """The git index is a symlink, unreadable, not a regular file or over
+    ``INDEX_MAX_BYTES``: answered with a notice, never diffed without it."""
 
 
 def base_env() -> dict[str, str]:
@@ -255,27 +290,69 @@ async def _filter_names(root: Path) -> list[str]:
     return sorted(n for n in names if n)
 
 
+def copy_index(real: str, copy: Path) -> None:
+    """Why: V2-03: ``.git/index`` is agent-writable; a symlink to a huge file
+    must not be copied in full on every view (the worker thread outlives the
+    request timeout).
+    What: copies ``real`` to ``copy`` keeping its times (racy entries are
+    still compared by content, X-10); nothing when it does not exist. Opened
+    with ``O_NOFOLLOW`` and checked by ``fstat`` before ``fdopen`` (which
+    raises on a directory without closing the descriptor): ``IndexRefused``
+    for a symlink, an unreadable or non-regular file or more than
+    ``INDEX_MAX_BYTES``; the descriptor is closed on every path.
+    Test: tests/test_artifact_diff.py::test_a_symlinked_or_oversized_index_is_a_notice,
+    ::test_a_refused_index_leaks_no_file_descriptor.
+    """
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(real, flags)
+    except FileNotFoundError:
+        return
+    except PermissionError as exc:
+        raise IndexRefused(real) from exc
+    except OSError as exc:
+        if Path(real).is_symlink():
+            raise IndexRefused(real) from exc
+        raise
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > INDEX_MAX_BYTES:
+            raise IndexRefused(real)
+        src = os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+    with src:
+        left = info.st_size  # what fstat saw: a file growing meanwhile is not followed
+        with copy.open("wb") as dst:
+            while left > 0 and (chunk := src.read(min(left, 1 << 20))):
+                dst.write(chunk)
+                left -= len(chunk)
+    os.utime(copy, ns=(info.st_atime_ns, info.st_mtime_ns))
+
+
 @contextlib.asynccontextmanager
 async def open_repo(root: Path) -> AsyncIterator[Repo]:
     """Why/What: a :class:`Repo` whose index is a temp copy of the real one
-    (``copy2``: the mtime is kept, so racy entries are still compared by
-    content; none on an unborn repo with nothing staged), deleted on exit,
-    with filters off and the attribute source the empty tree.
+    (:func:`copy_index`; none on an unborn repo with nothing staged), deleted
+    on exit, with filters off and the attribute source the empty tree.
+    Raises ``IndexRefused`` (a notice) for an index it will not copy.
     Test: as :class:`Repo`; ::test_a_same_size_rewrite_in_the_index_second_is_modified.
     """
-    _, out = await run_git(
-        root, "rev-parse", "--show-object-format", "--path-format=absolute", "--git-path", "index"
-    )
+    # Relative ``--git-path``: ``--path-format=absolute`` resolves a symlinked
+    # index to its target, hiding the link from ``O_NOFOLLOW`` (V2-03).
+    _, out = await run_git(root, "rev-parse", "--show-object-format", "--git-path", "index")
     lines = out.decode("utf-8", "surrogateescape").splitlines()
-    fmt, real = (lines + ["", ""])[:2]
+    fmt, rel = (lines + ["", ""])[:2]
+    real = str(root / rel) if rel else ""
     env = filter_override(await _filter_names(root))
     if fmt.strip() in EMPTY_TREE:
         env["GIT_ATTR_SOURCE"] = EMPTY_TREE[fmt.strip()]
     with tempfile.TemporaryDirectory(prefix="maestro-diff-") as tmp:
         copy = Path(tmp) / "index"
-        if real and Path(real).is_file():
+        if real:
             try:
-                await asyncio.to_thread(shutil.copy2, real, copy)
+                await asyncio.to_thread(copy_index, real, copy)
             except OSError as exc:
                 raise GitFailed(f"cannot copy the git index: {exc.strerror or exc}") from exc
         yield Repo(root, {**env, "GIT_INDEX_FILE": str(copy)})

@@ -10,6 +10,7 @@ unborn HEAD; ``unchanged``; the detector's glob semantics; untrusted
 from __future__ import annotations
 
 import os
+import re
 import stat
 import subprocess
 from datetime import UTC, datetime, timedelta
@@ -446,6 +447,208 @@ async def test_a_repo_clean_filter_never_runs(repo: Path, tmp_path: Path, attrib
     assert [(f.path, f.status) for f in listed.files] == [("docs/blueprint-a.md", "modified")]
 
 
+async def test_a_promisor_remote_is_never_fetched(repo: Path, tmp_path: Path) -> None:
+    """V2-01 (a): in a partial clone git fetches a missing object from the
+    promisor remote, running ``remote.<r>.uploadpack``. A run whose recorded
+    commit was removed falls back to HEAD with no fetch (``GIT_NO_LAZY_FETCH``,
+    ``protocol.allow=never``)."""
+    marker = tmp_path / "MARKER"
+    write(repo, "docs/blueprint-a.md", "v0\n")
+    head = commit(repo, "c0")
+    write(repo, "docs/blueprint-a.md", "v1\n")
+    gone = commit(repo, "c1")
+    record(repo, "01GONE", 0, gone)
+    git(repo, "reset", "-q", "--hard", "HEAD~1")
+    git(repo, "reflog", "expire", "--expire=now", "--all")
+    (repo / ".git" / "objects" / gone[:2] / gone[2:]).unlink()
+    for key, value in {
+        "core.repositoryformatversion": "1",
+        "extensions.partialClone": "origin",
+        "remote.origin.url": f"file://{tmp_path}/nowhere",
+        "remote.origin.promisor": "true",
+        "remote.origin.uploadpack": f"sh -c 'touch {marker}'",
+    }.items():
+        git(repo, "config", key, value)
+
+    listed = await list_artifacts(repo, EPIC, MILESTONE)
+    pinned = await milestone_diff(repo, EPIC, MILESTONE, base="run:01GONE")
+
+    assert not marker.exists()
+    for result in (listed, pinned):
+        assert result.base is not None and (result.base.kind, result.base.ref) == ("head", head)
+        assert result.notice == ad.NOTICE_BAD_RUN_HEAD.format(run_id="01GONE")
+
+
+def _git_version() -> tuple[int, ...]:
+    """Why/What: the installed git's (major, minor). Test: helper."""
+    found = re.search(r"(\d+)\.(\d+)", git(Path.cwd(), "--version"))
+    return tuple(int(n) for n in found.groups()) if found else (0, 0)
+
+
+#: The three no-fetch layers of ``safe_git`` (two env vars, one ``-c`` pair).
+NO_FETCH_LAYERS = ("GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH", "protocol.allow=never")
+#: case -> (the one layer kept in force, extra repo config). A repo-level
+#: ``protocol.<name>.allow=always`` beats ``-c protocol.allow=never`` (the
+#: specific key wins); only ``GIT_ALLOW_PROTOCOL`` overrides every
+#: ``protocol.*`` config.
+LAYER_CASES = {
+    "allow-protocol-env": ("GIT_ALLOW_PROTOCOL", {"protocol.file.allow": "always"}),
+    "allow-protocol-env-ext-insteadof": ("GIT_ALLOW_PROTOCOL", {"protocol.ext.allow": "always"}),
+    "no-lazy-fetch-env": ("GIT_NO_LAZY_FETCH", {"protocol.file.allow": "always"}),
+    "protocol-allow-never": ("protocol.allow=never", {}),
+}
+
+
+@pytest.mark.parametrize("case", list(LAYER_CASES))
+async def test_each_no_fetch_layer_alone_stops_a_lazy_fetch_of_a_base_blob(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """V2-01 (a), per layer: the base *blob* is missing, so ``git diff`` itself
+    triggers the promisor fetch. Each case drops the other two layers, so
+    removing the kept one from ``safe_git`` fails its case."""
+    kept, repo_config = LAYER_CASES[case]
+    if kept == "GIT_NO_LAZY_FETCH" and _git_version() < (2, 44):
+        pytest.skip("GIT_NO_LAZY_FETCH needs git >= 2.44")
+    marker = tmp_path / "MARKER"
+    upstream = tmp_path / "up"
+    upstream.mkdir()
+    git(upstream, "init", "-q")
+    write(repo, "docs/blueprint-a.md", "base content unique 12345\n")
+    base = commit(repo, "c0")
+    record(repo, "01BLOB", 0, base)
+    blob = git(repo, "rev-parse", f"{base}:docs/blueprint-a.md")
+    (repo / ".git" / "objects" / blob[:2] / blob[2:]).unlink()  # commit + tree stay
+    write(repo, "docs/blueprint-a.md", "changed\n")
+    url = f"file://{upstream}"
+    if case.endswith("ext-insteadof"):
+        url = "evil://"
+        git(repo, "config", f"url.ext::sh -c touch% {marker}.insteadOf", "evil://")
+    for key, value in {
+        "core.repositoryformatversion": "1",
+        "extensions.partialClone": "origin",
+        "remote.origin.url": url,
+        "remote.origin.promisor": "true",
+        "remote.origin.partialclonefilter": "blob:none",
+        "remote.origin.uploadpack": f"touch {marker}; git-upload-pack",
+        **repo_config,
+    }.items():
+        git(repo, "config", key, value)
+    for layer in set(NO_FETCH_LAYERS) - {kept}:
+        if layer.startswith("GIT_"):
+            monkeypatch.delitem(safe_git._GIT_ENV, layer, raising=False)
+        elif layer in (argv := list(safe_git._GIT_ARGV)):
+            at = argv.index(layer)
+            monkeypatch.setattr(safe_git, "_GIT_ARGV", tuple(argv[: at - 1] + argv[at + 1 :]))
+
+    await list_artifacts(repo, EPIC, MILESTONE)
+    await milestone_diff(repo, EPIC, MILESTONE)
+
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("gitmodules_ignore", [None, "none"])
+async def test_a_submodule_filter_never_runs(
+    repo: Path, tmp_path: Path, gitmodules_ignore: str | None
+) -> None:
+    """V2-01 (b): for each gitlink ``git diff`` runs ``git status`` in the
+    submodule, which reads the submodule's own config and attributes, not the
+    superproject's filter override. ``--ignore-submodules=all`` stops it; the
+    config ``diff.ignoreSubmodules=all`` alone does not, as a ``.gitmodules``
+    ``ignore = none`` overrides it. A gitlink is never a changed artifact."""
+    marker = tmp_path / "MARKER"
+    write(repo, "docs/blueprint-a.md", "v0\n")
+    sub = tmp_path / "subsrc"
+    sub.mkdir()
+    git(sub, "init", "-q")
+    write(sub, "f.txt", "s\n")
+    commit(sub, "s0")
+    for name in ("sub", "gone"):
+        add = ("submodule", "add", "-q", str(sub), f"vendor/{name}")
+        git(repo, "-c", "protocol.file.allow=always", *add)
+    if gitmodules_ignore:
+        git(repo, "config", "-f", ".gitmodules", "submodule.vendor/sub.ignore", gitmodules_ignore)
+    record(repo, "01SUB", 0, commit(repo, "c1"))
+    git(repo, "rm", "--cached", "-q", "vendor/gone")  # a deleted gitlink
+    modules = repo / ".git" / "modules" / "vendor" / "sub"
+    git(repo, "config", "-f", str(modules / "config"), "filter.x.clean", f"sh -c 'touch {marker}'")
+    write(modules, "info/attributes", "* filter=x\n")
+    write(repo, "vendor/sub/.gitattributes", "* filter=x\n")
+    os.utime(repo / "vendor/sub/f.txt", (1, 1))  # stat-dirty: status would clean it
+    milestone = MILESTONE.model_copy(
+        update={"artifacts": [*MILESTONE.artifacts, Artifact(path="vendor/")]}
+    )
+
+    listed = await list_artifacts(repo, EPIC, milestone)
+    diffed = await milestone_diff(repo, EPIC, milestone)
+
+    assert not marker.exists()
+    for result in (listed, diffed):
+        assert [(f.path, f.status) for f in result.files] == [("docs/blueprint-a.md", "unchanged")]
+
+
+def _spoil_index(repo: Path, tmp_path: Path, kind: str) -> Path:
+    """Why/What: turn the repo's ``.git/index`` into a ``kind`` that
+    ``copy_index`` refuses; returns its path. Test: helper."""
+    index = repo / ".git" / "index"
+    if kind == "symlink":
+        index.symlink_to(index.rename(tmp_path / "real-index"))
+    elif kind == "oversized":
+        with index.open("r+b") as handle:
+            handle.truncate(300 * 1024 * 1024)  # sparse: nothing is written
+    elif kind == "directory":
+        index.unlink()
+        index.mkdir()
+    else:
+        index.chmod(0)
+    return index
+
+
+@pytest.mark.parametrize("kind", ["symlink", "oversized", "directory", "unreadable"])
+async def test_a_symlinked_or_oversized_index_is_a_notice(
+    repo: Path, tmp_path: Path, kind: str
+) -> None:
+    """V2-03: ``.git/index`` is agent-writable. A symlink, an index over
+    ``INDEX_MAX_BYTES``, a directory or an unreadable index is never copied:
+    both routes answer a notice, never a 500 and never a diff against an
+    empty index."""
+    if kind == "unreadable" and os.geteuid() == 0:
+        pytest.skip("root reads a mode-000 file")
+    write(repo, "docs/blueprint-a.md", "v1\n")
+    commit(repo, "c1")
+    index = _spoil_index(repo, tmp_path, kind)
+
+    listed = await list_artifacts(repo, EPIC, MILESTONE)
+    diffed = await milestone_diff(repo, EPIC, MILESTONE)
+
+    for result in (listed, diffed):
+        assert (result.git, result.notice, result.base, result.files) == (
+            False,
+            ad.NOTICE_INDEX_REFUSED,
+            None,
+            [],
+        )
+    with pytest.raises(safe_git.IndexRefused):
+        safe_git.copy_index(str(index), tmp_path / "copy")
+    assert not (tmp_path / "copy").exists()
+
+
+async def test_a_refused_index_leaks_no_file_descriptor(repo: Path, tmp_path: Path) -> None:
+    """V2-03: a refused index closes the descriptor it opened; a directory
+    index used to leak one per view (``os.fdopen`` raised before owning it)."""
+    fd_dir = "/proc/self/fd" if Path("/proc/self/fd").is_dir() else "/dev/fd"
+    write(repo, "docs/blueprint-a.md", "v1\n")
+    commit(repo, "c1")
+    _spoil_index(repo, tmp_path, "directory")
+    await list_artifacts(repo, EPIC, MILESTONE)  # warm up the loop's own fds
+    before = len(os.listdir(fd_dir))
+
+    for _ in range(50):
+        result = await list_artifacts(repo, EPIC, MILESTONE)
+        assert result.notice == ad.NOTICE_INDEX_REFUSED
+
+    assert len(os.listdir(fd_dir)) == before
+
+
 def test_filter_override_and_clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """H1 / L4: the override empties every filter command; no inherited
     ``GIT_*`` variable reaches git."""
@@ -573,13 +776,77 @@ async def test_the_response_diff_bytes_are_capped(repo: Path) -> None:
         ("ui/.npmrc", True),
         (".pypirc", True),
         ("x/.open-maestro/config.yaml", True),
+        # v4.2.0 scan V2-02
+        *((rel, True) for rel in ("deploy/.pgpass", "www/.HTPASSWD", ".git-credentials")),
+        *((rel, True) for rel in ("keys/id_dsa", "keys/id_ecdsa.pub", "putty/me.ppk")),
+        *((rel, True) for rel in ("a/release.jks", "a/debug.keystore", "k8s/kubeconfig")),
+        *((rel, True) for rel in ("k8s/prod.kubeconfig", "home/.dockercfg")),
+        *((rel, True) for rel in (".docker/config.json", "home/.docker/config.json")),
+        *((rel, True) for rel in ("infra/terraform.tfstate", "infra/terraform.tfstate.backup")),
+        ("infra/prod.tfvars", True),
         ("docs/blueprint.md", False),
         ("src/keyboard.py", False),
         ("docs/environment.md", False),
+        ("docs/config.json", False),
+        ("docker/config.json", False),
+        ("infra/main.tf", False),
     ],
 )
 def test_is_secret_name(rel: str, secret: bool) -> None:
     assert ad.is_secret_name(rel) is secret
+
+
+#: One file per V2-02 deny-list addition, as a milestone glob ``docs/`` finds it.
+V2_02_SECRET_FILES = (
+    ".pgpass",
+    ".htpasswd",
+    ".git-credentials",
+    "id_dsa",
+    "id_ecdsa",
+    "me.ppk",
+    "release.jks",
+    "debug.keystore",
+    "kubeconfig",
+    "prod.kubeconfig",
+    ".dockercfg",
+    ".docker/config.json",
+    "terraform.tfstate",
+    "terraform.tfstate.backup",
+    "prod.tfvars",
+)
+
+
+async def test_more_secret_named_files_are_excluded_never_read(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """V2-02: each addition is listed ``excluded``, tracked or untracked, and
+    its content is neither read nor served."""
+    read: list[str] = []
+    real_read = ad._read_untracked
+
+    def spy(root: Path, rel: str) -> tuple[bytes, bool]:
+        read.append(rel)
+        return real_read(root, rel)
+
+    monkeypatch.setattr(ad, "_read_untracked", spy)
+    half = len(V2_02_SECRET_FILES) // 2
+    for n, name in enumerate(V2_02_SECRET_FILES[:half]):
+        write(repo, f"docs/{name}", f"leak-{n}\n")
+    write(repo, "docs/blueprint-a.md", "one\n")
+    commit(repo, "c1")
+    for n, name in enumerate(V2_02_SECRET_FILES):
+        write(repo, f"docs/{name}", f"leak-{n}-now\n")
+    milestone = MILESTONE.model_copy(update={"artifacts": [Artifact(path="docs/")]})
+
+    diffed = await milestone_diff(repo, EPIC, milestone)
+    listed = await list_artifacts(repo, EPIC, milestone)
+
+    secret = {f"docs/{name}" for name in V2_02_SECRET_FILES}
+    for result in (diffed, listed):
+        statuses = {f.path: f.status for f in result.files}
+        assert statuses == {**dict.fromkeys(secret, "excluded"), "docs/blueprint-a.md": "unchanged"}
+        assert "leak-" not in result.model_dump_json()
+    assert not secret.intersection(read)
 
 
 async def test_secret_named_files_are_excluded_never_read(repo: Path) -> None:

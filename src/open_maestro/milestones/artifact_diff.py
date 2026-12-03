@@ -16,8 +16,9 @@ What: :func:`list_artifacts` (``GET /api/artifacts``) and
   since the base are found with ``git diff --diff-filter=D`` and the same glob
   semantics (``segments_match``).
 - **Secret-named files** (:data:`SECRET_NAME_PATTERNS`: ``.env``, ``*.pem``,
-  ``id_rsa*``, ``*secret*`` …, by base name, case-insensitively) are listed
-  with status ``excluded`` and are never read, diffed or passed to git.
+  ``id_rsa*``, ``*secret*``, ``.pgpass``, ``kubeconfig``, ``*.tfstate*`` …,
+  by base name, and ``.docker/config.json`` by path, case-insensitively) are
+  listed with status ``excluded`` and are never read, diffed or passed to git.
 - **Caps**: at most ``MAX_FILES`` (500) files per milestone and
   ``RESPONSE_DIFF_MAX_BYTES`` (2 MiB) of diff text per response; past either,
   the response has ``truncated: true`` and a notice naming the cap (files past
@@ -36,11 +37,14 @@ What: :func:`list_artifacts` (``GET /api/artifacts``) and
   NUL-byte binary test (``binary``, no text). Diff text is served redacted
   (``redact_text``).
 - **Not a git repo** (or no ``git`` binary): ``git: false`` with a notice
-  (MAE-134/AC2), never an error.
+  (MAE-134/AC2), never an error. The same for a git index that is a
+  symlink, unreadable, not a regular file (a directory, a FIFO) or over 256 MiB
+  (``NOTICE_INDEX_REFUSED``, V2-03).
 
 git runs through :mod:`open_maestro.milestones.safe_git`: no shell, no
 inherited ``GIT_*`` environment, repo filters and work-tree attributes off,
-no external diff or textconv, a private index copy, a timeout per call.
+no external diff or textconv, no lazy fetch or network protocol, no
+submodule recursion, a private index copy, a timeout per call.
 
 Pure (no FastAPI); ``ui/routes/artifacts.py`` serves it.
 
@@ -66,8 +70,10 @@ from open_maestro.milestones.detector import match_artifact, segments_match
 from open_maestro.milestones.models import Milestone
 from open_maestro.milestones.safe_git import (
     DIFF_ARGS,
+    INDEX_MAX_BYTES,
     SHA_RE,
     GitFailed,
+    IndexRefused,
     Repo,
     argv_chunks,
     in_work_tree,
@@ -111,11 +117,31 @@ SECRET_NAME_PATTERNS = (
     "*secret*",
     ".npmrc",
     ".pypirc",
+    # v4.2.0 scan V2-02
+    ".pgpass",
+    ".htpasswd",
+    ".git-credentials",
+    "id_dsa*",
+    "id_ecdsa*",
+    "*.ppk",
+    "*.jks",
+    "*.keystore",
+    "kubeconfig",
+    "*.kubeconfig",
+    ".dockercfg",
+    "*.tfstate*",
+    "*.tfvars",
 )
+#: Root-relative paths (``/`` + path, case-insensitively) listed as ``excluded``.
+SECRET_PATH_PATTERNS = ("*/.docker/config.json",)
 
 NOTICE_NOT_GIT = (
     "This project is not a git repository, so there is no artifact diff. "
     "Initialise git and commit to see what a milestone's runs change."
+)
+NOTICE_INDEX_REFUSED = (
+    "The git index is a symlink, is not a regular readable file, or is larger than "
+    f"{INDEX_MAX_BYTES // (1024 * 1024)} MiB, so there is no artifact diff."
 )
 NOTICE_NO_COMMITS = "no commits yet"
 NOTICE_NO_RUN_HEAD = "Run {run_id} recorded no git commit; showing changes since HEAD."
@@ -203,14 +229,18 @@ def is_secret_name(rel: str) -> bool:
     """Why: critique M2: a glob such as ``config/`` or ``docs/*`` must not put
     a key file or an env file on screen (the redactor is a second line only).
     What: True when the base name of ``rel`` matches a
-    :data:`SECRET_NAME_PATTERNS` entry (case-insensitively), or ``rel`` is a
+    :data:`SECRET_NAME_PATTERNS` entry or ``/`` + ``rel`` a
+    :data:`SECRET_PATH_PATTERNS` one (case-insensitively), or ``rel`` is a
     ``PROTECTED_STATE_PATHS`` file.
-    Test: True for "docs/.env.local", "keys/ID_RSA.pub", "a/my-secrets.md";
-    False for "docs/blueprint.md", "src/keyboard.py".
+    Test: True for "docs/.env.local", "keys/ID_RSA.pub", "a/my-secrets.md",
+    "home/.docker/config.json"; False for "docs/blueprint.md", "docs/config.json".
     """
-    name = rel.rsplit("/", 1)[-1].casefold()
-    return path_is_protected_state(rel) or any(
-        fnmatch.fnmatchcase(name, pattern) for pattern in SECRET_NAME_PATTERNS
+    path = f"/{rel}".casefold()
+    name = path.rsplit("/", 1)[-1]
+    return (
+        path_is_protected_state(rel)
+        or any(fnmatch.fnmatchcase(name, pattern) for pattern in SECRET_NAME_PATTERNS)
+        or any(fnmatch.fnmatchcase(path, pattern) for pattern in SECRET_PATH_PATTERNS)
     )
 
 
@@ -483,8 +513,12 @@ async def _collect(
     root = root.resolve()
     if not await in_work_tree(root):
         return ArtifactDiff(git=False, notice=NOTICE_NOT_GIT, base=None, files=[])
-    async with open_repo(root) as repo:
-        return await _collect_in(repo, epic_id, milestone, base, path, with_diff=with_diff)
+    try:
+        async with open_repo(root) as repo:
+            return await _collect_in(repo, epic_id, milestone, base, path, with_diff=with_diff)
+    except IndexRefused:
+        logger.warning("Artifact diff: refusing the git index of %s (V2-03)", root)
+        return ArtifactDiff(git=False, notice=NOTICE_INDEX_REFUSED, base=None, files=[])
 
 
 async def _matched(

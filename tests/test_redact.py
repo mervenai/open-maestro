@@ -84,6 +84,14 @@ PEM = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA7\n-----END RSA PRIVATE 
         ("send Bearer 0123456789abcdefABCDEF now", f"send Bearer {REDACTED} now"),
         ("token ghp_" + "a1" * 18, f"token {REDACTED}"),
         ("pat github_pat_" + "A1_" * 10, f"pat {REDACTED}"),
+        # v4.2.0 scan V2-02: kubeconfig client keys, docker registry auth.
+        ("    client-key-data: LS0tLS1CRUdJTiBSU0E=", f"    client-key-data: {REDACTED}"),
+        ('{"client-key-data": "LS0tLS1C"}', f'{{"client-key-data": "{REDACTED}"}}'),
+        (
+            '{"auths": {"r.io": {"auth": "dXNlcjpwYXNz"}}}',
+            f'{{"auths": {{"r.io": {{"auth": "{REDACTED}"}}}}}}',
+        ),
+        ('"auth":"dXNlcjpwYXNz"', f'"auth":"{REDACTED}"'),
     ],
 )
 def test_secret_shapes_are_redacted(text: str, expected: str) -> None:
@@ -102,6 +110,9 @@ def test_secret_shapes_are_redacted(text: str, expected: str) -> None:
         "empty tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904 here",  # 40 lower hex
         "see https://example.com/a:b@c and mailto:me@example.com",  # no user:pass@
         "pk_live is a prefix, sk_test_short too",
+        "client-certificate-data: LS0tLS1CRUdJTiBDRVJU",  # a certificate, not a key
+        '{"authors": "dXNlcjpwYXNz", "oauth": "dXNlcjpwYXNz"}',
+        '{"auth": "basic", "client-key-data": "none"}',  # under 8 base64 chars: a word
     ],
 )
 def test_ordinary_text_is_unchanged(text: str) -> None:
@@ -228,6 +239,8 @@ PATHOLOGICAL = {
     "dashed-words": "word-" * 200_000,
     "base64url-1mb": base64.urlsafe_b64encode(random.Random(167).randbytes(786_432)).decode(),
     "key-value-pairs-1mb": "KEY=value;" * 100_000,
+    "client-key-data-no-colon": "client-key-data" + " " * 1_000_000,
+    "auth-fields-1mb": '"auth": "' * 111_112,
 }
 
 

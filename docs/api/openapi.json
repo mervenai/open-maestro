@@ -6440,7 +6440,7 @@
     },
     "/api/reviews/{review_id}/{persona}": {
       "get": {
-        "description": "Why: a listed review whose doc has changed is out of reach of\n``/api/gates/report`` (current and carried-from bytes only).\nWhat: ``ReviewReport``; ``persona`` may be ``persona:<name>``. 404\n``not_initialized``; 404 ``unknown_review`` for an id over 200 chars\n(``REVIEW_ID_MAX``) or not ``<stem>-<sha16>``, an unknown persona or no\nstored report.\nTest: tests/test_ui_reviews.py::test_review_report_serves_a_stored_report_redacted.",
+        "description": "Why: a listed review whose doc has changed is out of reach of\n``/api/gates/report`` (current and carried-from bytes only).\nWhat: ``ReviewReport``; ``persona`` may be ``persona:<name>`` (at most\n``PERSONA_MAX`` chars, else 422). 404 ``not_initialized``; 404\n``unknown_review`` for an id over 200 chars (``REVIEW_ID_MAX``; echoed\ncut to ``ECHO_MAX`` + \"…\") or not ``<stem>-<sha16>``, an unknown persona\nor no stored report.\nTest: tests/test_ui_reviews.py::test_review_report_serves_a_stored_report_redacted,\n::test_review_report_bounds_what_a_404_echoes.",
         "operationId": "review_report_api_reviews__review_id___persona__get",
         "parameters": [
           {
@@ -6457,6 +6457,7 @@
             "name": "persona",
             "required": true,
             "schema": {
+              "maxLength": 64,
               "title": "Persona",
               "type": "string"
             }

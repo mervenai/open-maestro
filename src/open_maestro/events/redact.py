@@ -18,7 +18,8 @@ Rules, applied to a deep copy:
   ``live_``/``test_`` (Stripe), ``AIza…`` (Google), the password of a URL
   credential (``scheme://user:[REDACTED]@host``), ``Bearer``/``Basic``
   credentials (a token with a digit or base64 ``+/=``, or 20+ chars; never a
-  plain word such as "Basic Engineer"), PEM private-key blocks, and
+  plain word such as "Basic Engineer"), PEM private-key blocks, kubeconfig
+  ``client-key-data`` and docker ``"auth"`` base64 values, and
   ``NAME=value``/``Name: value`` assignments whose name ends in a credential
   word or is ``secret_access_key`` (env lines, HTTP headers). A 32+ character hex run
   is redacted only in that last case, when the name says it is a secret: on its
@@ -93,6 +94,12 @@ _AWS_SECRET_RE = re.compile(
     r"(?<![A-Za-z0-9/+=])(?=[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=]))"
     r"(?=.{0,39}[A-Z])(?=.{0,39}[a-z])(?=.{0,39}[0-9/+])[A-Za-z0-9/+]{40}"
 )
+# A kubeconfig ``client-key-data`` (a base64 PEM key) or a docker ``"auth"``
+# (base64 ``user:password``) value of at least 8 base64 chars (so ``"auth":
+# "basic"`` stays): literal names then one base64 run, so linear.
+_B64_FIELD_RE = re.compile(
+    r"""(?i)(\bclient-key-data["']?\s*:\s*["']?|"auth"\s*:\s*")([A-Za-z0-9+/=]{8,})"""
+)
 _TOKEN_PATTERNS = (
     _AWS_SECRET_RE,
     re.compile(r"\b[spr]k_(?:live|test)_[A-Za-z0-9]{16,}"),
@@ -142,6 +149,7 @@ def _scrub(text: str) -> str:
     text = _ASSIGNMENT_RE.sub(rf"\1\2\3{REDACTED}", text)
     text = _BEARER_RE.sub(rf"\1\2{REDACTED}", text)
     text = _URL_CREDENTIAL_RE.sub(rf"\1{REDACTED}\3", text)
+    text = _B64_FIELD_RE.sub(rf"\1{REDACTED}", text)
     for pattern in _TOKEN_PATTERNS:
         text = pattern.sub(REDACTED, text)
     return text
