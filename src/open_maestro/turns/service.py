@@ -266,9 +266,6 @@ class TurnService:
         """
         rid = run_id or new_run_id()
         with bound_run_id(rid):
-            # DN-e2-6: HEAD at open is the artifact diff base. Read off the loop
-            # and before the lock, so a cancellation here cannot leak the lock.
-            git_head = await asyncio.to_thread(snapshot_head, self.project_root)
             # MAE-116: one run per project across surfaces; refuse, never wait.
             try:
                 lock = RunLock(self.project_root).acquire(req.surface, rid)
@@ -278,15 +275,13 @@ class TurnService:
             # MAE-113: runs/<id>.yaml (+ .ndjson event log, .md result). The
             # lock is released on any exit, CancelledError included.
             recorder = RunRecorder.for_turn(
-                self.project_root,
-                self.bus,
-                rid,
-                req,
-                state,
-                dry_run=self._dry_run(req),
-                git_head=git_head,
+                self.project_root, self.bus, rid, req, state, dry_run=self._dry_run(req)
             )
             with lock, recorder as record:
+                # DN-e2-6: HEAD at open, the artifact diff base (written at
+                # finalize). Read off the loop, after the record is open: the
+                # console has answered 202 and the SPA is already fetching it.
+                record.record.git_head = await asyncio.to_thread(snapshot_head, self.project_root)
                 if on_started is not None:
                     await on_started(rid)
                 record.outcome = await self._run(req, state, rid)

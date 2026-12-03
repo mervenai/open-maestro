@@ -516,13 +516,10 @@ class RunRecorder:
         state: ConversationState,
         *,
         dry_run: bool = False,
-        git_head: str | None = None,
     ) -> RunRecorder:
         """Why/What: the opening record for one ``TurnService.run`` call. Epic and
         milestone come from ``state`` only for playbook prompts (as prompt history);
-        ``dry_run`` is the turn's effective dry-run/show-plan flag (DN-12);
-        ``git_head`` the project's HEAD when the turn opened (DN-e2-6, the
-        artifact diff base; the caller reads it off the event loop).
+        ``dry_run`` is the turn's effective dry-run/show-plan flag (DN-12).
         Test: a free-form request yields epic_id None even with state context."""
         playbook = req.prompt_id is not None
         record = RunRecord(
@@ -536,7 +533,6 @@ class RunRecorder:
             agent=req.agent_id,
             runtime=req.runtime,
             model=req.model,
-            git_head=git_head,
         )
         return cls(RunRecordStore(project_root), bus, record)
 
