@@ -68,7 +68,7 @@ function DocPanel({ doc, focusRun }: { doc: string; focusRun: string | null }) {
         {gated && (
           <>
             <h3 className="gate-sub">Persona reviews</h3>
-            <PersonaReviews doc={s.doc} rows={personas} />
+            <PersonaReviews doc={s.doc} sha={s.sha} rows={personas} />
           </>
         )}
       </section>
@@ -129,11 +129,18 @@ function DocPicker({ docs, value, onChange }: { docs: GateDoc[]; value: string |
   );
 }
 
-/** Why/What: the run's gate files in order (null until the record loads), for a `?run=` link. Test: deep-link cases. */
-function useRunDocs(runId: string | null): string[] | null {
+/**
+ * Why/What: the run's gate files in order for a `?run=` link (`docs` null
+ * when there is no run or its record failed to load); `settled` is false
+ * while the record is loading, so the screen does not mount a doc it would
+ * switch away from. Test: deep-link cases.
+ */
+function useRunDocs(runId: string | null): { settled: boolean; docs: string[] | null } {
   const run = useRun(runId);
-  if (!run.data) return null;
-  return (run.data.critic_gates ?? []).flatMap((g) => g.files.map((f) => f.replace(/^\.\//, "")));
+  if (runId === null) return { settled: true, docs: null };
+  if (run.isPending) return { settled: false, docs: null };
+  if (!run.data) return { settled: true, docs: null };
+  return { settled: true, docs: (run.data.critic_gates ?? []).flatMap((g) => g.files.map((f) => f.replace(/^\.\//, ""))) };
 }
 
 /**
@@ -141,9 +148,10 @@ function useRunDocs(runId: string | null): string[] | null {
  * (findings, files, decisions, Acknowledge / Override on ended runs) and the
  * persona reviews of the project's gated docs, with the review command
  * (DN-e2-7) and, in B1.6, the artifact diff.
- * What: tabs "Gates & review" and "Artifacts" (placeholder until B1.6). The
- * doc comes from `?doc=`, else the first gate file of `?run=` that the picker
- * lists, else the first listed doc. `?run=` highlights that run in the doc's
+ * What: view switch "Gates & review" / "Artifacts" (pressed toggle buttons,
+ * not ARIA tabs; Artifacts is a placeholder until B1.6). The doc comes from a
+ * non-empty `?doc=`, else (once the `?run=` record has loaded) the first gate
+ * file of the run that the picker lists, else the first listed doc. `?run=` highlights that run in the doc's
  * critic panel, or, when no gate of the run touched the doc, shows the run's
  * gates in a card on top. Live: `critic.decision`,
  * `chain.critic_gate` and `run.completed` frames refetch these queries
@@ -155,9 +163,12 @@ export function GatesReview() {
   const [tab, setTab] = useState<Tab>("gates");
   const docs = useGateDocs();
   const runParam = params.get("run");
-  const runDocs = useRunDocs(runParam);
+  const run = useRunDocs(runParam);
+  const runDocs = run.docs;
   const listed = docs.data ?? [];
-  const doc = params.get("doc") ?? runDocs?.find((f) => listed.some((d) => d.doc === f)) ?? listed[0]?.doc ?? null;
+  // `||`: an empty `?doc=` is no doc (the API refuses `doc=""` with 422).
+  const docParam = params.get("doc") || null;
+  const doc = docParam ?? (run.settled ? (runDocs?.find((f) => listed.some((d) => d.doc === f)) ?? listed[0]?.doc ?? null) : null);
   // The run's own card only when the doc panel does not already list it.
   const showRunCard = runParam !== null && runDocs !== null && (doc === null || !runDocs.includes(doc));
 
@@ -170,10 +181,7 @@ export function GatesReview() {
   const tabButton = (id: Tab, label: string) => (
     <button
       type="button"
-      role="tab"
-      id={`gates-tab-${id}`}
-      aria-selected={tab === id}
-      aria-controls={`gates-panel-${id}`}
+      aria-pressed={tab === id}
       onClick={() => {
         setTab(id);
       }}
@@ -185,12 +193,12 @@ export function GatesReview() {
   return (
     <>
       <PageHeader title="Gates & Review" sub="Critic verdicts and persona reviews of the project's docs. Decisions are recorded on the run; reviews run from the terminal." />
-      <div className="tabs" role="tablist" aria-label="Gates & Review views">
+      <div className="tabs" role="group" aria-label="Gates & Review views">
         {tabButton("gates", "Gates & review")}
         {tabButton("artifacts", "Artifacts")}
       </div>
       {tab === "artifacts" ? (
-        <div role="tabpanel" id="gates-panel-artifacts" aria-labelledby="gates-tab-artifacts" className="card">
+        <div className="card">
           <div className="empty">
             <p>
               <b style={{ color: "var(--ink)" }}>Artifacts — coming in B1.6</b>
@@ -199,9 +207,9 @@ export function GatesReview() {
           </div>
         </div>
       ) : (
-        <div role="tabpanel" id="gates-panel-gates" aria-labelledby="gates-tab-gates">
+        <div>
           {showRunCard && <RunCard runId={runParam} />}
-          {docs.isPending ? (
+          {docs.isPending || (docParam === null && !run.settled) ? (
             <p className="loading">Loading reviewed docs…</p>
           ) : docs.isError ? (
             <p className="err-line" role="alert">

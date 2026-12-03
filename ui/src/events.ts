@@ -67,16 +67,17 @@ export const SUBSCRIBED_EVENTS: readonly string[] = [...LOG_EVENTS, ...LIFECYCLE
  * awaiting-input; `milestone.*` and `blocker.*` (#50's names) →
  * milestones, project, prompts;
  * `interaction.*` → interactions; `awaiting.*` → awaiting-input;
- * `todo.updated` (e2 B3.1) → todos; `reset`
+ * `todo.updated` (e2 B3.1) → todos; `critic.decision` → gates and that
+ * run's detail (`runId`, the frame's run); `reset`
  * (the client fell behind the server's buffer) → every live query. Anything
  * else invalidates nothing.
  * Test: events.test asserts run.completed and interaction.requested keys.
  */
-export function invalidationsFor(name: string): QueryKey[] {
+export function invalidationsFor(name: string, runId: string | null = null): QueryKey[] {
   if (name === "run.started") return [runKeys.runs, queryKeys.project];
   if (name === "run.completed") return [runKeys.runs, queryKeys.project, queryKeys.milestones, runKeys.prompts, runKeys.awaiting, gateKeys.all];
-  // e2 B2: a decision or a new critic gate changes the Gates & Review panel; a decision also the run's record.
-  if (name === "critic.decision") return [gateKeys.all, runKeys.runs];
+  // e2 B2: a decision or a new critic gate changes the Gates & Review panel; a decision also that run's record.
+  if (name === "critic.decision") return runId === null ? [gateKeys.all] : [gateKeys.all, runKeys.detail(runId)];
   if (name === "chain.critic_gate") return [gateKeys.all];
   if (name.startsWith("milestone.") || name.startsWith("blocker.")) return [queryKeys.milestones, queryKeys.project, runKeys.prompts];
   if (name.startsWith("interaction.")) return [runKeys.interactions];
@@ -128,7 +129,7 @@ export function useEventStream(): void {
       const frame = parseSseData(ev.data, named, ev.lastEventId);
       if (!frame) return;
       useConsoleStore.getState().ingest(frame);
-      invalidate(queryClient, invalidationsFor(frame.name));
+      invalidate(queryClient, invalidationsFor(frame.name, frame.runId));
     };
 
     const connect = () => {

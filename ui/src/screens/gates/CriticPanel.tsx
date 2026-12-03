@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { Link } from "react-router";
 import type { GateRow } from "../../api/gateQueries";
 import { useRun } from "../../api/runQueries";
 import type { CriticGate } from "../../api/runTypes";
 import { CriticGateList } from "../../components/CriticGateList";
+import { Button } from "../../ds/Button";
 import { MonoText } from "../../ds/MonoText";
 import { StatusBadge } from "../../ds/StatusBadge";
 import { fmtWhen, shortId } from "../../lib/format";
@@ -78,24 +80,42 @@ export function RunGates({ runId, rows, ns, highlight = false }: { runId: string
   );
 }
 
+/** Run groups shown before "Show older runs": each one fetches `GET /api/runs/{id}` (up to 200 retained runs). */
+export const VISIBLE_RUNS = 10;
+
 /**
  * Why: spec §6: the Gates & Review panel lists gates by run, unresolved
  * BLOCKs first; MAE-132/AC1 (findings and files per gate) and AC3 (decisions).
  * What: the doc's critic rows grouped by run (`groupByRun`), one `RunGates`
- * per run; the `?run=` run is highlighted. An empty state when no retained
- * run's critic touched the doc.
- * Test: GatesReview.test.
+ * per run; the `?run=` run is highlighted. The first `VISIBLE_RUNS` groups
+ * (plus the `?run=` one) render; "Show older runs" mounts the rest, so their
+ * records are fetched only then. An empty state when no retained run's
+ * critic touched the doc.
+ * Test: GatesReview.test, incl. "caps the run groups".
  */
 export function CriticPanel({ rows, focusRun }: { rows: GateRow[]; focusRun: string | null }) {
+  const [showAll, setShowAll] = useState(false);
   const groups = groupByRun(rows);
   if (groups.length === 0) {
     return <p className="small muted">No critic gate of a retained run touched this doc.</p>;
   }
+  const visible = showAll ? groups : groups.filter((g, i) => i < VISIBLE_RUNS || g.runId === focusRun);
+  const hidden = groups.length - visible.length;
   return (
     <div className="stack gate-runs">
-      {groups.map((g) => (
+      {visible.map((g) => (
         <RunGates key={g.runId} runId={g.runId} rows={g.rows} ns={g.rows.map((r) => r.n ?? -1)} highlight={g.runId === focusRun} />
       ))}
+      {hidden > 0 && (
+        <Button
+          size="sm"
+          onClick={() => {
+            setShowAll(true);
+          }}
+        >
+          Show older runs ({hidden})
+        </Button>
+      )}
     </div>
   );
 }

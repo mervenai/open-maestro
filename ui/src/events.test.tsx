@@ -230,7 +230,8 @@ describe("invalidationsFor", () => {
   });
 
   it("refreshes the Gates & Review queries on critic frames and run completion (e2 B2)", () => {
-    expect(invalidationsFor("critic.decision")).toEqual([gateKeys.all, runKeys.runs]);
+    expect(invalidationsFor("critic.decision", "r1")).toEqual([gateKeys.all, runKeys.detail("r1")]);
+    expect(invalidationsFor("critic.decision")).toEqual([gateKeys.all]);
     expect(invalidationsFor("chain.critic_gate")).toEqual([gateKeys.all]);
     expect(invalidationsFor("run.completed")).toContainEqual(gateKeys.all);
     expect(SUBSCRIBED_EVENTS).toContain("critic.decision");

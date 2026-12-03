@@ -1,17 +1,19 @@
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import type { GateDoc, GateStatus } from "../api/gateQueries";
+import type { GateDoc, GateStatus, PersonaReport } from "../api/gateQueries";
 import type { CriticGate, RunDetailRecord } from "../api/runTypes";
+import { VISIBLE_RUNS } from "./gates/CriticPanel";
 import { FakeEventSource } from "../test/fakeEventSource";
 import { record, RUN_DONE, RUN_LIVE } from "../test/fixturesRuns";
 import { mockFetch, renderApp, sentBodies, type MockRoutes } from "../test/render";
-import { baseRoutes } from "../test/routesRuns";
+import { criticRow, exampleGateDocs, exampleGateReport, exampleGateStatus, gateRoutes as sharedGateRoutes, personaRow as persona } from "../test/routesGates";
 
 /**
  * Gates & Review screen (e2 B2; build plan §3.2 B2.1, MAE-132, MAE-133).
- * Mock routes are shaped like the shared examples `tests/fixtures/api/gates.json`,
- * `gate-docs.json` and `gate-report.json`.
+ * Mock routes come from `test/routesGates.ts`, which reads the shared examples
+ * `tests/fixtures/api/gates.json`, `gate-docs.json` and `gate-report.json`;
+ * the scenario below overrides their values, never their shape.
  */
 
 const DOC = "docs/blueprint-claims-intake.md";
@@ -19,53 +21,41 @@ const OTHER = "docs/template-spec.md";
 const SHA = "b66aac51b92a6895";
 const RUN_BLOCK = "01JE1F3K8M2NP5QR7ST9VW4XYZ";
 
+const OTHER_SHA = "cdb6832608134e75";
+const CARRIED_FROM = "8655c7e4fac0c8da";
+
+// The example's blueprint entry (sha SHA, gated, reviewed, passed), turned into this scenario's two docs.
+const blueprint = exampleGateDocs().docs.find((d) => d.doc === DOC);
+if (!blueprint) throw new Error(`tests/fixtures/api/gate-docs.json lists no ${DOC}`);
 const docs: GateDoc[] = [
-  { doc: DOC, gated: true, sha: SHA, reviewed: true, gate_passed: false, critic_gates: 2, open_blocks: 1 },
-  { doc: OTHER, gated: true, sha: "cdb6832608134e75", reviewed: true, gate_passed: true, critic_gates: 0, open_blocks: 0 },
+  { ...blueprint, gate_passed: false, critic_gates: 2, open_blocks: 1 },
+  { ...blueprint, doc: OTHER, sha: OTHER_SHA, critic_gates: 0, open_blocks: 0 },
 ];
 
-const persona = (name: string, result: string, carried_from: string | null = null) => ({
-  gate: `persona:${name}`,
-  kind: "persona" as const,
-  result,
-  mode: "review" as const,
-  decision: null,
-  run_id: null,
-  n: null,
-  at: "2026-11-30T09:44:00",
-  carried_from,
-  sha: null,
-  current: null,
-});
-
-const criticRow = (run_id: string, n: number, result: string, current: boolean, decision: GateStatus["rows"][number]["decision"] = null) => ({
-  gate: "code-critic",
-  kind: "critic" as const,
-  result,
-  mode: "advisory" as const,
-  decision,
-  run_id,
-  n,
-  at: "2026-11-30T10:00:00Z",
-  carried_from: null,
-  sha: SHA,
-  current,
-});
-
 const status: GateStatus = {
+  ...exampleGateStatus(),
   doc: DOC,
   sha: SHA,
-  profile: "deep-review",
   gate_passed: false,
   problems: ["quote-context: not run on this version"],
   rows: [
     persona("blind-reader", "pass"),
-    persona("fidelity", "carried", "8655c7e4fac0c8da"),
+    persona("fidelity", "carried", CARRIED_FROM),
     persona("quote-context", "missing"),
-    criticRow(RUN_DONE, 1, "WARN", false, "acknowledged"),
-    criticRow(RUN_BLOCK, 2, "BLOCK", true),
+    criticRow(RUN_DONE, 1, "WARN", false, SHA, "acknowledged"),
+    criticRow(RUN_BLOCK, 2, "BLOCK", true, SHA),
   ],
 };
+
+/** The example report, for `persona` of DOC at `sha`. */
+const report = (personaName: string, sha: string, text: string): PersonaReport => ({
+  ...exampleGateReport(),
+  doc: DOC,
+  persona: personaName,
+  sha,
+  path: `.open-maestro/reviews/blueprint-claims-intake-${sha}/${personaName}.md`,
+  text,
+});
 
 const blockGate: CriticGate = {
   n: 2,
@@ -102,7 +92,7 @@ const detail = (id: string, gates: CriticGate[], over: Partial<RunDetailRecord> 
 });
 
 function gateRoutes(): MockRoutes {
-  const routes = baseRoutes();
+  const routes = sharedGateRoutes();
   routes["GET /api/gates/docs"] = { status: 200, body: { docs } };
   routes["GET /api/gates"] = { status: 200, body: status };
   routes[`GET /api/runs/${RUN_DONE}`] = { status: 200, body: detail(RUN_DONE, [warnGate]) };
@@ -110,8 +100,8 @@ function gateRoutes(): MockRoutes {
   return routes;
 }
 
-const gateCalls = (spy: ReturnType<typeof mockFetch>) =>
-  spy.mock.calls.filter(([input]) => typeof input === "string" && input.startsWith("/api/gates?doc=")).length;
+const callsTo = (spy: ReturnType<typeof mockFetch>, prefix: string) => spy.mock.calls.filter(([input]) => typeof input === "string" && input.startsWith(prefix)).length;
+const gateCalls = (spy: ReturnType<typeof mockFetch>) => callsTo(spy, "/api/gates?doc=");
 
 describe("Gates & Review", () => {
   it("is a live nav item and shows loading, then the first doc's gate picture", async () => {
@@ -139,33 +129,33 @@ describe("Gates & Review", () => {
     expect(screen.getByRole("link", { name: "Go to Launch" })).toHaveAttribute("href", "/launch");
   });
 
-  it("shows the refusal code when the doc list or the doc's gates fail", async () => {
+  it("shows the refusal code when the doc list fails", async () => {
     const routes = gateRoutes();
     routes["GET /api/gates/docs"] = { status: 404, body: { error: "not_initialized", detail: "Initialise the project first." } };
     mockFetch(routes);
     renderApp("/gates");
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not list the reviewed docs: not_initialized");
+  });
 
-    const again = gateRoutes();
-    again["GET /api/gates"] = { status: 422, body: { error: "doc_out_of_scope", detail: "no" } };
-    mockFetch(again);
+  it("shows the refusal code when the doc's gates fail", async () => {
+    const routes = gateRoutes();
+    routes["GET /api/gates"] = { status: 422, body: { error: "doc_out_of_scope", detail: "no" } };
+    mockFetch(routes);
     renderApp("/gates?doc=src%2Fapp.py");
     expect(await screen.findByText(/Could not load the gates of/)).toHaveTextContent("doc_out_of_scope");
   });
 
+  it("treats an empty ?doc= as no doc and never asks for doc=\"\"", async () => {
+    const spy = mockFetch(gateRoutes());
+    renderApp("/gates?doc=");
+    expect(await screen.findByRole("combobox", { name: "Document" })).toHaveValue(DOC);
+    expect(await screen.findByText("Gate not passed")).toBeInTheDocument();
+    expect(spy.mock.calls.some(([input]) => input === "/api/gates?doc=")).toBe(false);
+  });
+
   it("lists persona rows with carried explained and opens a persona report as text", async () => {
     const routes = gateRoutes();
-    routes["GET /api/gates/report"] = {
-      status: 200,
-      body: {
-        doc: DOC,
-        persona: "blind-reader",
-        sha: SHA,
-        path: `.open-maestro/reviews/blueprint-claims-intake-${SHA}/blind-reader.md`,
-        text: "# Blind reader\n<b>not html</b>\nRESULT correct=10 reconciles=0 blocking=0 confusions=1\n",
-        truncated: false,
-      },
-    };
+    routes["GET /api/gates/report"] = { status: 200, body: report("blind-reader", SHA, "# Blind reader\n<b>not html</b>\nRESULT correct=10 reconciles=0 blocking=0 confusions=1\n") };
     const spy = mockFetch(routes);
     const user = userEvent.setup();
     renderApp(`/gates?doc=${encodeURIComponent(DOC)}`);
@@ -179,9 +169,15 @@ describe("Gates & Review", () => {
     expect(within(missing).queryByRole("button", { name: "Report" })).not.toBeInTheDocument();
 
     const blind = within(personas).getByRole("listitem", { name: "Persona blind-reader" });
-    await user.click(within(blind).getByRole("button", { name: "Report" }));
-    const text = await within(blind).findByLabelText("blind-reader report");
+    const toggle = within(blind).getByRole("button", { name: "Report" });
+    await user.click(toggle);
+    const text = await within(blind).findByRole("region", { name: "blind-reader report" });
     expect(text.tagName).toBe("PRE");
+    expect(text).toHaveAttribute("tabindex", "0");
+    const controlled = toggle.getAttribute("aria-controls");
+    expect(controlled).toBeTruthy();
+    expect(document.getElementById(controlled ?? "")).toContainElement(text);
+    expect(blind).not.toHaveTextContent("Report of an earlier version");
     expect(text.textContent).toContain("<b>not html</b>");
     expect(text.querySelector("b")).toBeNull();
     expect(spy.mock.calls.some(([input]) => input === `/api/gates/report?doc=${encodeURIComponent(DOC)}&persona=blind-reader`)).toBe(true);
@@ -189,6 +185,37 @@ describe("Gates & Review", () => {
     routes["GET /api/gates/report"] = { status: 404, body: { error: "unknown_report", detail: "none" } };
     await user.click(within(fidelity).getByRole("button", { name: "Report" }));
     expect(await within(fidelity).findByText("No stored report for these bytes; the ledger keeps the counts only.")).toBeInTheDocument();
+  });
+
+  it("says a carried row's report is of an earlier version (DN-e2-4)", async () => {
+    const routes = gateRoutes();
+    routes["GET /api/gates/report"] = { status: 200, body: report("fidelity", CARRIED_FROM, "RESULT blockers=0 contradictions=0 weakened=0\n") };
+    mockFetch(routes);
+    const user = userEvent.setup();
+    renderApp(`/gates?doc=${encodeURIComponent(DOC)}`);
+    const fidelity = within(await screen.findByRole("list", { name: "Persona reviews" })).getByRole("listitem", { name: "Persona fidelity" });
+    await user.click(within(fidelity).getByRole("button", { name: "Report" }));
+    expect(await within(fidelity).findByRole("region", { name: "fidelity report" })).toHaveTextContent("RESULT blockers=0");
+    expect(fidelity).toHaveTextContent("Report of an earlier version (sha 8655c7e4fac0…); the result was carried over.");
+  });
+
+  it("caps the run groups and fetches older runs only when revealed", async () => {
+    const routes = gateRoutes();
+    const ids = Array.from({ length: VISIBLE_RUNS + 2 }, (_, i) => `01RUN${String(i).padStart(21, "0")}`);
+    routes["GET /api/gates"] = { status: 200, body: { ...status, rows: ids.map((id) => criticRow(id, 1, "PASS", true, SHA)) } };
+    for (const id of ids) routes[`GET /api/runs/${id}`] = { status: 200, body: detail(id, [{ ...warnGate, verdict: "PASS", decisions: [] }]) };
+    const spy = mockFetch(routes);
+    const user = userEvent.setup();
+    renderApp(`/gates?doc=${encodeURIComponent(DOC)}`);
+    const panel = await screen.findByRole("region", { name: "Critic gates" });
+    await within(panel).findByRole("button", { name: "Show older runs (2)" });
+    expect(within(panel).getAllByRole("region", { name: /^Critic gates of run / })).toHaveLength(VISIBLE_RUNS);
+    const older = ids.slice(VISIBLE_RUNS).map((id) => `/api/runs/${id}`);
+    expect(spy.mock.calls.some(([input]) => older.includes(input as string))).toBe(false);
+    await user.click(within(panel).getByRole("button", { name: "Show older runs (2)" }));
+    expect(within(panel).getAllByRole("region", { name: /^Critic gates of run / })).toHaveLength(VISIBLE_RUNS + 2);
+    await vi_waitFor(() => older.every((url) => spy.mock.calls.some(([input]) => input === url)));
+    expect(within(panel).queryByRole("button", { name: /Show older runs/ })).not.toBeInTheDocument();
   });
 
   it("lists critic gates by run with unresolved BLOCKs first, findings, files, current chip and decisions", async () => {
@@ -238,6 +265,17 @@ describe("Gates & Review", () => {
     expect(await within(block).findByRole("alert")).toHaveTextContent("Decision refused: run_in_progress");
   });
 
+  it("shows a 404 unknown_gate refusal", async () => {
+    const routes = gateRoutes();
+    routes[`POST /api/runs/${RUN_BLOCK}/critic-gates/2/decision`] = { status: 404, body: { error: "unknown_gate", detail: "No critic gate 2 on this run." } };
+    mockFetch(routes);
+    const user = userEvent.setup();
+    renderApp(`/gates?doc=${encodeURIComponent(DOC)}`);
+    const block = await screen.findByRole("region", { name: `Critic gates of run ${RUN_BLOCK}` });
+    await user.click(await within(block).findByRole("button", { name: "Acknowledge" }));
+    expect(await within(block).findByRole("alert")).toHaveTextContent("Decision refused: unknown_gate");
+  });
+
   it("hides the decision buttons while the run is still running", async () => {
     const routes = gateRoutes();
     routes[`GET /api/runs/${RUN_BLOCK}`] = { status: 200, body: detail(RUN_BLOCK, [otherGate, blockGate], { status: "running", ended: null }) };
@@ -268,7 +306,7 @@ describe("Gates & Review", () => {
 
   it("switches docs from the picker and keeps the run in the URL", async () => {
     const routes = gateRoutes();
-    routes[`GET /api/gates?doc=${encodeURIComponent(OTHER)}`] = { status: 200, body: { ...status, doc: OTHER, sha: "cdb6832608134e75", gate_passed: true, problems: [], rows: [persona("blind-reader", "pass")] } };
+    routes[`GET /api/gates?doc=${encodeURIComponent(OTHER)}`] = { status: 200, body: { ...status, doc: OTHER, sha: OTHER_SHA, gate_passed: true, problems: [], rows: [persona("blind-reader", "pass")] } };
     mockFetch(routes);
     const user = userEvent.setup();
     renderApp(`/gates?run=${RUN_DONE}`);
@@ -292,6 +330,33 @@ describe("Gates & Review", () => {
     expect(screen.queryByRole("region", { name: /^Run 01JE1F3K8M2N/ })).not.toBeInTheDocument();
   });
 
+  it("deep link ?run= waits for the run before picking its doc, so the first listed doc is never loaded", async () => {
+    const routes = gateRoutes();
+    routes[`GET /api/runs/${RUN_DONE}`] = { status: 200, body: detail(RUN_DONE, [{ ...warnGate, files: [OTHER] }]) };
+    routes[`GET /api/gates?doc=${encodeURIComponent(OTHER)}`] = { status: 200, body: { ...status, doc: OTHER, sha: OTHER_SHA, gate_passed: true, problems: [], rows: [criticRow(RUN_DONE, 1, "WARN", true, OTHER_SHA)] } };
+    const spy = mockFetch(routes);
+    // Hold the run record until the doc list has loaded: the screen must not fall back to the first listed doc meanwhile.
+    const respond = spy.getMockImplementation();
+    if (!respond) throw new Error("mockFetch has no implementation");
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    spy.mockImplementation((input, init) => (input === `/api/runs/${RUN_DONE}` ? held.then(() => respond(input, init)) : respond(input, init)));
+    renderApp(`/gates?run=${RUN_DONE}`);
+    await vi_waitFor(() => callsTo(spy, "/api/gates/docs") > 0);
+    expect(await screen.findByText("Loading reviewed docs…")).toBeInTheDocument();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(gateCalls(spy)).toBe(0);
+    expect(screen.queryByRole("combobox", { name: "Document" })).not.toBeInTheDocument();
+    release();
+    expect(await screen.findByRole("combobox", { name: "Document" })).toHaveValue(OTHER);
+    expect(await screen.findByRole("region", { name: `Critic gates of run ${RUN_DONE}` })).toHaveAttribute("aria-current", "true");
+    expect(callsTo(spy, `/api/gates?doc=${encodeURIComponent(DOC)}`)).toBe(0);
+  });
+
   it("deep link ?run= to a run whose gates name only code files shows its gates in a run card", async () => {
     const routes = gateRoutes();
     routes[`GET /api/runs/${RUN_LIVE}`] = { status: 200, body: detail(RUN_LIVE, [otherGate]) };
@@ -304,7 +369,7 @@ describe("Gates & Review", () => {
     expect(screen.getByRole("combobox", { name: "Document" })).toHaveValue(DOC);
   });
 
-  it("refetches the panel on critic.decision and chain.critic_gate frames", async () => {
+  it("refetches the panel and the decided run on critic.decision, the panel on chain.critic_gate", async () => {
     FakeEventSource.install();
     const spy = mockFetch(gateRoutes());
     renderApp(`/gates?doc=${encodeURIComponent(DOC)}`);
@@ -314,10 +379,15 @@ describe("Gates & Review", () => {
       es.open();
     });
     const before = gateCalls(spy);
+    const runBefore = callsTo(spy, `/api/runs/${RUN_BLOCK}`);
+    const otherRunBefore = callsTo(spy, `/api/runs/${RUN_DONE}`);
     act(() => {
       es.emit("critic.decision", { seq: 90, run_id: RUN_BLOCK, event: "critic.decision", n: 2, decision: "acknowledged", note: null, decided_by: "operator" }, "90");
     });
     await vi_waitFor(() => gateCalls(spy) > before);
+    await vi_waitFor(() => callsTo(spy, `/api/runs/${RUN_BLOCK}`) > runBefore);
+    // Only the decided run's record, not every run query.
+    expect(callsTo(spy, `/api/runs/${RUN_DONE}`)).toBe(otherRunBefore);
     const mid = gateCalls(spy);
     act(() => {
       es.emit("chain.critic_gate", { seq: 91, run_id: RUN_LIVE, event: "chain.critic_gate", verdict: "WARN", critic: "code-critic", files: [DOC], findings: [] }, "91");
@@ -325,13 +395,16 @@ describe("Gates & Review", () => {
     await vi_waitFor(() => gateCalls(spy) > mid);
   });
 
-  it("has an Artifacts tab placeholder until B1.6", async () => {
+  it("has an Artifacts view placeholder until B1.6", async () => {
     mockFetch(gateRoutes());
     const user = userEvent.setup();
     renderApp("/gates");
-    await user.click(await screen.findByRole("tab", { name: "Artifacts" }));
-    expect(screen.getByRole("tab", { name: "Artifacts" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tabpanel")).toHaveTextContent("Artifacts — coming in B1.6");
+    const views = await screen.findByRole("group", { name: "Gates & Review views" });
+    expect(within(views).getByRole("button", { name: "Gates & review" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(within(views).getByRole("button", { name: "Artifacts" }));
+    expect(within(views).getByRole("button", { name: "Artifacts" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(views).getByRole("button", { name: "Gates & review" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText("Artifacts — coming in B1.6")).toBeInTheDocument();
   });
 });
 
