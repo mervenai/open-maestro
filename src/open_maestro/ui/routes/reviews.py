@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Query, Request
+from fastapi import Path as PathParam
 from fastapi.responses import JSONResponse
 
 from open_maestro.milestones.store import MilestoneStore
@@ -36,6 +37,10 @@ from open_maestro.ui.routes.gates import DOC_OUT_OF_SCOPE, UNKNOWN_DOC, not_init
 router = APIRouter(prefix="/api")
 
 UNKNOWN_REVIEW = "unknown_review"
+#: The longest ``persona`` (``persona:<name>``) accepted; longer is a 422 (V2-04).
+PERSONA_MAX = 64
+#: An id over ``REVIEW_ID_MAX`` is echoed cut to this many chars plus "…" (MAE-262).
+ECHO_MAX = 100
 
 
 @router.get("/reviews", response_model=ReviewList, responses=REFUSAL_RESPONSES)
@@ -64,21 +69,26 @@ def reviews(
 
 
 @router.get("/reviews/{review_id}/{persona}", response_model=ReviewReport)
-def review_report(request: Request, review_id: str, persona: str) -> dict[str, Any] | JSONResponse:
+def review_report(
+    request: Request, review_id: str, persona: str = PathParam(..., max_length=PERSONA_MAX)
+) -> dict[str, Any] | JSONResponse:
     """Why: a listed review whose doc has changed is out of reach of
     ``/api/gates/report`` (current and carried-from bytes only).
-    What: ``ReviewReport``; ``persona`` may be ``persona:<name>``. 404
-    ``not_initialized``; 404 ``unknown_review`` for an id over 200 chars
-    (``REVIEW_ID_MAX``) or not ``<stem>-<sha16>``, an unknown persona or no
-    stored report.
-    Test: tests/test_ui_reviews.py::test_review_report_serves_a_stored_report_redacted.
+    What: ``ReviewReport``; ``persona`` may be ``persona:<name>`` (at most
+    ``PERSONA_MAX`` chars, else 422). 404 ``not_initialized``; 404
+    ``unknown_review`` for an id over 200 chars (``REVIEW_ID_MAX``; echoed
+    cut to ``ECHO_MAX`` + "…") or not ``<stem>-<sha16>``, an unknown persona
+    or no stored report.
+    Test: tests/test_ui_reviews.py::test_review_report_serves_a_stored_report_redacted,
+    ::test_review_report_bounds_what_a_404_echoes.
     """
     root: Path = request.app.state.project_root
     if not MilestoneStore(root).exists():
         return not_initialized()
     try:
         if len(review_id) > REVIEW_ID_MAX:  # never reaches the filesystem
-            raise UnknownReview(review_id[:REVIEW_ID_MAX])
+            review_id = f"{review_id[:ECHO_MAX]}…"
+            raise UnknownReview(review_id)
         return read_review_report(root, review_id, persona)
     except UnknownReview:
         return error_response(

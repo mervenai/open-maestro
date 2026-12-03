@@ -436,6 +436,28 @@ async def test_review_report_refuses_symlinks_and_odd_ids(project: Path) -> None
     assert refused[4].status_code == 404  # no such doc: unknown_doc, not a 500
 
 
+async def test_review_report_bounds_what_a_404_echoes(project: Path) -> None:
+    """v4.2.0 scan V2-04 / MAE-262: ``persona`` is at most 64 chars (422);
+    an id over ``REVIEW_ID_MAX`` is echoed cut to 100 chars plus an ellipsis,
+    an id within it in full."""
+    long_id = "a" * 300 + "-0123456789abcdef"
+    short_id = "spec-gone-fedcba9876543210"
+    async with console_client(project) as (client, _app):
+        long_persona = await client.get(f"/api/reviews/{short_id}/{'p' * 65}")
+        max_persona = await client.get(f"/api/reviews/{short_id}/{'p' * 64}")
+        over = await client.get(f"/api/reviews/{long_id}/fidelity")
+        within = await client.get(f"/api/reviews/{short_id}/fidelity")
+    assert long_persona.status_code == 422, long_persona.text
+    assert long_persona.json()["error"] == "invalid_request"
+    assert "p" * 65 not in long_persona.text
+    assert max_persona.status_code == 404 and max_persona.json()["persona"] == "p" * 64
+    assert over.status_code == 404 and over.json()["error"] == "unknown_review"
+    assert over.json()["review_id"] == "a" * 100 + "…"
+    assert "a" * 101 not in over.text
+    assert within.status_code == 404 and within.json()["review_id"] == short_id
+    assert short_id in within.json()["detail"]
+
+
 # -- critique fix pass: scan cost ---------------------------------------------------
 
 
