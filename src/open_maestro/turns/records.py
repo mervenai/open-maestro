@@ -560,9 +560,13 @@ class RunRecorder:
                 )
             )
         elif event_type == CRITIC_GATE_EVENT:
+            # Gate ``n`` is the recorder's count of this run's gate events; the
+            # emitters' ``GateCounter`` must agree, so a scripted runtime must not
+            # emit ``chain.critic_gate`` itself under a gate hook (its docstring).
             gate = CriticGate.from_event(len(self._gates) + 1, payload)
             if gate is not None:
                 self._gates.append(gate)
+                self._flush_gates()
         elif event_type == CRITIC_DECISION_EVENT:
             self._apply_live_decision(payload)
         try:
@@ -570,12 +574,27 @@ class RunRecorder:
         except Exception as exc:
             logger.warning("Failed to log event for run %s: %s", self.record.id, exc)
 
+    def _flush_gates(self) -> None:
+        """Why: a ``--critic-blocking`` gate can pause a run for minutes; a crash
+        mid-pause must leave a record that already shows the gate.
+        What: copies the collected gates onto the still-``running`` record and
+        rewrites ``<id>.yaml`` (``open``); ``amend`` refuses a running record and
+        ``finalize`` rewrites it, so nothing else races this write.
+        Test: tests/test_ui_critic_gate.py::test_override_waits_for_the_live_gate_then_follows_it.
+        """
+        self.record.critic_gates = list(self._gates)
+        try:
+            self.store.open(self.record)
+        except Exception as exc:
+            logger.warning("Failed to flush critic gates of run %s: %s", self.record.id, exc)
+
     def _apply_live_decision(self, payload: dict[str, Any]) -> None:
         """Why: spec §5.3: a live approve/reject (e2 B1.4) belongs on its gate's
         ``decisions``, as a post-hoc one does (B1.3).
         What: appends ``{decision, decided_by, note, at: now, surface: the
-        run's surface}`` to the gate numbered ``payload["n"]``; an unknown
-        gate or a malformed payload is logged and skipped.
+        run's surface}`` to the gate numbered ``payload["n"]`` (a
+        ``GateCounter`` number, equal to this recorder's count by that class's
+        invariant); an unknown gate or a malformed payload is logged and skipped.
         Test: tests/test_ui_critic_gate.py (the record carries the decision).
         """
         n = payload.get("n")

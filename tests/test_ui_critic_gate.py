@@ -12,6 +12,7 @@ to ``tests/test_chain.py``'s ``GateRuntime`` (spec §8), and the scripted one
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -51,6 +52,7 @@ from open_maestro.turns.critic_gates import (  # noqa: E402
     CRITIC_GATE_ENV,
 )
 from open_maestro.turns.models import TurnSettings  # noqa: E402
+from open_maestro.turns.records import RunRecordStore, RunStatus  # noqa: E402
 from open_maestro.ui.app import create_app  # noqa: E402
 from open_maestro.ui.bootstrap import ConsoleContext  # noqa: E402
 from open_maestro.ui.contract import CriticDecisionEvent, ProjectInfo  # noqa: E402
@@ -368,3 +370,48 @@ async def test_scripted_console_chain_pauses(
         2,
     )
     assert [d["decision"] for d in gate["decisions"]] == ["approved" if answer else "rejected"]
+
+
+async def test_override_waits_for_the_live_gate_then_follows_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec §5.3: a post-hoc decision never races a live one. While the
+    ``critic.gate`` card is pending the record on disk already carries the
+    gate (status ``running``, so a crash mid-pause leaves it coherent) and an
+    ``overridden`` POST is 409 ``run_in_progress``; after the live reject it
+    is 200 and lands after the reject, with a second ``critic.decision``."""
+    root, ctx = _scripted_project(tmp_path, monkeypatch)
+    async with console_client(root, ctx) as (client, app):
+        run_id = await _launch(client, PROMPT)
+        (item,) = await wait_for(lambda: app.state.webio.pending(), timeout=15)
+        decide = f"/api/runs/{run_id}/critic-gates/1/decision"
+
+        on_disk = RunRecordStore(root).get(run_id)
+        assert on_disk is not None and on_disk.status == RunStatus.RUNNING
+        assert [(g.n, g.verdict, g.decisions) for g in on_disk.critic_gates] == [(1, "BLOCK", [])]
+
+        early = await client.post(decide, json={"decision": "overridden"})
+        assert early.status_code == 409, early.text
+        assert early.json()["error"] == "run_in_progress"
+
+        resp = await client.post(f"/api/interactions/{item.id}", json={"value": False})
+        assert resp.status_code == 204
+        record = await wait_run_done(client, app, run_id)
+        assert (record["status"], record["error"]) == ("failed", "critic_rejected")
+
+        late = await client.post(decide, json={"decision": "overridden"})
+        assert late.status_code == 200, late.text
+        record = (await client.get(f"/api/runs/{run_id}")).json()
+
+    decisions = record["critic_gates"][0]["decisions"]
+    assert [(d["decision"], d["decided_by"], d["surface"]) for d in decisions] == [
+        ("rejected", "operator", "ui"),
+        ("overridden", "operator", "ui"),
+    ]
+    assert late.json()["gate"]["decisions"] == decisions
+    log = RunRecordStore(root).path(run_id, ".ndjson").read_text(encoding="utf-8")
+    events = [json.loads(line) for line in log.splitlines()]
+    assert [e["decision"] for e in events if e["event"] == "critic.decision"] == [
+        "rejected",
+        "overridden",
+    ]
