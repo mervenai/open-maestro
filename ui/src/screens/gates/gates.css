@@ -26,3 +26,6 @@
 .artifact-unchanged li { overflow-wrap: anywhere; }
 /* Reviews view (e2 B1.5): persona chips wrap inside their table cell. */
 .review-personas { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.review-persona-btn { all: unset; cursor: pointer; border-radius: var(--r-md); }
+.review-persona-btn:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
+.review-persona-btn[aria-pressed="true"] { outline: 2px solid var(--line-strong); outline-offset: 1px; }

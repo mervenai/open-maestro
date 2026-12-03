@@ -62,14 +62,37 @@ export function useGateReport(doc: string, persona: string, enabled: boolean) {
 export type ReviewList = Schemas["ReviewList"];
 export type ReviewEntry = Schemas["ReviewEntry"];
 
-/** Under `["gates"]`: a `run.completed` frame (a `cli-review` run may have ended) refreshes the list. */
-export const reviewKeys = { list: ["gates", "reviews"] as const };
+/** `GET /api/reviews/{review_id}/{persona}` (e2 B1.5): one stored report of a listed review, stale ones included. */
+export type ReviewReport = Schemas["ReviewReport"];
+/** The most reviews the Reviews view asks for (the server's default `limit`). */
+export const REVIEWS_LIMIT = 100;
 
-/** Why/What: `GET /api/reviews` → the reviews, newest first (server default limit). Test: ReviewsList.test. */
+/** Under `["gates"]`: a `run.completed` frame (a `cli-review` run may have ended) refreshes the list. */
+export const reviewKeys = {
+  list: ["gates", "reviews"] as const,
+  report: (reviewId: string, persona: string) => ["gates", "reviews", "report", reviewId, persona] as const,
+};
+
+/** Why/What: `GET /api/reviews?limit=100` → the newest reviews first. Test: ReviewsList.test. */
 export function useReviews() {
   return useQuery({
     queryKey: reviewKeys.list,
-    queryFn: async ({ signal }) => (await apiFetch<ReviewList>("/api/reviews", { signal })).reviews,
+    queryFn: async ({ signal }) => (await apiFetch<ReviewList>(`/api/reviews?limit=${String(REVIEWS_LIMIT)}`, { signal })).reviews,
+  });
+}
+
+/**
+ * Why: a stale or doc-less review is out of reach of `/api/gates/report`;
+ * its stored reports must still be readable from the Reviews view (MAE-133).
+ * What: `GET /api/reviews/{review_id}/{persona}` (both segments encoded); a
+ * 404 `unknown_review` is an `ApiError`, not retried.
+ * Test: ReviewsList.test "opens a stored report from a persona chip".
+ */
+export function useReviewReport(reviewId: string, persona: string) {
+  return useQuery({
+    queryKey: reviewKeys.report(reviewId, persona),
+    queryFn: ({ signal }) => apiFetch<ReviewReport>(`/api/reviews/${encodeURIComponent(reviewId)}/${encodeURIComponent(persona)}`, { signal }),
+    retry: false,
   });
 }
 

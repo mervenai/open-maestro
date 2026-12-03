@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { renderApp, mockFetch } from "../../test/render";
-import { exampleReviews, reviewRoutes } from "../../test/routesReviews";
+import { exampleReviewReport, exampleReviews, reviewRoutes } from "../../test/routesReviews";
 
 /**
  * Reviews view of Gates & Review (e2 B1.5, MAE-133). Mocks come from
@@ -68,6 +68,52 @@ describe("Reviews view", () => {
     });
     expect(await screen.findByRole("heading", { name: "Review gate" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Gates & review" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("opens a stored report from a persona chip, stale reviews included", async () => {
+    const user = userEvent.setup();
+    const spy = mockFetch(reviewRoutes());
+    renderApp(URL_REVIEWS);
+
+    // The stale review's doc changed since: /api/gates/report cannot reach this report.
+    const stale = await rowOf("docs/spec-claims-intake.md");
+    expect(within(stale).queryByRole("button", { name: "fidelity missing" })).toBeNull(); // no stored report: not a button
+    const chip = within(stale).getByRole("button", { name: "blind-reader fail" });
+    await user.click(chip);
+    expect(chip).toHaveAttribute("aria-pressed", "true");
+
+    const report = exampleReviewReport();
+    const text = await screen.findByRole("region", { name: "blind-reader report" });
+    expect(text.textContent).toBe(report.text);
+    expect(screen.getByText(report.path)).toBeInTheDocument();
+    expect(spy.mock.calls.map(([input]) => (typeof input === "string" ? input : ""))).toContain(`/api/reviews/${encodeURIComponent(report.review_id)}/blind-reader`);
+
+    await user.click(screen.getByRole("button", { name: "Close report" }));
+    expect(screen.queryByRole("region", { name: "blind-reader report" })).toBeNull();
+  });
+
+  it("says when a listed review's report is not stored", async () => {
+    const user = userEvent.setup();
+    mockFetch({
+      ...reviewRoutes(),
+      "GET /api/reviews/claims-notes-0f3a5c7e9b1d2468/blind-reader": { status: 404, body: { error: "unknown_review", detail: "No stored report." } },
+    });
+    renderApp(URL_REVIEWS);
+
+    const orphan = await rowOf("claims-notes-0f3a5c7e9b1d2468");
+    await user.click(within(orphan).getByRole("button", { name: "blind-reader missing" }));
+    expect(await screen.findByText("No stored report for this review.")).toBeInTheDocument();
+  });
+
+  it("says the list holds the newest 100 at most", async () => {
+    const many = exampleReviews();
+    const first = many.reviews[0];
+    if (!first) throw new Error("example has no review");
+    many.reviews = Array.from({ length: 100 }, (_, i) => ({ ...first, id: `spec-${String(i)}-${"0".repeat(16)}`, doc: null, current: false }));
+    mockFetch(reviewRoutes(many));
+    renderApp(URL_REVIEWS);
+
+    expect(await screen.findByText(/^Showing newest 100; older reviews are not listed\./)).toBeInTheDocument();
   });
 
   it("shows the empty state with the review command when nothing was reviewed", async () => {
