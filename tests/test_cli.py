@@ -207,6 +207,39 @@ class TestCriticBlockingFlag:
         assert seen == [True]
 
 
+STOP_NOTICE = "Chain stopped after step 1/2: critic BLOCK (--critic-blocking)"
+
+
+def _critic_block_project(tmp_path: Path, env: pytest.MonkeyPatch, module: Any) -> Path:
+    """Why: the one-shot and REPL proofs share critic-block.yaml's
+    preconditions and the "never prompt" guard (spec §7, X-4).
+    What: a git project with agents engineer + code-critic (resolved through
+    ``module._resolve_agent_tiers``), the scripted runtime on the fixture, and
+    ``questionary.confirm`` replaced by one that fails the test; chdirs in.
+    Test: both tests below pass and print no prompt.
+    """
+    import questionary
+
+    project = git_project(tmp_path / "project")
+    agents = tmp_path / "agents"
+    agents.mkdir()
+    (agents / "engineer.md").write_text(ENGINEER, encoding="utf-8")
+    (agents / "code-critic.md").write_text(CODE_CRITIC, encoding="utf-8")
+    (tmp_path / "no-bundled").mkdir()
+    env.chdir(project)
+    env.setattr(
+        module, "_resolve_agent_tiers", lambda _explicit: (agents, None, tmp_path / "no-bundled")
+    )
+    env.setenv(SCRIPT_ENV, str(CRITIC_BLOCK))
+    env.setenv(FAST_ENV, "1")
+
+    def no_prompt(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("no surface without a browser may prompt at a critic gate")
+
+    env.setattr(questionary, "confirm", no_prompt)
+    return project
+
+
 async def test_one_shot_critic_blocking_stops_after_step_1_without_prompting(
     tmp_path: Path,
     clean_env: pytest.MonkeyPatch,
@@ -217,25 +250,7 @@ async def test_one_shot_critic_blocking_stops_after_step_1_without_prompting(
     git project) stops before step 2, prompts nothing, prints step 1's output
     and exits 1; the record ends ``failed`` / ``critic_rejected`` with the
     gate's ``rejected``/``auto`` decision."""
-    import questionary
-
-    project = git_project(tmp_path / "project")
-    agents = tmp_path / "agents"
-    agents.mkdir()
-    (agents / "engineer.md").write_text(ENGINEER, encoding="utf-8")
-    (agents / "code-critic.md").write_text(CODE_CRITIC, encoding="utf-8")
-    (tmp_path / "no-bundled").mkdir()
-    clean_env.chdir(project)
-    clean_env.setattr(
-        cli, "_resolve_agent_tiers", lambda _explicit: (agents, None, tmp_path / "no-bundled")
-    )
-    clean_env.setenv(SCRIPT_ENV, str(CRITIC_BLOCK))
-    clean_env.setenv(FAST_ENV, "1")
-
-    def no_prompt(*args: Any, **kwargs: Any) -> Any:
-        raise AssertionError("the one-shot CLI must never prompt at a critic gate")
-
-    clean_env.setattr(questionary, "confirm", no_prompt)
+    project = _critic_block_project(tmp_path, clean_env, cli)
     reset_cursors()
     try:
         exit_code = await _main(
@@ -257,7 +272,7 @@ async def test_one_shot_critic_blocking_stops_after_step_1_without_prompting(
     assert "Implemented src/claims/validator.py" in out
     assert "CODE REVIEW BLOCK" in out
     assert "Summary: validate()" not in out  # step 2 never ran
-    assert "Chain stopped after step 1/2: critic BLOCK (--critic-blocking)" in err
+    assert STOP_NOTICE in err
     [record] = RunRecordStore(project).list_recent()
     assert (record.surface, record.status, record.error) == (
         "cli",
@@ -269,4 +284,83 @@ async def test_one_shot_critic_blocking_stops_after_step_1_without_prompting(
     assert [(d.decision, d.decided_by, d.surface) for d in gate.decisions] == [
         ("rejected", "auto", "cli")
     ]
-    assert "Chain stopped after step 1/2: critic BLOCK (--critic-blocking)" in record.notices
+    assert STOP_NOTICE in record.notices
+
+
+async def test_repl_critic_blocking_stops_after_step_1_through_the_spinner(
+    tmp_path: Path,
+    clean_env: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Spec §7 / X-4 (REPL): the real ``run_interactive`` (its own
+    ``TurnService`` and ``_repl_gate_hook``) with ``--critic-blocking`` over
+    the critic-block chain stops after step 1/2 with no prompt (neither
+    questionary nor ``TerminalIO.confirm``), prints the stop notice through
+    the spinner (``ProgressIndicator.print_line``) and records it in
+    ``notices`` with the gate's ``rejected``/``auto`` decision."""
+    from open_maestro import interactive
+    from open_maestro.events.progress import ProgressIndicator
+    from open_maestro.turns.terminal_io import TerminalIO
+
+    project = _critic_block_project(tmp_path, clean_env, interactive)
+    home = tmp_path / "home"
+    home.mkdir()
+    clean_env.setenv("HOME", str(home))
+    clean_env.setenv("NO_COLOR", "1")
+    clean_env.setattr(interactive, "_HISTORY_FILE", home / "interactive_history")
+    inputs = [PROMPT]
+
+    async def read_line(prompt: str = "> ") -> str:
+        if not inputs:
+            raise EOFError
+        return inputs.pop(0)
+
+    async def no_confirm(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("the REPL must never confirm at a critic gate")
+
+    spinner_lines: list[str] = []
+    print_line = ProgressIndicator.print_line
+
+    async def spy_print_line(self: ProgressIndicator, text: str) -> None:
+        spinner_lines.append(text)
+        await print_line(self, text)
+
+    clean_env.setattr(interactive, "_read_line", read_line)
+    clean_env.setattr(TerminalIO, "confirm", no_confirm)
+    clean_env.setattr(ProgressIndicator, "print_line", spy_print_line)
+    args = cli._build_parser().parse_args(
+        [
+            "--interactive",
+            "--runtime",
+            "scripted",
+            "--chain",
+            "--critic-blocking",
+            "--no-memory",
+            "--no-llm-route",
+            "--skip-sync",
+        ]
+    )
+    reset_cursors()
+    try:
+        exit_code = await interactive.run_interactive(args)
+    finally:
+        reset_cursors()
+    out = capsys.readouterr().out
+
+    assert exit_code == 0
+    assert not inputs
+    assert "Summary: validate()" not in out  # step 2 never ran
+    assert STOP_NOTICE in spinner_lines
+    [record] = RunRecordStore(project).list_recent()
+    assert (record.surface, record.status, record.error) == (
+        "repl",
+        RunStatus.FAILED,
+        "critic_rejected",
+    )
+    assert [s.agent for s in record.steps if s.agent != "planner"] == ["engineer"]
+    [gate] = record.critic_gates
+    assert (gate.verdict, gate.mode, gate.step, gate.total) == ("BLOCK", "blocking", 1, 2)
+    assert [(d.decision, d.decided_by, d.surface) for d in gate.decisions] == [
+        ("rejected", "auto", "repl")
+    ]
+    assert STOP_NOTICE in record.notices
