@@ -13,10 +13,14 @@ Rules, applied to a deep copy:
   by word, so ``tokens_used`` and ``input_tokens`` (usage counts) are kept.
 - **Secret-shaped strings**, anywhere: ``sk-…`` (OpenAI/Anthropic), ``ghp_…``
   and the other GitHub token prefixes, ``xox[baprs]-…`` (Slack), ``AKIA…``/
-  ``ASIA…`` (AWS), ``AIza…`` (Google), ``Bearer``/``Basic`` credentials (a token with a digit
-  or base64 ``+/=``, or 20+ chars; never a plain word such as "Basic Engineer"), PEM
-  private-key blocks, and ``NAME=value``/``Name: value`` assignments whose name
-  ends in a credential word (env lines, HTTP headers). A 32+ character hex run
+  ``ASIA…`` (AWS), a 40-character AWS secret access key (mixed case with a
+  digit, ``/`` or ``+``: never a hex sha), ``sk_``/``rk_``/``pk_`` +
+  ``live_``/``test_`` (Stripe), ``AIza…`` (Google), the password of a URL
+  credential (``scheme://user:[REDACTED]@host``), ``Bearer``/``Basic``
+  credentials (a token with a digit or base64 ``+/=``, or 20+ chars; never a
+  plain word such as "Basic Engineer"), PEM private-key blocks, and
+  ``NAME=value``/``Name: value`` assignments whose name ends in a credential
+  word or is ``secret_access_key`` (env lines, HTTP headers). A 32+ character hex run
   is redacted only in that last case, when the name says it is a secret: on its
   own it is usually a commit sha or a digest.
 - **Truncation.** Strings longer than ``max_bytes`` (4 KB by default) keep
@@ -51,7 +55,10 @@ _WORD_SPLIT_RE = re.compile(r"[^a-z0-9]+")
 # the credential word is matched, not the rest of the name: the name is kept
 # verbatim either way, and a ``[\w.-]*`` prefix backtracked quadratically on
 # long runs like ``a.a.a…`` (MAE-167 QA). Each start position now costs O(1).
-_NAME = r"(?:api[_-]?key|token|secret|password|passwd|credentials?|authorization)"
+_NAME = (
+    r"(?:api[_-]?key|secret[_-]?access[_-]?key|token|secret|password|passwd"
+    r"|credentials?|authorization)"
+)
 _NOT_DONE = rf"(?!{re.escape(REDACTED)})"
 _ASSIGNMENT_RE = re.compile(
     rf"(?i)({_NAME})([\"']?\s*[:=]\s*)([\"']?){_NOT_DONE}"
@@ -74,7 +81,21 @@ _BEARER_RE = re.compile(
     rf"(?i)\b(bearer|basic)(\s+){_NOT_DONE}"
     rf"(?:(?=[A-Za-z._~-]*[0-9+/=])[{_CRED_CHARS}]{{8,}}|[{_CRED_CHARS}]{{20,}})"
 )
+# ``scheme://user:password@`` (DSNs, git remotes): only the password goes. The
+# lookbehind starts a scheme only at a word start, so each run is tried once.
+_URL_CREDENTIAL_RE = re.compile(
+    rf"(?i)((?<![a-z0-9+.-])[a-z][a-z0-9+.-]*://[^\s/:@]+:){_NOT_DONE}([^\s/@]+)(@)"
+)
+# An AWS secret access key on its own: exactly 40 base64 chars, bounded, with an
+# upper- and a lower-case letter and a digit, ``/`` or ``+`` (a sha is lower hex).
+# Each lookahead reads at most 40 chars, so the pattern stays linear.
+_AWS_SECRET_RE = re.compile(
+    r"(?<![A-Za-z0-9/+=])(?=[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=]))"
+    r"(?=.{0,39}[A-Z])(?=.{0,39}[a-z])(?=.{0,39}[0-9/+])[A-Za-z0-9/+]{40}"
+)
 _TOKEN_PATTERNS = (
+    _AWS_SECRET_RE,
+    re.compile(r"\b[spr]k_(?:live|test)_[A-Za-z0-9]{16,}"),
     re.compile(r"\bsk-[A-Za-z0-9_-]{20,}"),
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}"),
     re.compile(r"\bgithub_pat_[A-Za-z0-9_]{22,}"),
@@ -120,6 +141,7 @@ def _scrub(text: str) -> str:
     text = _COOKIE_RE.sub(rf"\1\2{REDACTED}", text)
     text = _ASSIGNMENT_RE.sub(rf"\1\2\3{REDACTED}", text)
     text = _BEARER_RE.sub(rf"\1\2{REDACTED}", text)
+    text = _URL_CREDENTIAL_RE.sub(rf"\1{REDACTED}\3", text)
     for pattern in _TOKEN_PATTERNS:
         text = pattern.sub(REDACTED, text)
     return text
