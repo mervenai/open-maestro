@@ -8,7 +8,7 @@ import { MonoText } from "../ds/MonoText";
 import { PageHeader } from "../ds/PageHeader";
 import { StatusBadge } from "../ds/StatusBadge";
 import { shortId } from "../lib/format";
-import { resolveCurrent } from "../lib/milestones";
+import { resolveCurrentOrLast } from "../lib/milestones";
 import { ArtifactDiffView } from "./gates/ArtifactDiff";
 import { CriticPanel, RunGates } from "./gates/CriticPanel";
 import { docLabel } from "./gates/gateText";
@@ -145,11 +145,11 @@ function useRunDocs(runId: string | null): { settled: boolean; docs: string[] | 
   return { settled: true, docs: (run.data.critic_gates ?? []).flatMap((g) => g.files.map((f) => f.replace(/^\.\//, ""))) };
 }
 
-/** Why/What: `?milestone=`, else the plan's current milestone (`<epic>/<id>`), else null. Test: ArtifactDiff.test default case. */
+/** Why/What: `?milestone=`, else the plan's current milestone, else its last one when all are done (`<epic>/<id>`), else null. Test: ArtifactDiff.test default and all-completed cases. */
 function useDiffMilestone(param: string | null): string | null {
   const plan = useMilestones();
   if (param) return param;
-  const current = plan.data ? resolveCurrent(plan.data) : null;
+  const current = plan.data ? resolveCurrentOrLast(plan.data) : null;
   return current ? `${current.epic.id}/${current.milestone.id}` : null;
 }
 

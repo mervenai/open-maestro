@@ -67,6 +67,16 @@ function orderedPairs(plan: MilestonePlan): MilestoneRef[] {
  * Test: fixture → design-blueprint; empty summary → same via fallback; no
  * epics → null.
  */
+/**
+ * Why: a view that always shows one milestone (the Artifacts view) must not go
+ * blank when every milestone is completed or skipped (PR #101 critique M4).
+ * What: `resolveCurrent`, else the last milestone in epic and milestone order.
+ * Test: milestones.test "falls back to the last milestone".
+ */
+export function resolveCurrentOrLast(plan: MilestonePlan): MilestoneRef | null {
+  return resolveCurrent(plan) ?? orderedPairs(plan).at(-1) ?? null;
+}
+
 export function resolveCurrent(plan: MilestonePlan): MilestoneRef | null {
   const fromSummary = findMilestone(plan, normalizeSummary(plan.summary).currentRef);
   if (fromSummary) return fromSummary;

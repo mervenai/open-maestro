@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ApiError } from "../../api/client";
 import { useArtifactFileDiff, useArtifacts, type ArtifactFile, type DiffBase } from "../../api/gateQueries";
 import { useMilestones } from "../../api/queries";
@@ -13,6 +13,7 @@ const STATUS_TAG: Record<ArtifactFile["status"], string> = {
   modified: "modified",
   deleted: "deleted",
   unchanged: "unchanged",
+  excluded: "excluded",
 };
 
 /** Changed files opened on first render (each open file fetches its diff). */
@@ -47,7 +48,7 @@ function BaseLabel({ base }: { base: DiffBase }) {
  * Test: ArtifactDiff.test.
  */
 function DiffTable({ path, text }: { path: string; text: string }) {
-  const rows = parseUnifiedDiff(text);
+  const rows = useMemo(() => parseUnifiedDiff(text), [text]);
   return (
     <div className="diff" role="region" aria-label={`Unified diff of ${path}`} tabIndex={0}>
       <table>
@@ -116,7 +117,9 @@ function FileDiff({ milestone, base, file, initiallyOpen }: { milestone: string;
 
 /**
  * Why/What: the milestone picker (every epic's milestones, `<epic>/<id>`);
- * changing it rewrites `?milestone=`. Test: ArtifactDiff.test.
+ * changing it rewrites `?milestone=`. With no milestone, a "Choose a
+ * milestone" placeholder is selected, so the select never shows one the
+ * view is not about. Test: ArtifactDiff.test.
  */
 function MilestonePicker({ value, onChange }: { value: string | null; onChange: (ref: string) => void }) {
   const plan = useMilestones();
@@ -130,6 +133,11 @@ function MilestonePicker({ value, onChange }: { value: string | null; onChange: 
           onChange(e.target.value);
         }}
       >
+        {value === null && (
+          <option value="" disabled>
+            Choose a milestone
+          </option>
+        )}
         {value !== null && !options.some((o) => o.ref === value) && <option value={value}>{value}</option>}
         {options.map((o) => (
           <option key={o.ref} value={o.ref}>
@@ -151,10 +159,12 @@ function MilestonePicker({ value, onChange }: { value: string | null; onChange: 
  * Test: ArtifactDiff.test.
  */
 export function ArtifactDiffView({ milestone, base, onMilestone }: { milestone: string | null; base: string | null; onMilestone: (ref: string) => void }) {
+  const plan = useMilestones();
   const list = useArtifacts(milestone, base);
   const body = list.data;
-  const changed = body?.files.filter((f) => f.status !== "unchanged") ?? [];
+  const changed = body?.files.filter((f) => f.status !== "unchanged" && f.status !== "excluded") ?? [];
   const unchanged = body?.files.filter((f) => f.status === "unchanged") ?? [];
+  const excluded = body?.files.filter((f) => f.status === "excluded") ?? [];
   return (
     <section className="card section-gap" aria-labelledby="artifact-diff-title">
       <div className="card-title">
@@ -164,7 +174,15 @@ export function ArtifactDiffView({ milestone, base, onMilestone }: { milestone: 
       </div>
       <MilestonePicker value={milestone} onChange={onMilestone} />
       {milestone === null ? (
-        <p className="small muted">No milestone to show: initialise the plan first.</p>
+        plan.isPending ? (
+          <p className="loading">Loading the plan…</p>
+        ) : plan.isError ? (
+          <p className="err-line" role="alert">
+            Could not load the plan: {errorCode(plan.error)}
+          </p>
+        ) : (
+          <p className="small muted">The plan has no milestones yet.</p>
+        )
       ) : list.isPending ? (
         <p className="loading">Loading the artifacts of {milestone}…</p>
       ) : list.isError ? (
@@ -186,6 +204,7 @@ export function ArtifactDiffView({ milestone, base, onMilestone }: { milestone: 
             {body.base && <BaseLabel base={body.base} />}
             <span className="small muted">
               {changed.length} changed · {unchanged.length} unchanged
+              {excluded.length > 0 && ` · ${String(excluded.length)} not shown`}
             </span>
           </div>
           {body.files.length === 0 ? (
@@ -208,6 +227,19 @@ export function ArtifactDiffView({ milestone, base, onMilestone }: { milestone: 
                 <FileDiff key={`${milestone}:${base ?? ""}:${f.path}`} milestone={milestone} base={base} file={f} initiallyOpen={i < OPEN_FIRST} />
               ))}
             </ul>
+          )}
+          {excluded.length > 0 && (
+            <>
+              <h3 className="gate-sub">Not shown</h3>
+              <p className="small muted">These files may hold secrets (keys, env or credential files), so their contents are never read.</p>
+              <ul className="artifact-unchanged small" aria-label="Excluded artifacts">
+                {excluded.map((f) => (
+                  <li key={f.path}>
+                    <MonoText>{f.path}</MonoText> <span className="artifact-tag artifact-tag--excluded">{STATUS_TAG.excluded}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
           {unchanged.length > 0 && (
             <>

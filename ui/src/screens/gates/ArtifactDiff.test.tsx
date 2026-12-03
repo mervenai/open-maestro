@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { ArtifactList } from "../../api/gateQueries";
+import { fixtureMilestones } from "../../test/fixtures";
 import { mockFetch, renderApp } from "../../test/render";
 import { artifactRoutes, CURRENT_MILESTONE, exampleArtifactDiff, exampleArtifacts, exampleNotGit, fileDiffKey } from "../../test/routesArtifacts";
 
@@ -149,5 +150,51 @@ describe("Artifacts view", () => {
     const region = await screen.findByRole("region", { name: `Unified diff of ${BLUEPRINT}` });
     expect(within(region).getByText('+<img src=x onerror="alert(1)">')).toBeInTheDocument();
     expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("defaults to the last milestone when every milestone is completed or skipped (critique M4)", async () => {
+    const plan = structuredClone(fixtureMilestones);
+    plan.summary = { ...plan.summary, current_milestone_ids: [], next_milestone_ids: [] };
+    for (const e of plan.epics) for (const m of e.milestones) m.status = "completed";
+    const lastEpic = plan.epics.at(-1);
+    const last = lastEpic?.milestones.reduce((a, b) => (b.order > a.order ? b : a));
+    const ref = `${lastEpic?.id ?? ""}/${last?.id ?? ""}`;
+    const spy = mockFetch({ ...artifactRoutes(ref), "GET /api/milestones": { status: 200, body: plan } });
+    renderApp(URL_ARTIFACTS);
+
+    await screen.findByText("4 changed · 1 unchanged");
+    expect(screen.getByRole("combobox", { name: "Milestone" })).toHaveValue(ref);
+    expect(urls(spy, "/api/artifacts?")).toEqual([`/api/artifacts?milestone=${encodeURIComponent(ref)}`]);
+    expect(screen.queryByText(/initialise the plan first/)).not.toBeInTheDocument();
+  });
+
+  it("shows a placeholder, not a milestone, when the plan has none", async () => {
+    const plan = structuredClone(fixtureMilestones);
+    plan.summary = { ...plan.summary, current_milestone_ids: [], next_milestone_ids: [] };
+    for (const e of plan.epics) e.milestones = [];
+    const spy = mockFetch({ ...artifactRoutes(), "GET /api/milestones": { status: 200, body: plan } });
+    renderApp(URL_ARTIFACTS);
+
+    expect(await within(card()).findByText("The plan has no milestones yet.")).toBeInTheDocument();
+    const select = screen.getByRole("combobox", { name: "Milestone" });
+    expect(select).toHaveValue("");
+    expect(within(select).getByRole("option", { name: "Choose a milestone" })).toBeDisabled();
+    expect(urls(spy, "/api/artifacts?")).toEqual([]);
+  });
+
+  it("lists secret-named files as not shown and never fetches their diff (critique M2)", async () => {
+    const list: ArtifactList = {
+      ...exampleArtifacts(),
+      files: [...exampleArtifacts().files, { path: "docs/.env", status: "excluded", added: 0, removed: 0, binary: false }],
+    };
+    const spy = mockFetch({ ...artifactRoutes(), "GET /api/artifacts": { status: 200, body: list } });
+    renderApp(URL_ARTIFACTS);
+
+    expect(await screen.findByText("4 changed · 1 unchanged · 1 not shown")).toBeInTheDocument();
+    const excluded = screen.getByRole("list", { name: "Excluded artifacts" });
+    expect(within(excluded).getByText("docs/.env")).toBeInTheDocument();
+    expect(within(excluded).getByText("excluded")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Changed artifacts" })).queryByText("docs/.env")).not.toBeInTheDocument();
+    expect(urls(spy, "/api/artifacts/diff").some((u) => u.includes(encodeURIComponent("docs/.env")))).toBe(false);
   });
 });

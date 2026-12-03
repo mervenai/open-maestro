@@ -14,6 +14,7 @@ import {
   planWeight,
   requiredMissing,
   resolveCurrent,
+  resolveCurrentOrLast,
   resolveNext,
 } from "./milestones";
 
@@ -183,5 +184,20 @@ describe("describeMutationError", () => {
     expect(invalid.message).toBe("Invalid status");
     expect(describeMutationError(new TypeError("Failed to fetch")).message).toBe("Failed to fetch");
     expect(describeMutationError("boom").message).toBe("boom");
+  });
+});
+
+describe("resolveCurrentOrLast", () => {
+  it("is the current milestone while one is open", () => {
+    expect(resolveCurrentOrLast(fixtureMilestones)?.milestone.id).toBe("design-blueprint");
+  });
+
+  it("falls back to the last milestone when every one is completed or skipped", () => {
+    const plan = clone();
+    plan.summary = { ...plan.summary, current_milestone_ids: [], next_milestone_ids: [] };
+    for (const e of plan.epics) for (const m of e.milestones) m.status = m.order % 2 ? "completed" : "skipped";
+    expect(resolveCurrent(plan)).toBeNull();
+    const last = plan.epics.at(-1)?.milestones.reduce((a, b) => (b.order > a.order ? b : a));
+    expect(resolveCurrentOrLast(plan)?.milestone.id).toBe(last?.id);
   });
 });
