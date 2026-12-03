@@ -16,8 +16,9 @@ What: :func:`list_artifacts` (``GET /api/artifacts``) and
   since the base are found with ``git diff --diff-filter=D`` and the same glob
   semantics (``segments_match``).
 - **Secret-named files** (:data:`SECRET_NAME_PATTERNS`: ``.env``, ``*.pem``,
-  ``id_rsa*``, ``*secret*`` …, by base name, case-insensitively) are listed
-  with status ``excluded`` and are never read, diffed or passed to git.
+  ``id_rsa*``, ``*secret*``, ``.pgpass``, ``kubeconfig``, ``*.tfstate*`` …,
+  by base name, and ``.docker/config.json`` by path, case-insensitively) are
+  listed with status ``excluded`` and are never read, diffed or passed to git.
 - **Caps**: at most ``MAX_FILES`` (500) files per milestone and
   ``RESPONSE_DIFF_MAX_BYTES`` (2 MiB) of diff text per response; past either,
   the response has ``truncated: true`` and a notice naming the cap (files past
@@ -115,7 +116,23 @@ SECRET_NAME_PATTERNS = (
     "*secret*",
     ".npmrc",
     ".pypirc",
+    # v4.2.0 scan V2-02
+    ".pgpass",
+    ".htpasswd",
+    ".git-credentials",
+    "id_dsa*",
+    "id_ecdsa*",
+    "*.ppk",
+    "*.jks",
+    "*.keystore",
+    "kubeconfig",
+    "*.kubeconfig",
+    ".dockercfg",
+    "*.tfstate*",
+    "*.tfvars",
 )
+#: Root-relative paths (``/`` + path, case-insensitively) listed as ``excluded``.
+SECRET_PATH_PATTERNS = ("*/.docker/config.json",)
 
 NOTICE_NOT_GIT = (
     "This project is not a git repository, so there is no artifact diff. "
@@ -211,14 +228,18 @@ def is_secret_name(rel: str) -> bool:
     """Why: critique M2: a glob such as ``config/`` or ``docs/*`` must not put
     a key file or an env file on screen (the redactor is a second line only).
     What: True when the base name of ``rel`` matches a
-    :data:`SECRET_NAME_PATTERNS` entry (case-insensitively), or ``rel`` is a
+    :data:`SECRET_NAME_PATTERNS` entry or ``/`` + ``rel`` a
+    :data:`SECRET_PATH_PATTERNS` one (case-insensitively), or ``rel`` is a
     ``PROTECTED_STATE_PATHS`` file.
-    Test: True for "docs/.env.local", "keys/ID_RSA.pub", "a/my-secrets.md";
-    False for "docs/blueprint.md", "src/keyboard.py".
+    Test: True for "docs/.env.local", "keys/ID_RSA.pub", "a/my-secrets.md",
+    "home/.docker/config.json"; False for "docs/blueprint.md", "docs/config.json".
     """
-    name = rel.rsplit("/", 1)[-1].casefold()
-    return path_is_protected_state(rel) or any(
-        fnmatch.fnmatchcase(name, pattern) for pattern in SECRET_NAME_PATTERNS
+    path = f"/{rel}".casefold()
+    name = path.rsplit("/", 1)[-1]
+    return (
+        path_is_protected_state(rel)
+        or any(fnmatch.fnmatchcase(name, pattern) for pattern in SECRET_NAME_PATTERNS)
+        or any(fnmatch.fnmatchcase(path, pattern) for pattern in SECRET_PATH_PATTERNS)
     )
 
 

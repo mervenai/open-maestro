@@ -677,13 +677,77 @@ async def test_the_response_diff_bytes_are_capped(repo: Path) -> None:
         ("ui/.npmrc", True),
         (".pypirc", True),
         ("x/.open-maestro/config.yaml", True),
+        # v4.2.0 scan V2-02
+        *((rel, True) for rel in ("deploy/.pgpass", "www/.HTPASSWD", ".git-credentials")),
+        *((rel, True) for rel in ("keys/id_dsa", "keys/id_ecdsa.pub", "putty/me.ppk")),
+        *((rel, True) for rel in ("a/release.jks", "a/debug.keystore", "k8s/kubeconfig")),
+        *((rel, True) for rel in ("k8s/prod.kubeconfig", "home/.dockercfg")),
+        *((rel, True) for rel in (".docker/config.json", "home/.docker/config.json")),
+        *((rel, True) for rel in ("infra/terraform.tfstate", "infra/terraform.tfstate.backup")),
+        ("infra/prod.tfvars", True),
         ("docs/blueprint.md", False),
         ("src/keyboard.py", False),
         ("docs/environment.md", False),
+        ("docs/config.json", False),
+        ("docker/config.json", False),
+        ("infra/main.tf", False),
     ],
 )
 def test_is_secret_name(rel: str, secret: bool) -> None:
     assert ad.is_secret_name(rel) is secret
+
+
+#: One file per V2-02 deny-list addition, as a milestone glob ``docs/`` finds it.
+V2_02_SECRET_FILES = (
+    ".pgpass",
+    ".htpasswd",
+    ".git-credentials",
+    "id_dsa",
+    "id_ecdsa",
+    "me.ppk",
+    "release.jks",
+    "debug.keystore",
+    "kubeconfig",
+    "prod.kubeconfig",
+    ".dockercfg",
+    ".docker/config.json",
+    "terraform.tfstate",
+    "terraform.tfstate.backup",
+    "prod.tfvars",
+)
+
+
+async def test_more_secret_named_files_are_excluded_never_read(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """V2-02: each addition is listed ``excluded``, tracked or untracked, and
+    its content is neither read nor served."""
+    read: list[str] = []
+    real_read = ad._read_untracked
+
+    def spy(root: Path, rel: str) -> tuple[bytes, bool]:
+        read.append(rel)
+        return real_read(root, rel)
+
+    monkeypatch.setattr(ad, "_read_untracked", spy)
+    half = len(V2_02_SECRET_FILES) // 2
+    for n, name in enumerate(V2_02_SECRET_FILES[:half]):
+        write(repo, f"docs/{name}", f"leak-{n}\n")
+    write(repo, "docs/blueprint-a.md", "one\n")
+    commit(repo, "c1")
+    for n, name in enumerate(V2_02_SECRET_FILES):
+        write(repo, f"docs/{name}", f"leak-{n}-now\n")
+    milestone = MILESTONE.model_copy(update={"artifacts": [Artifact(path="docs/")]})
+
+    diffed = await milestone_diff(repo, EPIC, milestone)
+    listed = await list_artifacts(repo, EPIC, milestone)
+
+    secret = {f"docs/{name}" for name in V2_02_SECRET_FILES}
+    for result in (diffed, listed):
+        statuses = {f.path: f.status for f in result.files}
+        assert statuses == {**dict.fromkeys(secret, "excluded"), "docs/blueprint-a.md": "unchanged"}
+        assert "leak-" not in result.model_dump_json()
+    assert not secret.intersection(read)
 
 
 async def test_secret_named_files_are_excluded_never_read(repo: Path) -> None:
