@@ -354,3 +354,54 @@ async def test_gate_report_accepts_the_persona_prefix(project: Path) -> None:
     )
     assert prefixed.json()["persona"] == "fidelity"
     assert bad.status_code == 422 and bad.json()["error"] == "unknown_persona"
+
+
+# -- critique fix pass: review ids beyond [A-Za-z0-9._-] ---------------------------
+
+
+@pytest.mark.parametrize("rel", ["docs/spec claims v2.md", "docs/spec-café+δ.md"])
+async def test_reviews_list_a_doc_whose_stem_has_spaces_or_unicode(project: Path, rel: str) -> None:
+    """``deep_review`` names review dirs ``f"{doc.stem}-{sha}"``, so a stem with a
+    space, ``+`` or unicode is a real review id: listed, never a 500."""
+    doc = write_doc(project, rel, "# Spec\n")
+    digest = gate_mod.sha(doc)
+    write_ledger(project, digest, ledger_rows(days_ago(1)))
+    async with console_client(project) as (client, _app):
+        resp = await client.get("/api/reviews")
+    assert resp.status_code == 200, resp.text
+    (row,) = resp.json()["reviews"]
+    assert (row["id"], row["doc"], row["current"]) == (f"{Path(rel).stem}-{digest}", rel, True)
+
+
+async def test_a_spaced_stem_review_dir_is_listed_and_readable_by_both_routes(
+    project: Path,
+) -> None:
+    """The listing and ``/api/gates/report`` agree: the dir ``deep_review``
+    writes for ``docs/spec claims.md`` is listed and its report is served by
+    ``/api/reviews/{id}/{persona}`` and ``/api/gates/report``."""
+    rel = "docs/spec claims.md"
+    doc = write_doc(project, rel, "# Spec\n")
+    review_id = f"spec claims-{gate_mod.sha(doc)}"
+    write_report(project, review_id, "fidelity", "fid\n")
+    async with console_client(project) as (client, _app):
+        listed = await client.get("/api/reviews")
+        by_review = await client.get(f"/api/reviews/{review_id}/fidelity")
+        by_doc = await client.get("/api/gates/report", params={"doc": rel, "persona": "fidelity"})
+    assert listed.status_code == 200, listed.text
+    (row,) = listed.json()["reviews"]
+    assert row["id"] == review_id and row["doc"] == rel
+    assert {p["persona"]: p["has_report"] for p in row["personas"]}["fidelity"] is True
+    assert by_review.status_code == 200, by_review.text
+    assert by_doc.status_code == 200, by_doc.text
+    assert by_review.json()["text"] == by_doc.json()["text"]
+
+
+async def test_review_ids_that_are_not_reviews_are_skipped(project: Path) -> None:
+    """A dir name that is not ``<stem>-<sha16>`` (trailing newline, over-long
+    stem) is not a review; the listing skips it rather than failing."""
+    reviews = project / ".open-maestro" / "reviews"
+    (reviews / ("s" * 101 + "-0123456789abcdef")).mkdir(parents=True)
+    (reviews / "spec-0123456789abcdef\n").mkdir()
+    async with console_client(project) as (client, _app):
+        resp = await client.get("/api/reviews")
+    assert resp.status_code == 200 and resp.json() == {"reviews": []}

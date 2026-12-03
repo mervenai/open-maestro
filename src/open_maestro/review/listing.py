@@ -79,8 +79,10 @@ class UnknownReview(LookupError):  # noqa: N818 - reads as a status
 
 #: The largest persona report the console serves; the rest is cut (redact_text).
 REPORT_MAX_BYTES = 256 * 1024
-#: ``deep_review`` stores reports under ``.open-maestro/reviews/<doc-stem>-<sha16>/``.
-REVIEW_ID_RE = re.compile(r"^(?P<stem>[A-Za-z0-9._-]+)-(?P<sha>[0-9a-f]{16})$")
+#: ``deep_review`` stores reports under ``.open-maestro/reviews/<doc-stem>-<sha16>/``
+#: (``f"{doc.stem}-{sha}"``: any stem a file name allows, spaces and unicode
+#: included). Use ``fullmatch`` (``$`` would accept a trailing newline).
+REVIEW_ID_RE = re.compile(r"(?P<stem>[^/\\\x00]{1,100})-(?P<sha>[0-9a-f]{16})")
 #: Ledger ``at`` has whole seconds; a review run's window is widened by this much.
 RUN_MATCH_SLACK = timedelta(seconds=2)
 
@@ -334,10 +336,11 @@ def read_review_report(root: Path, review_id: str, persona: str) -> dict[str, An
     (``read_report`` reaches only a doc's current or carried-from bytes).
     What: ``{review_id, persona, sha, path, text, truncated}``; ``persona`` may
     carry the ``persona:`` prefix. Raises ``UnknownReview`` for an id that is
-    not ``<stem>-<sha16>``, an unknown persona or no stored report.
+    not ``<stem>-<sha16>`` (stem: 1-100 chars, no ``/``, ``\\`` or NUL), an
+    unknown persona or no stored report.
     Test: tests/test_ui_reviews.py::test_review_report_serves_a_stored_report_redacted."""
     persona = persona.removeprefix(PERSONA_PREFIX)
-    match = REVIEW_ID_RE.match(review_id)
+    match = REVIEW_ID_RE.fullmatch(review_id)
     found = _stored_report(root, review_id, persona) if match and persona in THRESHOLDS else None
     if match is None or found is None:
         raise UnknownReview(f"{review_id}:{persona}")
@@ -426,21 +429,21 @@ def list_reviews(root: Path, doc: str | None = None, limit: int = 100) -> list[d
     records = RunRecordStore(root).list_recent(limit=DEFAULT_KEEP)
     by_stem = _review_docs(root, records)
     reviews = _reviews_root(root)
-    ids: dict[str, Path | None] = {}
+    ids: dict[str, tuple[re.Match[str], Path | None]] = {}
     if reviews.is_dir():  # a symlinked dir may point outside the project: not a review
-        ids = {
-            f.name: f
-            for f in reviews.iterdir()
-            if REVIEW_ID_RE.match(f.name) and f.is_dir() and not f.is_symlink()
-        }
+        for f in reviews.iterdir():
+            match = REVIEW_ID_RE.fullmatch(f.name)
+            if match and f.is_dir() and not f.is_symlink():
+                ids[f.name] = (match, f)
     ledger = GateLedger(default_store(root))
     for stem, docs in by_stem.items():
         for _clean, digest in docs:
-            if ledger.history_sha(digest):
-                ids.setdefault(f"{stem}-{digest}", None)
+            match = REVIEW_ID_RE.fullmatch(f"{stem}-{digest}")
+            if match and ledger.history_sha(digest):  # an over-long stem is no review id
+                ids.setdefault(match.string, (match, None))
     entries = [
-        _review_entry(root, review_id, folder, by_stem, ledger, records)
-        for review_id, folder in ids.items()
+        _review_entry(root, match, folder, by_stem, ledger, records)
+        for match, folder in ids.values()
     ]
     if wanted is not None:
         entries = [e for e in entries if e["doc"] == wanted]
@@ -450,17 +453,16 @@ def list_reviews(root: Path, doc: str | None = None, limit: int = 100) -> list[d
 
 def _review_entry(
     root: Path,
-    review_id: str,
+    match: re.Match[str],
     folder: Path | None,
     by_stem: dict[str, list[tuple[str, str]]],
     ledger: GateLedger,
     records: list[RunRecord],
 ) -> dict[str, Any]:
-    """Why/What: one ``ReviewEntry`` of :func:`list_reviews` (fields there).
+    """Why/What: one ``ReviewEntry`` of :func:`list_reviews` (fields there)
+    for a ``REVIEW_ID_RE`` full match.
     Test: tests/test_ui_reviews.py."""
-    match = REVIEW_ID_RE.match(review_id)
-    assert match is not None  # ids come from REVIEW_ID_RE matches or are built as <stem>-<sha>
-    stem, digest = match["stem"], match["sha"]
+    review_id, stem, digest = match.string, match["stem"], match["sha"]
     docs = by_stem.get(stem, [])
     doc = next((d for d, h in docs if h == digest), docs[0][0] if len(docs) == 1 else None)
     current = (doc, digest) in docs
