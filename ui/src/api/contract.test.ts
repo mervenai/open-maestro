@@ -73,6 +73,10 @@ const EXAMPLE_SCHEMAS: Record<string, keyof Schemas | "ApiError"> = {
   // e2 B2: the Gates & Review doc picker and one persona report.
   "gate-docs": "GateDocList",
   "gate-report": "PersonaReport",
+  // e2 B1.6: the milestone artifact list and diff (git and non-git).
+  artifacts: "ArtifactList",
+  "artifact-diff": "ArtifactDiff",
+  "artifact-diff-not-git": "ArtifactDiff",
 };
 
 /** `ApiError` is open and not referenced by any route, so it is not in the document. */

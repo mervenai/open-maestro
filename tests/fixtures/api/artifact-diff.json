@@ -1,0 +1,57 @@
+{
+  "git": true,
+  "notice": null,
+  "base": {
+    "kind": "run",
+    "ref": "8f14e45fceea167a5a36dedd4bea2543c0a3b9e1",
+    "run_id": "01M8TS40G1CEHRPX59AG998AM8",
+    "at": "2026-12-02T07:04:50.945605+00:00"
+  },
+  "files": [
+    {
+      "path": "docs/blueprint-claims-intake.md",
+      "status": "added",
+      "added": 5,
+      "removed": 0,
+      "binary": false,
+      "truncated": false,
+      "diff": "diff --git a/docs/blueprint-claims-intake.md b/docs/blueprint-claims-intake.md\nnew file mode 100644\nindex 0000000..3b18e51\n--- /dev/null\n+++ b/docs/blueprint-claims-intake.md\n@@ -0,0 +1,5 @@\n+# Claims intake blueprint\n+\n+## Scope\n+\n+Web intake for first notice of loss (FNOL).\n"
+    },
+    {
+      "path": "docs/claims-spec.md",
+      "status": "untracked",
+      "added": 2,
+      "removed": 0,
+      "binary": false,
+      "truncated": true,
+      "diff": "diff --git a/docs/claims-spec.md b/docs/claims-spec.md\nnew file mode 100644\n--- /dev/null\n+++ b/docs/claims-spec.md\n@@ -0,0 +1,2 @@\n+# Claims spec (draft)\n+\n"
+    },
+    {
+      "path": "docs/intake-api-contract.md",
+      "status": "modified",
+      "added": 3,
+      "removed": 2,
+      "binary": false,
+      "truncated": false,
+      "diff": "diff --git a/docs/intake-api-contract.md b/docs/intake-api-contract.md\nindex 1a2b3c4..5d6e7f8 100644\n--- a/docs/intake-api-contract.md\n+++ b/docs/intake-api-contract.md\n@@ -3,4 +3,5 @@\n ## Endpoints\n \n-POST /claims returns 200\n+POST /claims returns 201 with the claim id\n+GET /claims/{id} returns the claim\n \n-Errors use RFC 7807.\n\\ No newline at end of file\n+Errors use RFC 7807 problem details.\n\\ No newline at end of file\n"
+    },
+    {
+      "path": "docs/jira-export.csv",
+      "status": "deleted",
+      "added": 0,
+      "removed": 0,
+      "binary": true,
+      "truncated": false,
+      "diff": null
+    },
+    {
+      "path": "docs/template-spec.md",
+      "status": "unchanged",
+      "added": 0,
+      "removed": 0,
+      "binary": false,
+      "truncated": false,
+      "diff": null
+    }
+  ]
+}

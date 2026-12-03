@@ -26,6 +26,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/artifacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Artifacts
+         * @description Why: MAE-134: the Artifacts view's file list for a milestone.
+         *     What: ``ArtifactList`` (``milestones.artifact_diff.list_artifacts``); 404
+         *     ``not_initialized`` / ``unknown_milestone`` / ``unknown_run``; 504
+         *     ``git_timeout``; 200 ``git: false`` with a notice outside git.
+         *     Test: tests/test_ui_artifacts.py.
+         */
+        get: operations["artifacts_api_artifacts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/artifacts/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Artifacts Diff
+         * @description Why: MAE-134/AC1: the unified diff of a milestone's changed artifacts.
+         *     What: ``ArtifactDiff`` (``milestones.artifact_diff.milestone_diff``); as
+         *     ``GET /api/artifacts`` plus 404 ``unknown_artifact`` when ``path`` is not
+         *     a matched file (an allow-list: never read as a filesystem path).
+         *     Test: tests/test_ui_artifacts.py.
+         */
+        get: operations["artifacts_diff_api_artifacts_diff_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth": {
         parameters: {
             query?: never;
@@ -953,6 +1001,78 @@ export interface components {
             required_missing: string[];
         };
         /**
+         * ArtifactDiff
+         * @description ``GET /api/artifacts/diff?milestone=&path=&base=``: as ``ArtifactList``,
+         *     each file with its diff (only ``path`` when given).
+         */
+        ArtifactDiff: {
+            base: components["schemas"]["DiffBase"] | null;
+            /** Files */
+            files: components["schemas"]["ArtifactFileDiff"][];
+            /** Git */
+            git: boolean;
+            /** Notice */
+            notice: string | null;
+        };
+        /**
+         * ArtifactFile
+         * @description One matched artifact: its status against the base and its line counts
+         *     (both 0 for a binary or unchanged file).
+         */
+        ArtifactFile: {
+            /** Added */
+            added: number;
+            /** Binary */
+            binary: boolean;
+            /** Path */
+            path: string;
+            /** Removed */
+            removed: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "added" | "modified" | "deleted" | "untracked" | "unchanged";
+        };
+        /**
+         * ArtifactFileDiff
+         * @description An ``ArtifactFile`` with its unified ``diff`` text (redacted; null when
+         *     binary or unchanged), cut at 256 KiB (``truncated``).
+         */
+        ArtifactFileDiff: {
+            /** Added */
+            added: number;
+            /** Binary */
+            binary: boolean;
+            /** Diff */
+            diff: string | null;
+            /** Path */
+            path: string;
+            /** Removed */
+            removed: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "added" | "modified" | "deleted" | "untracked" | "unchanged";
+            /** Truncated */
+            truncated: boolean;
+        };
+        /**
+         * ArtifactList
+         * @description ``GET /api/artifacts?milestone=``: ``git: false`` with a ``notice`` and no
+         *     files outside git; ``base`` null when there is no commit to diff against.
+         */
+        ArtifactList: {
+            base: components["schemas"]["DiffBase"] | null;
+            /** Files */
+            files: components["schemas"]["ArtifactFile"][];
+            /** Git */
+            git: boolean;
+            /** Notice */
+            notice: string | null;
+        };
+        /**
          * AwaitingBatch
          * @description The open awaiting-input marker (``id`` = ``created`` = the marker's ``created_at``).
          */
@@ -1297,6 +1417,24 @@ export interface components {
              * @enum {string}
              */
             runtime_kind: "local" | "paid" | "unknown";
+        };
+        /**
+         * DiffBase
+         * @description What the diff is taken against: ``kind: run`` (the ``git_head`` of run
+         *     ``run_id``, started at ``at``) or ``kind: head``; ``ref`` is the commit sha.
+         */
+        DiffBase: {
+            /** At */
+            at: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "run" | "head";
+            /** Ref */
+            ref: string;
+            /** Run Id */
+            run_id: string | null;
         };
         /**
          * EpicView
@@ -2564,6 +2702,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentList"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    artifacts_api_artifacts_get: {
+        parameters: {
+            query: {
+                /** @description ``<epic>/<milestone>`` */
+                milestone: string;
+                base?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactList"];
+                };
+            };
+            /** @description Invalid request. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequest"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    artifacts_diff_api_artifacts_diff_get: {
+        parameters: {
+            query: {
+                /** @description ``<epic>/<milestone>`` */
+                milestone: string;
+                path?: string | null;
+                base?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactDiff"];
+                };
+            };
+            /** @description Invalid request. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequest"];
                 };
             };
             /** @description Refused: ``{error, detail, ...}``. */
