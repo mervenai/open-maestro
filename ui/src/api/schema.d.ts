@@ -746,8 +746,9 @@ export interface paths {
          * @description Why: a listed review whose doc has changed is out of reach of
          *     ``/api/gates/report`` (current and carried-from bytes only).
          *     What: ``ReviewReport``; ``persona`` may be ``persona:<name>``. 404
-         *     ``not_initialized``; 404 ``unknown_review`` for an id that is not
-         *     ``<stem>-<sha16>``, an unknown persona or no stored report.
+         *     ``not_initialized``; 404 ``unknown_review`` for an id over 200 chars
+         *     (``REVIEW_ID_MAX``) or not ``<stem>-<sha16>``, an unknown persona or no
+         *     stored report.
          *     Test: tests/test_ui_reviews.py::test_review_report_serves_a_stored_report_redacted.
          */
         get: operations["review_report_api_reviews__review_id___persona__get"];

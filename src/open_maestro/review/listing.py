@@ -83,6 +83,8 @@ REPORT_MAX_BYTES = 256 * 1024
 #: (``f"{doc.stem}-{sha}"``: any stem a file name allows, spaces and unicode
 #: included). Use ``fullmatch`` (``$`` would accept a trailing newline).
 REVIEW_ID_RE = re.compile(r"(?P<stem>[^/\\\x00]{1,100})-(?P<sha>[0-9a-f]{16})")
+#: The longest ``review_id`` the report route looks up (longer: unknown_review).
+REVIEW_ID_MAX = 200
 #: Ledger ``at`` has whole seconds; a review run's window is widened by this much.
 RUN_MATCH_SLACK = timedelta(seconds=2)
 
@@ -317,11 +319,18 @@ def _stored_report(root: Path, review_id: str, persona: str) -> dict[str, Any] |
     """Why: both report routes read the same files and must cut and redact
     them alike (model-written text may quote secrets; never served raw).
     What: ``{path, text, truncated}`` of ``reviews/<review_id>/<persona>.md``,
-    or None when it is missing or resolves outside the reviews directory.
+    or None when it is missing, a symlink (file or review dir), resolves
+    outside the reviews directory or names a path the OS refuses.
     Test: tests/test_ui_reviews.py::test_review_report_serves_a_stored_report_redacted."""
     reviews = _reviews_root(root)
-    report = (reviews / review_id / f"{persona}.md").resolve()
-    if not report.is_relative_to(reviews) or not report.is_file():
+    candidate = reviews / review_id / f"{persona}.md"
+    try:  # a symlinked report or review dir is not a stored report
+        if candidate.is_symlink() or candidate.parent.is_symlink():
+            return None
+        report = candidate.resolve()
+        if not report.is_relative_to(reviews) or not report.is_file():
+            return None
+    except OSError:  # a name the OS refuses (too long, invalid)
         return None
     raw = report.read_text(encoding="utf-8", errors="replace")
     return {

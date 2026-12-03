@@ -22,6 +22,7 @@ from fastapi.responses import JSONResponse
 
 from open_maestro.milestones.store import MilestoneStore
 from open_maestro.review.listing import (
+    REVIEW_ID_MAX,
     DocOutOfScope,
     UnknownDoc,
     UnknownReview,
@@ -67,14 +68,17 @@ def review_report(request: Request, review_id: str, persona: str) -> dict[str, A
     """Why: a listed review whose doc has changed is out of reach of
     ``/api/gates/report`` (current and carried-from bytes only).
     What: ``ReviewReport``; ``persona`` may be ``persona:<name>``. 404
-    ``not_initialized``; 404 ``unknown_review`` for an id that is not
-    ``<stem>-<sha16>``, an unknown persona or no stored report.
+    ``not_initialized``; 404 ``unknown_review`` for an id over 200 chars
+    (``REVIEW_ID_MAX``) or not ``<stem>-<sha16>``, an unknown persona or no
+    stored report.
     Test: tests/test_ui_reviews.py::test_review_report_serves_a_stored_report_redacted.
     """
     root: Path = request.app.state.project_root
     if not MilestoneStore(root).exists():
         return not_initialized()
     try:
+        if len(review_id) > REVIEW_ID_MAX:  # never reaches the filesystem
+            raise UnknownReview(review_id[:REVIEW_ID_MAX])
         return read_review_report(root, review_id, persona)
     except UnknownReview:
         return error_response(

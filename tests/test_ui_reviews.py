@@ -318,7 +318,9 @@ async def test_review_report_serves_a_stored_report_redacted(project: Path) -> N
         bad_persona = await client.get("/api/reviews/spec-gone-0123456789abcdef/x")
         bad_id = await client.get("/api/reviews/spec-gone-0123/fidelity")
         unknown = await client.get("/api/reviews/spec-gone-fedcba9876543210/fidelity")
-        traversal = await client.get("/api/reviews/..%2F..%2Fspec-0123456789abcdef/fidelity")
+        traversal = await client.get("/api/reviews/..%5C..%5Cspec-0123456789abcdef/fidelity")
+        # ``%2F`` decodes to ``/`` before routing: no route, the handler never runs.
+        slashed = await client.get("/api/reviews/..%2F..%2Fspec-0123456789abcdef/fidelity")
     assert ok.status_code == 200, ok.text
     report = ReviewReport.model_validate(ok.json())
     assert (report.review_id, report.persona, report.sha) == (
@@ -331,10 +333,8 @@ async def test_review_report_serves_a_stored_report_redacted(project: Path) -> N
     assert prefixed.status_code == 200 and prefixed.json()["persona"] == "fidelity"
     for resp in (no_report, bad_persona, bad_id, unknown, traversal):
         assert resp.status_code == 404, resp.text
-        assert resp.json()["error"] in {"unknown_review", "not_found"}
-    assert {r.json()["error"] for r in (no_report, bad_persona, bad_id, unknown)} == {
-        "unknown_review"
-    }
+        assert resp.json()["error"] == "unknown_review"
+    assert slashed.status_code == 404 and slashed.json()["error"] == "not_found"
 
 
 async def test_gate_report_accepts_the_persona_prefix(project: Path) -> None:
@@ -405,3 +405,32 @@ async def test_review_ids_that_are_not_reviews_are_skipped(project: Path) -> Non
     async with console_client(project) as (client, _app):
         resp = await client.get("/api/reviews")
     assert resp.status_code == 200 and resp.json() == {"reviews": []}
+
+
+# -- critique fix pass: report hardening -------------------------------------------
+
+
+async def test_review_report_refuses_symlinks_and_odd_ids(project: Path) -> None:
+    """A symlinked report (even to another stored report) is not served; an
+    over-long id or one the OS refuses as a path is 404 ``unknown_review``,
+    never a 500."""
+    write_report(project, "spec-0123456789abcdef", "fidelity", "real\n")
+    linked = project / ".open-maestro" / "reviews" / "spec-fedcba9876543210"
+    linked.mkdir()
+    (linked / "fidelity.md").symlink_to(linked.parent / "spec-0123456789abcdef" / "fidelity.md")
+    (linked.parent / "spec-1111111111111111").symlink_to(linked.parent / "spec-0123456789abcdef")
+    huge = "\U0001f600" * 100 + "-0123456789abcdef"  # 117 chars, 417 bytes: ENAMETOOLONG
+    async with console_client(project) as (client, _app):
+        ok = await client.get("/api/reviews/spec-0123456789abcdef/fidelity")
+        refused = [
+            await client.get("/api/reviews/spec-fedcba9876543210/fidelity"),
+            await client.get("/api/reviews/spec-1111111111111111/fidelity"),
+            await client.get(f"/api/reviews/{'a' * 300}-0123456789abcdef/fidelity"),
+            await client.get(f"/api/reviews/{huge}/fidelity"),
+            await client.get("/api/gates/report", params={"doc": SPEC, "persona": "fidelity"}),
+        ]
+    assert ok.status_code == 200, ok.text
+    for resp in refused[:4]:
+        assert resp.status_code == 404, resp.text
+        assert resp.json()["error"] == "unknown_review"
+    assert refused[4].status_code == 404  # no such doc: unknown_doc, not a 500
