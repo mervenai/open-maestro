@@ -111,8 +111,10 @@ def create_app(
     name); ``static_dir`` defaults to the packaged SPA build directory.
     ``console`` (built by ``ui.bootstrap``) enables turns; without it the run,
     event, interaction and agent routes answer 503 ``console_unavailable``.
-    The lifespan shutdown calls :func:`close_console`.
-    Test: tests/test_ui_app.py drives it through httpx.ASGITransport.
+    The lifespan shutdown calls :func:`close_console`. FastAPI's native
+    telemetry is disabled (no spans, metrics, logs or OTLP auto-configuration).
+    Test: tests/test_ui_app.py drives it through httpx.ASGITransport;
+    tests/test_ui_telemetry.py checks telemetry stays off.
     """
     from fastapi import FastAPI
     from fastapi.exceptions import RequestValidationError
@@ -153,6 +155,11 @@ def create_app(
         redoc_url=None,
         openapi_url="/api/openapi.json",
         lifespan=lifespan,
+        # FastAPI >= 0.142 traces requests into any configured global OpenTelemetry
+        # provider and exports over OTLP when FASTAPI_OTEL_AUTO_CONFIGURE=true. The
+        # console sends nothing off-machine (design §7.10): all of it is off (MAE-271).
+        # Older FastAPI only stores the unknown key in ``app.extra``.
+        telemetry={"tracing": False, "metrics": False, "logs": False, "auto_configure": False},
     )
     app.state.project_root = Path(project_root).resolve()
     app.state.auth = AuthState(token=token, port=port)

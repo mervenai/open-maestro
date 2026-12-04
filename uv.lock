@@ -606,6 +606,7 @@ claude-sdk = [
 dev = [
     { name = "fastapi" },
     { name = "mcp" },
+    { name = "opentelemetry-api" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
@@ -623,6 +624,7 @@ openai = [
 ]
 ui = [
     { name = "fastapi" },
+    { name = "opentelemetry-api" },
     { name = "sse-starlette" },
     { name = "uvicorn" },
 ]
@@ -638,6 +640,8 @@ requires-dist = [
     { name = "mcp", marker = "extra == 'dev'", specifier = ">=1.2,<2" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.2,<2" },
     { name = "openai", marker = "extra == 'openai'", specifier = ">=1.0" },
+    { name = "opentelemetry-api", marker = "extra == 'dev'", specifier = "<1.46" },
+    { name = "opentelemetry-api", marker = "extra == 'ui'", specifier = "<1.46" },
     { name = "prompt-toolkit", specifier = ">=3.0" },
     { name = "pydantic", specifier = ">=2.10" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },

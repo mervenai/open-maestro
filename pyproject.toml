@@ -40,13 +40,17 @@ kimi-acp = ["agent-client-protocol>=0.8,<0.11.0"]  # 0.11.0 removed session/set_
 mcp = ["mcp>=1.2,<2"]  # mcp.server.fastmcp needs >=1.2; mcp 2.x removed it (renamed MCPServer)
 # Local Operator Console (`maestro --ui`, MAE-117/MAE-131). sse-starlette feeds the
 # live event stream (DN-6). Nothing on the CLI import path imports these.
-ui = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1", "sse-starlette>=2.1,<3"]
+# opentelemetry-api<1.46: FastAPI >= 0.142 imports it, and 1.46.0 moved
+# `opentelemetry._logs`, so FastAPI's native telemetry (switched off in
+# create_app anyway) mistook it for configured and crashed every request (MAE-271).
+ui = ["fastapi>=0.115,<1", "opentelemetry-api<1.46", "uvicorn>=0.30,<1", "sse-starlette>=2.1,<3"]
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
     "ruff>=0.5",
     "mcp>=1.2,<2",
     "fastapi>=0.115,<1",
+    "opentelemetry-api<1.46",
     "uvicorn>=0.30,<1",
     "sse-starlette>=2.1,<3",
 ]

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- (MAE-271) **A fresh `pip install 'open-maestro[ui]'` served 500 on every console request.** FastAPI >= 0.142 has native OpenTelemetry support and requires `opentelemetry-api`. `opentelemetry-api` 1.46.0 (released 2026-12-04) moved `opentelemetry._logs` to `opentelemetry.logs`. FastAPI 0.165.x then took the default logger provider for a configured one, turned its telemetry on, and called `get_logger()` with positional arguments that 1.46.0 no longer accepts (`TypeError: get_logger() takes 1 positional argument but 3 positional arguments ... were given`). Locked dev installs (1.45.2) were not affected; the CI `package` job, which installs the wheel unpinned, was. The `[ui]` and `dev` extras now require `opentelemetry-api<1.46`, and `create_app` switches FastAPI's native telemetry off, which alone also fixes the crash on 1.46.0.
+
+### Security
+- (MAE-271; design §7.10 "nothing leaves this machine") **The console never emits telemetry.** `create_app` passes `FastAPI(telemetry={"tracing": False, "metrics": False, "logs": False, "auto_configure": False})`. Without it, FastAPI >= 0.142 records request spans, metrics and logs (including exception messages and stack traces) into any OpenTelemetry provider configured in the operator's environment, and with `FASTAPI_OTEL_AUTO_CONFIGURE=true`, `OTEL_EXPORTER_OTLP_ENDPOINT` and `fastapi[opentelemetry]` installed it exports them over OTLP to that endpoint. `tests/test_ui_telemetry.py` checks that a configured global tracer provider is never asked for a tracer and that startup never reads the OTLP environment.
+
 ## [4.2.0] - 2026-12-03
 
 ### Added
