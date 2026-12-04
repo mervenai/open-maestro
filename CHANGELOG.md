@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.2.1] - 2026-12-05
+
 ### Fixed
 - (MAE-271) **Fresh installs of `open-maestro[ui]` served 500 on every console request (locked/dev installs were unaffected).** FastAPI >= 0.142 has native OpenTelemetry support and requires `opentelemetry-api`. `opentelemetry-api` 1.46.0 (released 2026-12-04) moved `opentelemetry._logs` to `opentelemetry.logs`. FastAPI 0.165.x then took the default logger provider for a configured one, turned its telemetry on, and called `get_logger()` with positional arguments that 1.46.0 no longer accepts (`TypeError: get_logger() takes 1 positional argument but 3 positional arguments ... were given`). Locked dev installs (1.45.2) were not affected; the CI `package` job, which installs the wheel unpinned, was. The `[ui]` and `dev` extras now require `opentelemetry-api<1.46`, and `create_app` switches FastAPI's native telemetry off, which alone also fixes the crash on 1.46.0.
 
