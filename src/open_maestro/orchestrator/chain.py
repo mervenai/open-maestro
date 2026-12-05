@@ -62,6 +62,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 MAX_CHAIN_STEPS = 5
+#: MAE-221 (DN-e2.1-1): agents the planner prompt lists from ``select(task)``.
+PLANNER_SHORTLIST_SIZE = 12
 
 _CHAIN_KEYWORDS: dict[str, list[str]] = {
     "implement": ["implement", "build", "create", "write", "add feature", "develop"],
@@ -517,12 +519,28 @@ class ChainPlanner:
             original_prompt=prompt,
         )
 
+    def shortlist(self, prompt: str) -> list[AgentDefinition]:
+        """Why: MAE-221 (DN-e2.1-1): listing every registry agent made the
+        planner prompt ~12 KB; the plan only needs the likely candidates.
+        What: the top ``PLANNER_SHORTLIST_SIZE`` agents of ``registry.select``
+        plus the agents the fallback template can name (every non-engineer
+        template role, and the project's engineer), in registry order.
+        Test: tests/test_chain_planner_cost.py.
+        """
+        keep = {a.id for a in self.registry.select(prompt)[:PLANNER_SHORTLIST_SIZE]}
+        roles = {r for t in _DEFAULT_CHAIN_TEMPLATES.values() for r in t if r != ENGINEER_ROLE}
+        keep.update(a.id for a in self.registry.list() if a.role.lower() in roles)
+        engineer = pick_engineer(self.registry, prompt, self.project_root or Path.cwd())
+        if engineer is not None:
+            keep.add(engineer.id)
+        return [a for a in self.registry.list() if a.id in keep]
+
     async def _llm_plan(
         self,
         prompt: str,
         profile: TaskProfile | None = None,
     ) -> HandoffPlan | None:
-        agents = self.registry.list()
+        agents = self.shortlist(prompt)
         if not agents:
             return None
 
