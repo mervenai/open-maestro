@@ -11,6 +11,7 @@
 |---|---|---|
 | 0.1.0 | 2026-12-06 | First draft. |
 | 0.1.1 | 2026-12-06 | Decisions ratified: every conditional decision marker removed; G-1 and G-2 closed. Rows re-aligned with the critic edits: S6 split into S6a (MAE-221) and S6b (MAE-250/251); MAE-253/AC2..AC4, MAE-251/AC3 and MAE-213/AC2 added; MAE-201, MAE-221, MAE-253 and MAE-213 clauses quoted from the edited CSV; new test files marked "(new)"; existing test files cited where the named ones did not exist. |
+| 0.1.2 | 2026-12-06 | S6a delivered (PR #112): MAE-221 rows updated; AC2 awaits live QA. |
 
 ## 1. How to read this matrix
 
@@ -58,8 +59,8 @@ One row per acceptance-criterion clause (`<story>/AC<n>`), quoted from the CSV a
 | MAE-251/AC1 | "the cause of `num_turns` exceeding the `max_turns` … is identified and documented" | S6b | `pkg/runtime/claude_cli.py` | `tests/test_claude_cli_turn_cap.py` (new) | _write-up in PR_ | Not Started |
 | MAE-251/AC2 | "the retry's `max_turns` is honoured, or the review record explains what the count includes; a test pins the behaviour" | S6b | `pkg/runtime/claude_cli.py`, `pkg/review/blueprint.py` | `tests/test_claude_cli_turn_cap.py` (new) | _pending_ | Not Started |
 | MAE-251/AC3 | "Then a test pins the behaviour" | S6b | `pkg/runtime/claude_cli.py` | `tests/test_claude_cli_turn_cap.py` (new) | _pending_ | Not Started |
-| MAE-221/AC1 | "a sealed call with no tools (`--tools ""`, `--max-turns 1`)" | S6a | `pkg/orchestrator/chain.py` | `tests/test_chain_planner_cost.py` (new) | _command-line capture_ | Not Started |
-| MAE-221/AC2 | "Given the plan-001 brief, Then the planner row cost is under 10% of the run's total cost" | S6a | `pkg/orchestrator/chain.py` | live QA (record `steps[planner].cost / cost`) | _yaml excerpt_ | Not Started |
+| MAE-221/AC1 | "a sealed call with no tools (`--tools ""`, `--max-turns 1`)" | S6a | `pkg/orchestrator/chain.py` | `tests/test_chain_planner_cost.py` (new) | _command-line capture_ | Delivered (PR #112) |
+| MAE-221/AC2 | "Given the plan-001 brief, Then the planner row cost is under 10% of the run's total cost" | S6a | `pkg/orchestrator/chain.py` | live QA (record `steps[planner].cost / cost`) | _yaml excerpt_ | Prompt delivered (PR #112): plan-001 planner prompt 11,752 -> 5,793 B; cost ratio awaits live QA |
 
 ### 2.1 Exit criteria (build plan §1.1)
 
