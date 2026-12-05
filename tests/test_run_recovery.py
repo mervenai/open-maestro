@@ -12,14 +12,21 @@ import json
 import os
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from open_maestro.timeutil import utc_now
 from open_maestro.turns.lock import LockHolder, RunLock
-from open_maestro.turns.records import RunRecord, RunRecordStore, RunStatus, TokenUsage
+from open_maestro.turns.records import (
+    REVIEW_GRACE,
+    RunRecord,
+    RunRecordStore,
+    RunStatus,
+    TokenUsage,
+)
 from open_maestro.turns.recovery import PROCESS_DIED, usage_from_events
 
 T0 = datetime(2026, 12, 6, 9, 0, tzinfo=UTC)
@@ -218,3 +225,69 @@ def test_a_run_that_takes_the_lock_during_recovery_is_left_alone(
     assert store.recover_orphans(RunLock(tmp_path)) == []
     record = store.get("R7")
     assert record is not None and record.status is RunStatus.RUNNING
+
+
+def _review(root: Path, run_id: str, started: datetime) -> RunRecordStore:
+    store = RunRecordStore(root)
+    store.open(RunRecord(id=run_id, started=started, surface="cli-review"))
+    return store
+
+
+def test_a_fresh_review_record_is_left_alone(tmp_path: Path) -> None:
+    """Why: critique HIGH 1: ``maestro --review`` holds no run lock, so a
+    console started during a review must not fail it.
+    What: a running cli-review record started a minute ago, no lock ->
+    untouched. Test: this test."""
+    store = _review(tmp_path, "REV-NEW", utc_now() - timedelta(minutes=1))
+    assert store.recover_orphans(RunLock(tmp_path)) == []
+    record = store.get("REV-NEW")
+    assert record is not None and record.status is RunStatus.RUNNING
+
+
+def test_an_old_review_record_is_recovered(tmp_path: Path) -> None:
+    """Why: a review whose process died must not stay running forever.
+    What: a running cli-review record older than REVIEW_GRACE -> failed,
+    ``process died``. Test: this test."""
+    store = _review(tmp_path, "REV-OLD", utc_now() - REVIEW_GRACE - timedelta(minutes=1))
+    assert [r.id for r in store.recover_orphans(RunLock(tmp_path))] == ["REV-OLD"]
+    record = store.get("REV-OLD")
+    assert record is not None and record.status is RunStatus.FAILED
+    assert record.error == PROCESS_DIED
+
+
+def test_a_run_that_finishes_during_recovery_is_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Why: critique MEDIUM: a run finishing between the load and the holder
+    check releases the lock, so the holder check alone would fail it.
+    What: the holder read finalises R8 as completed (as its own process
+    would) and returns no holder -> R8 stays completed, nothing recovered.
+    Test: this test."""
+    store = _running(tmp_path, "R8")
+
+    def finish_then_release(self: RunLock) -> None:
+        store.finalize(RunRecord(id="R8", started=T0, status=RunStatus.COMPLETED))
+        return None
+
+    monkeypatch.setattr(RunLock, "holder", finish_then_release)
+    assert store.recover_orphans(RunLock(tmp_path)) == []
+    record = store.get("R8")
+    assert record is not None and record.status is RunStatus.COMPLETED
+
+
+def test_estimates_after_the_last_frame_still_count(tmp_path: Path) -> None:
+    """Why: critique LOW: a call that reported estimates after the last
+    ``run.usage`` frame was dropped; both are lower bounds, so take the max.
+    What: call a 80/5, then frame 100/10, then call b 50/40 -> per field
+    max(frame, sum) = 130/45; the frame's cost kept. Test: this test."""
+    _ndjson(
+        tmp_path,
+        "R9",
+        [
+            {"event": "runtime.usage", "call_id": "a", "input_tokens": 80, "output_tokens": 5},
+            {"event": "run.usage", "tokens_in": 100, "tokens_out": 10, "cost": 0.5},
+            {"event": "runtime.usage", "call_id": "b", "input_tokens": 50, "output_tokens": 40},
+        ],
+    )
+    usage = usage_from_events(RunRecordStore(tmp_path).path("R9", ".ndjson"))
+    assert (usage.tokens_in, usage.tokens_out, usage.cost) == (130, 45, 0.5)

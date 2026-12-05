@@ -103,6 +103,10 @@ class TurnRequest:
     # turn continues (the Run detail follow-up box): resumed instead of the
     # conversation's own ``state.session_id``; None = the usual continuity.
     resume: tuple[str, str] | None = None
+    # The prompt for a fresh session when ``resume``'s session is rejected as
+    # unknown (a seeded prompt carrying the source's result); None = the
+    # transcript, as for any rejected resume (e2.1 S3 critique, HIGH 2).
+    resume_fallback: str | None = None
 
     def __post_init__(self) -> None:
         check_surface(self.surface)

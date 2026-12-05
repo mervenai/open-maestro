@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { record, RUN_DONE, RUN_FOLLOW } from "../test/fixturesRuns";
 import { mockFetch, renderApp } from "../test/render";
@@ -24,6 +24,16 @@ describe("RunDetail follow-up (e2.1 S3)", () => {
     expect(within(answered).getByRole("link")).toHaveAttribute("href", `/runs/${RUN_FOLLOW}`);
     expect(screen.queryByText("Awaiting input")).not.toBeInTheDocument();
     expect(screen.queryByText(/awaiting input/i)).not.toBeInTheDocument();
+  });
+
+  it("a failed follow-up reads 'answered in <run> (failed)' (PM decision, DN-e2.1-5 kept)", async () => {
+    const routes = routesFor({ id: RUN_DONE, prompt_id: "design-001", status: "completed", awaiting: 0, answered_by: RUN_FOLLOW, answered_count: 2 });
+    routes[`GET /api/runs/${RUN_FOLLOW}`] = { status: 200, body: { ...record({ id: RUN_FOLLOW, status: "failed" }), result_text: null } };
+    mockFetch(routes);
+    renderApp(`/runs/${RUN_DONE}`);
+    const answered = await screen.findByTestId("run-answered");
+    await waitFor(() => expect(answered).toHaveTextContent("2 questions · answered in 01JE1D8F2K5M… (failed)"));
+    expect(await screen.findByRole("status", { name: "Status: completed" })).toBeInTheDocument();
   });
 
   it("an unanswered source still offers the Inbox", async () => {

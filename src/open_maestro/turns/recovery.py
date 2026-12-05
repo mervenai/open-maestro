@@ -8,10 +8,11 @@ A console killed with ``kill -9`` (or a power loss) never finalises its run:
 from its ``<id>.ndjson`` sidecar (H-4):
 
 - **ended**: the last line's ``ts`` (the last thing the run is known to have done);
-- **usage**: the last ``run.usage`` frame (S2's running total, which already
-  counts every finished call); without one, each call's latest
-  ``runtime.usage`` estimate summed (per ``call_id``; keyless lines are taken
-  as one call); with neither, null. Recovered usage is always a lower bound
+- **usage**: per field, the larger of the last ``run.usage`` frame (S2's
+  running total) and each call's latest ``runtime.usage`` estimate summed
+  (per ``call_id``; keyless lines are taken as one call): estimates logged
+  after the last frame still count, and both are lower bounds, so their max
+  is one too. With neither, null. Recovered usage is always a lower bound
   (``usage_partial``): the call in flight when the process died never reported.
 """
 
@@ -52,6 +53,10 @@ def _count(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
+def _max(a: int | None, b: int | None) -> int | None:
+    return b if a is None else a if b is None else max(a, b)
+
+
 def read_ndjson(path: Path) -> list[dict[str, Any]]:
     """Why: a killed writer can leave a half line; one bad line must not hide the rest.
     What: every parsable JSON object line of ``path``; [] when it is missing.
@@ -76,8 +81,9 @@ def usage_from_events(path: Path) -> RecoveredUsage:
     writes ``run.usage``/``runtime.usage`` frames to the sidecar.
     What: see the module docstring. ``cost`` comes from ``run.usage`` only
     (``runtime.usage`` carries none).
-    Test: tests/test_run_recovery.py (run.usage wins; runtime.usage summed per
-    call; no usage -> nulls; last ts -> last_ts).
+    Test: tests/test_run_recovery.py (per-field max of run.usage and the
+    per-call sum; runtime.usage summed per call; no usage -> nulls; last ts
+    -> last_ts).
     """
     last_ts: datetime | None = None
     last_frame: dict[str, Any] | None = None
@@ -95,19 +101,16 @@ def usage_from_events(path: Path) -> RecoveredUsage:
             tout = _count(item.get("output_tokens")) or 0
             prior = per_call.get(key, (0, 0))
             per_call[key] = (max(prior[0], tin), max(prior[1], tout))
-    if last_frame is not None:
-        cost = last_frame.get("cost")
-        return RecoveredUsage(
-            last_ts,
-            _count(last_frame.get("tokens_in")),
-            _count(last_frame.get("tokens_out")),
-            float(cost) if isinstance(cost, int | float) and not isinstance(cost, bool) else None,
-        )
-    if per_call:
-        return RecoveredUsage(
-            last_ts,
-            sum(c[0] for c in per_call.values()),
-            sum(c[1] for c in per_call.values()),
-            None,
-        )
-    return RecoveredUsage(last_ts, None, None, None)
+    summed = (
+        (sum(c[0] for c in per_call.values()), sum(c[1] for c in per_call.values()))
+        if per_call
+        else (None, None)
+    )
+    frame = last_frame or {}
+    cost = frame.get("cost")
+    return RecoveredUsage(
+        last_ts,
+        _max(_count(frame.get("tokens_in")), summed[0]),
+        _max(_count(frame.get("tokens_out")), summed[1]),
+        float(cost) if isinstance(cost, int | float) and not isinstance(cost, bool) else None,
+    )

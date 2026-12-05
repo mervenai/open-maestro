@@ -24,7 +24,7 @@ import contextlib
 import logging
 import tempfile
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from types import TracebackType
@@ -39,6 +39,7 @@ from open_maestro.events.redact import redact, redact_text
 from open_maestro.events.stream import ndjson_line
 from open_maestro.runtime.base import RUNTIME_INTERRUPTED
 from open_maestro.runtime.stream_parse import summarize_tool_input
+from open_maestro.timeutil import utc_now
 from open_maestro.turns.critic_gates import (
     CRITIC_DECISION_EVENT,
     CRITIC_GATE_EVENT,
@@ -70,6 +71,9 @@ PROMPT_MAX_BYTES = 2048
 RESULT_EXCERPT_CHARS = 500
 #: Sidecar lock file serialising ``RunRecordStore.amend`` across processes.
 AMEND_LOCK_NAME = ".amend.lock"
+#: A ``maestro --review`` record holds no run lock; console-start recovery
+#: leaves it alone this long after it started (e2.1 S3 critique, HIGH 1).
+REVIEW_GRACE = timedelta(hours=1)
 
 
 class RunStatus(StrEnum):
@@ -425,9 +429,11 @@ class RunRecordStore:
         ``usage_partial``. Under the amend lock, re-read first, so a record
         finalised meanwhile is left alone; the holder is read after each
         record, so a run that took the lock during the scan is left alone
-        too. A run that holds no lock (a ``maestro --review`` record) is
-        finalised too; its own ``finalize`` rewrites the record when it ends.
-        Returns the recovered records.
+        too, and the record is re-read after that check, so one that finished
+        meanwhile is left alone. A ``cli-review`` record (``maestro --review``)
+        holds no lock, so it is skipped while younger than ``REVIEW_GRACE``
+        and only an older one is finalised (its own ``finalize`` would still
+        rewrite it). Returns the recovered records.
         Test: tests/test_run_recovery.py.
         """
         lock.reclaim_stale()
@@ -439,11 +445,17 @@ class RunRecordStore:
                 record = self._load(path)
                 if record is None or record.status in TERMINAL_STATUSES:
                     continue
+                if record.surface == "cli-review" and utc_now() - record.started < REVIEW_GRACE:
+                    continue
                 # Per record, after reading it: a turn takes the lock before it
                 # opens its record, so a live run is always the holder here,
                 # even one that started after ``reclaim_stale``.
                 holder = lock.holder()
                 if holder is not None and holder.run_id == record.id:
+                    continue
+                # The run may have finished between the load and the holder check.
+                record = self._load(path)
+                if record is None or record.status in TERMINAL_STATUSES:
                     continue
                 logger.warning(
                     "Run %s was left %s by a dead process; marked failed.",

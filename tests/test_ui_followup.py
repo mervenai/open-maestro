@@ -34,10 +34,12 @@ from ui_console_support import (  # noqa: E402
 )
 
 from open_maestro.awaiting_input import clear  # noqa: E402
+from open_maestro.runtime.base import SESSION_NOT_FOUND, AgentResult  # noqa: E402
 from open_maestro.runtime.scripted import ScriptedRuntime  # noqa: E402
 from open_maestro.turns import ConversationState, TurnRequest  # noqa: E402
 from open_maestro.turns.records import RunRecord, RunRecordStore, RunStatus  # noqa: E402
-from open_maestro.ui.runs import SEEDED_NOTICE  # noqa: E402
+from open_maestro.turns.service import RESUME_FALLBACK_NOTICE  # noqa: E402
+from open_maestro.ui.runs import RESUME_FALLBACK_LABEL, SEEDED_NOTICE, _artifact_lines  # noqa: E402
 
 T0 = datetime(2026, 12, 6, 9, 0, tzinfo=UTC)
 
@@ -202,6 +204,73 @@ async def test_demo_console_seeds_a_run_from_another_runtime(
         assert resp.status_code == 202 and resp.json()["seeded"] is True
         await wait_run_done(client, app, resp.json()["run_id"])
     assert resumed == []
+
+
+async def test_pinned_console_seeds_a_run_from_another_runtime(
+    console_project: Path, resumed: list[str]
+) -> None:
+    """Why: OQ-e2.1-5 as ratified: a console pinned to one runtime
+    (``--runtime scripted``) does not resume a session another runtime owns.
+    What: non-demo console pinned to scripted, claude-cli record with a
+    session -> 202 seeded: true, nothing resumed, the follow-up ran on the
+    pinned runtime. Test: this test."""
+    _finished(console_project, "SRC-PIN", runtime="claude-cli", session_id="abc")
+    ctx = console_context(console_project)
+    assert ctx.default_runtime == "scripted" and not ctx.demo
+    async with console_client(console_project, ctx) as (client, app):
+        resp = await client.post("/api/runs/SRC-PIN/follow-up", json={"text": "Again."})
+        assert resp.status_code == 202 and resp.json()["seeded"] is True
+        follow = await wait_run_done(client, app, resp.json()["run_id"])
+    assert resumed == []
+    assert follow["runtime"] == "scripted"
+
+
+async def test_rejected_resume_continues_from_the_seeded_prompt(
+    console_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Why: critique HIGH 2: a follow-up whose source session the runtime
+    rejects was retried with an empty transcript, so with no source context.
+    What: ScriptedRuntime.resume answers SESSION_NOT_FOUND -> 202 seeded:
+    false; the fresh retry's prompt carries the fallback label, the source's
+    result excerpt and the request; the record's notices carry
+    RESUME_FALLBACK_NOTICE. Test: this test."""
+    _finished(console_project, "SRC-GONE", runtime="scripted", session_id="gone")
+    fresh: list[str] = []
+    original = ScriptedRuntime.run_with_hooks
+
+    async def dead(self: ScriptedRuntime, session_id: str, prompt: str, config: Any = None):
+        return AgentResult(text="gone", is_error=True, metadata={SESSION_NOT_FOUND: session_id})
+
+    async def run_with_hooks(self: ScriptedRuntime, prompt: str, *args: Any, **kwargs: Any):
+        fresh.append(prompt)
+        return await original(self, prompt, *args, **kwargs)
+
+    async def run(self: ScriptedRuntime, prompt: str, config: Any = None):
+        fresh.append(prompt)
+        return await original(self, prompt, config=config)
+
+    monkeypatch.setattr(ScriptedRuntime, "resume", dead)
+    monkeypatch.setattr(ScriptedRuntime, "run_with_hooks", run_with_hooks)
+    monkeypatch.setattr(ScriptedRuntime, "run", run)
+    async with console_client(console_project) as (client, app):
+        resp = await client.post("/api/runs/SRC-GONE/follow-up", json={"text": "Save it."})
+        assert resp.status_code == 202 and resp.json()["seeded"] is False
+        follow = await wait_run_done(client, app, resp.json()["run_id"])
+    assert len(fresh) == 1
+    assert f"[Follow-up to run SRC-GONE. {RESUME_FALLBACK_LABEL}]" in fresh[0]
+    assert "Save the summary to docs/summary.md." in fresh[0]
+    assert "Follow-up request:\nSave it." in fresh[0]
+    assert RESUME_FALLBACK_NOTICE in follow["notices"]
+
+
+def test_seeded_artifacts_are_capped() -> None:
+    """Why: critique LOW: a run that wrote many files must not flood the prompt.
+    What: 25 paths -> the first 20 listed, then "- +5 more"; none -> the
+    placeholder. Test: this test."""
+    lines = _artifact_lines([f"f{i}.md" for i in range(25)]).splitlines()
+    assert lines[:2] == ["- f0.md", "- f1.md"] and len(lines) == 21
+    assert lines[-1] == "- +5 more"
+    assert _artifact_lines([]) == "- (none recorded)"
 
 
 async def test_follow_up_refusals(console_project: Path, monkeypatch: pytest.MonkeyPatch) -> None:

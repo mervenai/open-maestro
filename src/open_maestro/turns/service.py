@@ -114,6 +114,9 @@ _NO_LOCAL_HINT = (
     "(e.g., http://localhost:11434/v1)."
 )
 CANCELLED = "Cancelled."
+#: The notice (on the run record) when a Run detail follow-up's resumed
+#: session is rejected and ``TurnRequest.resume_fallback`` runs instead.
+RESUME_FALLBACK_NOTICE = "session could not be resumed; continued from a seeded prompt"
 
 
 class TurnRenderer(Protocol):
@@ -630,10 +633,12 @@ class TurnService:
                 # conversation instead of the native resume.
                 await self.io.notify(
                     "warning",
-                    f"session {dead_session} could not be resumed; started a new session",
+                    RESUME_FALLBACK_NOTICE
+                    if req.resume_fallback
+                    else f"session {dead_session} could not be resumed; started a new session",
                 )
                 state.session_id = state.session_runtime = None
-                prompt = _assemble_prompt(handoff_input, state.history)
+                prompt = req.resume_fallback or _assemble_prompt(handoff_input, state.history)
                 result = await self.renderer.execute(
                     handle_with(prompt, None), turn_number=state.turn
                 )

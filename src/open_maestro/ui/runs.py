@@ -34,9 +34,10 @@
   before it starts amends nothing.
 - **Run detail follow-up (MAE-213).** ``start_follow_up`` continues a finished
   run: it resumes the run's backend session (``TurnRequest.resume``), or, when
-  the run has none (a chain, a dry run) or its runtime is not this console's,
-  starts a fresh turn seeded from its result excerpt and artifact paths and
-  labelled so (OQ-e2.1-5).
+  the run has none (a chain, a dry run) or the console is pinned to another
+  runtime, starts a fresh turn seeded from its result excerpt and artifact
+  paths and labelled so (OQ-e2.1-5); a resume the runtime rejects continues
+  from the same seeded prompt (``TurnRequest.resume_fallback``).
 - **Shutdown** drops the queue, cancels the active run and waits for its record
   to be finalised.
 
@@ -110,6 +111,12 @@ SEEDED_NOTICE = (
     "New session seeded from run {run_id}'s result: that run has no session this "
     "console can resume."
 )
+#: The seeded prompt's label when the run's session was rejected on resume.
+RESUME_FALLBACK_LABEL = (
+    "Its session could not be resumed, so this is a new session seeded from its result."
+)
+#: Artifact paths listed in a seeded prompt; the rest are counted.
+_SEED_ARTIFACTS_CAP = 20
 SEED_TEMPLATE = """[Follow-up to run {run_id}. {label}]
 
 Result of run {run_id} (excerpt of .open-maestro/runs/{run_id}.md):
@@ -120,6 +127,18 @@ Files run {run_id} wrote or was asked to write:
 
 Follow-up request:
 {text}"""
+
+
+def _artifact_lines(files: list[str]) -> str:
+    """Why: critique LOW: a run that wrote hundreds of files must not flood
+    the seeded prompt.
+    What: one "- path" line per file, at most ``_SEED_ARTIFACTS_CAP``, then
+    "- +N more"; "- (none recorded)" when empty.
+    Test: 25 paths -> 20 lines plus "- +5 more"."""
+    lines = [f"- {f}" for f in files[:_SEED_ARTIFACTS_CAP]]
+    if len(files) > _SEED_ARTIFACTS_CAP:
+        lines.append(f"- +{len(files) - _SEED_ARTIFACTS_CAP} more")
+    return "\n".join(lines) or "- (none recorded)"
 
 
 @dataclass(frozen=True)
@@ -325,12 +344,14 @@ class RunManager:
         Run detail, without a free-form Ask naming ``.open-maestro/runs/``.
         What: ``(run_id, seeded)``. Resumes the source's session on its
         runtime (``TurnRequest.resume``), with its agent and model, on a
-        ``ConversationState`` of its own (the console's is untouched); with no
-        resumable session (none, a chain's, a dry run's, or a runtime this
-        console will not run, e.g. in demo mode) a fresh turn on the console's
-        defaults and a state of its own, its prompt seeded from the result
-        excerpt and artifact paths and labelled by ``SEEDED_NOTICE``
-        (OQ-e2.1-5). Raises ``RunNotFound`` for an unknown or unreadable run,
+        ``ConversationState`` of its own (the console's is untouched); if the
+        runtime rejects that session, the turn continues fresh from the
+        seeded prompt (``resume_fallback``, notice ``RESUME_FALLBACK_NOTICE``).
+        With no resumable session (none, a chain's, a dry run's, or a console
+        pinned to another runtime: ``--runtime`` or demo mode) a fresh turn on
+        the console's defaults and a state of its own, its prompt seeded from
+        the result excerpt and artifact paths and labelled by
+        ``SEEDED_NOTICE`` (OQ-e2.1-5). Raises ``RunNotFound`` for an unknown or unreadable run,
         ``ValueError`` for an invalid id, :class:`RunInProgress` while any run
         holds the slot or the source has not ended.
         Test: tests/test_ui_followup.py.
@@ -344,12 +365,14 @@ class RunManager:
                 {"pid": None, "surface": record.surface, "started": record.started.isoformat()},
             )
             raise RunInProgress(*holder)
-        runtime = SCRIPTED_RUNTIME if self.ctx.demo else record.runtime
+        # OQ-e2.1-5: a console pinned to another runtime (demo: the script)
+        # does not resume this run's session; an unpinned one runs its runtime.
+        pinned = SCRIPTED_RUNTIME if self.ctx.demo else self.ctx.default_runtime
         common: dict[str, Any] = {"chain": False, "swarm": False, "surface": SURFACE}
         if (
             record.session_id
             and record.runtime
-            and runtime == record.runtime
+            and pinned in (None, record.runtime)
             and not record.chained
             and not record.dry_run
         ):
@@ -359,6 +382,7 @@ class RunManager:
                 model=record.model,
                 agent_id=record.agent,
                 resume=(record.session_id, record.runtime),
+                resume_fallback=self._seed_prompt(source_id, record, text, RESUME_FALLBACK_LABEL),
                 **common,
             )
             # Its own state (review finding 1): a side conversation on the
@@ -402,7 +426,7 @@ class RunManager:
             run_id=run_id,
             label=label,
             excerpt=_handoff_excerpt(result) if result else "(no result was recorded)",
-            artifacts="\n".join(f"- {f}" for f in files) or "- (none recorded)",
+            artifacts=_artifact_lines(list(files)),
             text=text,
         )
 
