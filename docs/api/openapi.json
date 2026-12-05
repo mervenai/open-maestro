@@ -4849,7 +4849,7 @@
       },
       "TurnPreview": {
         "additionalProperties": false,
-        "description": "``POST /api/runs/preview``: the free, rule-based answer to \"what will this\nlaunch run?\" (no model call). ``chain`` is the effective setting;\n``chain_forced_off``/``chain_forced_reason`` say why a chain cannot run\nhere; ``planner_estimate`` is the last recorded planner cost (USD) for a\nchain, null when none; ``expected`` marks a preview the LLM router may\nchange (no pinned agent: an Ask turn).",
+        "description": "``POST /api/runs/preview``: the free, rule-based answer to \"what will this\nlaunch run?\" (no model call). ``chain`` is the effective setting;\n``chain_forced_off``/``chain_forced_reason`` say why a chain cannot run\nhere; ``planner_estimate`` is the last recorded planner cost (USD) for a\nchain, null when none; ``expected`` marks a preview that is only what the\nrules expect (an Ask turn, or no pinned agent: a router may pick another),\nM-8.",
         "properties": {
           "chain": {
             "title": "Chain",
@@ -6919,7 +6919,7 @@
     },
     "/api/runs/preview": {
       "post": {
-        "description": "Why: MAE-201/MAE-199 (DN-e2.1-4): the confirm sheet shows what the launch\nwill run (mode, each agent and its runtime, why chain is forced off)\nbefore approval, for free: the PM's own rules, no model call.\nWhat: ``TurnPreview`` for the body ``POST /api/runs`` takes, resolved the\nsame way (:func:`_shape`); nothing is written (inputs are not\nremembered). The agent is the prompt's ``agent_hint`` when registered,\nelse the body's or console's agent, else the router's pick\n(``expected: true``). The chain is off where the launch would force it\noff. 422 ``unknown_pin``, 404 ``unknown_prompt``, 503 without turn support.\nTest: tests/test_ui_runs_preview.py, tests/test_turn_preview.py.",
+        "description": "Why: MAE-201/MAE-199 (DN-e2.1-4): the confirm sheet shows what the launch\nwill run (mode, each agent and its runtime, why chain is forced off)\nbefore approval, for free: the PM's own rules, no model call.\nWhat: ``TurnPreview`` for the body ``POST /api/runs`` takes, resolved the\nsame way (:func:`_shape`); nothing is written (inputs are not\nremembered). The agent is the prompt's ``agent_hint`` when registered,\nelse the body's or console's agent, else the registry's pick. A free-text\n(Ask) turn or an unpinned agent is ``expected: true`` (M-8). The chain is\noff where the launch would force it off. 422 ``unknown_pin``, 404\n``unknown_prompt``, 503 without turn support.\nTest: tests/test_ui_runs_preview.py, tests/test_turn_preview.py.",
         "operationId": "preview_run_api_runs_preview_post",
         "requestBody": {
           "content": {

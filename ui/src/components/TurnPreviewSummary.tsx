@@ -1,0 +1,42 @@
+import type { TurnPreview } from "../api/runTypes";
+import { MonoText } from "../ds/MonoText";
+import { previewLine } from "../lib/runs";
+
+const ROLE_LABEL = { research: "research", writer: "writer", single: "single", planned: "first planned step" } as const;
+
+/**
+ * Why: e2.1 S1 (MAE-201, MAE-199; DN-e2.1-4): approval must cover every agent
+ * the turn will call; the rehearsal's sheet hid a research → writer hand-off.
+ * What: the rule-based preview: one plain line (`previewLine`), each step's
+ * agent, role and runtime/model, why chain is forced off, and an "expected"
+ * label when the router may pick another agent (Ask, M-8). While the first
+ * preview loads it says so; a failed preview says it is unavailable.
+ * Test: LaunchConfirm.test.tsx, Ask.test.tsx.
+ */
+export function TurnPreviewSummary({ preview, pending, failed }: { preview: TurnPreview | undefined; pending: boolean; failed: boolean }) {
+  if (!preview) {
+    return <span className="muted small">{failed ? "preview unavailable" : pending ? "working out the steps…" : "—"}</span>;
+  }
+  return (
+    <div data-testid="turn-preview">
+      <div>
+        {previewLine(preview)}
+        {preview.expected && <span className="muted small"> · expected: the router may pick another agent</span>}
+      </div>
+      {preview.steps.length > 0 && (
+        <ol className="small" style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+          {preview.steps.map((s, i) => (
+            <li key={`${s.agent}-${String(i)}`}>
+              <b>{s.agent}</b> <span className="muted">{ROLE_LABEL[s.role]}</span> on <MonoText>{[s.runtime ?? "router", s.model ?? "model per step"].join("/")}</MonoText>
+            </li>
+          ))}
+        </ol>
+      )}
+      {preview.chain_forced_off && preview.chain_forced_reason && (
+        <div className="small muted" data-testid="chain-forced-reason">
+          Chain forced off: {preview.chain_forced_reason}
+        </div>
+      )}
+    </div>
+  );
+}

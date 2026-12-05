@@ -813,9 +813,10 @@ export interface paths {
          *     What: ``TurnPreview`` for the body ``POST /api/runs`` takes, resolved the
          *     same way (:func:`_shape`); nothing is written (inputs are not
          *     remembered). The agent is the prompt's ``agent_hint`` when registered,
-         *     else the body's or console's agent, else the router's pick
-         *     (``expected: true``). The chain is off where the launch would force it
-         *     off. 422 ``unknown_pin``, 404 ``unknown_prompt``, 503 without turn support.
+         *     else the body's or console's agent, else the registry's pick. A free-text
+         *     (Ask) turn or an unpinned agent is ``expected: true`` (M-8). The chain is
+         *     off where the launch would force it off. 422 ``unknown_pin``, 404
+         *     ``unknown_prompt``, 503 without turn support.
          *     Test: tests/test_ui_runs_preview.py, tests/test_turn_preview.py.
          */
         post: operations["preview_run_api_runs_preview_post"];
@@ -2969,8 +2970,9 @@ export interface components {
          *     launch run?" (no model call). ``chain`` is the effective setting;
          *     ``chain_forced_off``/``chain_forced_reason`` say why a chain cannot run
          *     here; ``planner_estimate`` is the last recorded planner cost (USD) for a
-         *     chain, null when none; ``expected`` marks a preview the LLM router may
-         *     change (no pinned agent: an Ask turn).
+         *     chain, null when none; ``expected`` marks a preview that is only what the
+         *     rules expect (an Ask turn, or no pinned agent: a router may pick another),
+         *     M-8.
          */
         TurnPreview: {
             /** Chain */

@@ -80,19 +80,18 @@ async def test_chain_request_on_a_scripted_console_is_forced_off(project: Path) 
 
 
 async def test_free_text_without_an_agent_is_expected(project: Path) -> None:
-    """M-8: an Ask turn has no pinned agent; the console's router (here off,
-    ``--no-llm-route``) or the registry picks it. With a router on the preview
-    is only what the rules expect."""
+    """M-8: X-2 is claimed for playbook prompts only; an Ask turn's preview is
+    "expected", with or without an agent picked."""
     body = {"text": "What does the claims service do?", "chain": False}
     async with console_client(project) as (client, _app):
         routed = (await client.post("/api/runs/preview", json=body)).json()
-    assert routed["mode"] == "single"
-    assert routed["expected"] is False  # --no-llm-route: the registry pick is what runs
-    ctx = console_context(project)
-    ctx.settings.no_llm_route = False
-    async with console_client(project, ctx) as (client, _app):
-        expected = (await client.post("/api/runs/preview", json=body)).json()
-    assert expected["expected"] is True
+        pinned = (
+            await client.post("/api/runs/preview", json={**body, "agent_id": "analyst"})
+        ).json()
+        playbook = (await client.post("/api/runs/preview", json=DESIGN_LAUNCH)).json()
+    assert routed["mode"] == "single" and routed["expected"] is True
+    assert pinned["steps"][0]["agent"] == "analyst" and pinned["expected"] is True
+    assert playbook["expected"] is False
 
 
 async def test_chain_preview_quotes_the_last_planner_cost(

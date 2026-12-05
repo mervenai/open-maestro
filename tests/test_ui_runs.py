@@ -363,6 +363,7 @@ async def test_models_reports_the_console_default(project: Path) -> None:
         "chain": False,
     }
 
+
 @pytest.mark.parametrize(
     ("console_chain", "expected"), [(None, True), (True, True), (False, False)]
 )

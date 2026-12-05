@@ -65,9 +65,21 @@ export function catalogOf(v: WireModels | null | undefined): ModelCatalog {
   const d = v && !Array.isArray(v) ? v.default : null;
   return {
     models: unwrapList<ModelInfo>(v, "models"),
-    consoleDefault: { runtime: d?.runtime ?? null, model: d?.model ?? null, chain: d?.chain ?? true },
+    consoleDefault: {
+      runtime: d?.runtime ?? null,
+      model: d?.model ?? null,
+      chain: d?.chain ?? true,
+      // e2.1 S1: an older console sent no capability flags; it could do both.
+      chain_supported: d?.chain_supported ?? true,
+      swarm_supported: d?.swarm_supported ?? true,
+      chain_forced_reason: d?.chain_forced_reason ?? null,
+      cost_tier: d?.cost_tier ?? null,
+    },
   };
 }
+
+/** Why/What: the console default before `GET /api/models` answers (Launch and Ask). Test: normalize.test catalogOf. */
+export const NO_CONSOLE_DEFAULT = catalogOf(null).consoleDefault;
 export const agentsOf = (v: WireAgents | null | undefined): AgentInfo[] => unwrapList<AgentInfo>(v, "agents");
 
 /**

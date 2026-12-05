@@ -1,10 +1,13 @@
-import type { ConsoleDefault, ModelInfo, Prompt } from "../api/runTypes";
+import { useRunPreview } from "../api/previewQueries";
+import type { ConsoleDefault, ModelInfo, Prompt, StartRunBody } from "../api/runTypes";
 import { Button } from "../ds/Button";
 import { CodeChip } from "../ds/CodeChip";
 import { MonoText } from "../ds/MonoText";
 import { fmtCost, shortId } from "../lib/format";
-import { CONSOLE_DEFAULT, consoleDefaultLabel, enforcedPin } from "../lib/runs";
+import { costTierLabel, enforcedPin } from "../lib/runs";
+import { ModelOptions } from "./ModelOptions";
 import { RunConflict } from "./RunConflict";
+import { TurnPreviewSummary } from "./TurnPreviewSummary";
 
 export interface LaunchConfirmProps {
   prompt: Prompt;
@@ -16,6 +19,8 @@ export interface LaunchConfirmProps {
   /** MAE-201: whether the turn may plan a multi-agent chain. */
   chain: boolean;
   onChainChange: (chain: boolean) => void;
+  /** The `POST /api/runs` body Launch would send; previewed as is (e2.1 S1). */
+  body: StartRunBody;
   onLaunch: () => void;
   onCancel: () => void;
   pending: boolean;
@@ -29,13 +34,17 @@ export interface LaunchConfirmProps {
  * §6, D-6: permission mode is `auto` and shown read-only).
  * What: the preview's forest "Confirm launch" sheet: prompt, agent (from
  * agent_hint, else the router), model select, the runtime every step is
- * held to (MAE-191), the chain toggle (MAE-201), permission mode, read-only,
- * cost tier, estimate (the prompt's last cost when known), and Launch /
- * Cancel with the lock-held error line.
- * Test: Launch.test drives model choice, the chain toggle, Launch and the 409 line.
+ * held to (MAE-191), the chain toggle (MAE-201), what the turn will run (the
+ * free rule-based preview: one agent, research → writer hand-off or chain,
+ * each step's runtime, why chain is off; e2.1 S1), permission mode,
+ * read-only, cost tier (the console default's too, MAE-214), estimate (the
+ * prompt's last cost when known), and Launch / Cancel with the lock-held line.
+ * Test: Launch.test drives model choice, the chain toggle, Launch and the 409
+ * line; LaunchConfirm.test the preview and the cost tier.
  */
-export function LaunchConfirm({ prompt, models, consoleDefault, modelId, onModelChange, chain, onChainChange, onLaunch, onCancel, pending, activeRunId, error }: LaunchConfirmProps) {
+export function LaunchConfirm({ prompt, models, consoleDefault, modelId, onModelChange, chain, onChainChange, body, onLaunch, onCancel, pending, activeRunId, error }: LaunchConfirmProps) {
   const model = models.find((m) => m.id === modelId) ?? null;
+  const preview = useRunPreview(body);
   const pin = enforcedPin(model, consoleDefault, models);
   const runtime = pin.runtime ?? "router";
   const pinLabel = pin.runtime ? [pin.runtime, pin.model ?? "model per step"].join("/") : null;
@@ -69,13 +78,7 @@ export function LaunchConfirm({ prompt, models, consoleDefault, modelId, onModel
                 onModelChange(e.target.value);
               }}
             >
-              <option value={CONSOLE_DEFAULT}>{consoleDefaultLabel(consoleDefault)}</option>
-              {models.map((m) => (
-                <option key={m.id} value={m.id} disabled={m.available === false}>
-                  {m.id}
-                  {m.available === false ? " (unavailable)" : ""}
-                </option>
-              ))}
+              <ModelOptions models={models} consoleDefault={consoleDefault} />
             </select>
           </dd>
           <dt>Runtime</dt>
@@ -94,8 +97,12 @@ export function LaunchConfirm({ prompt, models, consoleDefault, modelId, onModel
                   onChainChange(e.target.checked);
                 }}
               />{" "}
-              {chain ? "on: may plan several agent steps" : "off: one agent, one runtime"}
+              {chain ? "on: the planner may plan several agent steps" : "off: no planner, the steps below"}
             </label>
+          </dd>
+          <dt>Will run</dt>
+          <dd data-testid="lc-preview">
+            <TurnPreviewSummary preview={preview.data} pending={preview.isPending} failed={preview.isError} />
           </dd>
           <dt>Permission mode</dt>
           <dd>
@@ -104,7 +111,7 @@ export function LaunchConfirm({ prompt, models, consoleDefault, modelId, onModel
           <dt>Read-only</dt>
           <dd>{prompt.readOnly ? "yes" : "no"}</dd>
           <dt>Cost tier</dt>
-          <dd>{model ? `${model.tier} · cost_level ${model.cost_level}` : "—"}</dd>
+          <dd data-testid="lc-cost-tier">{costTierLabel(model, consoleDefault)}</dd>
           <dt>Estimate</dt>
           <dd className="tabular">{lastCost != null ? `≈ ${fmtCost(lastCost)} (last run of ${prompt.id})` : "no estimate before the first run"}</dd>
         </dl>

@@ -31,6 +31,11 @@ from open_maestro.orchestrator.preview import (
 )
 from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
 
+pytest.importorskip("fastapi")
+pytest.importorskip("sse_starlette")
+# The console exactly as ``--ui --demo`` builds it (fixtures).
+from test_demo_mode import _run, demo_console, fast  # noqa: E402,F401
+
 BUNDLED_AGENTS = Path(__file__).resolve().parents[1] / "agents"
 STUB = "stub"
 
@@ -173,3 +178,15 @@ async def test_every_playbook_preview_equals_the_executed_run(
         if (preview["mode"], shown) != (mode, ran) or record["status"] != "completed":
             mismatches.append((template.id, preview["mode"], shown, ran, record["status"]))
     assert mismatches == [], "\n".join(map(str, mismatches))
+
+
+async def test_demo_sheet_previews_what_design_001_runs(demo_console: Any) -> None:  # noqa: F811
+    """S1 QA observable on the console ``--ui --demo`` builds: design-001
+    previews research -> data-engineer and the launch records exactly that."""
+    client, app, _root = demo_console
+    preview = (await client.post("/api/runs/preview", json={"prompt_id": "design-001"})).json()
+    assert preview["mode"] == "handoff"
+    assert [s["agent"] for s in preview["steps"]] == ["research", "data-engineer"]
+    assert preview["chain_forced_off"] is True  # the demo script does not chain
+    record = await _run(client, app, {"prompt_id": "design-001"})
+    assert [s["agent"] for s in record["steps"]] == ["research", "data-engineer"]

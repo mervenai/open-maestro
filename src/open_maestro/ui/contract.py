@@ -1072,8 +1072,9 @@ class TurnPreview(_Contract):
     launch run?" (no model call). ``chain`` is the effective setting;
     ``chain_forced_off``/``chain_forced_reason`` say why a chain cannot run
     here; ``planner_estimate`` is the last recorded planner cost (USD) for a
-    chain, null when none; ``expected`` marks a preview the LLM router may
-    change (no pinned agent: an Ask turn)."""
+    chain, null when none; ``expected`` marks a preview that is only what the
+    rules expect (an Ask turn, or no pinned agent: a router may pick another),
+    M-8."""
 
     mode: Literal["single", "handoff", "chain"]
     chain: bool

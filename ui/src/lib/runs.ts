@@ -1,5 +1,5 @@
 import { ApiError } from "../api/client";
-import type { ConsoleDefault, ModelInfo, Prompt, RunConflictBody, StartRunBody } from "../api/runTypes";
+import type { ConsoleDefault, ModelInfo, Prompt, RunConflictBody, StartRunBody, TurnPreview } from "../api/runTypes";
 import type { UsageSnapshot } from "./events";
 import { fmtCost, fmtInt, fmtWhen } from "./format";
 
@@ -149,6 +149,52 @@ export function askBody(f: AskForm, runtime: string | null): StartRunBody {
   if (f.model) body.model = f.model;
   if (f.model && runtime) body.runtime = runtime;
   return body;
+}
+
+/**
+ * Why: MAE-199 (DN-e2.1-4): the sheet must say what the turn will run in plain
+ * words: the 2026-12-03 rehearsal's "one agent" was followed by a hand-off.
+ * What: "one agent: research", "research → writer hand-off (data-engineer)",
+ * or the chain line with the planner's last cost ("≈ $0.01 (last run)").
+ * Test: runs.test previewLine cases; LaunchConfirm.test hand-off line.
+ */
+export function previewLine(p: TurnPreview): string {
+  const writer = p.steps.find((s) => s.role === "writer");
+  if (p.mode === "handoff" && writer) return `research → writer hand-off (${writer.agent})`;
+  if (p.mode === "chain") {
+    const cost = p.planner_estimate != null ? `the planner costs ≈ ${fmtCost(p.planner_estimate)} (last run)` : "no planner cost recorded yet";
+    return `chain: steps chosen by the planner when the run starts; ${cost}`;
+  }
+  const first = p.steps[0];
+  return first ? `one agent: ${first.agent}` : "one agent, chosen by the router";
+}
+
+/**
+ * Why: MAE-214 (qa-003 F-4): "console default" had no cost tier.
+ * What: "fast · cost_level low" for the picked model, else the console
+ * default's `cost_tier`, else "set per task by the router".
+ * Test: LaunchConfirm.test cost tier rows.
+ */
+export function costTierLabel(model: ModelInfo | null, d: ConsoleDefault): string {
+  const tier = model ?? d.cost_tier;
+  return tier ? `${tier.tier} · cost_level ${tier.cost_level}` : "set per task by the router";
+}
+
+const WRITE_LINE = /^Write the output to (.+?)\.\s*$/m;
+
+/**
+ * Why: MAE-214 AC2: the card showed the raw `{date}` of `artifact_target`.
+ * What: the path as the server resolved it in the rendered prompt ("Write the
+ * output to <path>."), else the target with `{date}`/`{{date}}` set to today.
+ * Test: runs.test resolvedTarget; Launch.test card line.
+ */
+export function resolvedTarget(p: Pick<Prompt, "target" | "text">, today: Date = new Date()): string | null {
+  if (!p.target) return null;
+  const fromText = p.text ? WRITE_LINE.exec(p.text)?.[1] : undefined;
+  if (fromText) return fromText;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const iso = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+  return p.target.replace(/\{\{?date\}\}?/g, iso);
 }
 
 /** Why/What: "Last run Today 09:41 · completed · $0.32" or "Never run". Test: Launch.test history line. */

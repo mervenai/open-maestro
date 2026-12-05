@@ -1,19 +1,29 @@
 import { useState, type SyntheticEvent } from "react";
 import { useNavigate } from "react-router";
+import { NO_CONSOLE_DEFAULT } from "../api/normalize";
+import { useRunPreview } from "../api/previewQueries";
 import { useAgents, useModels, useStartRun } from "../api/runQueries";
+import { ModelOptions } from "../components/ModelOptions";
 import { RunConflict } from "../components/RunConflict";
+import { TurnPreviewSummary } from "../components/TurnPreviewSummary";
 import { Button } from "../ds/Button";
 import { PageHeader } from "../ds/PageHeader";
-import { askBody, AUTO_AGENT, chainDefault, CONSOLE_DEFAULT, consoleDefaultLabel, type AskForm } from "../lib/runs";
+import { askBody, AUTO_AGENT, chainDefault, CONSOLE_DEFAULT, type AskForm } from "../lib/runs";
 import { useConsoleStore } from "../state/store";
+
+/** MAE-198: why swarm is off on this console (scripted replays never swarm). */
+export const SWARM_OFF_REASON = "This console replays a script (scripted runtime): swarm is off.";
 
 /**
  * Why: MAE-124: work the playbook does not cover, routed like the REPL.
  * What: request textarea, Agent and Model selects (from /api/agents and
  * /api/models), chain / swarm / dry-run toggles (chain defaults to the
- * console's `--chain/--no-chain`, MAE-201); submit posts the turn and
- * opens its Run detail (a dry run shows the routing plan there and saves no
- * session). A 409 shows the lock holder.
+ * console's `--chain/--no-chain`, MAE-201; chain and swarm are disabled with
+ * the reason as a tooltip when the console cannot run them, MAE-198), the
+ * rule-based preview of what the turn will run, labelled "expected" when the
+ * router picks the agent (e2.1 S1, M-8); submit posts the turn and opens its
+ * Run detail (a dry run shows the routing plan there and saves no session).
+ * A 409 shows the lock holder.
  * Test: `Ask.test.tsx`.
  */
 export function Ask() {
@@ -31,15 +41,18 @@ export function Ask() {
     dryRun: true,
   });
   const modelList = models.data?.models ?? [];
-  const consoleDefault = models.data?.consoleDefault ?? { runtime: null, model: null, chain: true };
+  const consoleDefault = models.data?.consoleDefault ?? NO_CONSOLE_DEFAULT;
   const model = form.model ?? CONSOLE_DEFAULT;
-  const chain = form.chain ?? chainDefault(null, consoleDefault);
+  const chain = consoleDefault.chain_supported && (form.chain ?? chainDefault(null, consoleDefault));
+  const swarm = consoleDefault.swarm_supported && form.swarm;
   const runtime = modelList.find((m) => m.id === model)?.runtime ?? null;
+  const body = form.text.trim() ? askBody({ ...form, model, chain, swarm }, runtime) : null;
+  const preview = useRunPreview(body);
 
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
-    if (!form.text.trim()) return;
-    start.mutate(askBody({ ...form, model, chain }, runtime), {
+    if (!body) return;
+    start.mutate(body, {
       onSuccess: ({ run_id }) => {
         if (!form.dryRun) useConsoleStore.getState().setActiveRun({ runId: run_id, promptId: null, startedAt: new Date().toISOString() });
         void navigate(`/runs/${run_id}`);
@@ -47,11 +60,12 @@ export function Ask() {
     });
   };
 
-  const toggle = (key: "chain" | "swarm" | "dryRun", label: string) => (
-    <label className="check">
+  const toggle = (key: "chain" | "swarm" | "dryRun", label: string, off: string | null = null) => (
+    <label className="check" title={off ?? undefined}>
       <input
         type="checkbox"
-        checked={key === "chain" ? chain : form[key]}
+        checked={key === "chain" ? chain : key === "swarm" ? swarm : form[key]}
+        disabled={off !== null}
         onChange={(e) => {
           setForm((f) => ({ ...f, [key]: e.target.checked }));
         }}
@@ -59,6 +73,8 @@ export function Ask() {
       {label}
     </label>
   );
+  const chainOff = consoleDefault.chain_supported ? null : (consoleDefault.chain_forced_reason ?? "This console cannot chain.");
+  const swarmOff = consoleDefault.swarm_supported ? null : SWARM_OFF_REASON;
 
   return (
     <>
@@ -106,18 +122,13 @@ export function Ask() {
                 setForm((f) => ({ ...f, model: e.target.value }));
               }}
             >
-              <option value={CONSOLE_DEFAULT}>{consoleDefaultLabel(consoleDefault)}</option>
-              {modelList.map((m) => (
-                <option key={m.id} value={m.id} disabled={m.available === false}>
-                  {m.id}
-                </option>
-              ))}
+              <ModelOptions models={modelList} consoleDefault={consoleDefault} />
             </select>
           </div>
         </div>
         <div className="row section-gap">
-          {toggle("chain", "chain")}
-          {toggle("swarm", "swarm")}
+          {toggle("chain", "chain", chainOff)}
+          {toggle("swarm", "swarm", swarmOff)}
           {toggle("dryRun", "dry-run")}
           <span className="spacer" />
           <Button type="submit" variant="primary" disabled={start.isPending || !form.text.trim()}>
@@ -127,6 +138,12 @@ export function Ask() {
         {start.isError && (
           <div className="section-gap">
             <RunConflict error={start.error} />
+          </div>
+        )}
+        {body && (
+          <div className="section-gap small" data-testid="ask-preview">
+            <span className="muted">Will run: </span>
+            <TurnPreviewSummary preview={preview.data} pending={preview.isPending} failed={preview.isError} />
           </div>
         )}
       </form>

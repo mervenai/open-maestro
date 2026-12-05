@@ -265,10 +265,15 @@ export type ModelInfo = Optional<Schemas["ModelInfo"], "available">;
 export type AgentInfo = Schemas["AgentInfo"];
 
 /**
- * The console's CLI pins (`--runtime` / `--model`; null = the router decides)
- * and MAE-201's chain toggle default for a non-read-only turn.
+ * The console's CLI pins (`--runtime` / `--model`; null = the router decides),
+ * MAE-201's chain toggle default for a non-read-only turn, whether this console
+ * can chain or swarm at all (MAE-198) and the default's cost tier (MAE-214).
  */
 export type ConsoleDefault = Schemas["ConsoleDefault"];
+
+/** `POST /api/runs/preview` (e2.1 S1): mode, steps, why chain is off, planner estimate. */
+export type TurnPreview = Schemas["TurnPreview"];
+export type PreviewStep = Schemas["PreviewStep"];
 
 /** `GET /api/models` normalised: the catalogue plus the console default. */
 export interface ModelCatalog {

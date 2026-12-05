@@ -7,6 +7,7 @@ import { LaunchConfirm } from "../components/LaunchConfirm";
 import { PromptCard } from "../components/PromptCard";
 import { CodeChip } from "../ds/CodeChip";
 import { PageHeader } from "../ds/PageHeader";
+import { NO_CONSOLE_DEFAULT } from "../api/normalize";
 import { chainDefault, CONSOLE_DEFAULT, launchBody } from "../lib/runs";
 import { useConsoleStore } from "../state/store";
 
@@ -29,7 +30,7 @@ function InputsCard({ prompt, answers, onChange }: { prompt: Prompt; answers: Re
           <input
             type="text"
             id={`in-${i.key}`}
-            value={answers[i.key] ?? ""}
+            value={answers[i.key] ?? i.initial}
             onChange={(e) => {
               onChange(i.key, e.target.value);
             }}
@@ -58,7 +59,9 @@ function InputsCard({ prompt, answers, onChange }: { prompt: Prompt; answers: Re
  * LaunchConfirm sheet; Launch posts `POST /api/runs` and opens the run; a 409
  * shows the lock holder inline. The chain toggle (MAE-201) defaults off for
  * read-only prompts, else to the console default, and is remembered per
- * prompt for this browser session.
+ * prompt for this browser session. `?prompt=<id>` preselects that prompt
+ * (H-6: the milestone gate's "Launch" link) unless it is still locked; the
+ * sheet previews the exact body Launch will post (e2.1 S1).
  * Test: `Launch.test.tsx`.
  */
 export function Launch() {
@@ -69,18 +72,21 @@ export function Launch() {
   const activeRun = useConsoleStore((s) => s.activeRun);
   const launchChain = useConsoleStore((s) => s.launchChain);
   const navigate = useNavigate();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // undefined: nothing picked yet, so `?prompt=<id>` (a GateBox "Launch" link) preselects.
+  const [selectedId, setSelectedId] = useState<string | null | undefined>(undefined);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [modelChoice, setModelChoice] = useState<string | null>(null);
 
   const modelList = models.data?.models ?? [];
-  const consoleDefault = models.data?.consoleDefault ?? { runtime: null, model: null, chain: true };
+  const consoleDefault = models.data?.consoleDefault ?? NO_CONSOLE_DEFAULT;
   const modelId = modelChoice ?? CONSOLE_DEFAULT;
   const model = modelList.find((m) => m.id === modelId) ?? null;
   const list = prompts.data?.prompts ?? [];
-  const selected = list.find((p) => p.id === selectedId) ?? null;
+  const wantedId = selectedId === undefined ? params.get("prompt") : selectedId;
+  const selected = list.find((p) => p.id === wantedId && p.afterSatisfied) ?? null;
   const milestoneName = prompts.data?.milestone?.name;
   const chain = selected ? (launchChain[selected.id] ?? chainDefault(selected, consoleDefault)) : false;
+  const body = selected ? launchBody(selected, answers, model, chain) : null;
 
   const select = (id: string) => {
     const p = list.find((x) => x.id === id);
@@ -91,8 +97,8 @@ export function Launch() {
   };
 
   const launch = () => {
-    if (!selected) return;
-    start.mutate(launchBody(selected, answers, model, chain), {
+    if (!selected || !body) return;
+    start.mutate(body, {
       onSuccess: ({ run_id }) => {
         useConsoleStore.getState().setActiveRun({ runId: run_id, promptId: selected.id, startedAt: new Date().toISOString() });
         void navigate(`/runs/${run_id}`);
@@ -143,11 +149,11 @@ export function Launch() {
       ) : (
         <div className="prompt-grid">
           {list.map((p) => (
-            <PromptCard key={p.id} prompt={p} selected={p.id === selectedId} onSelect={select} />
+            <PromptCard key={p.id} prompt={p} selected={p.id === selected?.id} onSelect={select} />
           ))}
         </div>
       )}
-      {selected && (
+      {selected && body && (
         <div className="launch-layout">
           <InputsCard
             prompt={selected}
@@ -166,6 +172,7 @@ export function Launch() {
             onChainChange={(on) => {
               useConsoleStore.getState().setLaunchChain(selected.id, on);
             }}
+            body={body}
             onLaunch={launch}
             onCancel={() => {
               setSelectedId(null);

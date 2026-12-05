@@ -274,9 +274,10 @@ def preview_run(body: RunBody, request: Request) -> dict[str, Any] | JSONRespons
     What: ``TurnPreview`` for the body ``POST /api/runs`` takes, resolved the
     same way (:func:`_shape`); nothing is written (inputs are not
     remembered). The agent is the prompt's ``agent_hint`` when registered,
-    else the body's or console's agent, else the router's pick
-    (``expected: true``). The chain is off where the launch would force it
-    off. 422 ``unknown_pin``, 404 ``unknown_prompt``, 503 without turn support.
+    else the body's or console's agent, else the registry's pick. A free-text
+    (Ask) turn or an unpinned agent is ``expected: true`` (M-8). The chain is
+    off where the launch would force it off. 422 ``unknown_pin``, 404
+    ``unknown_prompt``, 503 without turn support.
     Test: tests/test_ui_runs_preview.py, tests/test_turn_preview.py.
     """
     manager = _manager(request)
@@ -314,15 +315,12 @@ def preview_run(body: RunBody, request: Request) -> dict[str, Any] | JSONRespons
         shape.read_only,
         shape.chain,
         ctx.registry,
-        PreviewPins(
-            runtime=runtime,
-            model=model,
-            dry_run=body.dry_run,
-            router=not (ctx.settings.no_llm_route or body.dry_run),
-        ),
+        PreviewPins(runtime=runtime, model=model, dry_run=body.dry_run),
     )
     planner = last_planner_cost(root) if preview.mode == "chain" else None
-    return {**asdict(preview), "planner_estimate": planner}
+    # M-8: X-2 is claimed for playbook prompts only; an Ask turn is "expected".
+    expected = preview.expected or found is None
+    return {**asdict(preview), "planner_estimate": planner, "expected": expected}
 
 
 @router.post("/runs", status_code=202, response_model=RunAccepted, responses=REFUSAL_RESPONSES)

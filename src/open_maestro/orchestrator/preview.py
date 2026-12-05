@@ -12,8 +12,8 @@ What: the hand-off rules (:func:`handoff_wanted`, :func:`needs_handoff`,
 :class:`TurnPreview` (mode ``single`` | ``handoff`` | ``chain``, one step per
 agent call with its role, runtime and model). A chain's steps are chosen by the
 planner when the run starts; the preview lists only its first agent
-(``planned``). An unpinned agent is the registry's heuristic pick, which the
-console's LLM router may override, so that preview is ``expected``.
+(``planned``). An unpinned agent is the registry's heuristic pick, which an
+LLM router may override, so that preview is ``expected``.
 
 Test: tests/test_pm_handoff_characterization.py (rules unchanged by the move),
 tests/test_turn_preview.py (preview = executed agents for every playbook prompt).
@@ -124,15 +124,12 @@ def chain_forced_reason(runtime: str | None, *, demo: bool = False) -> str | Non
 @dataclass(frozen=True)
 class PreviewPins:
     """Why/What: what the turn is held to: ``runtime``/``model`` (None = the
-    router decides), a ``demo`` console, a ``dry_run``, and whether an LLM
-    ``router`` may override the registry's heuristic agent pick.
+    router decides), and whether it is a ``dry_run`` (which never hands off).
     Test: PreviewPins().runtime is None."""
 
     runtime: str | None = None
     model: str | None = None
-    demo: bool = False
     dry_run: bool = False
-    router: bool = True
 
 
 @dataclass(frozen=True)
@@ -150,7 +147,7 @@ class TurnPreview:
     """Why/What: the free, rule-based answer to "what will this turn run?".
     ``chain`` is the effective setting; ``chain_forced_off`` with its reason
     says why a requested chain cannot run here; ``expected`` marks a preview
-    the LLM router may change (an unpinned agent).
+    whose agent nobody pinned (the LLM router, where on, may pick another).
     Test: tests/test_turn_preview.py."""
 
     mode: Mode
@@ -196,12 +193,12 @@ def preview_turn(
     Test: tests/test_turn_preview.py::test_preview_matches_the_executed_run.
     """
     requested = (not read_only) if chain is None else chain
-    reason = chain_forced_reason(pins.runtime, demo=pins.demo)
+    reason = chain_forced_reason(pins.runtime)
     if reason is None and is_direct_action(text):
         reason = DIRECT_ACTION_REASON
     effective = requested and reason is None
     agent, pinned = _first_agent(text, agent_hint, registry)
-    expected = not pinned and pins.router
+    expected = not pinned
 
     def step(agent_id: str, role: StepRole) -> PreviewStep:
         return PreviewStep(agent=agent_id, role=role, runtime=pins.runtime, model=pins.model)
