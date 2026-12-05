@@ -9,13 +9,15 @@ const ROLE_LABEL = { research: "research", writer: "writer", single: "single", p
  * the turn will call; the rehearsal's sheet hid a research → writer hand-off.
  * What: the rule-based preview: one plain line (`previewLine`), each step's
  * agent, role and runtime/model, why chain is forced off, and an "expected"
- * label when the router may pick another agent (Ask, M-8). While the first
- * preview loads it says so; a failed preview says it is unavailable.
+ * label when the router may pick another agent (Ask, M-8). While a preview
+ * loads, or the one on hand is for an earlier choice (`stale`), it says
+ * "updating…" rather than show steps that may not be this launch's; a failed
+ * preview says it is unavailable.
  * Test: LaunchConfirm.test.tsx, Ask.test.tsx.
  */
-export function TurnPreviewSummary({ preview, pending, failed }: { preview: TurnPreview | undefined; pending: boolean; failed: boolean }) {
-  if (!preview) {
-    return <span className="muted small">{failed ? "preview unavailable" : pending ? "working out the steps…" : "—"}</span>;
+export function TurnPreviewSummary({ preview, pending, failed, stale }: { preview: TurnPreview | undefined; pending: boolean; failed: boolean; stale: boolean }) {
+  if (!preview || stale) {
+    return <span className="muted small">{failed ? "preview unavailable" : pending || stale ? "updating…" : "—"}</span>;
   }
   return (
     <div data-testid="turn-preview">

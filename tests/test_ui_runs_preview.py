@@ -79,6 +79,40 @@ async def test_chain_request_on_a_scripted_console_is_forced_off(project: Path) 
     assert preview["mode"] == "handoff"
 
 
+async def test_chain_not_requested_is_not_forced_off(project: Path) -> None:
+    async with console_client(project) as (client, _app):
+        preview = (await client.post("/api/runs/preview", json=DESIGN_LAUNCH)).json()
+    assert (preview["chain"], preview["chain_forced_off"]) == (False, False)
+    assert preview["chain_forced_reason"] is None
+
+
+async def test_console_dry_run_previews_no_handoff(project: Path) -> None:
+    """A ``--dry-run`` (or ``--show-plan``) console never hands off, whatever
+    the body says (``TurnService._dry_run``)."""
+    for flag in ("dry_run", "show_plan"):
+        async with console_client(project, console_context(project, **{flag: True})) as (
+            client,
+            _app,
+        ):
+            preview = (await client.post("/api/runs/preview", json=DESIGN_LAUNCH)).json()
+        assert preview["mode"] == "single", flag
+        assert [s["agent"] for s in preview["steps"]] == ["analyst"]
+
+
+async def test_unpinned_runtime_with_an_open_session_is_expected(project: Path) -> None:
+    """With no runtime pin, whether the run resumes the open session (and so
+    drops the transcript the writer is ranked on) is the router's call."""
+    ctx = console_context(project)
+    ctx.default_runtime = None
+    async with console_client(project, ctx) as (client, app):
+        fresh = (await client.post("/api/runs/preview", json=DESIGN_LAUNCH)).json()
+        app.state.runs.state.session_id = "sess-1"
+        resumable = (await client.post("/api/runs/preview", json=DESIGN_LAUNCH)).json()
+    assert fresh["expected"] is False
+    assert resumable["expected"] is True
+    assert fresh["steps"][0]["runtime"] is None
+
+
 async def test_free_text_without_an_agent_is_expected(project: Path) -> None:
     """M-8: X-2 is claimed for playbook prompts only; an Ask turn's preview is
     "expected", with or without an agent picked."""

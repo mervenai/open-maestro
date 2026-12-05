@@ -196,6 +196,8 @@ def preview_turn(
     reason = chain_forced_reason(pins.runtime)
     if reason is None and is_direct_action(text):
         reason = DIRECT_ACTION_REASON
+    # Only a requested chain is "forced" off; an unrequested one just is off.
+    reason = reason if requested else None
     effective = requested and reason is None
     agent, pinned = _first_agent(text, agent_hint, registry)
     expected = not pinned

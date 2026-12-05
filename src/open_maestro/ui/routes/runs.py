@@ -300,14 +300,17 @@ def preview_run(body: RunBody, request: Request) -> dict[str, Any] | JSONRespons
         text = apply_input_answers(base, inputs, body.input_answers or {})
     model = pins["model"]
     runtime = pins["runtime"] or (runtime_for_model(model) if model else None)
+    settings = ctx.settings
+    # As TurnService._dry_run: the console's --dry-run/--show-plan count too.
+    dry_run = body.dry_run or settings.dry_run or settings.show_plan
     # The writer is ranked on the prompt the PM receives (transcript, prior output).
     pm_prompt = console_pm_prompt(
         text,
         manager.state,
         runtime=runtime,
         chain=shape.chain and not chain_forced_off(pins["runtime"]),
-        transcript_turns=ctx.settings.chain_transcript_turns,
-        dry_run=body.dry_run,
+        transcript_turns=settings.chain_transcript_turns,
+        dry_run=dry_run,
     )
     preview = preview_turn(
         pm_prompt,
@@ -315,11 +318,17 @@ def preview_run(body: RunBody, request: Request) -> dict[str, Any] | JSONRespons
         shape.read_only,
         shape.chain,
         ctx.registry,
-        PreviewPins(runtime=runtime, model=model, dry_run=body.dry_run),
+        PreviewPins(runtime=runtime, model=model, dry_run=dry_run),
     )
     planner = last_planner_cost(root) if preview.mode == "chain" else None
     # M-8: X-2 is claimed for playbook prompts only; an Ask turn is "expected".
-    expected = preview.expected or found is None
+    # With no runtime pin and a session open, whether the run resumes it (and
+    # so drops the transcript the writer is ranked on) is the router's call.
+    expected = (
+        preview.expected
+        or found is None
+        or (runtime is None and manager.state.session_id is not None)
+    )
     return {**asdict(preview), "planner_estimate": planner, "expected": expected}
 
 

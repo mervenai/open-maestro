@@ -82,6 +82,20 @@ describe("LaunchConfirm preview (e2.1 S1)", () => {
     expect(within(sheet).getByTestId("lc-cost-tier")).toHaveTextContent("standard · cost_level low");
   });
 
+  it("never shows an earlier choice's preview as the current one; a forced-off chain says so", async () => {
+    const routes = baseRoutes();
+    routes["GET /api/models"] = { status: 200, body: { ...fixtureModels, default: SCRIPTED_DEFAULT } };
+    routes["POST /api/runs/preview"] = { status: 200, body: HANDOFF };
+    const { user, sheet } = await openSheet(routes);
+    await within(sheet).findByTestId("turn-preview");
+
+    await user.click(within(sheet).getByRole("checkbox", { name: "Chain" }));
+    // The body changed: the old answer is not presented as this one's.
+    expect(within(sheet).getByTestId("lc-preview")).toHaveTextContent("updating…");
+    expect(await within(sheet).findByTestId("turn-preview")).toHaveTextContent("Chain forced off");
+    expect(within(sheet).getByText("on, but this launch cannot chain (reason below)")).toBeInTheDocument();
+  });
+
   it("says the preview is unavailable when the server cannot answer", async () => {
     const { sheet } = await openSheet(baseRoutes()); // no preview route: 404
     expect(await within(sheet).findByText("preview unavailable")).toBeInTheDocument();

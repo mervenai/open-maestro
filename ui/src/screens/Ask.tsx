@@ -143,7 +143,7 @@ export function Ask() {
         {body && (
           <div className="section-gap small" data-testid="ask-preview">
             <span className="muted">Will run: </span>
-            <TurnPreviewSummary preview={preview.data} pending={preview.isPending} failed={preview.isError} />
+            <TurnPreviewSummary preview={preview.data} pending={preview.isPending} failed={preview.isError} stale={preview.stale} />
           </div>
         )}
       </form>

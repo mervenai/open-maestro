@@ -163,6 +163,8 @@ export function Launch() {
             }}
           />
           <LaunchConfirm
+            // One sheet per prompt: another prompt's preview is never shown as this one's.
+            key={selected.id}
             prompt={selected}
             models={modelList}
             consoleDefault={consoleDefault}

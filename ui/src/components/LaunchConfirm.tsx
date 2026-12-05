@@ -97,12 +97,16 @@ export function LaunchConfirm({ prompt, models, consoleDefault, modelId, onModel
                   onChainChange(e.target.checked);
                 }}
               />{" "}
-              {chain ? "on: the planner may plan several agent steps" : "off: no planner, the steps below"}
+              {!chain
+                ? "off: no planner, the steps below"
+                : preview.data?.chain_forced_off && !preview.stale
+                  ? "on, but this launch cannot chain (reason below)"
+                  : "on: the planner may plan several agent steps"}
             </label>
           </dd>
           <dt>Will run</dt>
           <dd data-testid="lc-preview">
-            <TurnPreviewSummary preview={preview.data} pending={preview.isPending} failed={preview.isError} />
+            <TurnPreviewSummary preview={preview.data} pending={preview.isPending} failed={preview.isError} stale={preview.stale} />
           </dd>
           <dt>Permission mode</dt>
           <dd>
