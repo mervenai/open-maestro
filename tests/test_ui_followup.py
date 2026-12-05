@@ -1,0 +1,206 @@
+"""The Run detail follow-up (e2.1 S3, MAE-213; H-2, OQ-e2.1-5).
+
+``POST /api/runs/{id}/follow-up {text}`` resumes the source run's backend
+session (``TurnRequest.resume``) or, when the run has no session this console
+can resume, starts a fresh turn seeded from its result and artifact paths,
+labelled so. On the scripted runtime, ``ScriptedRuntime.resume`` is wrapped to
+record the session it was asked to resume.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("sse_starlette")
+
+from test_turn_service import _service, project  # noqa: E402, F401
+from ui_console_support import (  # noqa: E402
+    ASK_TURN,
+    DESIGN_LAUNCH,
+    RULINGS_TURN,
+    console_client,
+    console_context,
+    design_turn,
+    init_project,
+    slow_turn,
+    wait_for,
+    wait_run_done,
+    write_script,
+)
+
+from open_maestro.awaiting_input import clear  # noqa: E402
+from open_maestro.runtime.scripted import ScriptedRuntime  # noqa: E402
+from open_maestro.turns import ConversationState, TurnRequest  # noqa: E402
+from open_maestro.turns.records import RunRecord, RunRecordStore, RunStatus  # noqa: E402
+from open_maestro.ui.runs import SEEDED_NOTICE  # noqa: E402
+
+T0 = datetime(2026, 12, 6, 9, 0, tzinfo=UTC)
+
+
+@pytest.fixture
+def console_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Why/What: initialised project + FAST script (design-001, rulings, ask).
+    Test: fixture."""
+    init_project(tmp_path)
+    monkeypatch.setenv(
+        "OPEN_MAESTRO_SCRIPT",
+        str(write_script(tmp_path, [design_turn(), RULINGS_TURN, ASK_TURN])),
+    )
+    monkeypatch.setenv("OPEN_MAESTRO_SCRIPT_FAST", "1")
+    return tmp_path
+
+
+@pytest.fixture
+def resumed(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Why/What: the session ids ``ScriptedRuntime.resume`` was asked for.
+    Test: fixture."""
+    seen: list[str] = []
+    original = ScriptedRuntime.resume
+
+    async def resume(self: ScriptedRuntime, session_id: str, prompt: str, config: Any = None):
+        seen.append(session_id)
+        return await original(self, session_id, prompt, config)
+
+    monkeypatch.setattr(ScriptedRuntime, "resume", resume)
+    return seen
+
+
+def _finished(root: Path, run_id: str, **fields: Any) -> RunRecord:
+    """Why/What: a hand-written finished record (and its .md result). Test: helper."""
+    store = RunRecordStore(root)
+    record = RunRecord(id=run_id, started=T0, status=RunStatus.COMPLETED, surface="ui", **fields)
+    store.finalize(record, "## Next steps\nSave the summary to docs/summary.md.")
+    return record
+
+
+async def test_resume_field_replaces_the_conversation_session(project: Path) -> None:  # noqa: F811
+    """Why: H-2: ``TurnRequest.resume`` names the session for that turn, not
+    ``state.session_id``.
+    What: state holds session "s-current"; resume=("s-source", "fake") ->
+    the runtime is asked to resume "s-source" with only the new text.
+    Test: this test."""
+    calls: list[dict[str, Any]] = []
+    state = ConversationState(session_id="s-current", session_runtime="fake")
+    state.history = [{"role": "user", "content": "earlier"}]
+    req = TurnRequest(
+        text="save it", runtime="fake", chain=False, swarm=False, resume=("s-source", "fake")
+    )
+    outcome = await _service(project, calls).run(req, state)
+    assert outcome.error is None
+    assert [c["method"] for c in calls] == ["resume"]
+    assert outcome.result is not None and outcome.result.session_id == "s-source"
+    assert "earlier" not in calls[0]["prompt"]
+
+
+async def test_follow_up_resumes_the_source_session(
+    console_project: Path, resumed: list[str]
+) -> None:
+    """Why: MAE-213/AC1: a follow-up from Run detail continues the run's own
+    session, even after the console's conversation was reset.
+    What: design-001 completes; POST /api/session/reset; POST follow-up ->
+    202 {seeded: false}; the scripted runtime resumed exactly the source's
+    session; the follow-up record carries that session id, the source's
+    runtime, the operator's text as its prompt. Test: this test."""
+    async with console_client(console_project) as (client, app):
+        source = (await client.post("/api/runs", json=DESIGN_LAUNCH)).json()["run_id"]
+        first = await wait_run_done(client, app, source)
+        # design-001's open questions are not this test's: a FAST follow-up
+        # within the marker's 1 s stale-slack would report them as its own.
+        clear(console_project)
+        assert (await client.post("/api/session/reset")).status_code == 200
+        assert app.state.runs.state.session_id is None
+        resp = await client.post(f"/api/runs/{source}/follow-up", json={"text": "Save it."})
+        assert resp.status_code == 202, resp.text
+        body = resp.json()
+        assert body["seeded"] is False
+        follow = await wait_run_done(client, app, body["run_id"])
+    assert resumed == [first["session_id"]] and first["session_id"]
+    assert follow["session_id"] == first["session_id"]
+    assert follow["runtime"] == "scripted" and follow["status"] == "completed"
+    assert follow["prompt"] == "Save it."
+    assert follow["result_text"].startswith("Answered.")
+
+
+async def test_run_without_a_session_gets_a_labelled_seeded_turn(
+    console_project: Path, resumed: list[str]
+) -> None:
+    """Why: MAE-213/AC2 (OQ-e2.1-5): a run with no session (a chain) starts a
+    fresh turn seeded from its result excerpt and artifact paths, labelled.
+    What: hand-written chained record (no session) with a result and a Write
+    tool call in its log -> 202 {seeded: true}; nothing resumed; the prompt
+    carries the label, the excerpt, both artifact paths and the request; the
+    record's notices carry the label; the console conversation is untouched.
+    Test: this test."""
+    source = _finished(
+        console_project,
+        "SRC-CHAIN",
+        chained=True,
+        runtime="claude-cli",
+        prompt="Draft it.\nWrite the output to docs/contract.md.\n",
+    )
+    RunRecordStore(console_project).append_event(
+        source.id, "tool.call", {"tool_name": "Write", "tool_input": {"file_path": "docs/x.md"}}
+    )
+    async with console_client(console_project) as (client, app):
+        app.state.runs.state.session_id = "console-session"
+        resp = await client.post(f"/api/runs/{source.id}/follow-up", json={"text": "Fix it."})
+        assert resp.status_code == 202, resp.text
+        assert resp.json()["seeded"] is True
+        follow = await wait_run_done(client, app, resp.json()["run_id"])
+        assert app.state.runs.state.session_id == "console-session"
+    label = SEEDED_NOTICE.format(run_id=source.id)
+    assert resumed == []
+    prompt = follow["prompt"]
+    assert prompt.startswith(f"[Follow-up to run {source.id}. {label}]")
+    assert "Save the summary to docs/summary.md." in prompt
+    assert "- docs/contract.md" in prompt and "- docs/x.md" in prompt
+    assert prompt.rstrip().endswith("Fix it.")
+    assert label in follow["notices"]
+
+
+async def test_demo_console_seeds_a_run_from_another_runtime(
+    console_project: Path, resumed: list[str]
+) -> None:
+    """Why: OQ-e2.1-5: a mismatched runtime (a claude-cli session on a demo
+    console that only replays the script) cannot be resumed.
+    What: demo console, claude-cli record with a session -> seeded: true.
+    Test: this test."""
+    _finished(console_project, "SRC-CLI", runtime="claude-cli", session_id="abc")
+    ctx = console_context(console_project)
+    ctx.demo = True
+    async with console_client(console_project, ctx) as (client, app):
+        resp = await client.post("/api/runs/SRC-CLI/follow-up", json={"text": "Again."})
+        assert resp.status_code == 202 and resp.json()["seeded"] is True
+        await wait_run_done(client, app, resp.json()["run_id"])
+    assert resumed == []
+
+
+async def test_follow_up_refusals(console_project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Why: the route's refusals (MAE-213; 409 ``run_in_progress`` only).
+    What: unknown id -> 404 unknown_run; blank text -> 422; while a run is
+    active -> 409 run_in_progress for a finished run and for the running
+    source itself. Test: this test."""
+    _finished(console_project, "SRC-DONE", runtime="scripted", session_id="s1")
+    monkeypatch.setenv(
+        "OPEN_MAESTRO_SCRIPT", str(write_script(console_project, [slow_turn("ask")]))
+    )
+    monkeypatch.delenv("OPEN_MAESTRO_SCRIPT_FAST")
+    async with console_client(console_project) as (client, app):
+        missing = await client.post("/api/runs/NOPE/follow-up", json={"text": "x"})
+        assert missing.status_code == 404 and missing.json()["error"] == "unknown_run"
+        blank = await client.post("/api/runs/SRC-DONE/follow-up", json={"text": "  "})
+        assert blank.status_code == 422
+        busy = (await client.post("/api/runs", json={"text": "slow", "chain": False})).json()[
+            "run_id"
+        ]
+        await wait_for(lambda: RunRecordStore(console_project).get(busy) is not None)
+        for target in ("SRC-DONE", busy):
+            resp = await client.post(f"/api/runs/{target}/follow-up", json={"text": "x"})
+            assert resp.status_code == 409 and resp.json()["error"] == "run_in_progress"
+        await client.post(f"/api/runs/{busy}/cancel")
+        await app.state.runs.wait_idle(timeout=10)

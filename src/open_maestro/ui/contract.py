@@ -109,6 +109,8 @@ __all__ = [
     "EpicView",
     "ERROR_RESPONSES",
     "FieldError",
+    "FollowUpAccepted",
+    "FollowUpBody",
     "GateDoc",
     "GateDocList",
     "GateRow",
@@ -1086,6 +1088,35 @@ class TurnPreview(_Contract):
     expected: bool
 
 
+# --- e2.1 S3 (MAE-213): the Run detail follow-up ------------------------------
+
+
+class FollowUpBody(BaseModel):
+    """Why/What: ``POST /api/runs/{id}/follow-up``: ``{text}``, the follow-up
+    request (blank -> 422). Unknown keys are ignored.
+    Test: {"text": "  "} -> 422."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    text: str = Field(..., min_length=1)
+
+    @model_validator(mode="after")
+    def _not_blank(self) -> FollowUpBody:
+        if not self.text.strip():
+            raise ValueError("'text' is blank")
+        return self
+
+
+class FollowUpAccepted(_Contract):
+    """202 of ``POST /api/runs/{id}/follow-up``: the new run, and whether it is
+    a fresh turn seeded from the source's result excerpt and artifact paths
+    (``seeded: true``, OQ-e2.1-5: the source had no session this console can
+    resume) rather than a resume of the source's session."""
+
+    run_id: str
+    seeded: bool
+
+
 def response_examples() -> dict[str, type[BaseModel]]:
     """Why: the shared example files (``tests/fixtures/api/<name>.json``) are the
     contract's worked examples; both pytest and Vitest load them.
@@ -1164,4 +1195,6 @@ _EXAMPLES: dict[str, type[BaseModel]] = {
     "event-run-usage": RunUsageEvent,
     # e2.1 S1: the Launch sheet's rule-based preview.
     "run-preview": TurnPreview,
+    # e2.1 S3: the Run detail follow-up.
+    "follow-up-accepted": FollowUpAccepted,
 }
