@@ -535,7 +535,14 @@ class TurnService:
         # lose anchoring in a long resumed thread and produce adjacent work
         # instead of executing the stated recommendations.
         handoff_input = user_input
-        if not dry_run and state.prior_turn_output and _is_execution_follow_up(user_input):
+        # Not for a resumed earlier run (e2.1 S3): its session holds its own
+        # output; the conversation's last output may be another run's.
+        if (
+            not dry_run
+            and req.resume is None
+            and state.prior_turn_output
+            and _is_execution_follow_up(user_input)
+        ):
             handoff_input = (
                 f"{user_input}\n\n[Previous turn's output — act on this]\n"
                 f"{_handoff_excerpt(state.prior_turn_output)}"

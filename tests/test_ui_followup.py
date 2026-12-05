@@ -97,6 +97,26 @@ async def test_resume_field_replaces_the_conversation_session(project: Path) -> 
     assert "earlier" not in calls[0]["prompt"]
 
 
+async def test_resumed_follow_up_gets_no_other_runs_output(project: Path) -> None:  # noqa: F811
+    """Why: MSTRO-113 hands the conversation's last output to an "ok, proceed"
+    turn; a Run detail follow-up resumes another run's session, so the
+    console's last output (maybe another run's) must not be injected.
+    What: prior_turn_output set, an execution-style follow-up with resume ->
+    the prompt carries only the request. Test: this test."""
+    calls: list[dict[str, Any]] = []
+    state = ConversationState(prior_turn_output="OUTPUT OF ANOTHER RUN")
+    req = TurnRequest(
+        text="ok, proceed with the recommended next steps",
+        runtime="fake",
+        chain=False,
+        swarm=False,
+        resume=("s-source", "fake"),
+    )
+    await _service(project, calls).run(req, state)
+    assert [c["method"] for c in calls] == ["resume"]
+    assert "OUTPUT OF ANOTHER RUN" not in calls[0]["prompt"]
+
+
 async def test_follow_up_resumes_the_source_session(
     console_project: Path, resumed: list[str]
 ) -> None:
