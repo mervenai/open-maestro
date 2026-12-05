@@ -13,6 +13,8 @@
 #   ask         a free-form Ask turn
 # Delays follow docs/prototypes/operator-console-preview.html (design-001 is
 # about 15 s of runtime events); OPEN_MAESTRO_SCRIPT_FAST=1 zeroes them.
+# design-001's runtime.usage events are the call's streamed lower bounds (e2.1 S2):
+# the Run detail strip ticks with "≥" until the result's totals replace them.
 # Everything here is fictional; no model is called and no tokens are spent.
 turns:
   - id: default
@@ -38,6 +40,8 @@ turns:
       - delay_ms: 600
         type: tool.result
         payload: {tool_name: Read, is_error: false, summary: ok · 412 lines}
+      - type: runtime.usage
+        payload: {input_tokens: 8420, output_tokens: 310}
       - delay_ms: 700
         type: tool.call
         payload:
@@ -47,6 +51,8 @@ turns:
       - delay_ms: 700
         type: tool.result
         payload: {tool_name: Grep, is_error: false, summary: ok · 9 matches in 4 files}
+      - type: runtime.usage
+        payload: {input_tokens: 15960, output_tokens: 880}
       - delay_ms: 800
         type: runtime.text
         payload:
@@ -60,6 +66,8 @@ turns:
       - delay_ms: 600
         type: tool.result
         payload: {tool_name: Read, is_error: false, summary: ok · 188 lines}
+      - type: runtime.usage
+        payload: {input_tokens: 24330, output_tokens: 1640}
       - delay_ms: 1000
         type: runtime.text
         payload:
@@ -73,6 +81,8 @@ turns:
       - delay_ms: 600
         type: tool.result
         payload: {tool_name: Grep, is_error: false, summary: ok · 2 matches in 1 file}
+      - type: runtime.usage
+        payload: {input_tokens: 31870, output_tokens: 2720}
       - delay_ms: 1000
         type: runtime.text
         payload:
@@ -86,6 +96,8 @@ turns:
       - delay_ms: 800
         type: tool.result
         payload: {tool_name: Write, is_error: false, summary: ok · 40 lines}
+      - type: runtime.usage
+        payload: {input_tokens: 38900, output_tokens: 4810}
       - delay_ms: 2000
         type: runtime.text
         payload:

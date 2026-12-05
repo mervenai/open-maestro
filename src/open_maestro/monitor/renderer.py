@@ -20,6 +20,10 @@ from rich.text import Text
 
 from open_maestro.monitor.state import MonitorState
 
+#: Live counters for the console (e2.1 S2); a per-second tick would push every
+#: other line out of "Recent activity", so the monitor does not list them.
+IGNORED_EVENTS = frozenset({"runtime.usage", "run.usage"})
+
 
 def _truncate(value: str | None, max_len: int = 120) -> str:
     """Return a truncated string with an ellipsis if too long."""
@@ -129,7 +133,8 @@ def render(state: MonitorState) -> Panel:
 
     events_table = Table(show_header=False, box=None, padding=(0, 1))
     events_table.add_column("event")
-    for event in state.recent_events[-8:]:
+    shown = [e for e in state.recent_events if e.get("event") not in IGNORED_EVENTS]
+    for event in shown[-8:]:
         events_table.add_row(_format_event(event))
 
     content = Group(

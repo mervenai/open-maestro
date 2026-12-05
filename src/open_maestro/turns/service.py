@@ -90,6 +90,7 @@ from open_maestro.turns.prompting import (
 )
 from open_maestro.turns.records import RunRecorder
 from open_maestro.turns.repo_clarify import clarify_repo_path
+from open_maestro.turns.usage_meter import UsageMeter
 
 logger = logging.getLogger(__name__)
 
@@ -260,7 +261,8 @@ class TurnService:
         ``executed=False`` error outcome, no run record) and runs the turn.
         ``on_started(run_id)`` is awaited once the lock is held and the run
         record is open (so its events reach the ``.ndjson`` sidecar), before
-        the turn body; the REPL passes neither argument.
+        the turn body; the REPL passes neither argument. A ``UsageMeter``
+        publishes ``run.usage`` while the turn runs (e2.1 S2).
         Test: the fake runtime sees run_id.get() == outcome.run_id; None after;
         run(..., run_id="X") records X.
         """
@@ -277,7 +279,8 @@ class TurnService:
             recorder = RunRecorder.for_turn(
                 self.project_root, self.bus, rid, req, state, dry_run=self._dry_run(req)
             )
-            with lock, recorder as record:
+            # e2.1 S2: live run.usage frames, inside the record so they reach .ndjson.
+            with lock, recorder as record, UsageMeter(self.bus, rid) as meter:
                 # DN-e2-6: HEAD at open, the artifact diff base. Read off the
                 # loop, after the record is open (the console has answered 202
                 # and the SPA is already fetching it), then written at once, so
@@ -293,6 +296,7 @@ class TurnService:
                 if on_started is not None:
                     await on_started(rid)
                 record.outcome = await self._run(req, state, rid)
+                await meter.finish(record.outcome.result)
                 return record.outcome
 
     def _dry_run(self, req: TurnRequest) -> bool:

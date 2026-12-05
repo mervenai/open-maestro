@@ -23,6 +23,8 @@ Script schema (example: ``tests/fixtures/scripted/minimal.yaml``)::
       - events:                 # optional; published on the EventBus in order
           - delay_ms: 40        # optional, default 0; asyncio.sleep before emitting
             type: tool.call     # tool.call | tool.result | runtime.text | chain.critic_gate
+                                # | runtime.usage ({input_tokens, output_tokens}: the
+                                #   call's running totals, e2.1 S2)
             payload: {tool_name: Read, tool_input: {file_path: docs/brief.md}}
         write_files:            # optional; paths relative to the project root
           - {path: docs/out.md, content: "..."}
@@ -137,7 +139,9 @@ NO_TURN_ERROR = "scripted_no_turn"
 #: Event types a script may replay: the bus events SDK/CLI runtimes publish
 #: (``stream_parse.TOOL_CALL``/``TOOL_RESULT``/``RUNTIME_TEXT``) plus the chain
 #: critic verdict. Anything else is a script typo and fails validation.
-EventType = Literal["tool.call", "tool.result", "runtime.text", "chain.critic_gate"]
+EventType = Literal[
+    "tool.call", "tool.result", "runtime.text", "runtime.usage", "chain.critic_gate"
+]
 
 
 class ScriptError(ValueError):
