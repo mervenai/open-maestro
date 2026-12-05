@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 
 from open_maestro.timeutil import utc_now
+from open_maestro.turns import recovery
 from open_maestro.turns.lock import LockHolder, RunLock
 from open_maestro.turns.records import (
     REVIEW_GRACE,
@@ -30,6 +31,15 @@ from open_maestro.turns.records import (
 from open_maestro.turns.recovery import PROCESS_DIED, usage_from_events
 
 T0 = datetime(2026, 12, 6, 9, 0, tzinfo=UTC)
+#: Recovery's clock: a recovered ``ended`` is clamped to now (MAE-280), and the
+#: logs below are dated around T0 whatever the real date.
+NOW = T0 + timedelta(days=1)
+
+
+@pytest.fixture(autouse=True)
+def _recovery_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Why/What: pins ``turns.recovery``'s now to NOW. Test: fixture."""
+    monkeypatch.setattr(recovery, "utc_now", lambda: NOW)
 
 
 def _dead_pid() -> int:
@@ -291,3 +301,78 @@ def test_estimates_after_the_last_frame_still_count(tmp_path: Path) -> None:
     )
     usage = usage_from_events(RunRecordStore(tmp_path).path("R9", ".ndjson"))
     assert (usage.tokens_in, usage.tokens_out, usage.cost) == (130, 45, 0.5)
+
+
+def test_one_bad_sidecar_does_not_stop_the_others(tmp_path: Path) -> None:
+    """Why: MAE-280 (V3-01): an out-of-range ``ts`` raised inside
+    ``recover_orphans`` and every later orphan stayed "Running" (probe 6 A).
+    What: R-a and R-c with ordinary logs, R-b's with ``9999-12-31T23:59:59-05:00``
+    -> all three recovered (R-b ends at its start). Test: this test."""
+    store = _running(tmp_path, "R-a")
+    _running(tmp_path, "R-b")
+    _running(tmp_path, "R-c")
+    _ndjson(tmp_path, "R-a", [{"event": "x", "ts": "2026-12-06T09:01:00+00:00"}])
+    _ndjson(tmp_path, "R-b", [{"event": "x", "ts": "9999-12-31T23:59:59-05:00"}])
+    _ndjson(tmp_path, "R-c", [{"event": "x", "ts": "2026-12-06T09:02:00+00:00"}])
+    assert [r.id for r in store.recover_orphans(RunLock(tmp_path))] == ["R-a", "R-b", "R-c"]
+    record = store.get("R-b")
+    assert record is not None and record.status is RunStatus.FAILED and record.ended == T0
+
+
+def test_a_record_that_fails_to_recover_is_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Why: MAE-280 (V3-01): any failure on one record (not only a bad time)
+    must not stop the scan. What: usage_from_events raises for R-b only ->
+    R-a and R-c recovered, R-b left running for the next console start.
+    Test: this test."""
+    from open_maestro.turns import records as records_module
+
+    store = _running(tmp_path, "R-a")
+    _running(tmp_path, "R-b")
+    _running(tmp_path, "R-c")
+    real = records_module.usage_from_events
+
+    def flaky(path: Path) -> Any:
+        if path.stem == "R-b":
+            raise OverflowError("date value out of range")
+        return real(path)
+
+    monkeypatch.setattr(records_module, "usage_from_events", flaky)
+    assert [r.id for r in store.recover_orphans(RunLock(tmp_path))] == ["R-a", "R-c"]
+    record = store.get("R-b")
+    assert record is not None and record.status is RunStatus.RUNNING
+
+
+@pytest.mark.parametrize(
+    ("ts", "ended"),
+    [
+        ("2999-01-01T00:00:00Z", NOW),
+        ("1970-01-01T00:00:00Z", T0),
+        ("2026-12-06T09:00:30Z", datetime(2026, 12, 6, 9, 0, 30, tzinfo=UTC)),
+    ],
+)
+def test_recovered_end_is_clamped_to_started_and_now(
+    tmp_path: Path, ts: str, ended: datetime
+) -> None:
+    """Why: MAE-280 (V3-01): a crafted log made a dead run end in 2999, or
+    before it started (probe 6 B). What: ended = the last ts clamped to
+    [started, now]. Test: this test."""
+    store = _running(tmp_path, "R7")
+    _ndjson(tmp_path, "R7", [{"event": "x", "ts": ts}])
+    store.recover_orphans(RunLock(tmp_path))
+    record = store.get("R7")
+    assert record is not None and record.ended == ended
+
+
+@pytest.mark.parametrize("cost", ["Infinity", "-Infinity", "NaN", "-1e9", "true"])
+def test_only_a_finite_non_negative_cost_is_recovered(tmp_path: Path, cost: str) -> None:
+    """Why: MAE-280 (V3-01): ``cost: Infinity`` or a negative cost was kept
+    (probe 6 B). What: such a run.usage cost -> None; tokens still recovered.
+    Test: this test."""
+    path = RunRecordStore(tmp_path).path("R8", ".ndjson")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    line = f'{{"event": "run.usage", "tokens_in": 5, "tokens_out": 1, "cost": {cost}}}\n'
+    path.write_text(line, encoding="utf-8")
+    usage = usage_from_events(path)
+    assert (usage.tokens_in, usage.cost) == (5, None)

@@ -7,7 +7,8 @@ A console killed with ``kill -9`` (or a power loss) never finalises its run:
 (OQ-e2.1-4: console start only); this module reads what the record lacks
 from its ``<id>.ndjson`` sidecar (H-4):
 
-- **ended**: the last line's ``ts`` (the last thing the run is known to have done);
+- **ended**: the last line's ``ts`` (the last thing the run is known to have done),
+  clamped to ``[started, now]`` (MAE-280);
 - **usage**: per field, the larger of the last ``run.usage`` frame (S2's
   running total) and each call's latest ``runtime.usage`` estimate summed
   (per ``call_id``; keyless lines are taken as one call): estimates logged
@@ -20,12 +21,13 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from open_maestro.timeutil import parse_stored
+from open_maestro.timeutil import parse_stored, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -107,10 +109,30 @@ def usage_from_events(path: Path) -> RecoveredUsage:
         else (None, None)
     )
     frame = last_frame or {}
-    cost = frame.get("cost")
     return RecoveredUsage(
         last_ts,
         _max(_count(frame.get("tokens_in")), summed[0]),
         _max(_count(frame.get("tokens_out")), summed[1]),
-        float(cost) if isinstance(cost, int | float) and not isinstance(cost, bool) else None,
+        _cost(frame.get("cost")),
     )
+
+
+def _cost(value: Any) -> float | None:
+    """Why: MAE-280 (V3-01): ``json`` reads ``Infinity``/``NaN``, and a log
+    may hold a negative cost; neither is a spend.
+    What: *value* as a finite, non-negative float, else None.
+    Test: _cost(0.5) == 0.5; _cost(float("inf")), _cost(-1), _cost(True) are None."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value) if math.isfinite(value) and value >= 0 else None
+
+
+def recovered_end(last_ts: datetime | None, started: datetime) -> datetime:
+    """Why: MAE-280 (V3-01): a crafted log's last ``ts`` (1970, 2999) must not
+    make a dead run end before it started or in the future.
+    What: *last_ts* clamped to ``[started, now]``; *started* when None (or
+    when *started* itself is later than now).
+    Test: recovered_end(None, t0) == t0; a 2999 ts -> about now; a 1970 ts -> t0."""
+    if last_ts is None:
+        return started
+    return max(started, min(last_ts, utc_now()))

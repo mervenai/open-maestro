@@ -7,6 +7,7 @@ What: A small YAML-backed store keyed by ``epic_id/milestone_id/prompt_id``.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,6 +16,8 @@ from typing import Any
 import yaml
 
 from open_maestro.timeutil import iso_z, parse_stored, utc_now
+
+logger = logging.getLogger(__name__)
 
 
 def _read_time(value: object) -> datetime:
@@ -115,10 +118,19 @@ class PromptRunHistory:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> PromptRunHistory:
-        runs = {
-            cls._key(r.epic_id, r.milestone_id, r.prompt_id): r
-            for r in (PromptRunRecord.from_dict(item) for item in data.get("runs", []))
-        }
+        """Why: MAE-280 (V3-01): one unreadable entry (a ``last_run_at`` that is
+        not a time, or has no UTC form) made ``/api/prompts`` answer 500.
+        What: the history of every readable entry; an unreadable one is
+        logged and skipped.
+        Test: tests/test_stored_time_routes.py (prompt history case)."""
+        runs: dict[str, PromptRunRecord] = {}
+        for item in data.get("runs", []):
+            try:
+                r = PromptRunRecord.from_dict(item)
+            except (AttributeError, TypeError, ValueError) as exc:
+                logger.warning("Skipping unreadable prompt history entry: %s", exc)
+                continue
+            runs[cls._key(r.epic_id, r.milestone_id, r.prompt_id)] = r
         return cls(runs=runs)
 
 

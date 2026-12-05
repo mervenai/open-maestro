@@ -67,3 +67,26 @@ def test_parse_stored_reads_every_stored_form(
 @pytest.mark.parametrize("value", [None, "", "soon", "2026-13-40T00:00:00", 42, ["x"]])
 def test_parse_stored_never_raises(value: object) -> None:
     assert parse_stored(value, "local") is None
+
+
+#: MAE-280 (V3-01): valid for ``fromisoformat`` but out of range once moved to UTC.
+_BOUNDARY = ["9999-12-31T23:59:59-05:00", "0001-01-01T00:00:00+05:00"]
+
+
+@pytest.mark.parametrize("zone", ["UTC", "Asia/Kolkata", "America/New_York", "Pacific/Auckland"])
+@pytest.mark.parametrize("naive_as", ["utc", "local"])
+@pytest.mark.parametrize("value", [*_BOUNDARY, "0001-01-01T00:00:00", "9999-12-31T23:59:59"])
+def test_parse_stored_never_raises_at_the_calendar_edges(
+    pin_tz: Callable[[str], None], zone: str, naive_as: str, value: str
+) -> None:
+    """Why: MAE-280 (V3-01): ``astimezone`` raised OverflowError for these, and
+    one such stored value took down three console routes.
+    What: each value as a string and as a datetime, in four zones and both
+    naive rules -> aware UTC or None, never an exception; the two offset
+    values -> None. Test: this test."""
+    pin_tz(zone)
+    for stored in (value, datetime.fromisoformat(value)):
+        parsed = parse_stored(stored, naive_as)  # type: ignore[arg-type]
+        assert parsed is None or parsed.tzinfo is UTC
+    if value in _BOUNDARY:
+        assert parse_stored(value, naive_as) is None  # type: ignore[arg-type]
