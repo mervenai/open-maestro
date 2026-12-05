@@ -2,7 +2,7 @@
 
 - **Who reads this:** the presenter only. Audience: a prospective client's CPO, head of engineering or delivery lead, weighing us against the way they buy software today. One presenter, screen-share, **10:00 hard stop**.
 - **The pitch:** three pains the client already has, each paid off by something on screen and one contrast line against their current process: Act 1 **Time**, Act 2 **Quality**, Act 3 **Visibility**, then the close and the ask. Show, don't label: no "superior", "revolutionary", "seamless". Never quote a speed multiplier, a competitor or a price we can't source; the "weeks" side of every contrast is a question to the client, not a statistic.
-- **Build:** v4.2.0 as installed: `~/.open-maestro/venv/bin/maestro --version` prints `maestro 4.2.0`. The wheel ships the console; there is nothing to build.
+- **Build:** v4.2.1 (or later) as installed: `~/.open-maestro/venv/bin/maestro --version` prints `maestro 4.2.1` (or later). The wheel ships the console; there is nothing to build.
 - **Runtime:** `~/.open-maestro/venv/bin/maestro --ui --demo` replays a recorded run on a throw-away copy of the fictional "Acme Claims Portal (demo)". No model is called, no tokens are spent, and every replay is identical. Say so aloud once (step 1).
 - **Ground truth:** every label and number in the Do text is asserted in `ui/e2e/demo-walkthrough.spec.ts` (steps 01-10) or comes from `src/open_maestro/ui/demo/` (story MAE-130, demo-001), rehearsed on the installed build on 2026-12-03. Proof points cite their source in §5.
 - **Reading the run sheet:** only the `>` lines are said aloud. Everything else is for you.
@@ -12,7 +12,7 @@
 
 | # | Check | How | Pass |
 |---|---|---|---|
-| 1 | Version | `~/.open-maestro/venv/bin/maestro --version` | `maestro 4.2.0` |
+| 1 | Version | `~/.open-maestro/venv/bin/maestro --version` | `maestro 4.2.1` (or later) |
 | 2 | git | `git --version` | A version prints (step 11's diff needs it) |
 | 3 | Browser | Chrome, window **≥ 1440 px**, zoom 100%, notifications off. Share the **window**, not a tab. | Run detail tables fit with no sideways scroll (D-35) |
 | 4 | Console | `~/.open-maestro/venv/bin/maestro --ui --demo` in a spare terminal | Prints `Maestro console: http://127.0.0.1:<port>/#t=<token>` and opens a tab on Dashboard with the banner "Scripted runtime · no tokens used · fixture project" |
