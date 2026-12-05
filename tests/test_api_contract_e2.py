@@ -139,7 +139,8 @@ def test_event_payload_models_are_in_the_document() -> None:
     returns them; ``ui/app.py`` adds them so ``schema.d.ts`` types them.
     What: every ``event_payloads()`` model is a component, with its references."""
     schemas = json.loads(OPENAPI.read_text(encoding="utf-8"))["components"]["schemas"]
-    expected = {"chain.critic_gate", "critic.decision", "todo.updated"}
+    expected = {"chain.critic_gate", "critic.decision", "todo.updated", "run.usage"}
+    expected |= {"runtime.usage"}
     assert expected <= set(contract.event_payloads())
     for model in contract.event_payloads().values():
         assert model.__name__ in schemas
@@ -178,6 +179,43 @@ def test_emitted_gate_payload_matches_the_event_model() -> None:
             **kwargs,
         )
         assert_matches(contract.CriticGateEvent, payload)
+
+
+async def test_emitted_usage_payloads_match_the_event_models() -> None:
+    """Why: e2.1 S2: ``runtime.usage`` (parser + bus bridge) and ``run.usage``
+    (meter) must not drift from their contract models.
+    What: the bridged parser event and every meter frame validate (strict)."""
+    from open_maestro.events.bus import EventBus
+    from open_maestro.runtime.stream_parse import parse_claude_stream_line
+    from open_maestro.runtime.stream_printer import bus_event_forwarder
+    from open_maestro.turns.context import bound_run_id
+    from open_maestro.turns.usage_meter import RUN_USAGE, UsageMeter
+
+    rid = "01M8TS40D2KSXH47FS9NMDDBVX"
+    seen: list[tuple[str, dict[str, Any]]] = []
+
+    def collect(event: str, payload: dict[str, Any]) -> None:
+        seen.append((event, payload))
+
+    bus = EventBus()
+    usage = {"input_tokens": 3, "output_tokens": 1}
+    line = json.dumps({"type": "assistant", "message": {"id": "m", "usage": usage}})
+    bus.on("*", collect)
+    try:
+        with bound_run_id(rid), UsageMeter(bus, rid):
+            forward = bus_event_forwarder(bus)
+            for event in parse_claude_stream_line(line):
+                await forward(event)
+            await bus.emit("runtime.completed", {"input_tokens": 3, "cost": None})
+    finally:
+        bus.off("*", collect)
+    runtime = [p for e, p in seen if e == "runtime.usage"]
+    frames = [p for e, p in seen if e == RUN_USAGE]
+    assert runtime[0]["source"] == "cli-stream" and len(frames) == 2
+    for payload in runtime:
+        assert_matches(contract.RuntimeUsageEvent, payload)
+    for payload in frames:
+        assert_matches(contract.RunUsageEvent, payload)
 
 
 def test_dump_is_deterministic() -> None:
