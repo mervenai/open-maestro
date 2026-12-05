@@ -423,20 +423,27 @@ class RunRecordStore:
         run: ``failed``, ``error: process died``, ``ended`` and usage from its
         ``.ndjson`` (``turns.recovery``; none -> ``tokens: null``), always
         ``usage_partial``. Under the amend lock, re-read first, so a record
-        finalised meanwhile is left alone. A run that holds no lock (a
-        ``maestro --review`` record) is finalised too; its own ``finalize``
-        rewrites the record when it ends. Returns the recovered records.
+        finalised meanwhile is left alone; the holder is read after each
+        record, so a run that took the lock during the scan is left alone
+        too. A run that holds no lock (a ``maestro --review`` record) is
+        finalised too; its own ``finalize`` rewrites the record when it ends.
+        Returns the recovered records.
         Test: tests/test_run_recovery.py.
         """
-        holder = lock.reclaim_stale()
-        live = holder.run_id if holder is not None else None
+        lock.reclaim_stale()
         if not self.runs_dir.exists():
             return []
         recovered: list[RunRecord] = []
         with self._amend_lock():
             for path in sorted(self.runs_dir.glob("*.yaml")):
                 record = self._load(path)
-                if record is None or record.status in TERMINAL_STATUSES or record.id == live:
+                if record is None or record.status in TERMINAL_STATUSES:
+                    continue
+                # Per record, after reading it: a turn takes the lock before it
+                # opens its record, so a live run is always the holder here,
+                # even one that started after ``reclaim_stale``.
+                holder = lock.holder()
+                if holder is not None and holder.run_id == record.id:
                     continue
                 logger.warning(
                     "Run %s was left %s by a dead process; marked failed.",

@@ -203,3 +203,18 @@ def test_recovery_never_raises_on_an_unreadable_record(tmp_path: Path, status: R
     store = _running(tmp_path, "R6", status)
     (store.runs_dir / "junk.yaml").write_text(":\n- [", encoding="utf-8")
     assert [r.id for r in store.recover_orphans(RunLock(tmp_path))] == ["R6"]
+
+
+def test_a_run_that_takes_the_lock_during_recovery_is_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Why: review finding 2: the holder must be read per record, not once
+    before the scan, or a run that starts meanwhile is marked failed.
+    What: reclaim_stale sees no holder; by the time R7 is read, a live process
+    (this one) holds the lock for R7 -> R7 stays running. Test: this test."""
+    store = _running(tmp_path, "R7")
+    monkeypatch.setattr(RunLock, "reclaim_stale", lambda self: None)
+    _lock(tmp_path, os.getpid(), "R7")
+    assert store.recover_orphans(RunLock(tmp_path)) == []
+    record = store.get("R7")
+    assert record is not None and record.status is RunStatus.RUNNING

@@ -233,3 +233,70 @@ async def test_a_newer_marker_is_not_overwritten(project: Path) -> None:
         await app.state.runs.wait_idle(timeout=10)
     batch = load(project)
     assert batch is not None and batch.source == "newer"
+
+
+async def test_a_started_follow_up_cancelled_before_its_record_opens_restores_the_batch(
+    project: Path,
+) -> None:
+    """Why: review finding 3: a rulings follow-up started at once (source
+    ended) and cancelled before ``started`` neither amends the source nor
+    may lose the rulings' batch.
+    What: answering follow-up started and cancelled in the same tick -> the
+    batch is back, ``awaiting.updated`` emitted, the follow-up ends cancelled.
+    Test: this test."""
+    from open_maestro.ui.runs import Answering
+
+    seen: list[dict[str, Any]] = []
+
+    def on_event(event: str, payload: dict[str, Any]) -> None:
+        if event == "awaiting.updated":
+            seen.append(payload)
+
+    EventBus().on("*", on_event)
+    try:
+        async with console_client(project) as (_client, app):
+            manager = app.state.runs
+            write(project, _batch())
+            batch = load(project)
+            assert batch is not None
+            marker_path(project).unlink()
+            follow = manager.start(_rulings(), answering=Answering(batch, "SRC"))
+            assert manager.cancel(follow) is True
+            await manager.wait_idle(timeout=10)
+    finally:
+        EventBus().off("*", on_event)
+    restored = load(project)
+    assert restored is not None and restored.created_at == batch.created_at
+    assert seen == [{"count": 2, "source_run_id": "SRC"}]
+    # A cancel before the task runs is deferred until the record opens, so
+    # the follow-up still ends as a cancelled record (RunManager contract).
+    record = RunRecordStore(project).get(follow)
+    assert record is not None and record.status is RunStatus.CANCELLED
+
+
+async def test_a_refused_follow_up_restores_the_batch(project: Path) -> None:
+    """Why: review finding 3: ``TurnService.run`` refuses a turn whose lock
+    another process took (no record, ``started`` never runs).
+    What: a live foreign lock; the follow-up's turn is refused -> the batch
+    is back. Test: this test."""
+    import os as _os
+
+    from open_maestro.turns.lock import LockHolder, RunLock
+    from open_maestro.ui.runs import Answering
+
+    async with console_client(project) as (_client, app):
+        manager = app.state.runs
+        write(project, _batch())
+        batch = load(project)
+        assert batch is not None
+        marker_path(project).unlink()
+        follow = manager.start(_rulings(), answering=Answering(batch, "SRC"))
+        # Taken by "another process" after the pre-check, before the turn's acquire.
+        RunLock(project).path.write_text(
+            LockHolder(_os.getppid(), "repl", "OTHER", "2026-12-06T09:00:00Z").to_json()
+        )
+        await manager.wait_idle(timeout=10)
+        RunLock(project).path.unlink()
+    restored = load(project)
+    assert restored is not None and restored.created_at == batch.created_at
+    assert RunRecordStore(project).get(follow) is None

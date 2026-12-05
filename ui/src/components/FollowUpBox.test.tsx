@@ -55,6 +55,18 @@ describe("FollowUpBox (e2.1 S3, MAE-213)", () => {
     expect(alert).toHaveTextContent("run_in_progress");
   });
 
+  it("points to the Inbox instead while the run's questions are open", async () => {
+    const routes = baseRoutes();
+    routes[`GET /api/runs/${RUN_DONE}`] = { status: 200, body: { ...record({ id: RUN_DONE, status: "awaiting_input", awaiting: 2 }), result_text: null } };
+    routes[`GET /api/runs/${RUN_DONE}/events`] = { status: 200, body: { events: [] } };
+    mockFetch(routes);
+    renderApp(`/runs/${RUN_DONE}`);
+    const box = await screen.findByRole("region", { name: "Follow up" });
+    expect(within(box).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(box).toHaveTextContent("Answer this run's questions in the Inbox first");
+    expect(within(box).getByRole("link", { name: "Inbox" })).toHaveAttribute("href", "/inbox");
+  });
+
   it("is not offered while the run is live", async () => {
     const routes = baseRoutes();
     routes[`GET /api/runs/${RUN_LIVE}`] = { status: 200, body: fixtureLiveRecord };

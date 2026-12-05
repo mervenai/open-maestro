@@ -65,7 +65,7 @@ export const SUBSCRIBED_EVENTS: readonly string[] = [...LOG_EVENTS, ...LIFECYCLE
 /**
  * Why: REST caches must follow the live state without polling (design §8).
  * What: the query keys to invalidate for an event name: `run.started` →
- * runs + project; `run.completed` → runs, project, milestones, prompts,
+ * runs + project + gates (an answered source, e2.1 S3); `run.completed` → runs, project, milestones, prompts,
  * awaiting-input; `milestone.*` and `blocker.*` (#50's names) →
  * milestones, project, prompts;
  * `interaction.*` → interactions; `awaiting.*` → awaiting-input;
@@ -76,7 +76,8 @@ export const SUBSCRIBED_EVENTS: readonly string[] = [...LOG_EVENTS, ...LIFECYCLE
  * Test: events.test asserts run.completed and interaction.requested keys.
  */
 export function invalidationsFor(name: string, runId: string | null = null): QueryKey[] {
-  if (name === "run.started") return [runKeys.runs, queryKeys.project];
+  // e2.1 S3: a rulings follow-up starts after its source is amended (DN-e2.1-5): the Gates header refetches too.
+  if (name === "run.started") return [runKeys.runs, queryKeys.project, gateKeys.all];
   if (name === "run.completed") return [runKeys.runs, queryKeys.project, queryKeys.milestones, runKeys.prompts, runKeys.awaiting, gateKeys.all];
   // e2 B2: a decision or a new critic gate changes the Gates & Review panel; a decision also that run's record.
   if (name === "critic.decision") return runId === null ? [gateKeys.all] : [gateKeys.all, runKeys.detail(runId)];

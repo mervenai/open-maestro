@@ -14,54 +14,92 @@ export const SEEDED_LABEL = "new session seeded from this run's result";
  * What: a text box and Send on an ended run's detail page →
  * `POST /api/runs/{id}/follow-up`; then a line linking the new run, labelled
  * "continues this run's session" or, when the server `seeded` it,
- * `SEEDED_LABEL`. A 409 shows who holds the run slot. Hidden while the run is live.
+ * `SEEDED_LABEL`. A 409 shows who holds the run slot. Hidden while the run is
+ * live; while its questions are open (`awaiting`), it points to the Inbox
+ * instead, so free text never overtakes the rulings in that session.
  * Test: FollowUpBox.test.tsx.
  */
-export function FollowUpBox({ runId, live }: { runId: string; live: boolean }) {
+export function FollowUpBox({
+  runId,
+  live,
+  awaiting = false,
+}: {
+  runId: string;
+  live: boolean;
+  awaiting?: boolean;
+}) {
   const [text, setText] = useState("");
   const send = useFollowUp(runId);
   if (live) return null;
   const onSubmit = (e: SyntheticEvent) => {
     e.preventDefault();
     if (!text.trim()) return;
-    send.mutate({ text: text.trim() }, { onSuccess: () => { setText(""); } });
+    send.mutate(
+      { text: text.trim() },
+      {
+        onSuccess: () => {
+          setText("");
+        },
+      },
+    );
   };
   return (
     <section className="card section-gap" aria-labelledby="followup-title">
       <div className="card-title">
         <h2 id="followup-title">Follow up</h2>
       </div>
-      <form onSubmit={onSubmit}>
-        <label className="field" htmlFor="followup-text">
-          Ask this run's agent to continue (for example: save the result to a file)
-        </label>
-        <textarea
-          id="followup-text"
-          rows={3}
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-          }}
-        />
-        <div className="row section-gap">
-          <span className="spacer" />
-          <Button type="submit" variant="primary" disabled={send.isPending || !text.trim()}>
-            {send.isPending ? "Sending…" : "Send follow-up"}
-          </Button>
-        </div>
-      </form>
+      {awaiting ? (
+        <p className="small muted">
+          Answer this run's questions in the Inbox first:{" "}
+          <Link to="/inbox">Inbox</Link>
+        </p>
+      ) : (
+        <form onSubmit={onSubmit}>
+          <label className="field" htmlFor="followup-text">
+            Ask this run's agent to continue (for example: save the result to a
+            file)
+          </label>
+          <textarea
+            id="followup-text"
+            rows={3}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+            }}
+          />
+          <div className="row section-gap">
+            <span className="spacer" />
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={send.isPending || !text.trim()}
+            >
+              {send.isPending ? "Sending…" : "Send follow-up"}
+            </Button>
+          </div>
+        </form>
+      )}
       {send.isError && (
         <div className="section-gap">
           <RunConflict error={send.error} />
         </div>
       )}
       {send.data && (
-        <p className="small section-gap" role="status" aria-label="Follow-up started">
+        <p
+          className="small section-gap"
+          role="status"
+          aria-label="Follow-up started"
+        >
           Follow-up{" "}
-          <Link className="mono-text" to={`/runs/${send.data.run_id}`} title={send.data.run_id}>
+          <Link
+            className="mono-text"
+            to={`/runs/${send.data.run_id}`}
+            title={send.data.run_id}
+          >
             {shortId(send.data.run_id)}
           </Link>{" "}
-          started · {send.data.seeded ? SEEDED_LABEL : "continues this run's session"}
+          started ·{" "}
+          {send.data.seeded ? SEEDED_LABEL : "continues this run's session"}
         </p>
       )}
     </section>

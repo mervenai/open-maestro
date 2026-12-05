@@ -141,6 +141,10 @@ async def test_follow_up_resumes_the_source_session(
         follow = await wait_run_done(client, app, body["run_id"])
     assert resumed == [first["session_id"]] and first["session_id"]
     assert follow["session_id"] == first["session_id"]
+    # Review finding 1: the follow-up is a side conversation on the source's
+    # session; the console's own conversation (reset above) is untouched.
+    assert app.state.runs.state.session_id is None
+    assert app.state.runs.state.history == []
     assert follow["runtime"] == "scripted" and follow["status"] == "completed"
     assert follow["prompt"] == "Save it."
     assert follow["result_text"].startswith("Answered.")

@@ -381,7 +381,7 @@ function RunDetailView({ id }: { id: string }) {
           )}
         </section>
       </div>
-      <FollowUpBox runId={rec.id} live={running} />
+      <FollowUpBox runId={rec.id} live={running} awaiting={status === "awaiting_input"} />
     </>
   );
 }

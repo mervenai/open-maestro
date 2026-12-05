@@ -175,6 +175,8 @@ class ActiveRun:
     state: ConversationState | None = None
     #: Info notice emitted once the run record is open (its label).
     notice: str | None = None
+    #: True once ``on_started`` passed its cancel check (the record is open).
+    started: bool = False
 
 
 def scripted_turn_candidates(req: TurnRequest) -> list[str]:
@@ -322,7 +324,8 @@ class RunManager:
         """Why: MAE-213: ask a finished run to save or fix its output from
         Run detail, without a free-form Ask naming ``.open-maestro/runs/``.
         What: ``(run_id, seeded)``. Resumes the source's session on its
-        runtime (``TurnRequest.resume``), with its agent and model; with no
+        runtime (``TurnRequest.resume``), with its agent and model, on a
+        ``ConversationState`` of its own (the console's is untouched); with no
         resumable session (none, a chain's, a dry run's, or a runtime this
         console will not run, e.g. in demo mode) a fresh turn on the console's
         defaults and a state of its own, its prompt seeded from the result
@@ -358,10 +361,13 @@ class RunManager:
                 resume=(record.session_id, record.runtime),
                 **common,
             )
-            return self._start(ActiveRun(run_id=new_run_id(), request=req)), False
+            # Its own state (review finding 1): a side conversation on the
+            # source's session must not move, reset or feed the console's.
+            run = ActiveRun(run_id=new_run_id(), request=req, state=ConversationState())
+            return self._start(run), False
         label = SEEDED_NOTICE.format(run_id=source_id)
         req = TurnRequest(
-            text=self._seed_prompt(record, text, label),
+            text=self._seed_prompt(source_id, record, text, label),
             runtime=self.ctx.default_runtime,
             model=self.ctx.default_model,
             agent_id=record.agent or self.ctx.default_agent,
@@ -370,7 +376,7 @@ class RunManager:
         run = ActiveRun(run_id=new_run_id(), request=req, state=ConversationState(), notice=label)
         return self._start(run), True
 
-    def _seed_prompt(self, record: RunRecord, text: str, label: str) -> str:
+    def _seed_prompt(self, run_id: str, record: RunRecord, text: str, label: str) -> str:
         """Why: OQ-e2.1-5: a fresh turn knows the source run only from what
         the prompt carries.
         What: ``SEED_TEMPLATE`` with the result (``<id>.md``, else the
@@ -380,20 +386,20 @@ class RunManager:
         Test: tests/test_ui_followup.py seeded case.
         """
         try:
-            result = self.records.path(record.id, ".md").read_text(encoding="utf-8")
+            result = self.records.path(run_id, ".md").read_text(encoding="utf-8")
         except OSError:
             result = record.result_excerpt or ""
         files: dict[str, None] = {}
         if target := expected_artifact(record.prompt):
             files[target] = None
-        for item in read_ndjson(self.records.path(record.id, ".ndjson")):
+        for item in read_ndjson(self.records.path(run_id, ".ndjson")):
             tool_input = item.get("tool_input")
             if item.get("event") == "tool.call" and item.get("tool_name") in _WRITE_TOOLS:
                 path = tool_input.get("file_path") if isinstance(tool_input, dict) else None
                 if isinstance(path, str) and path:
                     files[path] = None
         return SEED_TEMPLATE.format(
-            run_id=record.id,
+            run_id=run_id,
             label=label,
             excerpt=_handoff_excerpt(result) if result else "(no result was recorded)",
             artifacts="\n".join(f"- {f}" for f in files) or "- (none recorded)",
@@ -435,25 +441,30 @@ class RunManager:
         """
         queued, self._queued = self._queued, None
         answering = queued.answering if queued is not None else None
-        root = self.ctx.project_root
-        if answering is None or marker_path(root).exists():
-            return
-        try:
-            write(root, answering.batch)
-        except OSError as exc:
-            logger.warning("Could not restore the awaiting-input batch: %s", exc)
-            return
-        self._awaiting_sources[answering.batch.created_at] = answering.source_run_id or ""
-        if announce:
-            payload = {
-                "count": len(answering.batch.questions),
-                "source_run_id": answering.source_run_id,
-            }
+        payload = self._restore_batch(answering)
+        if payload is not None and announce:
             task = asyncio.get_running_loop().create_task(
                 self.ctx.bus.emit(AWAITING_UPDATED, payload)
             )
             self._background.add(task)
             task.add_done_callback(self._background.discard)
+
+    def _restore_batch(self, answering: Answering | None) -> dict[str, Any] | None:
+        """Why/What: puts an unanswered batch back as the Inbox marker (same
+        ``created_at``) unless a newer marker exists; returns the
+        ``awaiting.updated`` payload to emit, or None when nothing was written.
+        Test: tests/test_ui_followup_queue.py.
+        """
+        root = self.ctx.project_root
+        if answering is None or marker_path(root).exists():
+            return None
+        try:
+            write(root, answering.batch)
+        except OSError as exc:
+            logger.warning("Could not restore the awaiting-input batch: %s", exc)
+            return None
+        self._awaiting_sources[answering.batch.created_at] = answering.source_run_id or ""
+        return {"count": len(answering.batch.questions), "source_run_id": answering.source_run_id}
 
     async def reset_session(self) -> str | None:
         """Why: a poisoned backend session must be recoverable from the browser,
@@ -583,8 +594,10 @@ class RunManager:
         async def started(rid: str) -> None:
             if run.cancel_requested:  # cancelled before the task first ran
                 raise asyncio.CancelledError
+            run.started = True
             if run.answering is not None:
-                self._mark_answered(rid, run.answering)
+                # Off the loop: ``amend`` may wait on another process's flock.
+                await asyncio.to_thread(self._mark_answered, rid, run.answering)
             if run.notice is not None:
                 await self.io.notify("info", run.notice)
             await self.ctx.bus.emit(
@@ -612,6 +625,13 @@ class RunManager:
             logger.exception("Console run %s failed", run.run_id)
             outcome = TurnOutcome(run_id=run.run_id, error=f"{type(exc).__name__}: {exc}")
         run.finishing = True
+        if run.answering is not None and not run.started:
+            # Review finding 3: rulings that never started (cancelled before
+            # their record opened, or refused by ``TurnService``) amend
+            # nothing and must not take the batch with them.
+            restored = self._restore_batch(run.answering)
+            if restored is not None:
+                await self.ctx.bus.emit(AWAITING_UPDATED, restored)
         try:
             self._remember(outcome)
             await self._emit_completed(run.run_id, outcome)
@@ -627,8 +647,10 @@ class RunManager:
         What: amends the source record (``amend``, cross-process lock):
         ``awaiting_input`` -> ``completed``, ``awaiting`` 0, ``answered_by`` =
         the follow-up, ``answered_at`` now, ``answered_count`` = the batch's
-        questions. A missing or still-running source is logged and skipped:
-        the follow-up runs regardless.
+        questions; a later rulings follow-up on the same source (its batch
+        restored and answered again) overwrites them: the latest answer wins.
+        A missing or still-running source is logged and skipped: the
+        follow-up runs regardless.
         Test: tests/test_ui_awaiting.py (amended at start, not on cancel).
         """
         source = answering.source_run_id
