@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -37,6 +38,10 @@ RUNTIME_USAGE = "runtime.usage"
 PROCESS_DIED = "process died"
 #: Key used for a ``runtime.usage`` line without ``call_id``.
 _KEYLESS = ""
+#: MAE-280 (V3-04): a sidecar line longer than this is skipped unread...
+NDJSON_LINE_MAX = 1 << 20
+#: ...and reading stops before this many bytes of one sidecar.
+NDJSON_TOTAL_MAX = 64 << 20
 
 
 @dataclass(frozen=True)
@@ -59,23 +64,38 @@ def _max(a: int | None, b: int | None) -> int | None:
     return b if a is None else a if b is None else max(a, b)
 
 
-def read_ndjson(path: Path) -> list[dict[str, Any]]:
-    """Why: a killed writer can leave a half line; one bad line must not hide the rest.
-    What: every parsable JSON object line of ``path``; [] when it is missing.
-    Test: a file ending in '{"event": "x' -> the earlier lines only."""
+def read_ndjson(path: Path, events: Collection[str] | None = None) -> Iterator[dict[str, Any]]:
+    """Why: a killed writer can leave a half line; one bad line must not hide
+    the rest. MAE-280 (V3-04): a sidecar keeps whole ``tool_input`` values, so
+    it is streamed, never read whole (200 MB used to cost 400 MB of RSS).
+    What: yields every parsable JSON object line of ``path`` (only those whose
+    ``event`` is in *events*, when given); nothing when it is missing. A line
+    over ``NDJSON_LINE_MAX`` bytes is skipped without being held in memory;
+    reading stops, with a warning, before passing ``NDJSON_TOTAL_MAX`` bytes.
+    Test: a file ending in '{"event": "x' -> the earlier lines only;
+    tests/test_run_recovery.py sidecar cases."""
+    total = 0
     try:
-        raw = path.read_text(encoding="utf-8").splitlines()
+        with path.open("rb") as handle:
+            while chunk := handle.readline(NDJSON_LINE_MAX + 1):
+                total += len(chunk)
+                if total > NDJSON_TOTAL_MAX:
+                    logger.warning("Stopped reading %s after %d bytes.", path, NDJSON_TOTAL_MAX)
+                    return
+                if len(chunk) > NDJSON_LINE_MAX and not chunk.endswith(b"\n"):
+                    # Too long: read on to its end in bounded pieces, kept nowhere.
+                    while chunk and not chunk.endswith(b"\n") and total <= NDJSON_TOTAL_MAX:
+                        chunk = handle.readline(NDJSON_LINE_MAX)
+                        total += len(chunk)
+                    continue
+                try:
+                    item = json.loads(chunk)
+                except ValueError:
+                    continue
+                if isinstance(item, dict) and (events is None or item.get("event") in events):
+                    yield item
     except OSError:
-        return []
-    out: list[dict[str, Any]] = []
-    for line in raw:
-        try:
-            item = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(item, dict):
-            out.append(item)
-    return out
+        return
 
 
 def usage_from_events(path: Path) -> RecoveredUsage:

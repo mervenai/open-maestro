@@ -28,7 +28,7 @@ from open_maestro.turns.records import (
     RunStatus,
     TokenUsage,
 )
-from open_maestro.turns.recovery import PROCESS_DIED, usage_from_events
+from open_maestro.turns.recovery import PROCESS_DIED, read_ndjson, usage_from_events
 
 T0 = datetime(2026, 12, 6, 9, 0, tzinfo=UTC)
 #: Recovery's clock: a recovered ``ended`` is clamped to now (MAE-280), and the
@@ -376,3 +376,53 @@ def test_only_a_finite_non_negative_cost_is_recovered(tmp_path: Path, cost: str)
     path.write_text(line, encoding="utf-8")
     usage = usage_from_events(path)
     assert (usage.tokens_in, usage.cost) == (5, None)
+
+
+def _log(tmp_path: Path, *lines: bytes) -> Path:
+    path = tmp_path / "x.ndjson"
+    path.write_bytes(b"".join(lines))
+    return path
+
+
+def test_sidecar_lines_over_the_line_cap_are_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Why: MAE-280 (V3-04): a sidecar was read whole (200 MB -> 447 MB RSS).
+    What: line cap 64 bytes: a line of exactly 64 bytes is read, a longer one
+    (also without a newline at the end) is skipped without reading it into
+    memory, and the lines after it still count. Test: this test."""
+    monkeypatch.setattr(recovery, "NDJSON_LINE_MAX", 64)
+    fits = b'{"event": "a", "pad": "' + b"x" * 39 + b'"}'
+    assert len(fits) == 64
+    long = b'{"event": "b", "pad": "' + b"y" * 500 + b'"}'
+    path = _log(tmp_path, fits + b"\n", long + b"\n", b'{"event": "c"}\n', long)
+    assert [i["event"] for i in read_ndjson(path)] == ["a", "c"]
+
+
+def test_sidecar_reading_stops_at_the_total_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Why: MAE-280 (V3-04): a huge log of short lines must not be read
+    whole either. What: total cap 100 bytes, 30-byte lines -> the first three
+    read, then a warning naming the file; a file within the cap gives no
+    warning. Test: this test."""
+    monkeypatch.setattr(recovery, "NDJSON_TOTAL_MAX", 100)
+    line = b'{"event": "e", "n": "123456"}\n'
+    assert len(line) == 30
+    path = _log(tmp_path, *[line] * 10)
+    with caplog.at_level("WARNING"):
+        assert len(list(read_ndjson(path))) == 3
+    assert "x.ndjson" in caplog.text
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        assert len(list(read_ndjson(_log(tmp_path, line, line)))) == 2
+    assert caplog.text == ""
+
+
+def test_sidecar_read_can_keep_only_some_events(tmp_path: Path) -> None:
+    """Why: MAE-280 (V3-04): the follow-up seed needs only ``tool.call`` lines.
+    What: events={"tool.call"} -> only those items; a missing file -> none.
+    Test: this test."""
+    path = _log(tmp_path, b'{"event": "tool.call"}\n', b'{"event": "x"}\n', b"[1]\n")
+    assert list(read_ndjson(path, events={"tool.call"})) == [{"event": "tool.call"}]
+    assert list(read_ndjson(tmp_path / "missing.ndjson")) == []

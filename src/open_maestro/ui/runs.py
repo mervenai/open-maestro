@@ -72,6 +72,7 @@ from open_maestro.runtime.scripted import (
     reset_cursors,
     script_supports_chain,
 )
+from open_maestro.runtime.stream_parse import TOOL_CALL
 from open_maestro.timeutil import utc_now
 from open_maestro.turns.context import new_run_id
 from open_maestro.turns.lock import RunLock
@@ -417,9 +418,9 @@ class RunManager:
         files: dict[str, None] = {}
         if target := expected_artifact(record.prompt):
             files[target] = None
-        for item in read_ndjson(self.records.path(run_id, ".ndjson")):
+        for item in read_ndjson(self.records.path(run_id, ".ndjson"), events={TOOL_CALL}):
             tool_input = item.get("tool_input")
-            if item.get("event") == "tool.call" and item.get("tool_name") in _WRITE_TOOLS:
+            if item.get("tool_name") in _WRITE_TOOLS:
                 path = tool_input.get("file_path") if isinstance(tool_input, dict) else None
                 if isinstance(path, str) and path:
                     files[path] = None
