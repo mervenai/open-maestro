@@ -23,7 +23,7 @@ test("the launch sheet previews design-001's research → writer hand-off", asyn
   const preview = sheet.getByTestId("turn-preview");
   await expect(preview).toContainText("research → writer hand-off (data-engineer)");
   await expect(preview.getByRole("listitem")).toHaveText([/^research research on scripted\//, /^data-engineer writer on scripted\//]);
-  await expect(preview.getByTestId("chain-forced-reason")).toContainText("Chain forced off: scripted runtime");
+  await expect(sheet.getByTestId("lc-chain-reason")).toContainText("Chain forced off on this console: scripted runtime");
   await expect(sheet.getByTestId("lc-cost-tier")).toHaveText("scripted · cost_level none");
   expect(errors).toEqual([]);
 });

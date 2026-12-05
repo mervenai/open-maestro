@@ -103,6 +103,11 @@ export function LaunchConfirm({ prompt, models, consoleDefault, modelId, onModel
                   ? "on, but this launch cannot chain (reason below)"
                   : "on: the planner may plan several agent steps"}
             </label>
+            {!chain && !model && !consoleDefault.chain_supported && consoleDefault.chain_forced_reason && (
+              <div className="small muted" data-testid="lc-chain-reason">
+                Chain forced off on this console: {consoleDefault.chain_forced_reason}
+              </div>
+            )}
           </dd>
           <dt>Will run</dt>
           <dd data-testid="lc-preview">

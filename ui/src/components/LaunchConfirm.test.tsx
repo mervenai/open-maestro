@@ -55,6 +55,8 @@ describe("LaunchConfirm preview (e2.1 S1)", () => {
     ]);
     expect(within(preview).getByTestId("chain-forced-reason")).toHaveTextContent(`Chain forced off: ${SCRIPTED_REASON}`);
     expect(preview).not.toHaveTextContent("expected");
+    // Chain is off by default here because the console cannot chain: the row says why.
+    expect(within(sheet).getByTestId("lc-chain-reason")).toHaveTextContent(`Chain forced off on this console: ${SCRIPTED_REASON}`);
     // The preview is asked for the exact body Launch would post.
     expect(sentBodies(spy, "POST /api/runs/preview").at(-1)).toMatchObject({ prompt_id: "design-001", chain: false });
   });
