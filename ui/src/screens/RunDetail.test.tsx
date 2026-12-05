@@ -30,8 +30,10 @@ describe("RunDetail", () => {
     act(() => {
       // Live frames: console-wide feed seq (41, 42) plus the per-run run_seq the persisted log uses.
       es.emit("tool.call", { seq: 41, run_seq: 1, run_id: RUN_LIVE, event: "task.received", msg: "duplicate of persisted seq 1" });
-      es.emit("tool.call", { seq: 42, run_seq: 2, run_id: RUN_LIVE, ts: "2026-11-30T10:00:02Z", event: "tool.call", tool_name: "Read", input_summary: "docs/plan.md", tokens: { input: 14600, output: 0 }, cost: 0.06 });
+      es.emit("tool.call", { seq: 42, run_seq: 2, run_id: RUN_LIVE, ts: "2026-11-30T10:00:02Z", event: "tool.call", tool_name: "Read", input_summary: "docs/plan.md" });
+      es.emit("run.usage", { seq: 43, run_seq: 3, run_id: RUN_LIVE, ts: "2026-11-30T10:00:03Z", event: "run.usage", tokens_in: 14600, tokens_out: 0, cost: 0.06, cost_partial: false });
     });
+    // The run.usage tick updates the strip and adds no log line.
     expect(log.querySelectorAll(".log-line")).toHaveLength(2);
     expect(within(log).getByText("Read · docs/plan.md")).toBeInTheDocument();
     const strip = screen.getByRole("group", { name: "Run metrics" });
@@ -39,6 +41,51 @@ describe("RunDetail", () => {
     expect(strip).toHaveTextContent("Cost$0.06");
     expect(strip).toHaveTextContent(/Elapsed\d\d:\d\d/);
     expect(screen.getByRole("status", { name: "Status: running" })).toBeInTheDocument();
+  });
+
+  it("ticks the strip with ≥ on output and cost while a call runs, then shows the record (MAE-195, X-3)", async () => {
+    FakeEventSource.install();
+    const routes = liveRoutes();
+    // A running record has no usage of its own yet.
+    routes[`GET /api/runs/${RUN_LIVE}`] = { status: 200, body: { ...fixtureLiveRecord, tokens: null, cost: null } };
+    mockFetch(routes);
+    renderApp(`/runs/${RUN_LIVE}`);
+    await screen.findByRole("status", { name: "Status: running" });
+    const strip = screen.getByRole("group", { name: "Run metrics" });
+    const es = FakeEventSource.latest();
+    const usage = (runSeq: number, tokensIn: number, tokensOut: number, cost: number | null, partial: boolean) => {
+      es.emit("run.usage", { seq: 50 + runSeq, run_seq: runSeq, run_id: RUN_LIVE, event: "run.usage", tokens_in: tokensIn, tokens_out: tokensOut, cost, cost_partial: partial });
+    };
+
+    act(() => {
+      usage(2, 8420, 310, null, true);
+    });
+    expect(strip).toHaveTextContent("Tokens in8,420");
+    expect(strip).toHaveTextContent("Tokens out≥ 310");
+    expect(strip).toHaveTextContent("Cost≥ $0.00");
+    act(() => {
+      usage(3, 15960, 880, null, true);
+    });
+    expect(strip).toHaveTextContent("Tokens in15,960");
+    expect(strip).toHaveTextContent("Tokens out≥ 880");
+    // The call's result replaces its estimate: exact figures, no "≥".
+    act(() => {
+      usage(4, 41210, 6893, 0.3, false);
+    });
+    expect(strip).toHaveTextContent("Tokens out6,893");
+    expect(strip).toHaveTextContent("Cost$0.30");
+    expect(strip).not.toHaveTextContent("≥");
+
+    routes[`GET /api/runs/${RUN_LIVE}`] = {
+      status: 200,
+      body: { ...fixtureLiveRecord, status: "completed", ended: new Date().toISOString(), tokens: { input: 41210, output: 6893 }, cost: 0.3 },
+    };
+    act(() => {
+      es.emit("run.completed", { seq: 60, run_seq: 5, run_id: RUN_LIVE, event: "run.completed", status: "completed", tokens: { input: 41210, output: 6893 }, cost: 0.3 });
+    });
+    expect(await screen.findByRole("status", { name: "Status: completed" })).toBeInTheDocument();
+    expect(strip).toHaveTextContent("Tokens in41,210");
+    expect(strip).toHaveTextContent("Cost$0.30");
   });
 
   it("Cancel posts to the run and flips the status pill", async () => {

@@ -1,6 +1,7 @@
 import { ApiError } from "../api/client";
 import type { ConsoleDefault, ModelInfo, Prompt, RunConflictBody, StartRunBody } from "../api/runTypes";
-import { fmtCost, fmtWhen } from "./format";
+import type { UsageSnapshot } from "./events";
+import { fmtCost, fmtInt, fmtWhen } from "./format";
 
 /** Why/What: a run that can still stream events or be cancelled. Test: isLive("queued") && !isLive("completed"). */
 export function isLive(status: string | null | undefined): boolean {
@@ -18,11 +19,31 @@ export function verdictStatus(verdict: string): "block" | "warn" | "pass" {
   return v === "block" ? "block" : v === "warn" ? "warn" : "pass";
 }
 
-/** Why/What: the larger of two possibly-unknown cumulative figures (record vs live stream). Test: maxKnown(null, 3) === 3. */
-export function maxKnown(a: number | null, b: number | null): number | null {
-  if (a === null) return b;
-  if (b === null) return a;
-  return Math.max(a, b);
+/** The usage fields of a run record or Runs-list row. */
+interface RecordUsage {
+  tokens?: { input?: number | null; output?: number | null } | null;
+  cost?: number | null;
+  usage_partial?: boolean;
+}
+
+/**
+ * Why: MAE-195 (e2.1 S2, X-3): Run detail's strip and the Dashboard live card
+ * show one set of figures: while a run streams, the meter's running total,
+ * with "≥" on output and cost until each call's result; once ended, the record.
+ * What: formatted tokens in / out and cost. Running: the live `run.usage`
+ * value per field, else the record's; "≥ $0.00" before the first call ends.
+ * Ended: the record, else the last live value. "≥" on every figure of a
+ * `usage_partial` record, and on output and cost while the live frame is partial.
+ * Test: RunDetail.test "ticks with ≥ while running", "partial usage"; Dashboard.test live run.
+ */
+export function shownUsage(rec: RecordUsage | undefined, live: UsageSnapshot | undefined, running: boolean): { tokensIn: string; tokensOut: string; cost: string } {
+  const [recIn, recOut, recCost] = [rec?.tokens?.input ?? null, rec?.tokens?.output ?? null, rec?.cost ?? null];
+  const ticking = running && live?.partial === true;
+  const tin = running ? (live?.tokensIn ?? recIn) : (recIn ?? live?.tokensIn ?? null);
+  const tout = running ? (live?.tokensOut ?? recOut) : (recOut ?? live?.tokensOut ?? null);
+  const cost = running ? (live?.cost ?? recCost ?? (ticking ? 0 : null)) : (recCost ?? live?.cost ?? null);
+  const all = rec?.usage_partial === true;
+  return { tokensIn: atLeast(all, tin, fmtInt(tin)), tokensOut: atLeast(all || ticking, tout, fmtInt(tout)), cost: atLeast(all || ticking, cost, fmtCost(cost)) };
 }
 
 /** Why/What: "≥ " before a known total when some call reported no usage (HIGH-2). Test: RunDetail.test partial usage; Runs.test partial rows. */

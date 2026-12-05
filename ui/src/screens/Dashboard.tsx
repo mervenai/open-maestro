@@ -19,7 +19,7 @@ import {
   statusLabel,
 } from "../lib/milestones";
 import { elapsedSeconds, fmtClock, fmtCost, fmtInt, fmtWhen } from "../lib/format";
-import { maxKnown, verdictStatus } from "../lib/runs";
+import { shownUsage, verdictStatus } from "../lib/runs";
 import { useNow } from "../lib/useNow";
 import { selectInboxBadge, useConsoleStore } from "../state/store";
 import { MilestonesBoundary } from "./MilestonesBoundary";
@@ -83,9 +83,7 @@ function LiveRun() {
   const now = useNow(run !== null);
   const rec = run ? runs.data?.find((r) => r.id === run.runId) : undefined;
   const last = runs.data?.[0];
-  const tin = maxKnown(rec?.tokens?.input ?? null, live?.usage.tokensIn ?? null);
-  const tout = maxKnown(rec?.tokens?.output ?? null, live?.usage.tokensOut ?? null);
-  const cost = maxKnown(rec?.cost ?? null, live?.usage.cost ?? null);
+  const usage = shownUsage(rec, live?.usage, true);
   return (
     <section className="card" aria-labelledby="live-title">
       <div className="card-title">
@@ -105,7 +103,7 @@ function LiveRun() {
           <LogStream compact lines={(live?.lines ?? []).slice(-4)} label="Latest events of the live run" />
           <div className="row" style={{ marginTop: 10 }}>
             <MonoText>
-              {fmtInt(tin)} in · {fmtInt(tout)} out · {fmtCost(cost)}
+              {usage.tokensIn} in · {usage.tokensOut} out · {usage.cost}
             </MonoText>
             <span className="spacer" />
             <Link className={buttonClass({ size: "sm" })} to={`/runs/${run.runId}`}>

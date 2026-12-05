@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { normalizeInteraction } from "../api/normalize";
 import type { PendingInteraction, RunStatus } from "../api/runTypes";
-import { isObject, toLogLine, usageOf, type EventFrame, type LogLine, type UsageSnapshot } from "../lib/events";
+import { toLogLine, USAGE_EVENTS, usageOf, type EventFrame, type LogLine, type UsageSnapshot } from "../lib/events";
 
 /** The run the server reported via `run.started` (or the Runs list on load). */
 export interface ActiveRun {
@@ -14,6 +14,8 @@ export interface ActiveRun {
 export interface RunLive {
   lines: LogLine[];
   usage: UsageSnapshot;
+  /** run_seq of the frame `usage` came from; an older replayed frame never replaces it. */
+  usageSeq: number | null;
   /** Final status from `run.completed`, before the record is refetched. */
   status: RunStatus | null;
 }
@@ -57,7 +59,7 @@ export interface ConsoleState {
   setLastRulings: (sent: SentRulings | null) => void;
 }
 
-const EMPTY_USAGE: UsageSnapshot = { tokensIn: null, tokensOut: null, cost: null };
+const EMPTY_USAGE: UsageSnapshot = { tokensIn: null, tokensOut: null, cost: null, partial: false };
 
 const initial = {
   sessionExpired: false,
@@ -141,18 +143,23 @@ function pruneRuns(runs: Record<string, RunLive>, keep: string | null): Record<s
   return out;
 }
 
-function maxOrNull(a: number | null, b: number | null): number | null {
-  if (a === null) return b;
-  if (b === null) return a;
-  return Math.max(a, b);
-}
-
-function mergeUsage(a: UsageSnapshot, b: UsageSnapshot): UsageSnapshot {
-  return { tokensIn: maxOrNull(a.tokensIn, b.tokensIn), tokensOut: maxOrNull(a.tokensOut, b.tokensOut), cost: maxOrNull(a.cost, b.cost) };
+/**
+ * Why: MAE-195: `run.usage` is the run's running total and replaces the
+ * previous value (the per-call `max` hid a chain's sum); a persisted frame
+ * replayed after a newer live one must not roll the strip back.
+ * What: the usage after `f`: unchanged when `f` carries none (`usageOf`) or
+ * is older (run_seq) than the frame the current value came from.
+ * Test: store.test "run.usage replaces" and "an older replayed frame".
+ */
+function withUsage(live: RunLive, f: EventFrame): Pick<RunLive, "usage" | "usageSeq"> {
+  const usage = usageOf(f);
+  const seq = f.runSeq ?? null;
+  if (!usage || (seq !== null && live.usageSeq !== null && seq < live.usageSeq)) return { usage: live.usage, usageSeq: live.usageSeq };
+  return { usage, usageSeq: seq ?? live.usageSeq };
 }
 
 function liveOf(runs: Record<string, RunLive>, runId: string): RunLive {
-  return runs[runId] ?? { lines: [], usage: EMPTY_USAGE, status: null };
+  return runs[runId] ?? { lines: [], usage: EMPTY_USAGE, usageSeq: null, status: null };
 }
 
 const RUN_STATUS_SET = new Set<string>(["queued", "running", "awaiting_input", "completed", "failed", "cancelled"]);
@@ -192,8 +199,8 @@ export const useConsoleStore = create<ConsoleState>()((set) => ({
           {
             ...others,
             [runId]: {
-              lines: appendLine(live.lines, toLogLine(frame, live.lines.length)),
-              usage: mergeUsage(live.usage, usageOf(p)),
+              lines: USAGE_EVENTS.has(frame.name) ? live.lines : appendLine(live.lines, toLogLine(frame, live.lines.length)),
+              ...withUsage(live, frame),
               status,
             },
           },
@@ -245,9 +252,10 @@ export const useConsoleStore = create<ConsoleState>()((set) => ({
     set((s) => {
       const live = liveOf(s.runs, runId);
       // GET /api/runs/{id}/events numbers events within the run: that is the runSeq.
-      const lines = frames.map((f, i) => toLogLine({ ...f, runSeq: f.runSeq ?? f.seq }, i));
-      const usage = frames.reduce((u, f) => mergeUsage(u, usageOf(isObject(f.payload) ? f.payload : {})), live.usage);
-      return { runs: { ...s.runs, [runId]: { ...live, lines: mergeLines(lines, live.lines), usage } } };
+      const numbered = frames.map((f) => ({ ...f, runSeq: f.runSeq ?? f.seq }));
+      const lines = numbered.filter((f) => !USAGE_EVENTS.has(f.name)).map((f, i) => toLogLine(f, i));
+      const usage = numbered.reduce<RunLive>((l, f) => ({ ...l, ...withUsage(l, f) }), live);
+      return { runs: { ...s.runs, [runId]: { ...usage, lines: mergeLines(lines, live.lines) } } };
     });
   },
   setInteractions: (interactions) => {

@@ -18,7 +18,7 @@ import { StatusBadge } from "../ds/StatusBadge";
 import { artifactDiffHref } from "../lib/diff";
 import { parseFrame, type EventFrame, type LogLine } from "../lib/events";
 import { elapsedSeconds, fmtClock, fmtCost, fmtDur, fmtInt, fmtWhen, promptTitle, shortId } from "../lib/format";
-import { atLeast, isLive, maxKnown, verdictStatus } from "../lib/runs";
+import { isLive, shownUsage, verdictStatus } from "../lib/runs";
 import { useNow } from "../lib/useNow";
 import { useConsoleStore, type RunLive } from "../state/store";
 import { gatesHref } from "./gates/gateText";
@@ -280,16 +280,13 @@ function RunDetailView({ id }: { id: string }) {
     );
   }
 
-  const tokensIn = maxKnown(rec.tokens?.input ?? null, live?.usage.tokensIn ?? null);
-  const tokensOut = maxKnown(rec.tokens?.output ?? null, live?.usage.tokensOut ?? null);
-  const cost = maxKnown(rec.cost, live?.usage.cost ?? null);
+  const usage = shownUsage(rec, live?.usage, running);
   const elapsed = running ? fmtClock(elapsedSeconds(rec.started, null, now)) : fmtDur(elapsedSeconds(rec.started, rec.ended ?? rec.started));
   const lines = live?.lines ?? [];
   const interactions = allInteractions.filter((i) => i.runId === id);
   const result = rec.result_text ?? rec.result_excerpt;
   const title = promptTitle(rec.prompt) || (rec.prompt_id ?? "Free-form request");
   const notices = runNotices(rec, lines);
-  const partial = rec.usage_partial;
 
   return (
     <>
@@ -330,9 +327,9 @@ function RunDetailView({ id }: { id: string }) {
       )}
       <MetricStrip
         metrics={[
-          { label: "Tokens in", value: atLeast(partial, tokensIn, fmtInt(tokensIn)) },
-          { label: "Tokens out", value: atLeast(partial, tokensOut, fmtInt(tokensOut)) },
-          { label: "Cost", value: atLeast(partial, cost, fmtCost(cost)) },
+          { label: "Tokens in", value: usage.tokensIn },
+          { label: "Tokens out", value: usage.tokensOut },
+          { label: "Cost", value: usage.cost },
           { label: running ? "Elapsed" : "Duration", value: elapsed },
         ]}
       />
