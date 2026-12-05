@@ -2492,7 +2492,7 @@
       },
       "PreviewStep": {
         "additionalProperties": false,
-        "description": "One agent call the turn will make: ``research`` then ``writer`` for a\nhand-off, ``single`` for one agent, ``planned`` for a chain's first agent\n(the planner picks the rest when the run starts).",
+        "description": "One agent call the turn will make: ``research`` then ``writer`` for a\nhand-off, ``single`` for one agent. A chain lists no step: the planner\npicks them when the run starts (DN-e2.1-4).",
         "properties": {
           "agent": {
             "title": "Agent",
@@ -2513,8 +2513,7 @@
             "enum": [
               "research",
               "writer",
-              "single",
-              "planned"
+              "single"
             ],
             "title": "Role",
             "type": "string"
@@ -4849,7 +4848,7 @@
       },
       "TurnPreview": {
         "additionalProperties": false,
-        "description": "``POST /api/runs/preview``: the free, rule-based answer to \"what will this\nlaunch run?\" (no model call). ``chain`` is the effective setting;\n``chain_forced_off``/``chain_forced_reason`` say why a chain cannot run\nhere; ``planner_estimate`` is the last recorded planner cost (USD) for a\nchain, null when none; ``expected`` marks a preview that is only what the\nrules expect (an Ask turn, or no pinned agent: a router may pick another),\nM-8.",
+        "description": "``POST /api/runs/preview``: the free, rule-based answer to \"what will this\nlaunch run?\" (no model call). ``chain`` is the effective setting;\n``chain_forced_off``/``chain_forced_reason`` say why a chain cannot run\nhere; ``steps`` is empty for a chain (the planner decides at run time);\n``planner_estimate`` is the planner cost (USD) of the last chained run, null\nwhen none is recorded; ``expected`` marks a preview that is only what the\nrules expect (an Ask turn, or no pinned agent: a router may pick another),\nM-8.",
         "properties": {
           "chain": {
             "title": "Chain",
@@ -6919,7 +6918,7 @@
     },
     "/api/runs/preview": {
       "post": {
-        "description": "Why: MAE-201/MAE-199 (DN-e2.1-4): the confirm sheet shows what the launch\nwill run (mode, each agent and its runtime, why chain is forced off)\nbefore approval, for free: the PM's own rules, no model call.\nWhat: ``TurnPreview`` for the body ``POST /api/runs`` takes, resolved the\nsame way (:func:`_shape`); nothing is written (inputs are not\nremembered). The agent is the prompt's ``agent_hint`` when registered,\nelse the body's or console's agent, else the registry's pick. A free-text\n(Ask) turn or an unpinned agent is ``expected: true`` (M-8). The chain is\noff where the launch would force it off. 422 ``unknown_pin``, 404\n``unknown_prompt``, 503 without turn support.\nTest: tests/test_ui_runs_preview.py, tests/test_turn_preview.py.",
+        "description": "Why: MAE-201/MAE-199 (DN-e2.1-4): the confirm sheet shows what the launch\nwill run (mode, each agent and its runtime, why chain is forced off)\nbefore approval, for free: the PM's own rules, no model call.\nWhat: ``TurnPreview`` for the body ``POST /api/runs`` takes, resolved the\nsame way (:func:`_shape`); nothing is written (inputs are not\nremembered). The agent is the prompt's ``agent_hint`` when registered,\nelse the body's or console's agent, else the registry's pick. A free-text\n(Ask) turn or an unpinned agent is ``expected: true`` (M-8). The chain is\noff where the launch would force it off. 422 ``unknown_pin`` or\n``unknown_agent``, 404\n``unknown_prompt``, 503 without turn support.\nTest: tests/test_ui_runs_preview.py, tests/test_turn_preview.py.",
         "operationId": "preview_run_api_runs_preview_post",
         "requestBody": {
           "content": {

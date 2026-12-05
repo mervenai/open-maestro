@@ -14,6 +14,7 @@
 | 0.1.2 | 2026-12-06 | S6a delivered (PR #112): MAE-221 rows updated; AC2 awaits live QA. |
 | 0.1.3 | 2026-12-06 | S6b delivered (PR #113): MAE-250 and MAE-251 rows updated; MAE-250/AC1 live log awaits live QA. |
 | 0.1.4 | 2026-12-06 | S4 delivered (PR #115): MAE-273/AC1-3, MAE-253/AC1-4, MAE-274/AC1-2 rows carry the as-built files, tests and evidence; X-5 delivered, QA to confirm. |
+| 0.1.6 | 2026-12-06 | S1 critique fix pass (PR #116): X-2 narrowed (chain-off previews equal the executed steps; chain-on previews state the planner decides); MAE-201/AC2 asserts each step's runtime; MAE-198 reason shown as helper text. |
 | 0.1.5 | 2026-12-06 | S1 delivered (PR #116): MAE-201, MAE-199, MAE-198 and MAE-214 rows and X-2 updated; the live sheet checks await live QA. |
 
 ## 1. How to read this matrix
@@ -25,7 +26,7 @@ One row per acceptance-criterion clause (`<story>/AC<n>`), quoted from the CSV a
 | Req ID | Acceptance criterion (CSV, condensed) | Slice | Files | Tests | Evidence | Status |
 |---|---|---|---|---|---|---|
 | MAE-201/AC1 | "Given a prompt whose turn will chain, Then the sheet shows the rule-based preview (mode, agents, runtime, why chain is forced off) and offers chain on/off" | S1 | `pkg/orchestrator/preview.py`, `pkg/ui/routes/runs.py`, `ui/src/components/LaunchConfirm.tsx` | `tests/test_ui_runs_preview.py` (new), `LaunchConfirm.test.tsx` (new), `ui/e2e/launch-sheet.spec.ts` (new) | PR #116; demo `POST /api/runs/preview` JSON for design-001 and plan-001 in the PR body; Playwright `launch-sheet.spec.ts` | Delivered (PR #116); live sheet screenshot awaits live QA |
-| MAE-201/AC2 | "Given chain off, Then the run has one step on the confirmed runtime (test)" | S1 | `pkg/ui/routes/runs.py` | `tests/test_turn_preview.py` (new), `tests/test_ui_runs_preview.py` (new) | PR #116; `test_turn_preview.py` (X-2: preview = recorded steps for every software-consulting prompt) | Delivered (PR #116) |
+| MAE-201/AC2 | "Given chain off, Then the run has one step on the confirmed runtime (test)" | S1 | `pkg/ui/routes/runs.py` | `tests/test_turn_preview.py` (new), `tests/test_ui_runs_preview.py` (new) | PR #116; `test_turn_preview.py` (X-2, chain off: preview = recorded steps, agent and runtime, for all 33 software-consulting prompts) | Delivered (PR #116) |
 | MAE-199/AC1 | "Given a read-only `agent_hint` prompt, Then the sheet shows 'research → writer hand-off (data-engineer)'" | S1 | `pkg/orchestrator/preview.py`, `pkg/orchestrator/pm.py` | `tests/test_turn_preview.py` (new; demo design-001), `tests/test_pm_handoff_characterization.py` (new), `ui/e2e/launch-sheet.spec.ts` (new) | PR #116; demo preview design-001 → `mode: "handoff"`, research → data-engineer (PR body); Playwright `launch-sheet.spec.ts` | Delivered (PR #116) |
 | MAE-199/AC2 | "Given the scripted runtime, Then a hand-off reuses the same scripted turn" | S1 | `pkg/runtime/scripted.py` | `tests/test_scripted_handoff.py` (new) | PR #116; `test_scripted_handoff.py` | Delivered (PR #116) |
 | MAE-198/AC1 | "Given a scripted console, Then the chain/swarm toggles are disabled with a tooltip; `GET /api/models` exposes the capability" | S1 | `pkg/ui/routes/catalog.py`, `ui/src/screens/Ask.tsx` | `Ask.test.tsx`, `tests/test_scripted_chain.py`, `tests/test_ui_runs_preview.py` (new), `ui/e2e/launch-sheet.spec.ts` (new) | PR #116; demo `GET /api/models` default `chain_supported: false`, `swarm_supported: false` with the reason (PR body); Playwright `launch-sheet.spec.ts` | Delivered (PR #116) |
@@ -70,7 +71,7 @@ One row per acceptance-criterion clause (`<story>/AC<n>`), quoted from the CSV a
 | Req ID | Criterion | Slice | Evidence (planned) | Status |
 |---|---|---|---|---|
 | X-1 | Live Part B passes with no workarounds; four §4 presenter notes deleted | all | rehearsal log in `docs/demo/live-rehearsal-script.md` §9 | Not Started |
-| X-2 | Launch sheet = Run detail | S1 | `tests/test_turn_preview.py` (new); live plan-001/design-001 | Delivered (PR #116); live plan-001/design-001 awaits live QA |
+| X-2 | Launch sheet = Run detail: chain-off previews equal the executed steps; chain-on previews state the planner decides (no step named) | S1 | `tests/test_turn_preview.py` (new): `test_every_playbook_preview_equals_the_executed_run` (chain off), `test_every_playbook_chain_preview_says_the_planner_decides` (chain on); live plan-001/design-001 | Delivered (PR #116); live plan-001/design-001 awaits live QA |
 | X-3 | Counters tick | S2 | SSE capture; `RunDetail.test.tsx` | Not Started |
 | X-4 | No orphan `running`; cancelled source drops its follow-up | S3 | `tests/test_run_recovery.py` (new), `tests/test_ui_followup_queue.py` (new); kill -9 transcript | Not Started |
 | X-5 | Times are local | S4 | `ui/e2e/timezone.spec.ts` (new), `tests/test_time_tz.py` (new) | Delivered (PR #115); QA to confirm |

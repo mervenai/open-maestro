@@ -36,6 +36,7 @@ from ui_console_support import (  # noqa: E402
 
 from open_maestro.orchestrator.preview import SCRIPTED_CHAIN_REASON  # noqa: E402
 from open_maestro.turns.records import RunRecord, RunRecordStore, RunStep  # noqa: E402
+from open_maestro.ui.routes import runs as runs_route  # noqa: E402
 
 
 @pytest.fixture
@@ -149,20 +150,58 @@ async def test_chain_preview_quotes_the_last_planner_cost(
     async with console_client(project) as (client, _app):
         preview = (await client.post("/api/runs/preview", json=body)).json()
     assert preview["mode"] == "chain" and preview["chain"] is True
-    assert preview["steps"] == [
-        {"agent": "engineer", "role": "planned", "runtime": "scripted", "model": None}
-    ]
+    # DN-e2.1-4: the planner picks every step at run time; none is named here.
+    assert preview["steps"] == []
     assert preview["planner_estimate"] == pytest.approx(0.0123)
+
+
+async def test_planner_cost_is_rescanned_only_after_a_write(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Debounced previews do not re-read every record: the last chained run's
+    planner cost is cached until the runs directory changes."""
+    monkeypatch.setattr("open_maestro.orchestrator.preview.script_supports_chain", lambda: True)
+    scans: list[Path] = []
+    real = runs_route.last_planner_cost
+
+    def counting(root: Path, **kw: int) -> float | None:
+        scans.append(root)
+        return real(root, **kw)
+
+    monkeypatch.setattr(runs_route, "last_planner_cost", counting)
+    store = RunRecordStore(project)
+    store.finalize(RunRecord(id="01JPLANNERRUN0000000000001", status="completed", surface="ui"))
+    body = {"text": "Build the claims intake validator", "agent_id": "engineer", "chain": True}
+    async with console_client(project) as (client, _app):
+        first = (await client.post("/api/runs/preview", json=body)).json()
+        again = (await client.post("/api/runs/preview", json=body)).json()
+        store.finalize(
+            RunRecord(
+                id="01JPLANNERRUN0000000000002",
+                status="completed",
+                surface="ui",
+                steps=[RunStep(index=1, agent="planner", cost=0.02)],
+            )
+        )
+        after = (await client.post("/api/runs/preview", json=body)).json()
+    assert (first["planner_estimate"], again["planner_estimate"]) == (None, None)
+    assert after["planner_estimate"] == pytest.approx(0.02)
+    assert len(scans) == 2
 
 
 async def test_preview_refuses_like_the_launch_and_writes_nothing(project: Path) -> None:
     async with console_client(project) as (client, _app):
         unknown = await client.post("/api/runs/preview", json={"prompt_id": "nope"})
         bad_pin = await client.post("/api/runs/preview", json={"text": "x", "runtime": "nope"})
+        bad_agent = await client.post("/api/runs/preview", json={"text": "x", "agent_id": "nope"})
+        launch_bad_agent = await client.post("/api/runs", json={"text": "x", "agent_id": "nope"})
         empty = await client.post("/api/runs/preview", json={})
         ok = await client.post("/api/runs/preview", json=DESIGN_LAUNCH)
     assert (unknown.status_code, unknown.json()["error"]) == (404, "unknown_prompt")
     assert (bad_pin.status_code, bad_pin.json()["error"]) == (422, "unknown_pin")
+    # The launch would fail on a KeyError; both refuse it up front.
+    for refused in (bad_agent, launch_bad_agent):
+        assert (refused.status_code, refused.json()["error"]) == (422, "unknown_agent")
     assert empty.status_code == 422
     assert ok.status_code == 200
     state = project / ".open-maestro"

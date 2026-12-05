@@ -413,9 +413,11 @@ def test_chain_is_set_at_the_request_edge(
     dataclass default is unchanged. Test: this test."""
     from types import SimpleNamespace
 
+    from open_maestro.agents.registry import AgentRegistry
     from open_maestro.ui.routes.runs import RunBody, _request_for
 
     ctx = SimpleNamespace(
+        registry=AgentRegistry({}),
         default_agent=None,
         default_model="claude-haiku",
         default_runtime="claude-cli",
@@ -432,10 +434,15 @@ def test_scripted_pin_still_forces_chain_off(project: Path) -> None:
     """Why/What: #53 stays intact: an explicit chain on a scripted pin is off. Test: this."""
     from types import SimpleNamespace
 
+    from open_maestro.agents.registry import AgentRegistry
     from open_maestro.ui.routes.runs import RunBody, _request_for
 
     ctx = SimpleNamespace(
-        default_agent=None, default_model=None, default_runtime="scripted", default_chain=True
+        registry=AgentRegistry({}),
+        default_agent=None,
+        default_model=None,
+        default_runtime="scripted",
+        default_chain=True,
     )
     built = _request_for(RunBody(text="hi", chain=True), SimpleNamespace(ctx=ctx), project)
     assert not isinstance(built, JSONResponse)
@@ -464,9 +471,11 @@ def test_runtime_only_pin_never_borrows_another_runtimes_model(
     Test: this test."""
     from types import SimpleNamespace
 
+    from open_maestro.agents.registry import AgentRegistry
     from open_maestro.ui.routes.runs import RunBody, _request_for
 
     ctx = SimpleNamespace(
+        registry=AgentRegistry({}),
         default_agent=None,
         default_model="claude-haiku",
         default_runtime="claude-cli",
@@ -486,10 +495,15 @@ def test_runtime_only_pin_without_a_console_model_stays_runtime_only(project: Pa
     runtime, MAE-191) instead of becoming a runtime+model pin. Test: this."""
     from types import SimpleNamespace
 
+    from open_maestro.agents.registry import AgentRegistry
     from open_maestro.ui.routes.runs import RunBody, _request_for
 
     ctx = SimpleNamespace(
-        default_agent=None, default_model=None, default_runtime="claude-cli", default_chain=False
+        registry=AgentRegistry({}),
+        default_agent=None,
+        default_model=None,
+        default_runtime="claude-cli",
+        default_chain=False,
     )
     built = _request_for(RunBody(text="hi", runtime="kimi-cli"), SimpleNamespace(ctx=ctx), project)
     assert not isinstance(built, JSONResponse)

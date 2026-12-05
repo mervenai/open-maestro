@@ -815,7 +815,8 @@ export interface paths {
          *     remembered). The agent is the prompt's ``agent_hint`` when registered,
          *     else the body's or console's agent, else the registry's pick. A free-text
          *     (Ask) turn or an unpinned agent is ``expected: true`` (M-8). The chain is
-         *     off where the launch would force it off. 422 ``unknown_pin``, 404
+         *     off where the launch would force it off. 422 ``unknown_pin`` or
+         *     ``unknown_agent``, 404
          *     ``unknown_prompt``, 503 without turn support.
          *     Test: tests/test_ui_runs_preview.py, tests/test_turn_preview.py.
          */
@@ -2100,8 +2101,8 @@ export interface components {
         /**
          * PreviewStep
          * @description One agent call the turn will make: ``research`` then ``writer`` for a
-         *     hand-off, ``single`` for one agent, ``planned`` for a chain's first agent
-         *     (the planner picks the rest when the run starts).
+         *     hand-off, ``single`` for one agent. A chain lists no step: the planner
+         *     picks them when the run starts (DN-e2.1-4).
          */
         PreviewStep: {
             /** Agent */
@@ -2112,7 +2113,7 @@ export interface components {
              * Role
              * @enum {string}
              */
-            role: "research" | "writer" | "single" | "planned";
+            role: "research" | "writer" | "single";
             /** Runtime */
             runtime: string | null;
         };
@@ -2969,8 +2970,9 @@ export interface components {
          * @description ``POST /api/runs/preview``: the free, rule-based answer to "what will this
          *     launch run?" (no model call). ``chain`` is the effective setting;
          *     ``chain_forced_off``/``chain_forced_reason`` say why a chain cannot run
-         *     here; ``planner_estimate`` is the last recorded planner cost (USD) for a
-         *     chain, null when none; ``expected`` marks a preview that is only what the
+         *     here; ``steps`` is empty for a chain (the planner decides at run time);
+         *     ``planner_estimate`` is the planner cost (USD) of the last chained run, null
+         *     when none is recorded; ``expected`` marks a preview that is only what the
          *     rules expect (an Ask turn, or no pinned agent: a router may pick another),
          *     M-8.
          */

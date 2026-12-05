@@ -11,12 +11,13 @@ What: the hand-off rules (:func:`handoff_wanted`, :func:`needs_handoff`,
 (:func:`chain_forced_reason`), and :func:`preview_turn`, which returns a
 :class:`TurnPreview` (mode ``single`` | ``handoff`` | ``chain``, one step per
 agent call with its role, runtime and model). A chain's steps are chosen by the
-planner when the run starts; the preview lists only its first agent
-(``planned``). An unpinned agent is the registry's heuristic pick, which an
+planner (an LLM call) when the run starts, so a ``chain`` preview names no
+step: it says the planner decides. An unpinned agent is the registry's heuristic pick, which an
 LLM router may override, so that preview is ``expected``.
 
 Test: tests/test_pm_handoff_characterization.py (rules unchanged by the move),
-tests/test_turn_preview.py (preview = executed agents for every playbook prompt).
+tests/test_turn_preview.py (chain off: preview = executed agents for every playbook
+prompt; chain on: mode ``chain`` and a planner row, for every playbook prompt).
 """
 
 from __future__ import annotations
@@ -38,13 +39,12 @@ from open_maestro.runtime.scripted import RUNTIME_NAME as SCRIPTED_RUNTIME
 from open_maestro.runtime.scripted import script_supports_chain
 
 Mode = Literal["single", "handoff", "chain"]
-StepRole = Literal["research", "writer", "single", "planned"]
+StepRole = Literal["research", "writer", "single"]
 
 #: Why chain is off although the operator may ask for it (shown on the sheet).
-SCRIPTED_CHAIN_REASON = (
-    "scripted runtime: a replayed turn would be consumed as the chain plan (#53); "
-    "the script does not declare supports_chain"
-)
+#: #53: a replayed turn would be consumed as the chain plan unless the script
+#: declares ``supports_chain``; operator-facing text names neither.
+SCRIPTED_CHAIN_REASON = "This console replays a recorded script, which cannot plan a chain."
 DIRECT_ACTION_REASON = "direct action: one agent performs it, a chain would only verify it"
 
 
@@ -90,11 +90,18 @@ def select_writer_agent(
     uses so the writer matches the task (previously the first engineer-role
     agent in load order won regardless of the task, which handed an
     architecture write-up to visual-basic-engineer). Falls back to the
-    first engineer, then any mutating agent.
+    first engineer, then any mutating agent, in id order (ties never follow
+    the registry's load order).
 
-    Test: tests/test_pm_handoff_characterization.py::test_writer_fallbacks.
+    Test: tests/test_pm_handoff_characterization.py::test_writer_fallbacks,
+    ::test_writer_pick_ignores_registry_order.
     """
-    candidates = [a for a in registry.list() if _agent_can_mutate(a) and not _agent_is_read_only(a)]
+    # MAE-171 class: candidates in id order, so the fallback picks are the same
+    # on every machine (the loader's order follows the filesystem).
+    candidates = sorted(
+        (a for a in registry.list() if _agent_can_mutate(a) and not _agent_is_read_only(a)),
+        key=lambda a: a.id,
+    )
     if not candidates:
         return None
     if task_description:
@@ -134,7 +141,7 @@ class PreviewPins:
 
 @dataclass(frozen=True)
 class PreviewStep:
-    """One agent call the turn will make (a chain lists only its first agent)."""
+    """One agent call the turn will make (a chain lists none: the planner decides)."""
 
     agent: str
     role: StepRole
@@ -188,7 +195,8 @@ def preview_turn(
     ``agent_hint`` (playbook hint or explicit agent; None = routed).
     ``chain`` None means the REPL default (on unless ``read_only``). A chain
     that is forced off (:func:`chain_forced_reason`, or a direct action) runs
-    as a single turn; a single turn whose read-only agent is asked to write
+    as a single turn; an effective chain lists no steps (the planner decides
+    when the run starts); a single turn whose read-only agent is asked to write
     previews as ``handoff`` (research, then writer).
     Test: tests/test_turn_preview.py::test_preview_matches_the_executed_run.
     """
@@ -211,7 +219,9 @@ def preview_turn(
     if agent is None:
         return made("chain" if effective else "single")
     if effective:
-        return made("chain", step(agent.id, "planned"))
+        # DN-e2.1-4: the planner (an LLM call at run time) picks every step;
+        # the free preview cannot name one, so it names none.
+        return made("chain")
     if needs_handoff(agent, text, agent_pinned=pinned, dry_run=pins.dry_run):
         writer = select_writer_agent(registry, text)
         if writer is not None:

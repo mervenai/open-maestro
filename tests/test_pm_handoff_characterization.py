@@ -12,7 +12,12 @@ What: pins, for the bundled agents and every software-consulting playbook prompt
 hand-off is wanted, and which writer is chosen; plus the decision as seen
 through ``ProjectManager.handle`` on a stub runtime (one call or two). The
 writers were computed with the 487cd84 source of ``pm.py`` on the bundled
-agents in id order (see ``_bundled_registry``).
+agents in id order. Edited once after the move (58aa690): 487cd84 broke score
+ties by registry order, which follows the filesystem, so CI picked six other
+writers; the expectation is the id-order pick, and since the e2.1 S1 critique
+pass the code itself breaks ties by id (``registry.select`` and
+``select_writer_agent``), so the table holds for any load order
+(:func:`test_writer_pick_ignores_registry_order`).
 
 Test: ``pytest tests/test_pm_handoff_characterization.py``.
 """
@@ -90,13 +95,14 @@ PLAYBOOK_HANDOFFS: dict[str, tuple[str, bool, bool, str | None]] = {
 }
 
 
-def _bundled_registry() -> AgentRegistry:
-    """Why: ``registry.select`` breaks score ties by registry order, and the
-    loader adds agents in filesystem order (``rglob``: APFS and ext4 differ),
-    so the writer for a tie differs by machine. Sorted by id, it is pinned.
-    What: the bundled agents in id order. Test: the playbook table below."""
+def _bundled_registry(*, reverse: bool = False) -> AgentRegistry:
+    """Why: the loader adds agents in filesystem order (APFS and ext4
+    differ); the picks must not depend on it (MAE-171 class).
+    What: the bundled agents in the loader's order, or in reverse id order.
+    Test: the playbook table below."""
     loaded = AgentLoader.load_tiered_dirs(None, None, BUNDLED_AGENTS)
-    return AgentRegistry({a.id: a for a in sorted(loaded.list(), key=lambda a: a.id)})
+    agents = sorted(loaded.list(), key=lambda a: a.id, reverse=True) if reverse else loaded.list()
+    return AgentRegistry({a.id: a for a in agents})
 
 
 def _rendered(template: PromptTemplate) -> str:
@@ -170,6 +176,22 @@ def test_playbook_handoff_rules(prompt_id: str, tmp_path: Path) -> None:
     pm = _pm(registry, CountingRuntime(), tmp_path)
     chosen = pm._select_writer_agent(text) if read_only and wanted else None
     assert (chosen.id if chosen else None) == writer
+
+
+def test_writer_pick_ignores_registry_order(tmp_path: Path) -> None:
+    """Score ties break by agent id in the code, not by load order: every
+    playbook prompt gets the same first pick and writer from a registry in
+    reverse id order as from the loader's order."""
+    texts = [_rendered(t) for t in _playbook_templates(tmp_path).values()]
+
+    def picks(registry: AgentRegistry) -> list[tuple[str, str | None]]:
+        pm = _pm(registry, CountingRuntime(), tmp_path)
+        return [
+            (registry.select(text)[0].id, getattr(pm._select_writer_agent(text), "id", None))
+            for text in texts
+        ]
+
+    assert picks(_bundled_registry(reverse=True)) == picks(_bundled_registry())
 
 
 @pytest.mark.parametrize(

@@ -64,6 +64,7 @@ NOT_RUNNING = "not_running"
 CONSOLE_UNAVAILABLE = "console_unavailable"
 INVALID_SINCE = "invalid_since"
 UNKNOWN_PIN = "unknown_pin"
+UNKNOWN_AGENT = "unknown_agent"
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 
@@ -139,18 +140,23 @@ def unknown_pin(runtime: str | None, model: str | None) -> JSONResponse | None:
 @dataclass(frozen=True)
 class _Shape:
     """Why/What: what a launch body resolves to before anything is written: the
-    playbook prompt (None for free text), the pins, read-only and the
-    requested chain. Test: via _request_for and the preview route."""
+    playbook prompt (None for free text), the pins, read-only, the requested
+    chain and the agent the turn starts with (``agent``: the prompt's
+    registered ``agent_hint``, else the agent pin; None = routed).
+    Test: via _request_for and the preview route."""
 
     found: FoundPrompt | None
     pins: dict[str, str | None]
     read_only: bool
     chain: bool
+    agent: str | None
 
 
 def _shape(body: RunBody, ctx: ConsoleContext, root: Path) -> _Shape | JSONResponse:
     """Why: the launch and its preview must resolve a body the same way (X-2).
-    What: a 422 ``unknown_pin`` or 404 ``unknown_prompt`` response, else the
+    What: a 422 ``unknown_pin``, 404 ``unknown_prompt`` or 422 ``unknown_agent``
+    (the turn would start on an agent the registry lacks and fail with a
+    KeyError) response, else the
     :class:`_Shape`: CLI ``--runtime/--model/--agent`` fill unset pins; a pin
     of another runtime alone gets that runtime's best model (MAE-220); an
     unset ``read_only`` is the prompt's; an unset ``chain`` takes
@@ -195,7 +201,13 @@ def _shape(body: RunBody, ctx: ConsoleContext, root: Path) -> _Shape | JSONRespo
         if body.chain is not None
         else default_chain(ctx.default_chain, read_only=read_only)
     )
-    return _Shape(found, pins, read_only, chain)
+    # TurnService runs a registered playbook hint over the agent pin.
+    known = {a.id for a in ctx.registry.list()}
+    hint = found.template.agent_hint if found is not None else None
+    agent = hint if hint in known else pins["agent_id"]
+    if agent is not None and agent not in known:
+        return error_response(422, UNKNOWN_AGENT, f"Unknown agent {agent!r}.", agent_id=agent)
+    return _Shape(found, pins, read_only, chain, agent)
 
 
 def _request_for(
@@ -254,7 +266,7 @@ def _request_for(
 
 def last_planner_cost(root: Path, *, scan: int = DEFAULT_LIMIT) -> float | None:
     """Why: DN-e2.1-4: with Chain on, the sheet says "the planner costs ≈ $x
-    (last run)" instead of paying for a plan before approval.
+    (last chained run)" instead of paying for a plan before approval.
     What: the cost of the ``planner`` row of the newest run (of the last
     ``scan``) that has one with a known cost; None when there is none.
     Test: tests/test_ui_runs_preview.py::test_chain_preview_quotes_the_last_planner_cost.
@@ -264,6 +276,26 @@ def last_planner_cost(root: Path, *, scan: int = DEFAULT_LIMIT) -> float | None:
             if step.agent == PLANNER_ROW and step.cost is not None:
                 return step.cost
     return None
+
+
+def _cached_planner_cost(request: Request, root: Path) -> float | None:
+    """Why: the sheet re-previews on every debounced edit; ``list_recent``
+    reads every record each time.
+    What: :func:`last_planner_cost`, re-scanned only when the runs directory
+    changed (records are written by atomic rename, which moves its mtime);
+    the cache lives on ``app.state``.
+    Test: tests/test_ui_runs_preview.py::test_planner_cost_is_rescanned_only_after_a_write.
+    """
+    try:
+        stamp = RunRecordStore(root).runs_dir.stat().st_mtime_ns
+    except OSError:
+        return None
+    cached: tuple[int, float | None] | None = getattr(request.app.state, "planner_cost", None)
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
+    cost = last_planner_cost(root)
+    request.app.state.planner_cost = (stamp, cost)
+    return cost
 
 
 @router.post("/runs/preview", response_model=TurnPreview, responses=REFUSAL_RESPONSES)
@@ -276,7 +308,8 @@ def preview_run(body: RunBody, request: Request) -> dict[str, Any] | JSONRespons
     remembered). The agent is the prompt's ``agent_hint`` when registered,
     else the body's or console's agent, else the registry's pick. A free-text
     (Ask) turn or an unpinned agent is ``expected: true`` (M-8). The chain is
-    off where the launch would force it off. 422 ``unknown_pin``, 404
+    off where the launch would force it off. 422 ``unknown_pin`` or
+    ``unknown_agent``, 404
     ``unknown_prompt``, 503 without turn support.
     Test: tests/test_ui_runs_preview.py, tests/test_turn_preview.py.
     """
@@ -289,12 +322,8 @@ def preview_run(body: RunBody, request: Request) -> dict[str, Any] | JSONRespons
     if isinstance(shape, JSONResponse):
         return shape
     found, pins = shape.found, shape.pins
-    agent = pins["agent_id"]
     text = body.text or ""
     if found is not None:
-        hint = found.template.agent_hint
-        if hint and hint in {a.id for a in ctx.registry.list()}:
-            agent = hint
         inputs = found.template.inputs or []
         base = body.text if body.edited and body.text else found.rendered
         text = apply_input_answers(base, inputs, body.input_answers or {})
@@ -314,13 +343,13 @@ def preview_run(body: RunBody, request: Request) -> dict[str, Any] | JSONRespons
     )
     preview = preview_turn(
         pm_prompt,
-        agent,
+        shape.agent,
         shape.read_only,
         shape.chain,
         ctx.registry,
         PreviewPins(runtime=runtime, model=model, dry_run=dry_run),
     )
-    planner = last_planner_cost(root) if preview.mode == "chain" else None
+    planner = _cached_planner_cost(request, root) if preview.mode == "chain" else None
     # M-8: X-2 is claimed for playbook prompts only; an Ask turn is "expected".
     # With no runtime pin and a session open, whether the run resumes it (and
     # so drops the transcript the writer is ranked on) is the router's call.

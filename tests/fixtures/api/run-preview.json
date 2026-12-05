@@ -2,7 +2,7 @@
   "mode": "handoff",
   "chain": false,
   "chain_forced_off": true,
-  "chain_forced_reason": "scripted runtime: a replayed turn would be consumed as the chain plan (#53); the script does not declare supports_chain",
+  "chain_forced_reason": "This console replays a recorded script, which cannot plan a chain.",
   "steps": [
     {
       "agent": "research",

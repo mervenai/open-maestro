@@ -227,7 +227,7 @@ VALIDATION_RESPONSES: dict[int | str, dict[str, object]] = {
 }
 
 #: The 422 of a route whose handler also refuses a well-formed value with its
-#: own code (``invalid_status``, ``invalid_blocker``, ``unknown_pin``,
+#: own code (``invalid_status``, ``invalid_blocker``, ``unknown_pin``, ``unknown_agent``,
 #: ``invalid_since``, ``unknown_question``, ``invalid_value``, ``invalid_decision``,
 #: ``doc_out_of_scope``): either envelope.
 REFUSAL_RESPONSES: dict[int | str, dict[str, object]] = {
@@ -1058,11 +1058,11 @@ class RunUsageEvent(BaseModel):
 
 class PreviewStep(_Contract):
     """One agent call the turn will make: ``research`` then ``writer`` for a
-    hand-off, ``single`` for one agent, ``planned`` for a chain's first agent
-    (the planner picks the rest when the run starts)."""
+    hand-off, ``single`` for one agent. A chain lists no step: the planner
+    picks them when the run starts (DN-e2.1-4)."""
 
     agent: str
-    role: Literal["research", "writer", "single", "planned"]
+    role: Literal["research", "writer", "single"]
     runtime: str | None
     model: str | None
 
@@ -1071,8 +1071,9 @@ class TurnPreview(_Contract):
     """``POST /api/runs/preview``: the free, rule-based answer to "what will this
     launch run?" (no model call). ``chain`` is the effective setting;
     ``chain_forced_off``/``chain_forced_reason`` say why a chain cannot run
-    here; ``planner_estimate`` is the last recorded planner cost (USD) for a
-    chain, null when none; ``expected`` marks a preview that is only what the
+    here; ``steps`` is empty for a chain (the planner decides at run time);
+    ``planner_estimate`` is the planner cost (USD) of the last chained run, null
+    when none is recorded; ``expected`` marks a preview that is only what the
     rules expect (an Ask turn, or no pinned agent: a router may pick another),
     M-8."""
 
