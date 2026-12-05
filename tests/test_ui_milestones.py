@@ -155,7 +155,9 @@ async def test_complete_with_missing_artifact_is_409_then_200_once_created(
 
 
 async def test_force_bypasses_artifact_check(authed: httpx.AsyncClient, project: Path) -> None:
-    resp = await authed.patch(BLUEPRINT, json={"status": "completed", "force": True})
+    resp = await authed.patch(
+        BLUEPRINT, json={"status": "completed", "force": True, "reason": "signed off on paper"}
+    )
     assert resp.status_code == 200, resp.text
     assert _plan(project).get_milestone(EPIC, "design-blueprint").status.value == "completed"
 
@@ -175,13 +177,17 @@ async def test_review_gate_problems_are_409_unless_forced(
     assert resp.status_code == 409
     assert resp.json()["error"] == "review_gate_failed"
     assert resp.json()["problems"] == ["doc: no audit"]
-    forced = await authed.patch(INTAKE, json={"status": "completed", "force": True})
+    forced = await authed.patch(
+        INTAKE, json={"status": "completed", "force": True, "reason": "signed off on paper"}
+    )
     assert forced.status_code == 200
 
 
 async def test_reopen_clears_completed_at(authed: httpx.AsyncClient, project: Path) -> None:
     assert (
-        await authed.patch(BLUEPRINT, json={"status": "completed", "force": True})
+        await authed.patch(
+            BLUEPRINT, json={"status": "completed", "force": True, "reason": "signed off on paper"}
+        )
     ).status_code == 200
     resp = await authed.patch(BLUEPRINT, json={"status": "in_progress"})
     assert resp.status_code == 200
@@ -474,3 +480,163 @@ async def test_edits_are_refused_while_the_plan_is_unreadable(
     blocker = await authed.post(f"{INTAKE}/blockers", json={"description": "x"})
     assert blocker.status_code == 409
     assert MilestoneStore(project).file_path.read_bytes() == bad
+
+
+# --- e2.1 S5 (MAE-242, MAE-275; DN-e2.1-2) ----------------------------------------
+
+CRITERIA = [
+    "Data/API contracts frozen and signed off",
+    "UX/template/spec artifacts approved",
+    "Jira stories with BDD acceptance criteria created",
+]
+CRITERION = f"{BLUEPRINT}/criteria"
+
+
+async def test_get_names_the_prompt_producing_each_missing_artifact(
+    authed: httpx.AsyncClient,
+) -> None:
+    # MAE-242/AC1: producers come from the playbook's artifact_target, matched
+    # against each missing glob with detector.match_artifact.
+    body = (await authed.get("/api/milestones")).json()
+    check = _ms(body, "design-blueprint")["artifact_check"]
+    assert check["producers"] == {
+        "docs/blueprint*.md": ["design-001"],
+        "docs/*spec*.md": ["design-003"],
+        "docs/*contract*.md": ["design-001"],
+    }
+    assert set(check["producers"]) == set(check["required_missing"])
+    # requirements/* is the client's brief: no prompt writes it.
+    assert _ms(body, "intake-discovery")["artifact_check"]["producers"]["requirements/*"] == []
+
+
+async def test_get_serves_exit_criteria_met_none_ticked_by_default(
+    authed: httpx.AsyncClient,
+) -> None:
+    blueprint = _ms((await authed.get("/api/milestones")).json(), "design-blueprint")
+    assert blueprint["exit_criteria"] == CRITERIA
+    assert blueprint["exit_criteria_met"] == []
+
+
+async def test_criterion_round_trip_with_the_plan_etag(
+    authed: httpx.AsyncClient, project: Path, events: list[tuple[str, dict[str, Any]]]
+) -> None:
+    # MAE-275/AC2: ticked with the plan ETag, stored, survives a reload.
+    etag = (await authed.get("/api/milestones")).json()["etag"]
+    resp = await authed.patch(
+        CRITERION, json={"criterion": CRITERIA[2], "met": True}, headers={"If-Match": etag}
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["milestone"]["exit_criteria_met"] == [CRITERIA[2]]
+    assert resp.headers["etag"] == body["etag"] != etag
+    assert _plan(project).get_milestone(EPIC, "design-blueprint").exit_criteria_met == [CRITERIA[2]]
+    after = (await authed.get("/api/milestones")).json()
+    assert _ms(after, "design-blueprint")["exit_criteria_met"] == [CRITERIA[2]]
+    assert after["etag"] == body["etag"]
+    assert (
+        "milestone.updated",
+        {"epic_id": EPIC, "milestone_id": "design-blueprint", "criterion": CRITERIA[2]},
+    ) in events
+    # Untick with the etag in the body (the second spelling).
+    resp = await authed.patch(
+        CRITERION, json={"criterion": CRITERIA[2], "met": False, "etag": body["etag"]}
+    )
+    assert resp.status_code == 200, resp.text
+    assert _plan(project).get_milestone(EPIC, "design-blueprint").exit_criteria_met == []
+
+
+async def test_criterion_with_a_stale_etag_is_409_drift_and_writes_nothing(
+    authed: httpx.AsyncClient, project: Path
+) -> None:
+    plan_file = MilestoneStore(project).file_path
+    before = plan_file.read_bytes()
+    header = await authed.patch(
+        CRITERION, json={"criterion": CRITERIA[0], "met": True}, headers={"If-Match": '"1.0"'}
+    )
+    in_body = await authed.patch(
+        CRITERION, json={"criterion": CRITERIA[0], "met": True, "etag": '"1.0"'}
+    )
+    for resp in (header, in_body):
+        assert resp.status_code == 409
+        assert resp.json()["error"] == "drift"
+    assert plan_file.read_bytes() == before
+
+
+async def test_criterion_unknown_is_422_and_unknown_milestone_404(
+    authed: httpx.AsyncClient,
+) -> None:
+    resp = await authed.patch(CRITERION, json={"criterion": "Not a criterion", "met": True})
+    assert resp.status_code == 422
+    assert resp.json()["error"] == "unknown_criterion"
+    resp = await authed.patch(
+        f"/api/milestones/{EPIC}/nope/criteria", json={"criterion": CRITERIA[0], "met": True}
+    )
+    assert resp.status_code == 404
+    assert resp.json()["error"] == "unknown_ref"
+
+
+async def test_force_without_a_reason_is_422_reason_required(
+    authed: httpx.AsyncClient, project: Path
+) -> None:
+    # MAE-242/AC2: a force-complete requires a reason and records it on the plan.
+    for body in (
+        {"status": "completed", "force": True},
+        {"status": "completed", "force": True, "reason": "   "},
+    ):
+        resp = await authed.patch(BLUEPRINT, json=body)
+        assert resp.status_code == 422
+        assert resp.json()["error"] == "reason_required"
+    assert _plan(project).get_milestone(EPIC, "design-blueprint").status.value == "not_started"
+    resp = await authed.patch(
+        BLUEPRINT, json={"status": "completed", "force": True, "reason": "OQ-4 deferred"}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["milestone"]["notes"].endswith("force-completed: OQ-4 deferred")
+    assert (
+        _plan(project)
+        .get_milestone(EPIC, "design-blueprint")
+        .notes.endswith("force-completed: OQ-4 deferred")
+    )
+
+
+async def test_completing_with_one_of_three_ticked_records_the_note(
+    authed: httpx.AsyncClient, project: Path
+) -> None:
+    # MAE-275/AC1: the sheet's ticks travel with the completion in one write.
+    resp = await authed.patch(
+        BLUEPRINT,
+        json={
+            "status": "completed",
+            "force": True,
+            "reason": "demo",
+            "exit_criteria_met": [CRITERIA[2]],
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    ms = _plan(project).get_milestone(EPIC, "design-blueprint")
+    assert ms.exit_criteria_met == [CRITERIA[2]]
+    assert "completed with 2 of 3 exit criteria unverified" in ms.notes
+    assert resp.json()["milestone"]["notes"] == ms.notes
+    unknown = await authed.patch(
+        INTAKE, json={"status": "completed", "exit_criteria_met": ["Not a criterion"]}
+    )
+    assert unknown.status_code == 422
+    assert unknown.json()["error"] == "unknown_criterion"
+
+
+async def test_older_plan_completed_milestone_reads_unticked(
+    authed: httpx.AsyncClient, project: Path
+) -> None:
+    # MAE-275/AC3 through the API: no exit_criteria_met key -> [] (shown "not verified").
+    import yaml
+
+    store = MilestoneStore(project)
+    raw = yaml.safe_load(store.file_path.read_text())
+    for ms in raw["epics"][0]["milestones"]:
+        ms.pop("exit_criteria_met", None)
+        if ms["id"] == "intake-discovery":
+            ms["status"] = "completed"
+    store.file_path.write_text(yaml.safe_dump(raw))
+    intake = _ms((await authed.get("/api/milestones")).json(), "intake-discovery")
+    assert intake["status"] == "completed"
+    assert intake["exit_criteria_met"] == []

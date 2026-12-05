@@ -11,12 +11,14 @@ Test: ``load_playbook(project_path)`` returns a playbook with resolved defaults.
 from __future__ import annotations
 
 import re
+import tempfile
 from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import yaml
 
+from open_maestro.milestones.detector import match_artifact
 from open_maestro.milestones.models import MilestonePlan
 
 
@@ -234,6 +236,65 @@ def get_prompts_for_milestone(
         rendered = template.render(ctx)
         result.append((template, rendered))
     return result
+
+
+def artifact_producers(
+    project_path: Path,
+    plan: MilestonePlan,
+    epic_id: str,
+    milestone_id: str,
+    globs: list[str],
+) -> dict[str, list[str]]:
+    """Name the playbook prompts that write each artifact glob of a milestone.
+
+    Why: MAE-242: a missing required artifact must say which prompt produces
+    it, so the operator can launch it instead of being stuck at "N required
+    artifacts missing". The answer must use the detector's matching rules, or
+    the board could name a prompt whose output the gate then does not accept.
+    What: renders each ``artifact_target`` of the milestone's deck (as
+    ``/api/prompts`` offers it for *epic_id*), creates those paths empty in a
+    scratch directory and runs ``detector.match_artifact`` there for every
+    glob; returns ``{glob: [prompt id, ...]}`` in playbook order (``[]`` when
+    no prompt writes it). Targets that are absolute or climb out with ``..``
+    are ignored.
+    Test: tests/test_ui_milestones.py
+    ``test_get_names_the_prompt_producing_each_missing_artifact``.
+    """
+    if not globs:
+        return {}
+    context = _default_context(plan, epic_id=epic_id)
+    targets: dict[str, list[str]] = {}
+    for template in load_playbook(project_path, plan=plan).prompts_for(milestone_id):
+        if template.default_track_only and epic_id != "default":
+            continue
+        target = _resolve_artifact_target(template, context).get("artifact_target", "")
+        parts = PurePosixPath(target).parts
+        if target and not PurePosixPath(target).is_absolute() and ".." not in parts:
+            targets.setdefault(target, []).append(template.id)
+    with tempfile.TemporaryDirectory(prefix="maestro-producers-") as tmp:
+        root = Path(tmp)
+        for target in targets:
+            path = root / target
+            try:
+                if target.endswith("/"):  # a directory target: non-empty, as the detector wants
+                    path.mkdir(parents=True, exist_ok=True)
+                    (path / ".keep").touch()
+                else:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.touch()
+            except OSError:  # a target that collides with another one's directory
+                continue
+        return {glob: _producers_of(match_artifact(root, glob), targets) for glob in globs}
+
+
+def _producers_of(matched: list[str], targets: dict[str, list[str]]) -> list[str]:
+    """What: prompt ids whose target is a matched path, or lies under / above one."""
+    ids: list[str] = []
+    for target, prompt_ids in targets.items():
+        t = target.rstrip("/")
+        if any(m == t or m.startswith(f"{t}/") or t.startswith(f"{m}/") for m in matched):
+            ids.extend(i for i in prompt_ids if i not in ids)
+    return ids
 
 
 def format_prompt_list(

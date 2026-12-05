@@ -475,7 +475,9 @@ export interface paths {
          * @description Why: MAE-122 — change a milestone status from the board, persisted via
          *     ``mutations.set_milestone_status``.
          *     What: 200 ``{milestone, old_status, summary, etag}``; 404
-         *     ``not_initialized``/``unknown_ref``; 422 ``invalid_status``; 409 ``drift``,
+         *     ``not_initialized``/``unknown_ref``; 422 ``invalid_status``,
+         *     ``reason_required`` (``force`` without ``reason``) or ``unknown_criterion``
+         *     (an ``exit_criteria_met`` entry); 409 ``drift``,
          *     ``artifact_check_failed`` (``required_missing``) or ``review_gate_failed``
          *     (``problems``) — the gates are skipped with ``force: true``.
          *     Test: tests/test_ui_milestones.py.
@@ -526,6 +528,32 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/milestones/{epic_id}/{milestone_id}/criteria": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Criterion
+         * @description Why: DN-e2.1-2 / MAE-275/AC2: an exit criterion is verified only when
+         *     the operator ticks it; the tick is stored in ``milestones.yaml``.
+         *     What: 200 ``{milestone, etag}`` (``exit_criteria_met`` updated) and
+         *     ``milestone.updated`` with the criterion; 404 ``not_initialized`` /
+         *     ``unknown_ref``; 422 ``unknown_criterion``; 409 ``drift`` when the plan
+         *     ETag (``If-Match`` or ``etag``) is stale.
+         *     Test: tests/test_ui_milestones.py::test_criterion_round_trip_with_the_plan_etag.
+         */
+        patch: operations["patch_criterion_api_milestones__epic_id___milestone_id__criteria_patch"];
         trace?: never;
     };
     "/api/models": {
@@ -1107,11 +1135,16 @@ export interface components {
         };
         /**
          * ArtifactCheck
-         * @description Per-milestone live artifact check (MAE-122).
+         * @description Per-milestone live artifact check (MAE-122); ``producers`` maps each
+         *     ``required_missing`` glob to the playbook prompts that write it (MAE-242).
          */
         ArtifactCheck: {
             /** Detected */
             detected: string[];
+            /** Producers */
+            producers: {
+                [key: string]: string[];
+            };
             /** Required Missing */
             required_missing: string[];
         };
@@ -1341,6 +1374,28 @@ export interface components {
             cost_level: string;
             /** Tier */
             tier: string;
+        };
+        /**
+         * CriterionChange
+         * @description Body of ``PATCH /api/milestones/{epic}/{ms}/criteria``.
+         */
+        CriterionChange: {
+            /** Criterion */
+            criterion: string;
+            /** Etag */
+            etag?: string | null;
+            /** Met */
+            met: boolean;
+        };
+        /**
+         * CriterionChangeResult
+         * @description ``PATCH /api/milestones/{epic}/{ms}/criteria`` 200: the milestone with
+         *     its ``exit_criteria_met`` and the new plan ``etag``.
+         */
+        CriterionChangeResult: {
+            /** Etag */
+            etag: string;
+            milestone: components["schemas"]["Milestone"];
         };
         /**
          * CriticDecision
@@ -1940,6 +1995,8 @@ export interface components {
             completed_at: string | null;
             /** Exit Criteria */
             exit_criteria: string[];
+            /** Exit Criteria Met */
+            exit_criteria_met: string[];
             /** Id */
             id: string;
             /** Name */
@@ -2025,6 +2082,8 @@ export interface components {
             completed_at: string | null;
             /** Exit Criteria */
             exit_criteria: string[];
+            /** Exit Criteria Met */
+            exit_criteria_met: string[];
             /** Gate Advisory */
             gate_advisory: string[];
             /** Id */
@@ -2881,6 +2940,8 @@ export interface components {
         StatusChange: {
             /** Etag */
             etag?: string | null;
+            /** Exit Criteria Met */
+            exit_criteria_met?: string[] | null;
             /**
              * Force
              * @default false
@@ -2890,6 +2951,8 @@ export interface components {
             note?: string | null;
             /** Progress */
             progress?: number | null;
+            /** Reason */
+            reason?: string | null;
             /** Status */
             status: string;
         };
@@ -4054,6 +4117,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvalidRequest"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    patch_criterion_api_milestones__epic_id___milestone_id__criteria_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic_id: string;
+                milestone_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CriterionChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CriterionChangeResult"];
+                };
+            };
+            /** @description Invalid request, or a value this route refuses (its own code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
                 };
             };
             /** @description Refused: ``{error, detail, ...}``. */

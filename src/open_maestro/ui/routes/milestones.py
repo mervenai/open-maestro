@@ -22,6 +22,12 @@ and accept that ``etag`` (``If-Match`` header or ``etag`` body field), so a
 board that loaded before someone else saved gets ``409 drift`` instead of
 overwriting. Marking a milestone ``completed`` applies the same artifact and
 review gates as the REPL's ``/complete`` (``force`` mirrors ``--force``).
+
+e2.1 S5 (MAE-242, MAE-275, DN-e2.1-2): ``artifact_check.producers`` names the
+playbook prompts that write each missing glob; exit criteria count as verified
+only when ticked (``PATCH .../criteria``, or ``exit_criteria_met`` with the
+status change); a completion records "completed with N of M exit criteria
+unverified", and ``force`` needs a ``reason`` (``422 reason_required``).
 """
 
 from __future__ import annotations
@@ -30,6 +36,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import yaml
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
@@ -43,12 +50,15 @@ from open_maestro.milestones.mutations import (
     DriftError,
     MutationSession,
     NoPlanError,
+    UnknownCriterionError,
     add_blocker,
     commit,
     open_session,
     resolve_blocker,
+    set_exit_criterion,
     set_milestone_status,
 )
+from open_maestro.milestones.playbook import artifact_producers
 from open_maestro.milestones.store import (
     MilestoneNotInitialized,
     MilestoneStore,
@@ -61,6 +71,8 @@ from open_maestro.ui.contract import (
     BlockerAdded,
     BlockerResolution,
     BlockerResolved,
+    CriterionChange,
+    CriterionChangeResult,
     MilestonePlanView,
     NewBlocker,
     StatusChange,
@@ -80,6 +92,8 @@ ALREADY_RESOLVED = "already_resolved"
 NO_BACKUP = "no_backup"
 PLAN_READABLE = "plan_readable"
 NOTHING_TO_ACKNOWLEDGE = "nothing_to_acknowledge"
+REASON_REQUIRED = "reason_required"
+UNKNOWN_CRITERION = "unknown_criterion"
 
 EVENT_MILESTONE_UPDATED = "milestone.updated"
 EVENT_BLOCKER_ADDED = "blocker.added"
@@ -124,6 +138,18 @@ def _milestone_checks(
     return {(s.epic_id, s.milestone_id): s for s in MilestoneDetector(root).detect(plan)}
 
 
+def _producers(
+    root: Path, plan: MilestonePlan, epic_id: str, milestone_id: str, missing: list[str]
+) -> dict[str, list[str]]:
+    """Why: MAE-242: the gate names the prompt for each missing glob; a broken
+    playbook must not take the board down with it. What: ``artifact_producers``,
+    or ``[]`` per glob when the playbook cannot be read."""
+    try:
+        return artifact_producers(root, plan, epic_id, milestone_id, missing)
+    except (OSError, yaml.YAMLError, KeyError, TypeError, AttributeError):
+        return {glob: [] for glob in missing}
+
+
 def _advisory_lines(root: Path) -> tuple[str, list[str]]:
     text = gate_advisory(root)
     lines = [ln.strip().removeprefix("- ") for ln in text.splitlines() if ln.strip()]
@@ -155,9 +181,11 @@ def _plan_body(
     for epic in body["epics"]:
         for ms in epic["milestones"]:
             check = checks.get((epic["id"], ms["id"]))
+            missing = list(check.missing_required) if check else []
             ms["artifact_check"] = {
-                "required_missing": list(check.missing_required) if check else [],
+                "required_missing": missing,
                 "detected": list(check.detected_artifacts) if check else [],
+                "producers": _producers(root, plan, epic["id"], ms["id"], missing),
             }
             in_progress = ms["status"] == MilestoneStatus.IN_PROGRESS.value
             ms["gate_advisory"] = advisory if in_progress else []
@@ -349,12 +377,29 @@ def _completion_gates(root: Path, session: MutationSession, epic_id: str, ms: Mi
         )
 
 
+def _apply_ticks(milestone: Milestone, ticks: list[str] | None) -> None:
+    """What: sets ``exit_criteria_met`` from the Mark complete sheet; 422
+    ``unknown_criterion`` names an entry the milestone does not define."""
+    if ticks is None:
+        return
+    unknown = [c for c in ticks if c not in milestone.exit_criteria]
+    if unknown:
+        raise RefusalError(
+            422,
+            UNKNOWN_CRITERION,
+            f"'{milestone.id}' has no exit criterion {', '.join(map(repr, unknown))}.",
+        )
+    milestone.exit_criteria_met = milestone.known_criteria_met(ticks)
+
+
 def _change_status(
     root: Path, epic_id: str, milestone_id: str, body: StatusChange, etag: str | None
 ) -> dict[str, Any]:
     """Why/What: the PATCH body, run in a worker thread. Order: plan (404),
-    milestone (404), status (422), etag (409 drift), completion gates (409
-    unless ``force``), mutate, commit (409 drift).
+    milestone (404), status (422), force without a reason (422
+    ``reason_required``, MAE-242/AC2), ticks (422 ``unknown_criterion``), etag
+    (409 drift), completion gates (409 unless ``force``), mutate (a completion
+    records the unverified criteria and the reason), commit (409 drift).
     Test: tests/test_ui_milestones.py PATCH cases.
     """
     session = _open(root, None)
@@ -366,11 +411,20 @@ def _change_status(
         raise RefusalError(
             422, INVALID_STATUS, f"Invalid status '{body.status}'. Use one of: {allowed}."
         ) from exc
+    completing = new_status == MilestoneStatus.COMPLETED
+    reason = (body.reason or "").strip() if body.force and completing else None
+    if reason == "":
+        raise RefusalError(
+            422, REASON_REQUIRED, "Force complete needs a reason; it is recorded on the plan."
+        )
+    _apply_ticks(milestone, body.exit_criteria_met)  # in memory until the commit
     if etag is not None and etag != plan_etag(session.baseline_mtime):
         raise RefusalError(409, DRIFT, _DRIFT_DETAIL)
-    if new_status == MilestoneStatus.COMPLETED and not body.force:
+    if completing and not body.force:
         _completion_gates(root, session, epic_id, milestone)
-    result = set_milestone_status(session, epic_id, milestone_id, new_status.value, body.note)
+    result = set_milestone_status(
+        session, epic_id, milestone_id, new_status.value, body.note, reason=reason
+    )
     if new_status != MilestoneStatus.COMPLETED:
         milestone.completed_at = None  # reopening: the old completion date no longer holds
     elif milestone.started_at is None:
@@ -384,6 +438,23 @@ def _change_status(
         "summary": session.plan.summary.model_dump(mode="json"),
         "etag": new_etag,
     }
+
+
+def _set_criterion(
+    root: Path, epic_id: str, milestone_id: str, body: CriterionChange, etag: str | None
+) -> dict[str, Any]:
+    """Why/What: the criterion PATCH, run in a worker thread: plan (404),
+    etag (409 drift), milestone (404), criterion (422 ``unknown_criterion``),
+    ``mutations.set_exit_criterion``, commit (409 drift).
+    Test: tests/test_ui_milestones.py criterion cases."""
+    session = _open(root, etag)
+    milestone = _milestone(session, epic_id, milestone_id)
+    try:
+        set_exit_criterion(session, epic_id, milestone_id, body.criterion, body.met)
+    except UnknownCriterionError as exc:
+        raise RefusalError(422, UNKNOWN_CRITERION, str(exc)) from exc
+    new_etag = _commit(session)
+    return {"milestone": milestone.model_dump(mode="json"), "etag": new_etag}
 
 
 def _add_blocker(
@@ -467,7 +538,9 @@ async def patch_milestone(
     """Why: MAE-122 — change a milestone status from the board, persisted via
     ``mutations.set_milestone_status``.
     What: 200 ``{milestone, old_status, summary, etag}``; 404
-    ``not_initialized``/``unknown_ref``; 422 ``invalid_status``; 409 ``drift``,
+    ``not_initialized``/``unknown_ref``; 422 ``invalid_status``,
+    ``reason_required`` (``force`` without ``reason``) or ``unknown_criterion``
+    (an ``exit_criteria_met`` entry); 409 ``drift``,
     ``artifact_check_failed`` (``required_missing``) or ``review_gate_failed``
     (``problems``) — the gates are skipped with ``force: true``.
     Test: tests/test_ui_milestones.py.
@@ -479,6 +552,33 @@ async def patch_milestone(
         lambda r: (
             EVENT_MILESTONE_UPDATED,
             {"epic_id": epic_id, "milestone_id": milestone_id, "status": r["milestone"]["status"]},
+        ),
+    )
+
+
+@router.patch(
+    "/milestones/{epic_id}/{milestone_id}/criteria",
+    response_model=CriterionChangeResult,
+    responses=REFUSAL_RESPONSES,
+)
+async def patch_criterion(
+    request: Request, epic_id: str, milestone_id: str, body: CriterionChange
+) -> JSONResponse:
+    """Why: DN-e2.1-2 / MAE-275/AC2: an exit criterion is verified only when
+    the operator ticks it; the tick is stored in ``milestones.yaml``.
+    What: 200 ``{milestone, etag}`` (``exit_criteria_met`` updated) and
+    ``milestone.updated`` with the criterion; 404 ``not_initialized`` /
+    ``unknown_ref``; 422 ``unknown_criterion``; 409 ``drift`` when the plan
+    ETag (``If-Match`` or ``etag``) is stale.
+    Test: tests/test_ui_milestones.py::test_criterion_round_trip_with_the_plan_etag.
+    """
+    root: Path = request.app.state.project_root
+    etag = request.headers.get("if-match") or body.etag
+    return await _run(
+        lambda: _set_criterion(root, epic_id, milestone_id, body, etag),
+        lambda r: (
+            EVENT_MILESTONE_UPDATED,
+            {"epic_id": epic_id, "milestone_id": milestone_id, "criterion": body.criterion},
         ),
     )
 

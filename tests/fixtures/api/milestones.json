@@ -47,6 +47,9 @@
             "Risk register created",
             "Sprint-blocking open questions identified"
           ],
+          "exit_criteria_met": [
+            "PRD/RFP read and summarized"
+          ],
           "blockers": [
             {
               "id": "2026-12-02T17:04:50.809924",
@@ -63,7 +66,13 @@
               "requirements/*",
               "docs/intake/synthesis*.md"
             ],
-            "detected": []
+            "detected": [],
+            "producers": {
+              "requirements/*": [],
+              "docs/intake/synthesis*.md": [
+                "intake-001"
+              ]
+            }
           },
           "gate_advisory": []
         },
@@ -102,13 +111,19 @@
             "Design decisions ratified",
             "Repo/service impact map documented"
           ],
+          "exit_criteria_met": [],
           "blockers": [],
           "notes": "",
           "artifact_check": {
             "required_missing": [
               "docs/execution-plan*.md"
             ],
-            "detected": []
+            "detected": [],
+            "producers": {
+              "docs/execution-plan*.md": [
+                "plan-001"
+              ]
+            }
           },
           "gate_advisory": []
         },
@@ -153,6 +168,7 @@
             "UX/template/spec artifacts approved",
             "Jira stories with BDD acceptance criteria created"
           ],
+          "exit_criteria_met": [],
           "blockers": [],
           "notes": "",
           "artifact_check": {
@@ -161,7 +177,18 @@
               "docs/*spec*.md",
               "docs/*contract*.md"
             ],
-            "detected": []
+            "detected": [],
+            "producers": {
+              "docs/blueprint*.md": [
+                "design-001"
+              ],
+              "docs/*spec*.md": [
+                "design-003"
+              ],
+              "docs/*contract*.md": [
+                "design-001"
+              ]
+            }
           },
           "gate_advisory": []
         },
@@ -201,6 +228,7 @@
             "Test fixtures prepared",
             "Dev environments smoke-tested"
           ],
+          "exit_criteria_met": [],
           "blockers": [],
           "notes": "",
           "artifact_check": {
@@ -208,7 +236,16 @@
               "docs/build-plan*.md",
               "tests/fixtures/"
             ],
-            "detected": []
+            "detected": [],
+            "producers": {
+              "docs/build-plan*.md": [
+                "build-001",
+                "build-005"
+              ],
+              "tests/fixtures/": [
+                "build-003"
+              ]
+            }
           },
           "gate_advisory": []
         },
@@ -254,11 +291,13 @@
             "Code merged to feature branch",
             "Security scan report produced with no unaddressed critical/high findings"
           ],
+          "exit_criteria_met": [],
           "blockers": [],
           "notes": "",
           "artifact_check": {
             "required_missing": [],
-            "detected": []
+            "detected": [],
+            "producers": {}
           },
           "gate_advisory": []
         },
@@ -304,6 +343,7 @@
             "UAT playbook executed",
             "Sign-off report produced"
           ],
+          "exit_criteria_met": [],
           "blockers": [],
           "notes": "",
           "artifact_check": {
@@ -312,7 +352,15 @@
               "docs/*test-report*.md",
               "docs/*uat*.md"
             ],
-            "detected": []
+            "detected": [],
+            "producers": {
+              "docs/qa/": [
+                "qa-003",
+                "qa-004"
+              ],
+              "docs/*test-report*.md": [],
+              "docs/*uat*.md": []
+            }
           },
           "gate_advisory": []
         },
@@ -351,13 +399,21 @@
             "Handoff docs complete",
             "Stakeholder sign-off obtained"
           ],
+          "exit_criteria_met": [],
           "blockers": [],
           "notes": "",
           "artifact_check": {
             "required_missing": [
               "docs/demo/"
             ],
-            "detected": []
+            "detected": [],
+            "producers": {
+              "docs/demo/": [
+                "demo-001",
+                "demo-002",
+                "demo-003"
+              ]
+            }
           },
           "gate_advisory": []
         },
@@ -397,11 +453,13 @@
             "Playbooks updated",
             "Team debrief complete"
           ],
+          "exit_criteria_met": [],
           "blockers": [],
           "notes": "",
           "artifact_check": {
             "required_missing": [],
-            "detected": []
+            "detected": [],
+            "producers": {}
           },
           "gate_advisory": []
         }

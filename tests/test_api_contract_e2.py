@@ -279,6 +279,13 @@ async def test_live_responses_match_the_contract(
         await check(contract.PromptList, "GET", "/api/prompts?milestone=design-blueprint")
         base = f"/api/milestones/{plan['epics'][0]['id']}/{plan['epics'][0]['milestones'][0]['id']}"
         await check(contract.StatusChangeResult, "PATCH", base, json={"status": "in_progress"})
+        criterion = plan["epics"][0]["milestones"][0]["exit_criteria"][0]
+        await check(  # e2.1 S5
+            contract.CriterionChangeResult,
+            "PATCH",
+            f"{base}/criteria",
+            json={"criterion": criterion, "met": True},
+        )
         added = await check(
             contract.BlockerAdded, "POST", f"{base}/blockers", json={"description": "waiting"}
         )
@@ -403,7 +410,8 @@ REFUSAL_422 = {
     ("post", "/api/todos"),  # invalid_todo
     ("patch", "/api/todos/{todo_id}"),  # invalid_status, invalid_todo
     ("post", "/api/memory/notes"),  # empty_note, secret_detected (e2 B3.2)
-    ("patch", "/api/milestones/{epic_id}/{milestone_id}"),  # invalid_status
+    ("patch", "/api/milestones/{epic_id}/{milestone_id}"),  # invalid_status, reason_required
+    ("patch", "/api/milestones/{epic_id}/{milestone_id}/criteria"),  # unknown_criterion (S5)
     ("post", "/api/milestones/{epic_id}/{milestone_id}/blockers"),  # invalid_blocker
     ("post", "/api/runs"),  # unknown_pin
     ("post", "/api/runs/preview"),  # unknown_pin (e2.1 S1)
