@@ -118,9 +118,9 @@ Scroll to the top, click the Document picker (a native select), choose `docs/tem
 
 #### 7:45 · 12. Mark complete
 
-**Milestones** → Design Blueprint: "All required artifacts detected." → **Mark complete** → toast "Design Blueprint marked complete · overall 35%". **Dashboard**: **35%**, Current **Build Planning**.
+**Milestones** → Design Blueprint: "All required artifacts detected." → **Mark complete** → in the checklist tick "Jira stories with BDD acceptance criteria created" → **Confirm complete** → toast "Design Blueprint marked complete · overall 35% · 2 of 3 exit criteria unverified"; the column shows ✓ on the Jira criterion and "not verified" on the other two. **Dashboard**: **35%**, Current **Build Planning**.
 
-> And the last one's status. The check found the document by itself, and that's what unlocked the button. One click, and the number your stakeholders see goes from 26 to 35 percent, because the document exists. Nobody typed it into a status deck. That's how you stop a project sitting at ninety percent done for three weeks.
+> And the last one's status. The check found the document by itself, and that's what unlocked the button. I tick only what I can vouch for — the stories exist — and the other two stay "not verified" on the record. One click, and the number your stakeholders see goes from 26 to 35 percent, because the document exists. Nobody typed it into a status deck. That's how you stop a project sitting at ninety percent done for three weeks.
 
 *If it stalls:* Still greyed: don't force it or restart on stage. Say what it would show and go to the close.
 
