@@ -1,7 +1,9 @@
-import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { QueryClient, useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "./client";
 import type {
   BlockerResult,
+  CriterionChangeRequest,
+  CriterionChangeResult,
   InitResult,
   MilestonePlan,
   NewBlockerRequest,
@@ -182,11 +184,60 @@ export interface StatusChangeVars {
  * the caller to render.
  * Test: Milestones.test asserts the PATCH body and the 409 rendering.
  */
+/** Every status write shares this key, so criterion ticks wait while one saves. */
+export const STATUS_MUTATION = ["milestone-status"] as const;
+
 export function useMilestoneStatus() {
   const onSuccess = useAfterMilestoneWrite();
   return useMutation({
+    mutationKey: STATUS_MUTATION,
     mutationFn: ({ epicId, milestoneId, body }: StatusChangeVars) =>
       apiFetch<StatusChangeResult>(milestonePath(epicId, milestoneId), { method: "PATCH", json: body }),
+    onSuccess,
+  });
+}
+
+export interface CriterionVars {
+  epicId: string;
+  milestoneId: string;
+  body: CriterionChangeRequest;
+}
+
+/** Every criterion write shares this key, so the board can tell one is in flight. */
+export const CRITERION_MUTATION = ["milestone-criterion"] as const;
+
+/** Blocker add and resolve share this key so they count as plan writes too. */
+export const BLOCKER_MUTATION = ["milestone-blocker"] as const;
+
+/**
+ * Why: M-5: a plan write must carry the etag the previous write returned, so
+ * no criterion tick, status change or blocker write may start while another is saving.
+ * What: true while any criterion, status or blocker write is in flight.
+ * Test: Milestones.test in-flight case; StatusActions.test.
+ */
+export function usePlanWriteInFlight(): boolean {
+  return (
+    useIsMutating({ mutationKey: CRITERION_MUTATION }) +
+      useIsMutating({ mutationKey: STATUS_MUTATION }) +
+      useIsMutating({ mutationKey: BLOCKER_MUTATION }) >
+    0
+  );
+}
+
+/**
+ * Why: DN-e2.1-2 / MAE-275: an exit criterion is verified only when the
+ * operator ticks it on the board.
+ * What: `PATCH /api/milestones/{epic}/{ms}/criteria {criterion, met, etag}`;
+ * on success the returned etag is cached before the refetch, so the next tick
+ * sends it (M-5). A 409 `drift` rejects with `ApiError`.
+ * Test: Milestones.test "ticks a criterion with the etag".
+ */
+export function useSetCriterion() {
+  const onSuccess = useAfterMilestoneWrite();
+  return useMutation({
+    mutationKey: CRITERION_MUTATION,
+    mutationFn: ({ epicId, milestoneId, body }: CriterionVars) =>
+      apiFetch<CriterionChangeResult>(`${milestonePath(epicId, milestoneId)}/criteria`, { method: "PATCH", json: body }),
     onSuccess,
   });
 }
@@ -201,6 +252,7 @@ export interface AddBlockerVars {
 export function useAddBlocker() {
   const onSuccess = useAfterMilestoneWrite();
   return useMutation({
+    mutationKey: BLOCKER_MUTATION,
     mutationFn: ({ epicId, milestoneId, body }: AddBlockerVars) =>
       apiFetch<BlockerResult>(`${milestonePath(epicId, milestoneId)}/blockers`, { method: "POST", json: body }),
     onSuccess,
@@ -221,6 +273,7 @@ export interface ResolveBlockerVars {
 export function useResolveBlocker() {
   const onSuccess = useAfterMilestoneWrite();
   return useMutation({
+    mutationKey: BLOCKER_MUTATION,
     mutationFn: ({ epicId, milestoneId, blockerId, etag }: ResolveBlockerVars) =>
       apiFetch<BlockerResult>(`${milestonePath(epicId, milestoneId)}/blockers/${encodeURIComponent(blockerId)}`, {
         method: "DELETE",

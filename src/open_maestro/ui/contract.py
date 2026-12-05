@@ -96,6 +96,8 @@ __all__ = [
     "CancelAccepted",
     "ConsoleDefault",
     "CostTier",
+    "CriterionChange",
+    "CriterionChangeResult",
     "CriticDecision",
     "CriticDecisionBody",
     "CriticDecisionEvent",
@@ -229,7 +231,8 @@ VALIDATION_RESPONSES: dict[int | str, dict[str, object]] = {
 }
 
 #: The 422 of a route whose handler also refuses a well-formed value with its
-#: own code (``invalid_status``, ``invalid_blocker``, ``unknown_pin``, ``unknown_agent``,
+#: own code (``invalid_status``, ``reason_required``, ``unknown_criterion``,
+#: ``invalid_blocker``, ``unknown_pin``, ``unknown_agent``,
 #: ``invalid_since``, ``unknown_question``, ``invalid_value``, ``invalid_decision``,
 #: ``doc_out_of_scope``): either envelope.
 REFUSAL_RESPONSES: dict[int | str, dict[str, object]] = {
@@ -322,10 +325,12 @@ class ProjectInitResult(_Contract):
 
 
 class ArtifactCheck(_Contract):
-    """Per-milestone live artifact check (MAE-122)."""
+    """Per-milestone live artifact check (MAE-122); ``producers`` maps each
+    ``required_missing`` glob to the playbook prompts that write it (MAE-242)."""
 
     required_missing: list[str]
     detected: list[str]
+    producers: dict[str, list[str]]
 
 
 class MilestoneView(Milestone):
@@ -367,6 +372,10 @@ class StatusChange(BaseModel):
     force: bool = False
     note: str | None = None
     etag: str | None = None
+    #: Required with ``force`` (MAE-242/AC2): recorded on the plan.
+    reason: str | None = None
+    #: The Mark complete sheet's ticks, stored with the completion (DN-e2.1-2).
+    exit_criteria_met: list[str] | None = None
 
 
 class NewBlocker(BaseModel):
@@ -407,6 +416,25 @@ class BlockerResolved(_Contract):
 
     blocker: Blocker
     summary: Summary
+    etag: str
+
+
+# --- e2.1 S5 (MAE-275, DN-e2.1-2): exit criteria ticked by the operator ------
+
+
+class CriterionChange(BaseModel):
+    """Body of ``PATCH /api/milestones/{epic}/{ms}/criteria``."""
+
+    criterion: str
+    met: bool
+    etag: str | None = None
+
+
+class CriterionChangeResult(_Contract):
+    """``PATCH /api/milestones/{epic}/{ms}/criteria`` 200: the milestone with
+    its ``exit_criteria_met`` and the new plan ``etag``."""
+
+    milestone: Milestone
     etag: str
 
 
@@ -1197,4 +1225,6 @@ _EXAMPLES: dict[str, type[BaseModel]] = {
     "run-preview": TurnPreview,
     # e2.1 S3: the Run detail follow-up.
     "follow-up-accepted": FollowUpAccepted,
+    # e2.1 S5: tick or untick one exit criterion.
+    "milestone-criterion": CriterionChangeResult,
 }

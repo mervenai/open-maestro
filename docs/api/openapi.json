@@ -111,7 +111,7 @@
       },
       "ArtifactCheck": {
         "additionalProperties": false,
-        "description": "Per-milestone live artifact check (MAE-122).",
+        "description": "Per-milestone live artifact check (MAE-122); ``producers`` maps each\n``required_missing`` glob to the playbook prompts that write it (MAE-242).",
         "properties": {
           "detected": {
             "items": {
@@ -119,6 +119,16 @@
             },
             "title": "Detected",
             "type": "array"
+          },
+          "producers": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Producers",
+            "type": "object"
           },
           "required_missing": {
             "items": {
@@ -130,7 +140,8 @@
         },
         "required": [
           "required_missing",
-          "detected"
+          "detected",
+          "producers"
         ],
         "title": "ArtifactCheck",
         "type": "object"
@@ -701,6 +712,55 @@
           "cost_level"
         ],
         "title": "CostTier",
+        "type": "object"
+      },
+      "CriterionChange": {
+        "description": "Body of ``PATCH /api/milestones/{epic}/{ms}/criteria``.",
+        "properties": {
+          "criterion": {
+            "title": "Criterion",
+            "type": "string"
+          },
+          "etag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Etag"
+          },
+          "met": {
+            "title": "Met",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "criterion",
+          "met"
+        ],
+        "title": "CriterionChange",
+        "type": "object"
+      },
+      "CriterionChangeResult": {
+        "additionalProperties": false,
+        "description": "``PATCH /api/milestones/{epic}/{ms}/criteria`` 200: the milestone with\nits ``exit_criteria_met`` and the new plan ``etag``.",
+        "properties": {
+          "etag": {
+            "title": "Etag",
+            "type": "string"
+          },
+          "milestone": {
+            "$ref": "#/components/schemas/Milestone"
+          }
+        },
+        "required": [
+          "milestone",
+          "etag"
+        ],
+        "title": "CriterionChangeResult",
         "type": "object"
       },
       "CriticDecision": {
@@ -2036,6 +2096,13 @@
             "title": "Exit Criteria",
             "type": "array"
           },
+          "exit_criteria_met": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Exit Criteria Met",
+            "type": "array"
+          },
           "id": {
             "pattern": "^[a-z0-9_-]+$",
             "title": "Id",
@@ -2103,6 +2170,7 @@
           "completed_at",
           "artifacts",
           "exit_criteria",
+          "exit_criteria_met",
           "blockers",
           "notes"
         ],
@@ -2236,6 +2304,13 @@
             "title": "Exit Criteria",
             "type": "array"
           },
+          "exit_criteria_met": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Exit Criteria Met",
+            "type": "array"
+          },
           "gate_advisory": {
             "items": {
               "type": "string"
@@ -2310,6 +2385,7 @@
           "completed_at",
           "artifacts",
           "exit_criteria",
+          "exit_criteria_met",
           "blockers",
           "notes",
           "artifact_check",
@@ -4536,6 +4612,20 @@
             ],
             "title": "Etag"
           },
+          "exit_criteria_met": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Criteria Met"
+          },
           "force": {
             "default": false,
             "title": "Force",
@@ -4564,6 +4654,17 @@
               }
             ],
             "title": "Progress"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           },
           "status": {
             "title": "Status",
@@ -6096,7 +6197,7 @@
     },
     "/api/milestones/{epic_id}/{milestone_id}": {
       "patch": {
-        "description": "Why: MAE-122 — change a milestone status from the board, persisted via\n``mutations.set_milestone_status``.\nWhat: 200 ``{milestone, old_status, summary, etag}``; 404\n``not_initialized``/``unknown_ref``; 422 ``invalid_status``; 409 ``drift``,\n``artifact_check_failed`` (``required_missing``) or ``review_gate_failed``\n(``problems``) — the gates are skipped with ``force: true``.\nTest: tests/test_ui_milestones.py.",
+        "description": "Why: MAE-122 — change a milestone status from the board, persisted via\n``mutations.set_milestone_status``.\nWhat: 200 ``{milestone, old_status, summary, etag}``; 404\n``not_initialized``/``unknown_ref``; 422 ``invalid_status``,\n``reason_required`` (``force`` without ``reason``) or ``unknown_criterion``\n(an ``exit_criteria_met`` entry); 409 ``drift``,\n``artifact_check_failed`` (``required_missing``) or ``review_gate_failed``\n(``problems``) — the gates are skipped with ``force: true``.\nTest: tests/test_ui_milestones.py.",
         "operationId": "patch_milestone_api_milestones__epic_id___milestone_id__patch",
         "parameters": [
           {
@@ -6361,6 +6462,93 @@
           }
         },
         "summary": "Delete Blocker"
+      }
+    },
+    "/api/milestones/{epic_id}/{milestone_id}/criteria": {
+      "patch": {
+        "description": "Why: DN-e2.1-2 / MAE-275/AC2: an exit criterion is verified only when\nthe operator ticks it; the tick is stored in ``milestones.yaml``.\nWhat: 200 ``{milestone, etag}`` (``exit_criteria_met`` updated) and\n``milestone.updated`` with the criterion; 404 ``not_initialized`` /\n``unknown_ref``; 422 ``unknown_criterion``; 409 ``drift`` when the plan\nETag (``If-Match`` or ``etag``) is stale.\nTest: tests/test_ui_milestones.py::test_criterion_round_trip_with_the_plan_etag.",
+        "operationId": "patch_criterion_api_milestones__epic_id___milestone_id__criteria_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "epic_id",
+            "required": true,
+            "schema": {
+              "title": "Epic Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "milestone_id",
+            "required": true,
+            "schema": {
+              "title": "Milestone Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CriterionChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CriterionChangeResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Patch Criterion Api Milestones  Epic Id   Milestone Id  Criteria Patch"
+                }
+              }
+            },
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Patch Criterion"
       }
     },
     "/api/models": {

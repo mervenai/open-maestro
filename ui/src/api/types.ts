@@ -89,6 +89,10 @@ export type StatusChangeRequest = Omit<Schemas["StatusChange"], "status"> & { st
 
 export type StatusChangeResult = Schemas["StatusChangeResult"];
 
+/** `PATCH /api/milestones/{epic}/{milestone}/criteria` body and 200 (e2.1 S5, MAE-275). */
+export type CriterionChangeRequest = Schemas["CriterionChange"];
+export type CriterionChangeResult = Schemas["CriterionChangeResult"];
+
 /** `POST /api/milestones/{epic}/{milestone}/blockers` body (DN-14). */
 export type NewBlockerRequest = Schemas["NewBlocker"];
 

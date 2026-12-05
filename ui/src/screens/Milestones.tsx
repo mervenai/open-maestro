@@ -1,15 +1,17 @@
 import { Link } from "react-router";
+import { usePlanWriteInFlight, useSetCriterion } from "../api/queries";
 import type { Artifact, Epic, Milestone, MilestonePlan } from "../api/types";
 import { CodeChip } from "../ds/CodeChip";
 import { PageHeader } from "../ds/PageHeader";
 import { StatusBadge } from "../ds/StatusBadge";
 import { ToastHost } from "../ds/Toast";
 import { artifactDiffHref } from "../lib/diff";
-import { isArtifactDetected, normalizeSummary, resolveCurrent } from "../lib/milestones";
+import { isArtifactDetected, normalizeSummary, resolveCurrent, unverifiedLine } from "../lib/milestones";
 import { MilestonesBoundary } from "./MilestonesBoundary";
 import { Blockers } from "./milestones/Blockers";
 import { GateBox } from "./milestones/GateBox";
 import { StatusActions } from "./milestones/StatusActions";
+import { useBoardError } from "./milestones/useBoardError";
 
 type ArtifactState = "ok" | "miss" | "no";
 
@@ -28,6 +30,66 @@ const ARTIFACT_MARK: Record<ArtifactState, { glyph: string; sr: string }> = {
   no: { glyph: "○", sr: "not detected" },
 };
 
+/**
+ * Why: DN-e2.1-2 / MAE-275: a criterion is a human claim with nothing to
+ * detect, so it shows ✓ only when the operator ticked it — never just
+ * because the milestone is completed (older plans included).
+ * What: one checkbox per exit criterion, checked = `exit_criteria_met`;
+ * toggling PATCHes `.../criteria {criterion, met, etag}`. Every criterion
+ * checkbox on the board is `aria-disabled` (focus kept) while a plan write is
+ * in flight, so the next tick sends the etag that write returned (M-5). On a completed
+ * milestone an unticked criterion reads "not verified", and a line says how
+ * many are unverified.
+ * Test: Milestones.test exit-criteria cases.
+ */
+function ExitCriteria({ epic, m, etag }: { epic: Epic; m: Milestone; etag?: string }) {
+  const setCriterion = useSetCriterion();
+  const onError = useBoardError();
+  const busy = usePlanWriteInFlight();
+  const done = m.status === "completed";
+  const met = new Set(m.exit_criteria_met);
+  const line = done ? unverifiedLine(m) : null;
+  const toggle = (criterion: string, on: boolean) => {
+    if (busy) return;
+    setCriterion.mutate({ epicId: epic.id, milestoneId: m.id, body: { criterion, met: on, etag } }, { onError });
+  };
+  return (
+    <div>
+      <div className="ms-sec">Exit criteria</div>
+      <ul className="ms-list" aria-label={`Exit criteria of ${m.name}`}>
+        {m.exit_criteria.length === 0 && <li className="muted">None defined</li>}
+        {m.exit_criteria.map((c, i) => {
+          const ok = met.has(c);
+          const id = `crit-${epic.id}-${m.id}-${i}`;
+          return (
+            <li key={`${String(i)}-${c}`}>
+              <input
+                type="checkbox"
+                id={id}
+                className="ms-check"
+                checked={ok}
+                aria-disabled={busy}
+                onChange={(e) => {
+                  toggle(c, e.target.checked);
+                }}
+              />
+              <label htmlFor={id} className={ok ? "ok" : undefined}>
+                {c}
+                {!ok && done && <span className="small muted"> · not verified</span>}
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      {line && (
+        <p className="small muted" data-testid="criteria-unverified" style={{ marginTop: 4 }}>
+          {line}
+        </p>
+      )}
+    </div>
+  );
+}
+
 interface ColumnProps {
   epic: Epic;
   m: Milestone;
@@ -42,8 +104,7 @@ interface ColumnProps {
  * (live check) with a "View diff" link to the milestone's artifact diff (e2 B1.6),
  * open blockers with Resolve, Add blocker, and on the current
  * milestone the artifact-check gate box with Mark complete.
- * Exit criteria have no per-item state in `milestones.yaml`, so they show met
- * only when the milestone is completed.
+ * Exit criteria are ticked by the operator (`ExitCriteria`, DN-e2.1-2).
  * Test: Milestones.test asserts 8 columns, the gate, and every action.
  */
 function MilestoneColumn({ epic, m, isCurrent, etag }: ColumnProps) {
@@ -75,23 +136,7 @@ function MilestoneColumn({ epic, m, isCurrent, etag }: ColumnProps) {
           </>
         )}
       </div>
-      <div>
-        <div className="ms-sec">Exit criteria</div>
-        <ul className="ms-list">
-          {m.exit_criteria.length === 0 && <li className="muted">None defined</li>}
-          {m.exit_criteria.map((c) => (
-            <li key={c}>
-              <span className={done ? "ok" : "no"} aria-hidden="true">
-                {done ? "✓" : "○"}
-              </span>
-              <span>
-                {c}
-                <span className="visually-hidden">{done ? " (met)" : " (not yet met)"}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      </div>
+      <ExitCriteria epic={epic} m={m} etag={etag} />
       <div>
         <div className="ms-sec">Artifacts</div>
         <ul className="ms-list">

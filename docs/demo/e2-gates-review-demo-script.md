@@ -118,9 +118,9 @@ Scroll to the top, click the Document picker (a native select), choose `docs/tem
 
 #### 7:45 · 12. Mark complete
 
-**Milestones** → Design Blueprint: "All required artifacts detected." → **Mark complete** → toast "Design Blueprint marked complete · overall 35%". **Dashboard**: **35%**, Current **Build Planning**.
+**Milestones** → Design Blueprint: "All required artifacts detected." → **Mark complete** → in the checklist tick "Jira stories with BDD acceptance criteria created" → **Confirm complete** → toast "Design Blueprint marked complete · overall 35% · 2 of 3 exit criteria unverified"; the column shows ✓ on the Jira criterion and "not verified" on the other two. **Dashboard**: **35%**, Current **Build Planning**.
 
-> And the last one's status. The check found the document by itself, and that's what unlocked the button. One click, and the number your stakeholders see goes from 26 to 35 percent, because the document exists. Nobody typed it into a status deck. That's how you stop a project sitting at ninety percent done for three weeks.
+> And the last one's status. The check found the document by itself, and that's what unlocked the button. I tick only what I can vouch for — the stories exist — and the other two stay "not verified" on the record. One click, and the number your stakeholders see goes from 26 to 35 percent, because the document exists. Nobody typed it into a status deck. That's how you stop a project sitting at ninety percent done for three weeks.
 
 *If it stalls:* Still greyed: don't force it or restart on stage. Say what it would show and go to the close.
 
@@ -170,7 +170,8 @@ Stay on Dashboard. Stop sharing by 9:45.
 | Stale "awaiting input" | After the follow-up, the design-001 run and its critic header still read "awaiting input · 2 questions" while the Inbox shows 0. Ignore; the follow-up run below it is the one that completed. |
 | Launch card | The design-001 card reads "Never run" and lists a target file that differs from what the run writes. Don't read either. |
 | Step 4 Run detail | Shows Agent data-engineer with Calls "1 research (handoff)" / "2 data-engineer": the built-in read-then-write handoff, not chaining. If asked: "the research agent read, then handed the write to the engineer; that split is fixed, chaining is the switch you saw off." |
-| Step 12 Mark complete | It flips the three exit criteria to ✓, including "contracts frozen and signed off", although OQ-4 is still deferred. If asked: "the artifact check gates the button; sign-off is design-005's job and OQ-4 stays open against it." |
+| Step 12 Mark complete | Only what is ticked shows ✓; the other two read "not verified" and the plan note says 2 of 3 unverified. If asked about sign-off: OQ-4 stays open against design-005. |
+| Step 12 other columns | Intake and Execution Planning columns show every criterion "not verified" (older plan, nothing ticked) — expected. |
 | "Live, it's minutes" (step 5) | Rehearsal 1 ran design-001 to completion in 2.5-8.7 min (`docs/demo/live-rehearsal-script.md` §5). Don't promise a tighter figure. |
 | The "weeks" side | Ask the client; never answer for them. If they give a figure, repeat theirs, not ours. |
 | Ahead of time at 8:30 | 20 s on **Todos & Notes**: three seeded todos, tick **Done** on one, then the "Memory not available" notice: "project memory plugs in when it's installed; here it's off, and the screen says so." |

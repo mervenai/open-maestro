@@ -178,7 +178,9 @@ def test_mutations_commit_keeps_the_external_edit(store: MilestoneStore) -> None
 
 def test_repl_complete_keeps_the_external_edit(store: MilestoneStore) -> None:
     _edit_outside(store, _rename_epic)
-    reply = handle_complete_command(store.project_path, ["default/intake-discovery", "--force"])
+    reply = handle_complete_command(
+        store.project_path, ["default/intake-discovery", "--force", "ok"]
+    )
     assert reply.startswith("Marked ")
     assert len(_external_copies(store)) == 1
     fresh = MilestoneStore(store.project_path)

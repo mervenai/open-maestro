@@ -9,6 +9,7 @@ import {
   findMilestone,
   focusEpic,
   isArtifactDetected,
+  launchHref,
   missingRequiredArtifacts,
   normalizeSummary,
   planWeight,
@@ -16,6 +17,7 @@ import {
   resolveCurrent,
   resolveCurrentOrLast,
   resolveNext,
+  unverifiedLine,
 } from "./milestones";
 
 const clone = (): MilestonePlan => structuredClone(fixtureMilestones);
@@ -156,10 +158,10 @@ describe("requiredMissing / isArtifactDetected", () => {
 
   it("prefers the server's live artifact_check", () => {
     const m = blueprint(clone());
-    m.artifact_check = { required_missing: [], detected: ["docs/blueprint.md"] };
+    m.artifact_check = { required_missing: [], detected: ["docs/blueprint.md"], producers: {} };
     expect(requiredMissing(m)).toEqual([]);
     expect(isArtifactDetected(artifact(m, 0), m)).toBe(true);
-    m.artifact_check = { required_missing: ["docs/*spec*.md"], detected: [] };
+    m.artifact_check = { required_missing: ["docs/*spec*.md"], detected: [], producers: {} };
     expect(isArtifactDetected(artifact(m, 1), m)).toBe(false);
   });
 });
@@ -199,5 +201,24 @@ describe("resolveCurrentOrLast", () => {
     expect(resolveCurrent(plan)).toBeNull();
     const last = plan.epics.at(-1)?.milestones.reduce((a, b) => (b.order > a.order ? b : a));
     expect(resolveCurrentOrLast(plan)?.milestone.id).toBe(last?.id);
+  });
+});
+
+describe("unverifiedLine (DN-e2.1-2)", () => {
+  it("counts the unticked criteria; null when all are ticked or none defined", () => {
+    const m = clone().epics[0]?.milestones.find((x) => x.id === "design-blueprint");
+    if (!m) throw new Error("fixture");
+    expect(unverifiedLine(m)).toBe("3 of 3 exit criteria not verified");
+    m.exit_criteria_met = ["UX/template/spec artifacts approved"];
+    expect(unverifiedLine(m)).toBe("2 of 3 exit criteria not verified");
+    m.exit_criteria_met = [...m.exit_criteria];
+    expect(unverifiedLine(m)).toBeNull();
+    expect(unverifiedLine({ ...m, exit_criteria: [], exit_criteria_met: [] })).toBeNull();
+  });
+});
+
+describe("launchHref (MAE-242, H-6)", () => {
+  it("encodes the milestone ref and the prompt id", () => {
+    expect(launchHref("default", "design-blueprint", "design-001")).toBe("/launch?milestone=default%2Fdesign-blueprint&prompt=design-001");
   });
 });

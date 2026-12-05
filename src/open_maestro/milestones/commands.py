@@ -11,6 +11,7 @@ from typing import Any, ParamSpec
 from open_maestro.milestones import MilestoneStatus
 from open_maestro.milestones.detector import MilestoneDetector
 from open_maestro.milestones.models import Blocker, Milestone, MilestonePlan
+from open_maestro.milestones.mutations import note_completion
 from open_maestro.milestones.playbook import (
     PromptPlaybook,
     format_prompt_list,
@@ -340,12 +341,14 @@ def handle_complete_command(project_path: Path, args: list[str]) -> str:
     """Mark a milestone as completed (with optional force override)."""
     if not args:
         return (
-            "Usage: /complete <epic-id>/<milestone-id> [--force] "
-            "or /complete <milestone-id> [--force]"
+            "Usage: /complete <epic-id>/<milestone-id> [--force <reason>] "
+            "or /complete <milestone-id> [--force <reason>]"
         )
 
     ref = args[0]
     force = "--force" in args[1:]
+    # MAE-242/AC2: words after the ref (other than --force) are the force reason.
+    reason = " ".join(a for a in args[1:] if a != "--force") if force else ""
 
     store = MilestoneStore(project_path)
     plan = store.load()
@@ -354,6 +357,11 @@ def handle_complete_command(project_path: Path, args: list[str]) -> str:
         return f"Unknown milestone '{ref}'. Type /milestones to see IDs."
 
     epic_id, milestone = resolved
+    if force and not reason.strip():
+        return (
+            "--force needs a reason, recorded on the plan (MAE-242): "
+            f"/complete {epic_id}/{milestone.id} --force <reason>"
+        )
     detector = MilestoneDetector(project_path)
     suggestions = {(s.epic_id, s.milestone_id): s for s in detector.detect(plan)}
     suggestion = suggestions.get((epic_id, milestone.id))
@@ -363,7 +371,7 @@ def handle_complete_command(project_path: Path, args: list[str]) -> str:
         return (
             f"Not all required artifacts are detected for '{milestone.name}' in {epic_id}.\n"
             f"Missing: {missing}\n"
-            f"Run `/complete {epic_id}/{milestone.id} --force` to mark it complete anyway."
+            f"Run `/complete {epic_id}/{milestone.id} --force <reason>` to mark it complete anyway."
         )
 
     if not force:
@@ -376,15 +384,29 @@ def handle_complete_command(project_path: Path, args: list[str]) -> str:
                 f"Adversarial review gate not passed for '{milestone.name}' in {epic_id}.\n"
                 "The design artifacts below have no passing audit on their current bytes:\n"
                 f"{listed}\n"
-                f"Run `maestro --review <doc>` (then `/complete ... --force` to override)."
+                f"Run `maestro --review <doc>` (then `/complete ... --force <reason>` to override)."
             )
 
+    recorded = _mark_completed(milestone, reason)
+    store.update(plan)
+    return f"Marked '{milestone.name}' in {epic_id} as completed." + "".join(
+        f"\nRecorded: {text}" for text in recorded
+    )
+
+
+def _mark_completed(milestone: Milestone, reason: str = "") -> list[str]:
+    """Why: MAE-275/AC4: the REPL records a completion exactly as the console
+    and the MCP server do. What: status completed, today's dates, and the
+    ``mutations.note_completion`` notes (returned) on a fresh completion.
+    Test: tests/test_milestones.py::TestExitCriteriaMet REPL case."""
+    was_completed = milestone.status == MilestoneStatus.COMPLETED
     milestone.status = MilestoneStatus.COMPLETED
     milestone.completed_at = date.today()
     if milestone.started_at is None:
         milestone.started_at = milestone.completed_at
-    store.update(plan)
-    return f"Marked '{milestone.name}' in {epic_id} as completed."
+    if was_completed:
+        return []
+    return note_completion(milestone, milestone.completed_at.isoformat(), reason)
 
 
 @_plan_errors_as_message
@@ -444,11 +466,11 @@ def handle_track_command(project_path: Path, args: list[str]) -> str:
         return f"Unknown milestone '{ref}'. Type /milestones to see IDs."
 
     epic_id, milestone = resolved
+    if status == MilestoneStatus.COMPLETED:
+        _mark_completed(milestone)
     milestone.status = status
     if status == MilestoneStatus.IN_PROGRESS and milestone.started_at is None:
         milestone.started_at = date.today()
-    if status == MilestoneStatus.COMPLETED:
-        milestone.completed_at = date.today()
     store.update(plan)
     return f"Updated milestone '{milestone.name}' in {epic_id} to {status.value}."
 

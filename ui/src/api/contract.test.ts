@@ -87,6 +87,8 @@ const EXAMPLE_SCHEMAS: Record<string, keyof Schemas | "ApiError"> = {
   "run-preview": "TurnPreview",
   // e2.1 S3: the Run detail follow-up.
   "follow-up-accepted": "FollowUpAccepted",
+  // e2.1 S5: tick or untick one exit criterion.
+  "milestone-criterion": "CriterionChangeResult",
 };
 
 /** `ApiError` is open and not referenced by any route, so it is not in the document. */
