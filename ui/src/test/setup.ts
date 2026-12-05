@@ -33,4 +33,5 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
   document.documentElement.removeAttribute("data-theme");
   window.localStorage.clear();
+  window.sessionStorage.clear();
 });
