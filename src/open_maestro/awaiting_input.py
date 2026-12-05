@@ -12,10 +12,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass, field
-from datetime import datetime
 from pathlib import Path
 
 import yaml
+
+from open_maestro.timeutil import iso_z
 
 MARKER_NAME = "awaiting-input.yaml"
 
@@ -108,7 +109,7 @@ def write(project_dir: Path, batch: AwaitingInputBatch) -> Path:
     Test: ``write`` a batch, then assert ``load`` returns equal questions.
     """
     data = asdict(batch)
-    data["created_at"] = batch.created_at or datetime.now().isoformat(timespec="seconds")
+    data["created_at"] = batch.created_at or iso_z()
     path = marker_path(project_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")

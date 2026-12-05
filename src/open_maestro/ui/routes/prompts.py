@@ -33,6 +33,7 @@ from open_maestro.milestones.models import MilestonePlan
 from open_maestro.milestones.playbook import PromptTemplate, get_prompts_for_milestone
 from open_maestro.milestones.prompt_history import PromptHistoryStore, PromptRunHistory
 from open_maestro.milestones.store import MilestoneNotInitialized, MilestoneStore
+from open_maestro.timeutil import iso_z
 from open_maestro.turns.flows import load_prompt_inputs
 from open_maestro.turns.records import RunRecord, RunRecordStore
 from open_maestro.ui.auth import error_response
@@ -113,9 +114,8 @@ def _history(
     ran = history.get(epic_id, milestone_id, prompt_id)
     if ran is None and record is None:
         return None
-    last_run_at = ran.last_run_at.isoformat() if ran is not None else None
-    if last_run_at is None and record is not None:
-        last_run_at = record.started.isoformat()
+    when = ran.last_run_at if ran is not None else record.started if record is not None else None
+    last_run_at = iso_z(when) if when is not None else None
     return {
         "last_run_at": last_run_at,
         "status": str(record.status) if record is not None else None,

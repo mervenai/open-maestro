@@ -142,7 +142,7 @@ async def list_blockers(active_only: bool = True) -> str:
                 state = (
                     "active"
                     if blocker.resolved_at is None
-                    else f"resolved {blocker.resolved_at.date().isoformat()}"
+                    else f"resolved {blocker.resolved_at.astimezone().date().isoformat()}"
                 )
                 rows.append(
                     f"- [{state}] {blocker.id} [{epic.id}/{milestone.id}] {blocker.description}"

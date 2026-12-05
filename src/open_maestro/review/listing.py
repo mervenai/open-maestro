@@ -168,7 +168,8 @@ def _persona_rows(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "persona",
             str(rec.get("result") or "missing"),
             "review",
-            at=rec.get("at") if isinstance(rec.get("at"), str) else None,
+            # DN-e2.1-3: a naive ledger time is local; the browser gets UTC ``Z``.
+            at=_iso(_ledger_time(rec.get("at"))),
             carried_from=rec.get("carried_from"),
         )
         for rec in history
@@ -391,7 +392,7 @@ def _review_persona(gate: str, rec: dict[str, Any] | None, folder: Path | None) 
     Test: tests/test_ui_reviews.py (several docs)."""
     rec = rec or {}
     counts = rec.get("counts")
-    text = {k: rec.get(k) if isinstance(rec.get(k), str) else None for k in ("reason", "at")}
+    reason = rec.get("reason")
     carried = rec.get("carried_from")
     return {
         "persona": gate,
@@ -399,7 +400,8 @@ def _review_persona(gate: str, rec: dict[str, Any] | None, folder: Path | None) 
         "counts": {k: v for k, v in (counts or {}).items() if isinstance(v, int)}
         if isinstance(counts, dict)
         else {},
-        **text,
+        "reason": reason if isinstance(reason, str) else None,
+        "at": _iso(_ledger_time(rec.get("at"))),  # DN-e2.1-3: naive ledger time is local
         "carried_from": carried if isinstance(carried, str) else None,
         "has_report": folder is not None and (folder / f"{gate}.md").is_file(),
     }

@@ -2,7 +2,7 @@ project_id: acme-claims-portal
 project_name: Acme Claims Portal (demo)
 project_path: ''
 schema_version: '2.0'
-last_updated: '2026-11-30T09:45:00'
+last_updated: '2026-11-30T09:45:00Z'
 epics:
 - id: default
   name: Claims intake modernisation
@@ -130,7 +130,7 @@ epics:
       description: 'Client has not confirmed staging DB access (owner: Acme IT)'
       epic_id: default
       milestone_id: build-planning
-      created_at: '2026-11-25T16:30:00'
+      created_at: '2026-11-25T16:30:00Z'
       resolved_at: null
     notes: ''
   - id: implementation
@@ -260,6 +260,6 @@ summary:
     description: 'Client has not confirmed staging DB access (owner: Acme IT)'
     epic_id: default
     milestone_id: build-planning
-    created_at: '2026-11-25T16:30:00'
+    created_at: '2026-11-25T16:30:00Z'
     resolved_at: null
   client_ready: false

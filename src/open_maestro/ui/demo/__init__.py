@@ -72,6 +72,7 @@ import yaml
 from open_maestro.milestones.safe_git import base_env
 from open_maestro.project_state import ensure_state_gitignore
 from open_maestro.runtime.scripted import RUNTIME_NAME, SCRIPT_ENV
+from open_maestro.timeutil import NaiveAs, parse_stored
 
 logger = logging.getLogger(__name__)
 
@@ -126,52 +127,40 @@ class DemoProject:
     home: Path
 
 
-def _parse_time(value: Any) -> datetime | None:
-    """Why/What: a state-file timestamp as an aware UTC datetime (naive and
-    date-only values read as UTC), or None for anything else.
-    Test: "2026-11-30T09:41:00Z" and "2026-11-30" parse; "soon" -> None."""
-    if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=UTC)
-    if isinstance(value, date):
-        return datetime(value.year, value.month, value.day, tzinfo=UTC)
-    if not isinstance(value, str) or not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
-
-
-def _shift(value: Any, delta: timedelta) -> Any:
-    """Why/What: ``value`` moved by ``delta`` in its own format (date-only,
-    naive ISO, or ISO with ``Z``); anything unparsable is returned unchanged.
-    Test: _shift("2026-11-30", 1 day) == "2026-12-01"."""
-    parsed = _parse_time(value)
+def _shift(value: Any, delta: timedelta, naive_as: NaiveAs) -> Any:
+    """Why: MAE-253: a naive value moved as if it were UTC was shown hours off
+    in any other zone.
+    What: ``value`` moved by ``delta`` in its own format (date-only, naive ISO,
+    ISO with ``Z`` or an offset, or a YAML date/datetime). A naive or date-only
+    value is read per ``naive_as`` (DN-e2.1-3: local, except run records) and
+    written back in that frame, so it names the moved instant; ``Z`` and offset
+    values keep their form. Anything unparsable is returned unchanged.
+    Test: tests/test_demo_mode.py::test_shift_moves_naive_values_as_local_time."""
+    parsed = parse_stored(value, naive_as)
     if parsed is None:
         return value
     moved = parsed + delta
+    frame = moved.astimezone() if naive_as == "local" else moved
     if isinstance(value, datetime):
-        return moved if value.tzinfo else moved.replace(tzinfo=None)
+        return moved if value.tzinfo else frame.replace(tzinfo=None)
     if isinstance(value, date):
-        return moved.date()
+        return frame.date()
     if len(value) == 10:  # date only
-        return str(moved.date().isoformat())
+        return frame.date().isoformat()
     if value.endswith("Z"):
         return moved.isoformat().replace("+00:00", "Z")
-    if datetime.fromisoformat(value).tzinfo is None:
-        return moved.replace(tzinfo=None).isoformat()
-    return moved.isoformat()
+    zone = datetime.fromisoformat(value).tzinfo
+    return (frame.replace(tzinfo=None) if zone is None else moved.astimezone(zone)).isoformat()
 
 
-def _shift_tree(node: Any, delta: timedelta) -> Any:
+def _shift_tree(node: Any, delta: timedelta, naive_as: NaiveAs) -> Any:
     if isinstance(node, dict):
         return {
-            k: _shift(v, delta) if k in TIME_KEYS else _shift_tree(v, delta)
+            k: _shift(v, delta, naive_as) if k in TIME_KEYS else _shift_tree(v, delta, naive_as)
             for k, v in node.items()
         }
     if isinstance(node, list):
-        return [_shift_tree(item, delta) for item in node]
+        return [_shift_tree(item, delta, naive_as) for item in node]
     return node
 
 
@@ -189,7 +178,7 @@ def _rebase_history(state: Path, now: datetime, git_head: str | None = None) -> 
     files = sorted(p for p in state.rglob("*.yaml") if p.name != "playbook.yaml")
     docs = {path: yaml.safe_load(path.read_text(encoding="utf-8")) for path in files}
     ends = [
-        _parse_time(doc.get("ended") or doc.get("started"))
+        parse_stored(doc.get("ended") or doc.get("started"), naive_as="utc")
         for path, doc in docs.items()
         if path.parent.name == "runs" and isinstance(doc, dict)
     ]
@@ -198,10 +187,13 @@ def _rebase_history(state: Path, now: datetime, git_head: str | None = None) -> 
         return
     delta = (now - NEWEST_RUN_AGE) - newest
     for path, doc in docs.items():
-        if git_head and path.parent.name == "runs" and doc.get("status") == "completed":
+        is_run = path.parent.name == "runs"
+        if git_head and is_run and doc.get("status") == "completed":
             doc["git_head"] = git_head
+        # DN-e2.1-3: a naive time is UTC in a run record, local everywhere else.
+        moved = _shift_tree(doc, delta, "utc" if is_run else "local")
         path.write_text(
-            yaml.safe_dump(_shift_tree(doc, delta), sort_keys=False, allow_unicode=True),
+            yaml.safe_dump(moved, sort_keys=False, allow_unicode=True),
             encoding="utf-8",
         )
     # Review-ledger times move too, so a past run and the reviews after it keep
@@ -209,7 +201,8 @@ def _rebase_history(state: Path, now: datetime, git_head: str | None = None) -> 
     # ``GateLedger._append`` writes.
     for path in sorted((state / "gates").glob("*.json")):
         records = json.loads(path.read_text(encoding="utf-8"))
-        path.write_text(json.dumps(_shift_tree(records, delta), indent=1), encoding="utf-8")
+        moved = _shift_tree(records, delta, "local")
+        path.write_text(json.dumps(moved, indent=1), encoding="utf-8")
 
 
 def _git_baseline(root: Path) -> str | None:

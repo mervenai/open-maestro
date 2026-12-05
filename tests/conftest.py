@@ -9,6 +9,9 @@ the developer's checkout and real home directory.
 
 from __future__ import annotations
 
+import os
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -36,3 +39,32 @@ def isolate_maestro_state(
     )
     monkeypatch.chdir(tmp_path)
     return tmp_path
+
+
+@pytest.fixture
+def pin_tz() -> Iterator[Callable[[str], None]]:
+    """Why: DN-e2.1-3 (MAE-273/253): naive timestamps are read as local time, so
+    time tests must run under a known, non-UTC zone and leave the process's
+    zone as they found it.
+    What: yields ``set(name)`` that sets ``TZ`` and calls ``time.tzset()``;
+    teardown restores the old ``TZ`` and re-runs ``tzset``. Skips where
+    ``time.tzset`` does not exist (Windows).
+    Test: tests/test_time_tz.py runs under Pacific/Auckland and America/Los_Angeles.
+    """
+    if not hasattr(time, "tzset"):
+        pytest.skip("time.tzset is not available on this platform")
+
+    saved = os.environ.get("TZ")
+
+    def set_tz(name: str) -> None:
+        os.environ["TZ"] = name
+        time.tzset()
+
+    try:
+        yield set_tz
+    finally:
+        if saved is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = saved
+        time.tzset()

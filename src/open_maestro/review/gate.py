@@ -26,8 +26,9 @@ import hashlib
 import json
 import logging
 import re
-import time
 from pathlib import Path
+
+from open_maestro.timeutil import iso_z
 
 logger = logging.getLogger(__name__)
 
@@ -156,7 +157,7 @@ class GateLedger:
                 "gate": gate,
                 "result": v,
                 "counts": counts,
-                "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "at": iso_z(),
             },
         )
         logger.info("gate %s on %s: %s", gate, sha(doc), v)
@@ -175,7 +176,7 @@ class GateLedger:
                 "gate": gate,
                 "result": v,
                 "counts": counts,
-                "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "at": iso_z(),
             },
         )
         return v, fails
@@ -200,7 +201,7 @@ class GateLedger:
                 "result": "skipped",
                 "reason": reason,
                 "counts": {},
-                "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "at": iso_z(),
             },
         )
         logger.info("gate %s on %s: skipped (%s)", gate, sha(doc), reason)
@@ -295,7 +296,7 @@ class GateLedger:
                     "counts": latest[gate]["counts"],
                     "carried_from": old_sha,
                     "delta": d,
-                    "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                    "at": iso_z(),
                 },
             )
             moved.append(gate)
