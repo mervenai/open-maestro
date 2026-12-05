@@ -52,7 +52,7 @@ def _count(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
-def _lines(path: Path) -> list[dict[str, Any]]:
+def read_ndjson(path: Path) -> list[dict[str, Any]]:
     """Why: a killed writer can leave a half line; one bad line must not hide the rest.
     What: every parsable JSON object line of ``path``; [] when it is missing.
     Test: a file ending in '{"event": "x' -> the earlier lines only."""
@@ -82,7 +82,7 @@ def usage_from_events(path: Path) -> RecoveredUsage:
     last_ts: datetime | None = None
     last_frame: dict[str, Any] | None = None
     per_call: dict[str, tuple[int, int]] = {}
-    for item in _lines(path):
+    for item in read_ndjson(path):
         ts = parse_stored(item.get("ts"), "utc")
         if ts is not None:
             last_ts = ts

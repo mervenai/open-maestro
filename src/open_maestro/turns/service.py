@@ -523,6 +523,10 @@ class TurnService:
             if include_history
             else []
         )
+        if req.resume is not None:
+            # e2.1 S3 (H-2): a Run detail follow-up resumes its source run's
+            # session, not the conversation's; the backend holds the context.
+            effective_session_id, history = req.resume[0], []
         dry_run = self._dry_run(req)
 
         # MSTRO-113: execution-style follow-ups ("ok, proceed with the

@@ -37,7 +37,7 @@ from open_maestro.ui.contract import (
     RunAccepted,
 )
 from open_maestro.ui.routes.runs import console_unavailable, in_progress_response
-from open_maestro.ui.runs import RunInProgress, RunManager
+from open_maestro.ui.runs import Answering, RunInProgress, RunManager
 
 router = APIRouter(prefix="/api")
 
@@ -115,7 +115,9 @@ async def post_rulings(body: RulingsBody, request: Request) -> dict[str, str] | 
     """Why: rulings go back to the agent in the same session (MAE-127).
     What: 202 ``{run_id}`` of the follow-up turn (started now, or queued behind
     the batch's own source run while it finishes), and the marker is cleared
-    (``awaiting.cleared {batch_id}`` on the bus).
+    (``awaiting.cleared {batch_id}`` on the bus). The source run's record is
+    amended when the follow-up starts; a follow-up dropped before it starts
+    puts the batch back (e2.1 S3).
     404 ``no_batch``; 409 ``stale_batch`` when ``batch_id`` is not the current
     marker's, or ``run_in_progress`` while another run holds the slot (the
     marker stays); 422 ``unknown_question``.
@@ -148,11 +150,14 @@ async def post_rulings(body: RulingsBody, request: Request) -> dict[str, str] | 
         surface="ui",
     )
     source = manager.source_run_id(batch)
+    # e2.1 S3: the manager restores this batch if the follow-up is dropped
+    # (MAE-194) and amends its source when it starts (DN-e2.1-5).
+    answering = Answering(batch=batch, source_run_id=source)
     try:
         if manager.active_run_id is not None and manager.active_run_id == source:
-            run_id = manager.queue_follow_up(req, behind=source)
+            run_id = manager.queue_follow_up(req, behind=source, answering=answering)
         else:
-            run_id = manager.start(req)
+            run_id = manager.start(req, answering=answering)
     except RunInProgress as exc:
         return in_progress_response(exc)
     clear(root)

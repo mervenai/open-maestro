@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -29,7 +30,11 @@ from ui_console_support import (  # noqa: E402
 from open_maestro.awaiting_input import (  # noqa: E402
     AwaitedQuestion,
     AwaitingInputBatch,
+    load,
+    marker_path,
+    write,
 )
+from open_maestro.events.bus import EventBus  # noqa: E402
 from open_maestro.turns.models import TurnRequest  # noqa: E402
 from open_maestro.turns.records import (  # noqa: E402
     RunNotTerminal,
@@ -127,3 +132,104 @@ def test_char_amend_accepts_awaiting_input_and_refuses_running(tmp_path: Path) -
     assert record.awaiting == 0 and store.get("A").awaiting == 0  # type: ignore[union-attr]
     with pytest.raises(RunNotTerminal):
         store.amend("B", lambda r: None)
+
+
+# -- MAE-194 and MAE-272/AC2 ---------------------------------------------------
+
+
+async def _rulings_queued_behind_a_running_source(
+    client: Any, app: Any, project: Path
+) -> tuple[str, str, str]:
+    """Why/What: the source runs (slow), writes its batch mid-run, and the
+    lead's rulings are posted -> they queue behind it and the marker clears.
+    Returns (source, follow-up, batch id). Test: helper."""
+    manager = app.state.runs
+    source = manager.start(_source_request())
+    await wait_for(lambda: RunRecordStore(project).get(source) is not None)
+    write(project, _batch())
+    batch = (await client.get("/api/awaiting-input")).json()["batch"]
+    assert batch["source_run_id"] == source
+    resp = await client.post(
+        "/api/awaiting-input", json={"batch_id": batch["id"], "answers": {"1": "REST"}}
+    )
+    assert resp.status_code == 202, resp.text
+    assert manager._queued is not None and manager._queued.run_id == resp.json()["run_id"]
+    assert not marker_path(project).exists()
+    return source, resp.json()["run_id"], batch["id"]
+
+
+async def test_cancelling_the_source_drops_its_follow_up_and_restores_the_batch(
+    project: Path,
+) -> None:
+    """Why: MAE-194/AC1: a follow-up must not start against a run the operator
+    cancelled, and the questions must come back to the Inbox.
+    What: rulings queued behind a running source; cancel the source -> the
+    follow-up never starts (no record), the marker is back with the same
+    batch id and source, ``awaiting.updated {count: 2, source_run_id}`` is
+    emitted, and the source record is cancelled with no answered_* fields
+    (MAE-272/AC2). Test: this test."""
+    seen: list[tuple[str, dict[str, Any]]] = []
+
+    def on_event(event: str, payload: dict[str, Any]) -> None:
+        if event == "awaiting.updated":
+            seen.append((event, payload))
+
+    EventBus().on("*", on_event)
+    try:
+        async with console_client(project) as (client, app):
+            source, follow, batch_id = await _rulings_queued_behind_a_running_source(
+                client, app, project
+            )
+            resp = await client.post(f"/api/runs/{source}/cancel")
+            assert resp.status_code == 202
+            await app.state.runs.wait_idle(timeout=10)
+            await wait_for(lambda: seen)
+            restored = (await client.get("/api/awaiting-input")).json()["batch"]
+    finally:
+        EventBus().off("*", on_event)
+
+    assert restored["id"] == batch_id
+    assert restored["source_run_id"] == source
+    assert [q["register_id"] for q in restored["questions"]] == ["OQ-1", "OQ-2"]
+    assert seen == [("awaiting.updated", {"count": 2, "source_run_id": source})]
+    store = RunRecordStore(project)
+    assert store.get(follow) is None
+    record = store.get(source)
+    assert record is not None and record.status is RunStatus.CANCELLED
+    assert (record.answered_by, record.answered_at, record.answered_count) == (None, None, 0)
+
+
+async def test_cancelling_the_queued_follow_up_restores_the_batch(project: Path) -> None:
+    """Why: MAE-272/AC2: a follow-up cancelled before it starts amends nothing
+    and gives the questions back.
+    What: cancel the queued follow-up's id -> 202, batch restored (same id),
+    the source keeps running and, once cancelled, carries no answered_*.
+    Test: this test."""
+    async with console_client(project) as (client, app):
+        source, follow, batch_id = await _rulings_queued_behind_a_running_source(
+            client, app, project
+        )
+        assert (await client.post(f"/api/runs/{follow}/cancel")).status_code == 202
+        batch = load(project)
+        assert batch is not None and batch.created_at == batch_id
+        assert app.state.runs.active_run_id == source
+        await client.post(f"/api/runs/{source}/cancel")
+        await app.state.runs.wait_idle(timeout=10)
+    record = RunRecordStore(project).get(source)
+    assert record is not None and record.answered_by is None
+    assert RunRecordStore(project).get(follow) is None
+
+
+async def test_a_newer_marker_is_not_overwritten(project: Path) -> None:
+    """Why: restoring must never clobber questions written after the rulings.
+    What: a different marker exists when the source is cancelled -> it stays.
+    Test: this test."""
+    async with console_client(project) as (client, app):
+        source, _follow, _batch_id = await _rulings_queued_behind_a_running_source(
+            client, app, project
+        )
+        write(project, AwaitingInputBatch(source="newer", questions=[AwaitedQuestion(id="N-1")]))
+        await client.post(f"/api/runs/{source}/cancel")
+        await app.state.runs.wait_idle(timeout=10)
+    batch = load(project)
+    assert batch is not None and batch.source == "newer"
