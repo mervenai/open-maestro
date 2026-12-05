@@ -313,7 +313,9 @@ describe("Gates & Review", () => {
     renderApp(`/gates?doc=${encodeURIComponent(DOC)}`);
     const done = await screen.findByRole("region", { name: `Critic gates of run ${RUN_DONE}` });
     const note = await within(done).findByTestId("answered-in");
-    await waitFor(() => expect(note).toHaveTextContent("answered in 01JE1C4M7P2Q… (cancelled)"));
+    await waitFor(() => {
+      expect(note).toHaveTextContent("answered in 01JE1C4M7P2Q… (cancelled)");
+    });
   });
 
   it("shows the review command with the cost note and copies it (DN-e2-7)", async () => {

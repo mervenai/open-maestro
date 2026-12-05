@@ -83,7 +83,7 @@ describe("Runs", () => {
     const row = within(table).getByRole("link", { name: /01JE1A9R6K2T/ }).closest("tr") as HTMLElement;
     expect(row).toHaveTextContent("completed answered in 01JE1C4M7P2Q… (cancelled)");
     // The list already knows the follow-up's status: no per-row detail fetch.
-    expect(spy.mock.calls.some(([u]) => String(u).startsWith(`/api/runs/${RUN_LIVE}`))).toBe(false);
+    expect(spy.mock.calls.some(([u]) => typeof u === "string" && u.startsWith(`/api/runs/${RUN_LIVE}`))).toBe(false);
   });
 
   it("highlights the running row", async () => {

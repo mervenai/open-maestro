@@ -32,7 +32,9 @@ describe("RunDetail follow-up (e2.1 S3)", () => {
     mockFetch(routes);
     renderApp(`/runs/${RUN_DONE}`);
     const answered = await screen.findByTestId("run-answered");
-    await waitFor(() => expect(answered).toHaveTextContent("2 questions · answered in 01JE1D8F2K5M… (failed)"));
+    await waitFor(() => {
+      expect(answered).toHaveTextContent("2 questions · answered in 01JE1D8F2K5M… (failed)");
+    });
     expect(await screen.findByRole("status", { name: "Status: completed" })).toBeInTheDocument();
   });
 
