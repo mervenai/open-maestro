@@ -20,11 +20,9 @@ from open_maestro.agents.definition import AgentDefinition
 from open_maestro.agents.registry import (
     AgentRegistry,
     _agent_can_mutate,
-    _agent_is_read_only,
     _current_task,
-    _task_requests_write,
-    _task_requires_writing,
 )
+from open_maestro.agents.registry import _agent_is_read_only as _agent_is_read_only
 from open_maestro.config.capabilities import (
     CapabilityRegistry,
     CostLevel,
@@ -58,6 +56,8 @@ from open_maestro.orchestrator.load import (
     apply_source_load,
     estimate_source_load,
 )
+from open_maestro.orchestrator.preview import handoff_wanted as _handoff_wanted  # noqa: F401
+from open_maestro.orchestrator.preview import needs_handoff, select_writer_agent
 from open_maestro.orchestrator.swarm import SwarmExecutor, SwarmPlanner
 from open_maestro.runtime import quota as quota_mod
 from open_maestro.runtime.availability import is_model_available
@@ -84,6 +84,9 @@ from open_maestro.security.policy import (
 from open_maestro.session.store import SessionRecord, SessionStore
 from open_maestro.todos.store import TodoStore
 from open_maestro.turns.critic_gates import CRITIC_GATE_EVENT, critic_gate_enabled
+
+# e2.1 S1: the hand-off rules live in orchestrator/preview.py (the Launch sheet
+# previews them); ``_handoff_wanted`` and ``_agent_is_read_only`` are re-exported.
 
 if TYPE_CHECKING:
     from open_maestro.memory import MemoryClient
@@ -149,22 +152,6 @@ def _session_view(result: AgentResult) -> AgentResult:
         output_tokens=own.get("output"),
         cost_usd=own.get("cost"),
     )
-
-
-def _handoff_wanted(prompt: str, *, agent_pinned: bool) -> bool:
-    """Why: MAE-225 narrowed the read-only -> writer handoff to explicit write
-    requests (``_task_requests_write``); a pinned read-only agent (a playbook
-    ``agent_hint``) that misses one would be back to D-2/D-14 (artifact never
-    written).
-    What: True for a write request; for a pinned agent, also when the older,
-    broader ``_task_requires_writing`` finds a write keyword in the current
-    task (safety net; a bare file name does not count, or D-19's question
-    about a ``.md`` file would run two agents again).
-    Test: tests/test_handoff_cost.py test_pinned_read_only_agent_keeps_the_safety_net.
-    """
-    if _task_requests_write(prompt):
-        return True
-    return agent_pinned and _task_requires_writing(_current_task(prompt), file_mentions=False)
 
 
 _P = ParamSpec("_P")
@@ -957,12 +944,11 @@ class ProjectManager:
         #    read-only, run the read-only agent first for analysis, then delegate
         #    the writing step to a mutating agent.
         if not ctx.executed_as_chain:
-            needs_handoff = (
-                not dry_run
-                and _agent_is_read_only(ctx.selected_agent)
-                and _handoff_wanted(prompt, agent_pinned=ctx.agent_pinned)
-            )
-            if needs_handoff:
+            # The rules live in orchestrator/preview.py, which the Launch sheet
+            # also calls (e2.1 S1, MAE-199): what it shows is what runs here.
+            if needs_handoff(
+                ctx.selected_agent, prompt, agent_pinned=ctx.agent_pinned, dry_run=dry_run
+            ):
                 result, config = await self._run_with_handoff(
                     ctx,
                     profile,
@@ -2023,26 +2009,7 @@ class ProjectManager:
         return apply_step_totals(result, entries)
 
     def _select_writer_agent(self, task_description: str = "") -> AgentDefinition | None:
-        """Pick the best agent to receive a write-step handoff.
-
-        Candidates are mutating, non-read-only agents. When the task text has
-        usable keywords, rank candidates with the same scoring registry.select
-        uses so the writer matches the task (previously the first engineer-role
-        agent in load order won regardless of the task — which handed an
-        architecture write-up to visual-basic-engineer). Falls back to the
-        first engineer, then any mutating agent.
-        """
-        candidates = [
-            a for a in self.registry.list() if _agent_can_mutate(a) and not _agent_is_read_only(a)
-        ]
-        if not candidates:
-            return None
-        if task_description:
-            ranked = [a for a in self.registry.select(task_description) if a in candidates]
-            if ranked:
-                return ranked[0]
-        # Prefer engineer, then any mutating agent.
-        for agent in candidates:
-            if agent.role.lower() == "engineer":
-                return agent
-        return candidates[0]
+        """Why/What: the writer for a hand-off; see
+        :func:`open_maestro.orchestrator.preview.select_writer_agent` (e2.1 S1).
+        Test: tests/test_pm_handoff_characterization.py."""
+        return select_writer_agent(self.registry, task_description)
