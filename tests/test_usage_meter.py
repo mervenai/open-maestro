@@ -469,3 +469,18 @@ def yaml_record(root: Any, rid: str) -> dict[str, Any]:
     import yaml
 
     return yaml.safe_load((root / ".open-maestro" / "runs" / f"{rid}.yaml").read_text())
+
+
+async def test_keyless_end_below_another_calls_estimate_leaves_that_estimate(
+    frames: list[dict[str, Any]],
+) -> None:
+    """Why: keyless fallback adversary: call A streams (100, 10); call B (keyless,
+    streamed nothing) ends at (50, 5), below A's estimate. What: B's end must not
+    consume A's estimate, so the total stays a lower bound and never drops."""
+    with UsageMeter(EventBus(), RID, clock=Clock()):
+        await _emit("runtime.usage", input_tokens=100, output_tokens=10)
+        await _emit("runtime.completed", input_tokens=50, output_tokens=5, cost=0.01)
+        await _emit("runtime.completed", input_tokens=120, output_tokens=12, cost=0.02)
+    assert [(f["tokens_in"], f["tokens_out"]) for f in frames] == [(100, 10), (150, 15), (170, 17)]
+    assert frames[0]["cost_partial"] and frames[1]["cost_partial"]
+    assert frames[-1] == _frame(170, 17, 0.03, False)
