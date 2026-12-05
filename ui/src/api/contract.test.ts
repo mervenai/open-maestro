@@ -85,6 +85,8 @@ const EXAMPLE_SCHEMAS: Record<string, keyof Schemas | "ApiError"> = {
   "event-run-usage": "RunUsageEvent",
   // e2.1 S1: the Launch sheet's rule-based preview.
   "run-preview": "TurnPreview",
+  // e2.1 S3: the Run detail follow-up.
+  "follow-up-accepted": "FollowUpAccepted",
 };
 
 /** `ApiError` is open and not referenced by any route, so it is not in the document. */
