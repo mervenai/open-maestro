@@ -10,7 +10,6 @@ import hashlib
 import logging
 import os
 import re
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +17,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from open_maestro.milestones.store import MilestoneStore
+from open_maestro.timeutil import iso_z
 
 logger = logging.getLogger(__name__)
 
@@ -55,11 +55,6 @@ class ProjectEntry(BaseModel):
     initialized: bool = False
     missing: bool = False
     summary: ProjectSummary | None = None
-
-
-def _now() -> str:
-    """Why: one UTC ISO format everywhere. What: now as ``...Z``. Test: ends with Z."""
-    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def project_id_for(path: Path) -> str:
@@ -132,12 +127,12 @@ class ProjectRegistry:
         existing = next((e for e in entries if e.id == pid), None)
         initialized, name, summary = _inspect(resolved)
         if existing is None:
-            existing = ProjectEntry(id=pid, name=name, path=str(resolved), last_opened=_now())
+            existing = ProjectEntry(id=pid, name=name, path=str(resolved), last_opened=iso_z())
             entries.append(existing)
         else:
             existing.name = name
             if touch:
-                existing.last_opened = _now()
+                existing.last_opened = iso_z()
         self._write(entries)
         return existing.model_copy(update={"initialized": initialized, "summary": summary})
 

@@ -32,6 +32,7 @@ from pydantic import ValidationError
 from open_maestro.milestones.auto_populate import build_work_epic
 from open_maestro.milestones.models import Blocker, Milestone, MilestonePlan, MilestoneStatus
 from open_maestro.milestones.store import MilestoneStore
+from open_maestro.timeutil import to_utc
 
 # Mirrors the ``Epic.id`` field pattern in models.py; checked up front so the
 # caller gets a one-line reason instead of a pydantic dump.
@@ -141,7 +142,7 @@ def active_blockers(session: MutationSession) -> list[dict[str, Any]]:
                             "epic": epic.id,
                             "milestone": milestone.id,
                             "description": blocker.description,
-                            "created_at": blocker.created_at.date().isoformat(),
+                            "created_at": blocker.created_at.astimezone().date().isoformat(),
                         }
                     )
     return rows
@@ -220,10 +221,10 @@ def resolve_blocker(
     if blocker.resolved_at is not None:
         raise UnknownRefError(
             f"Blocker '{blocker_id}' is already resolved "
-            f"({blocker.resolved_at.date().isoformat()})."
+            f"({blocker.resolved_at.astimezone().date().isoformat()})."
         )
     resolved_at = _parse_day(when)
-    blocker.resolved_at = resolved_at
+    blocker.resolved_at = to_utc(resolved_at, naive_as="local")
     day = resolved_at.date().isoformat()
     note = resolution.strip()
     blocker.description = f"{blocker.description} Resolved {day}: {note}"

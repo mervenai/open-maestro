@@ -15,9 +15,15 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from enum import Enum
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from open_maestro.timeutil import to_utc, utc_now
+
+#: A plan timestamp: written as UTC ``Z``; a naive value stored before e2.1 is
+#: local time (DN-e2.1-3), so every loaded value is aware UTC.
+PlanTime = Annotated[datetime, AfterValidator(lambda v: to_utc(v, naive_as="local"))]
 
 
 class MilestoneStatus(str, Enum):  # noqa: UP042 - StrEnum changes str()/format() output
@@ -52,8 +58,8 @@ class Blocker(BaseModel):
     description: str
     epic_id: str
     milestone_id: str | None = None
-    created_at: datetime = Field(default_factory=datetime.now)
-    resolved_at: datetime | None = None
+    created_at: PlanTime = Field(default_factory=utc_now)
+    resolved_at: PlanTime | None = None
 
 
 class Milestone(BaseModel):
@@ -175,7 +181,7 @@ class MilestonePlan(BaseModel):
     project_name: str = ""
     project_path: str = ""
     schema_version: str = "2.0"
-    last_updated: datetime = Field(default_factory=datetime.now)
+    last_updated: PlanTime = Field(default_factory=utc_now)
     epics: list[Epic] = Field(default_factory=list)
     summary: Summary = Field(default_factory=Summary)
 

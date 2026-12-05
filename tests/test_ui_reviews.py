@@ -12,7 +12,9 @@ MAE-257: ``GET /api/gates/report`` accepts the ``persona:`` gate name.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -215,6 +217,32 @@ async def test_reviews_lists_dirs_and_ledger_versions_across_docs(project: Path)
         f"spec-claims-{spec_sha}",
         f"spec-claims-{old_sha}",
     ]
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs time.tzset")
+async def test_an_old_naive_ledger_reads_as_local_time(
+    project: Path, pin_tz: Callable[[str], None]
+) -> None:
+    """e2.1 S4 (MAE-273/AC2, DN-e2.1-3): a ledger written before e2.1 holds
+    naive local times; the reviews list and the gates rows send them as the
+    same instant in UTC ``Z`` (never the naive string), and new rows are ``Z``."""
+    pin_tz("Pacific/Auckland")
+    spec = write_doc(project, SPEC, "# Spec\n")
+    write_ledger(project, gate_mod.sha(spec), ledger_rows("2026-12-03T09:44:00"))
+    instant = datetime(2026, 12, 2, 20, 44, tzinfo=UTC)  # 09:44 NZDT (UTC+13)
+
+    async with console_client(project) as (client, _app):
+        reviews = (await client.get("/api/reviews")).json()["reviews"]
+        rows = (await client.get("/api/gates", params={"doc": SPEC})).json()["rows"]
+    assert [r["at"] for r in reviews] == ["2026-12-02T20:44:00Z"]
+    persona_at = {r["at"] for r in rows if r["kind"] == "persona"}
+    assert persona_at == {"2026-12-02T20:44:00Z"}
+    assert datetime.fromisoformat(next(iter(persona_at))) == instant
+    gate_mod.GateLedger(gate_mod.default_store(project)).record_counts(
+        spec, "blind-reader", PASS_COUNTS["blind-reader"]
+    )
+    latest = gate_mod.GateLedger(gate_mod.default_store(project)).history_sha(gate_mod.sha(spec))
+    assert {r["gate"]: r["at"] for r in latest}["blind-reader"].endswith("Z")
 
 
 async def test_reviews_show_carried_rows(project: Path) -> None:

@@ -41,7 +41,7 @@ describe("Projects", () => {
     expect(within(acmeRow).getByText("26%")).toBeInTheDocument();
     expect(within(acmeRow).getByText("Design Blueprint")).toBeInTheDocument();
     expect(within(acmeRow).getByText("live :7341")).toBeInTheDocument();
-    expect(within(acmeRow).getByText("2026-11-30 09:15")).toBeInTheDocument();
+    expect(within(acmeRow).getByText("2026-11-30 22:15")).toBeInTheDocument();
     expect(within(acmeRow).queryByText("demo")).not.toBeInTheDocument();
 
     const betaRow = await rowOf("Beta Billing");

@@ -12,8 +12,3 @@ export const PROJECT_STRINGS = {
 export function openedMessage(r: OpenResult): string {
   return r.mode === "spawned" ? `Console started on port ${r.port}` : PROJECT_STRINGS.OPENED_EXISTING;
 }
-
-/** Why/What: "2026-11-30T09:15:00Z" → "2026-11-30 09:15" (UTC, stable). Test: that string. */
-export function formatLastOpened(iso: string): string {
-  return iso.replace("T", " ").slice(0, 16);
-}

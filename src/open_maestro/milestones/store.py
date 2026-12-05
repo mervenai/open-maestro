@@ -18,6 +18,7 @@ from pydantic import ValidationError
 from open_maestro.milestones.models import MilestonePlan
 from open_maestro.milestones.templates import default_software_template
 from open_maestro.project_state import ensure_state_gitignore
+from open_maestro.timeutil import iso_z, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -428,7 +429,7 @@ class MilestoneStore:
         state = self._read_state()
         external = state.get("external_edit")
         if not isinstance(external, dict):
-            external = {"detected_at": datetime.now().isoformat(timespec="seconds"), "copies": []}
+            external = {"detected_at": iso_z(), "copies": []}
         external.setdefault("copies", []).append(copy.name)
         state["external_edit"] = external
         self._write_state(state)
@@ -575,7 +576,7 @@ class MilestoneStore:
                 "restore the last good plan first (POST /api/milestones/restore)",
             )
         self.open_maestro_dir.mkdir(parents=True, exist_ok=True)
-        plan.last_updated = datetime.now()
+        plan.last_updated = utc_now()
         plan.schema_version = "2.0"
         try:
             text = yaml.safe_dump(plan.to_dict(), sort_keys=False, allow_unicode=True)

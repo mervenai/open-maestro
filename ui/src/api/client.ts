@@ -79,13 +79,16 @@ async function readJson(res: Response): Promise<unknown> {
  * Why: typed fetch wrapper so screens never touch `Response`.
  * What: sends same-origin credentials, encodes a JSON body, adds any extra
  * `headers` (e.g. `If-Match`), returns the parsed JSON (or `undefined` for
- * 204), throws `ApiError` for non-2xx and calls the unauthorized handler on 401.
+ * 204), throws `ApiError` for non-2xx and calls the unauthorized handler on
+ * 401 unless `onUnauthorized: false` (MAE-274: the token exchange, whose 401
+ * says nothing about the cookie).
  * Test: mock `fetch` to answer 200 `{a:1}` → resolves `{a:1}`; 204 →
- * `undefined`; 401 → rejects with `ApiError(401)` and fires the handler.
+ * `undefined`; 401 → rejects with `ApiError(401)` and fires the handler;
+ * with `onUnauthorized: false` it rejects without firing it.
  */
 export async function apiFetch<T>(
   path: string,
-  init: { method?: string; json?: unknown; signal?: AbortSignal; headers?: Record<string, string> } = {},
+  init: { method?: string; json?: unknown; signal?: AbortSignal; headers?: Record<string, string>; onUnauthorized?: false } = {},
 ): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json", ...init.headers };
   const req: RequestInit = {
@@ -99,7 +102,7 @@ export async function apiFetch<T>(
     req.body = JSON.stringify(init.json);
   }
   const res = await fetch(path, req);
-  if (res.status === 401) onUnauthorized();
+  if (res.status === 401 && init.onUnauthorized !== false) onUnauthorized();
   if (!res.ok) {
     const body = (await readJson(res)) as ApiErrorBody | null;
     throw new ApiError(res.status, body);

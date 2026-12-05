@@ -3,6 +3,7 @@ import { useAddBlocker, useResolveBlocker } from "../../api/queries";
 import type { Blocker, Epic, Milestone } from "../../api/types";
 import { Button } from "../../ds/Button";
 import { showToast } from "../../ds/toastStore";
+import { fmtStamp } from "../../lib/format";
 import { useBoardError } from "./useBoardError";
 
 interface Props {
@@ -54,7 +55,7 @@ export function Blockers({ epic, milestone, etag }: Props) {
           <br />
           {b.description}
           <div className="row small muted" style={{ marginTop: 4 }}>
-            raised {b.created_at.slice(0, 10)}
+            raised {fmtStamp(b.created_at, true)}
             <span className="spacer" />
             <Button
               size="sm"

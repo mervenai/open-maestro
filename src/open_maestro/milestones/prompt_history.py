@@ -8,11 +8,24 @@ What: A small YAML-backed store keyed by ``epic_id/milestone_id/prompt_id``.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+from open_maestro.timeutil import iso_z, parse_stored, utc_now
+
+
+def _read_time(value: object) -> datetime:
+    """Why: DN-e2.1-3: prompt history written before e2.1 holds naive local times.
+    What: the stored ``last_run_at`` as aware UTC (naive read as local);
+    ``ValueError`` when it is missing or not a time, as before.
+    Test: tests/test_time_tz.py::test_naive_prompt_history_reads_as_local."""
+    parsed = parse_stored(value, naive_as="local")
+    if parsed is None:
+        raise ValueError(f"last_run_at is not a timestamp: {value!r}")
+    return parsed
 
 
 @dataclass
@@ -33,7 +46,7 @@ class PromptRunRecord:
             "milestone_id": self.milestone_id,
             "prompt_id": self.prompt_id,
             "prompt_title": self.prompt_title,
-            "last_run_at": self.last_run_at.isoformat(),
+            "last_run_at": iso_z(self.last_run_at, naive_as="local"),
             "run_count": self.run_count,
             "edited": self.edited,
         }
@@ -45,7 +58,7 @@ class PromptRunRecord:
             milestone_id=str(data.get("milestone_id", "")),
             prompt_id=str(data.get("prompt_id", "")),
             prompt_title=str(data.get("prompt_title", "")),
-            last_run_at=datetime.fromisoformat(str(data["last_run_at"])),
+            last_run_at=_read_time(data.get("last_run_at")),
             run_count=int(data.get("run_count", 1)),
             edited=bool(data.get("edited", False)),
         )
@@ -71,7 +84,7 @@ class PromptRunHistory:
     ) -> PromptRunRecord:
         """Record that a prompt was run. Updates run_count and last_run_at."""
         key = self._key(epic_id, milestone_id, prompt_id)
-        now = datetime.now()
+        now = utc_now()
         if key in self.runs:
             existing = self.runs[key]
             existing.run_count += 1
@@ -213,7 +226,7 @@ class PromptHistoryStore:
                         matches = list(self.project_path.rglob(target.lstrip("/")))
                     if matches:
                         mtime = max(m.stat().st_mtime for m in matches)
-                        run_at = datetime.fromtimestamp(mtime)
+                        run_at = datetime.fromtimestamp(mtime, UTC)
                         key = PromptRunHistory._key(epic.id, milestone.id, template.id)
                         if key not in history.runs:
                             history.runs[key] = PromptRunRecord(
@@ -245,7 +258,8 @@ def format_run_indicator(record: PromptRunRecord | None) -> str:
     """Return a short human-readable 'Ran' label for a prompt."""
     if record is None:
         return ""
-    when = record.last_run_at.strftime("%Y-%m-%d %H:%M")
+    # A terminal label: local wall time (stored values are UTC, DN-e2.1-3).
+    when = record.last_run_at.astimezone().strftime("%Y-%m-%d %H:%M")
     if record.run_count > 1:
         return f" [Ran {record.run_count}x, last {when}]"
     return f" [Ran {when}]"

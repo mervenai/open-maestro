@@ -8,7 +8,8 @@ import { DataTable, type Column } from "../ds/DataTable";
 import { MonoText } from "../ds/MonoText";
 import { PageHeader } from "../ds/PageHeader";
 import { normalizeProjectSummary } from "../lib/milestones";
-import { formatLastOpened, openedMessage, PROJECT_STRINGS } from "../lib/projects";
+import { fmtStamp } from "../lib/format";
+import { openedMessage, PROJECT_STRINGS } from "../lib/projects";
 
 /**
  * Why: favourites sort first in the picker (pinning is server side).
@@ -130,7 +131,7 @@ export function Projects() {
         return pct === null ? <span className="muted">—</span> : `${pct}%`;
       },
     },
-    { key: "opened", header: "Last opened", cell: (p) => <span className="tabular">{formatLastOpened(p.last_opened)}</span> },
+    { key: "opened", header: "Last opened", cell: (p) => <span className="tabular">{fmtStamp(p.last_opened)}</span> },
     { key: "path", header: "Path", cell: (p) => (
         <span className="path-cell" title={p.path}>
           <MonoText>{p.path}</MonoText>

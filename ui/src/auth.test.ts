@@ -39,12 +39,37 @@ describe("bootstrapAuth", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("still strips the fragment and expires the session when the token is rejected", async () => {
-    mockFetch({ "POST /api/auth": { status: 401, body: { error: "bad_token" } } });
+  it("opens normally with a spent token when the session cookie is still valid (MAE-274)", async () => {
+    const fetchSpy = mockFetch({
+      "POST /api/auth": { status: 401, body: { error: "bad_token" } },
+      "GET /api/project": { status: 200, body: { name: "acme" } },
+    });
+    window.history.replaceState(null, "", "/runs#t=spent");
+
+    await expect(bootstrapAuth()).resolves.toBe("cookie");
+    expect(fetchSpy.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${url as string}`)).toEqual(["POST /api/auth", "GET /api/project"]);
+    expect(window.location.hash).toBe("");
+    expect(useConsoleStore.getState().sessionExpired).toBe(false);
+  });
+
+  it("strips the fragment and expires the session when the token is spent and there is no cookie", async () => {
+    mockFetch({
+      "POST /api/auth": { status: 401, body: { error: "bad_token" } },
+      "GET /api/project": { status: 401, body: { error: "unauthorized" } },
+    });
     window.history.replaceState(null, "", "/#t=stale");
 
     await expect(bootstrapAuth()).resolves.toBe("failed");
     expect(window.location.hash).toBe("");
     expect(useConsoleStore.getState().sessionExpired).toBe(true);
+  });
+
+  it("does not probe the cookie when the exchange fails for another reason", async () => {
+    const fetchSpy = mockFetch({ "POST /api/auth": { status: 500 } });
+    window.history.replaceState(null, "", "/#t=abc");
+
+    await expect(bootstrapAuth()).resolves.toBe("failed");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(useConsoleStore.getState().sessionExpired).toBe(false);
   });
 });

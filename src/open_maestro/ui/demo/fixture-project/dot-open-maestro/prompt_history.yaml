@@ -4,13 +4,13 @@ runs:
   milestone_id: design-blueprint
   prompt_id: design-003
   prompt_title: Create UX/template spec
-  last_run_at: '2026-11-28T15:12:00'
+  last_run_at: '2026-11-28T15:12:00Z'
   run_count: 2
   edited: false
 - epic_id: default
   milestone_id: design-blueprint
   prompt_id: design-004
   prompt_title: Generate Jira stories with BDD acceptance criteria
-  last_run_at: '2026-11-30T09:41:00'
+  last_run_at: '2026-11-30T09:41:00Z'
   run_count: 1
   edited: false

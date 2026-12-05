@@ -30,6 +30,16 @@ describe("apiFetch", () => {
     await expect(apiFetch("/api/project")).rejects.toBeInstanceOf(ApiError);
     expect(handler).toHaveBeenCalledTimes(1);
   });
+
+  it("does not call the unauthorized handler when the caller opts out (MAE-274)", async () => {
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    mockFetch({ "POST /api/auth": { status: 401, body: { error: "bad_token" } } });
+    const err = await apiFetch("/api/auth", { method: "POST", json: { token: "x" }, onUnauthorized: false }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).code).toBe("bad_token");
+    expect(handler).not.toHaveBeenCalled();
+  });
 });
 
 describe("shouldRetry", () => {

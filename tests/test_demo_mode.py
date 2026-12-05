@@ -17,8 +17,9 @@ import os
 import socket
 import subprocess
 import sys
-from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
+import time
+from collections.abc import AsyncIterator, Callable
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -227,6 +228,54 @@ def test_fixture_persona_reports_match_their_ledgers(tmp_path: Path) -> None:
     served = read_report(root, "docs/intake-api-contract-v0.md", "fidelity")
     assert served["sha"] == "8655c7e4fac0c8da"
     assert served["text"].rstrip().endswith("RESULT blockers=0 contradictions=0 weakened=0")
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs time.tzset")
+def test_shift_moves_naive_values_as_local_time(pin_tz: Callable[[str], None]) -> None:
+    """MAE-253/AC2-4 (DN-e2.1-3): a naive value is moved as local time (UTC in
+    a run record) and keeps its form; ``Z`` and offset values are unchanged in
+    behaviour. NZDT ends 2027-04-04 03:00 -> 02:00, so one day after a local
+    noon is 11:00 on the wall; read as UTC it would be 12:00."""
+    pin_tz("Pacific/Auckland")
+    day = timedelta(days=1)
+    assert demo._shift("2027-04-03T12:00:00", day, "local") == "2027-04-04T11:00:00"
+    assert demo._shift("2027-04-03T12:00:00", day, "utc") == "2027-04-04T12:00:00"
+    assert demo._shift("2027-04-03T12:00:00Z", day, "local") == "2027-04-04T12:00:00Z"
+    assert demo._shift("2027-04-03T12:00:00+13:00", day, "local") == "2027-04-04T12:00:00+13:00"
+    assert demo._shift(datetime(2027, 4, 3, 12), day, "local") == datetime(2027, 4, 4, 11)
+    assert demo._shift("2027-04-03", day, "local") == "2027-04-04"
+    assert demo._shift("soon", day, "local") == "soon"
+    # A date moves by whole days even across a DST change, and in any zone.
+    pin_tz("America/Los_Angeles")  # PDT ends 2026-11-01 02:00 -> 01:00
+    assert demo._shift("2026-11-01", day, "local") == "2026-11-02"
+    assert demo._shift(date(2026, 11, 1), day + timedelta(hours=23), "local") == date(2026, 11, 2)
+    assert demo._shift("2026-11-01", -timedelta(hours=1), "local") == "2026-10-31"
+    assert demo._shift("2026-11-01T00:30:00", day, "local") == "2026-11-01T23:30:00"
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs time.tzset")
+@pytest.mark.parametrize("zone", ["Pacific/Auckland", "America/Los_Angeles"])
+def test_seeded_times_match_their_runs_in_any_zone(
+    tmp_path: Path, pin_tz: Callable[[str], None], zone: str
+) -> None:
+    """MAE-253, MAE-273 (2026-12-03: the Launch card's "Last run" and the
+    persona review rows were hours off): after the rebase, design-004's prompt
+    history and the template-spec review name the instants of the run they
+    belong to (started 09:41, reviewed 09:44 in the fixture), whatever the zone."""
+    from open_maestro.milestones.prompt_history import PromptHistoryStore
+    from open_maestro.review.listing import gate_status
+
+    pin_tz(zone)
+    root = demo.copy_fixture(tmp_path, now=datetime(2027, 3, 4, 15, 0, tzinfo=UTC))
+    run = RunRecordStore(root).get(PAST_IDS[-1])
+    assert run is not None and run.prompt_id == "design-004"
+    [ran] = [
+        r for r in PromptHistoryStore(root).load().runs.values() if r.prompt_id == "design-004"
+    ]
+    assert ran.last_run_at == run.started
+    rows = gate_status(root, "docs/template-spec.md")["rows"]
+    persona_at = {datetime.fromisoformat(r["at"]) for r in rows if r["kind"] == "persona"}
+    assert persona_at == {run.started + timedelta(minutes=3)}
 
 
 def test_fixture_is_small() -> None:
