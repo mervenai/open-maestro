@@ -357,6 +357,11 @@ def handle_complete_command(project_path: Path, args: list[str]) -> str:
         return f"Unknown milestone '{ref}'. Type /milestones to see IDs."
 
     epic_id, milestone = resolved
+    if force and not reason.strip():
+        return (
+            "--force needs a reason, recorded on the plan (MAE-242): "
+            f"/complete {epic_id}/{milestone.id} --force <reason>"
+        )
     detector = MilestoneDetector(project_path)
     suggestions = {(s.epic_id, s.milestone_id): s for s in detector.detect(plan)}
     suggestion = suggestions.get((epic_id, milestone.id))

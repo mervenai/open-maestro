@@ -640,3 +640,17 @@ async def test_older_plan_completed_milestone_reads_unticked(
     intake = _ms((await authed.get("/api/milestones")).json(), "intake-discovery")
     assert intake["status"] == "completed"
     assert intake["exit_criteria_met"] == []
+
+
+async def test_recompleting_with_force_needs_no_reason_and_adds_no_note(
+    authed: httpx.AsyncClient, project: Path
+) -> None:
+    # Review fix: an already-completed milestone records nothing new, so no reason.
+    first = await authed.patch(
+        BLUEPRINT, json={"status": "completed", "force": True, "reason": "first"}
+    )
+    assert first.status_code == 200, first.text
+    notes = _plan(project).get_milestone(EPIC, "design-blueprint").notes
+    again = await authed.patch(BLUEPRINT, json={"status": "completed", "force": True})
+    assert again.status_code == 200, again.text
+    assert _plan(project).get_milestone(EPIC, "design-blueprint").notes == notes

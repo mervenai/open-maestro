@@ -12,7 +12,7 @@ Arrows move within a multi-line draft and recall history at its edges. Commands:
   /previous         revisit a completed or in-progress milestone
   /select           open a TUI to select and edit suggested prompts
   /prompts <milestone> [epic]  list playbook prompts for a milestone
-  /complete <id>    mark a milestone complete (add --force to override)
+  /complete <id>    mark a milestone complete (add --force <reason> to override)
   /blocker <id> <reason>  record a milestone blocker
   /track <id> <status>    update a milestone status inside an epic
   /remember <text>  store a key decision or finding to project memory

@@ -1,6 +1,5 @@
-import { useIsMutating } from "@tanstack/react-query";
 import { Link } from "react-router";
-import { CRITERION_MUTATION, useSetCriterion } from "../api/queries";
+import { usePlanWriteInFlight, useSetCriterion } from "../api/queries";
 import type { Artifact, Epic, Milestone, MilestonePlan } from "../api/types";
 import { CodeChip } from "../ds/CodeChip";
 import { PageHeader } from "../ds/PageHeader";
@@ -37,8 +36,8 @@ const ARTIFACT_MARK: Record<ArtifactState, { glyph: string; sr: string }> = {
  * because the milestone is completed (older plans included).
  * What: one checkbox per exit criterion, checked = `exit_criteria_met`;
  * toggling PATCHes `.../criteria {criterion, met, etag}`. Every criterion
- * checkbox on the board is disabled while one write is in flight, so the
- * next tick sends the etag that write returned (M-5). On a completed
+ * checkbox on the board is `aria-disabled` (focus kept) while a plan write is
+ * in flight, so the next tick sends the etag that write returned (M-5). On a completed
  * milestone an unticked criterion reads "not verified", and a line says how
  * many are unverified.
  * Test: Milestones.test exit-criteria cases.
@@ -46,11 +45,12 @@ const ARTIFACT_MARK: Record<ArtifactState, { glyph: string; sr: string }> = {
 function ExitCriteria({ epic, m, etag }: { epic: Epic; m: Milestone; etag?: string }) {
   const setCriterion = useSetCriterion();
   const onError = useBoardError();
-  const busy = useIsMutating({ mutationKey: CRITERION_MUTATION }) > 0;
+  const busy = usePlanWriteInFlight();
   const done = m.status === "completed";
   const met = new Set(m.exit_criteria_met);
   const line = done ? unverifiedLine(m) : null;
   const toggle = (criterion: string, on: boolean) => {
+    if (busy) return;
     setCriterion.mutate({ epicId: epic.id, milestoneId: m.id, body: { criterion, met: on, etag } }, { onError });
   };
   return (
@@ -62,13 +62,13 @@ function ExitCriteria({ epic, m, etag }: { epic: Epic; m: Milestone; etag?: stri
           const ok = met.has(c);
           const id = `crit-${epic.id}-${m.id}-${i}`;
           return (
-            <li key={c}>
+            <li key={`${String(i)}-${c}`}>
               <input
                 type="checkbox"
                 id={id}
                 className="ms-check"
                 checked={ok}
-                disabled={busy}
+                aria-disabled={busy}
                 onChange={(e) => {
                   toggle(c, e.target.checked);
                 }}

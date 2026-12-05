@@ -146,8 +146,9 @@ export function isArtifactDetected(a: Artifact, m: Milestone): boolean {
  */
 export function unverifiedLine(m: Milestone): string | null {
   const ticked = new Set(m.exit_criteria_met);
-  const unticked = m.exit_criteria.filter((c) => !ticked.has(c)).length;
-  return unticked ? `${unticked} of ${m.exit_criteria.length} exit criteria not verified` : null;
+  const criteria = new Set(m.exit_criteria); // a duplicated criterion counts once
+  const unticked = [...criteria].filter((c) => !ticked.has(c)).length;
+  return unticked ? `${unticked} of ${criteria.size} exit criteria not verified` : null;
 }
 
 /**

@@ -146,7 +146,7 @@ def _producers(
     or ``[]`` per glob when the playbook cannot be read."""
     try:
         return artifact_producers(root, plan, epic_id, milestone_id, missing)
-    except (OSError, yaml.YAMLError, KeyError, TypeError, AttributeError):
+    except (OSError, ValueError, yaml.YAMLError, KeyError, TypeError, AttributeError):
         return {glob: [] for glob in missing}
 
 
@@ -412,7 +412,9 @@ def _change_status(
             422, INVALID_STATUS, f"Invalid status '{body.status}'. Use one of: {allowed}."
         ) from exc
     completing = new_status == MilestoneStatus.COMPLETED
-    reason = (body.reason or "").strip() if body.force and completing else None
+    # A reason is recorded only on a fresh completion, so only that needs one.
+    fresh = completing and milestone.status != MilestoneStatus.COMPLETED
+    reason = (body.reason or "").strip() if body.force and fresh else None
     if reason == "":
         raise RefusalError(
             422, REASON_REQUIRED, "Force complete needs a reason; it is recorded on the plan."

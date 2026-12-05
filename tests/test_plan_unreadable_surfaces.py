@@ -72,7 +72,7 @@ def test_an_unreadable_plan_without_backup_is_a_message(project: Path, handler) 
 
 
 _EDITS = [
-    (handle_complete_command, ["default/intake-discovery", "--force"]),
+    (handle_complete_command, ["default/intake-discovery", "--force", "signed off"]),
     (handle_blocker_command, ["intake-discovery", "waiting on legal"]),
     (handle_track_command, ["intake-discovery", "in_progress"]),
     (handle_add_epic_command, ["e2-x", "Feature X"]),

@@ -203,7 +203,7 @@ describe("Milestones board", () => {
     expect(within(current).queryByTestId("criteria-unverified")).not.toBeInTheDocument();
   });
 
-  it("ticks a criterion with the etag and disables every criterion checkbox until the write returns (M-5)", async () => {
+  it("ticks a criterion with the etag and holds every criterion checkbox until the write returns (M-5)", async () => {
     const url = `${BASE}/design-blueprint/criteria`;
     const done = { status: 200, body: { milestone: {}, etag: '"2"' } };
     const spy = setup(gateReady(), { [`PATCH ${url}`]: done });
@@ -220,13 +220,18 @@ describe("Milestones board", () => {
     const jira = within(current).getByRole("checkbox", { name: "Jira stories with BDD acceptance criteria created" });
     await userEvent.click(jira);
     expect(calls(spy, "PATCH", url)).toEqual([{ criterion: "Jira stories with BDD acceptance criteria created", met: true, etag: '"1.5"' }]);
+    const ux = within(current).getByRole("checkbox", { name: "UX/template/spec artifacts approved" });
     await waitFor(() => {
-      expect(within(current).getByRole("checkbox", { name: "UX/template/spec artifacts approved" })).toBeDisabled();
+      expect(ux).toHaveAttribute("aria-disabled", "true");
     });
-    expect(within(await column("Build Planning")).getAllByRole("checkbox")[0]).toBeDisabled();
+    expect(jira).toHaveFocus(); // aria-disabled, not disabled: focus stays put (review #5)
+    expect(within(await column("Build Planning")).getAllByRole("checkbox")[0]).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(ux); // ignored while the first write is in flight
+    expect(calls(spy, "PATCH", url)).toHaveLength(1);
+    expect(ux).not.toBeChecked();
     release();
     await waitFor(() => {
-      expect(within(current).getByRole("checkbox", { name: "UX/template/spec artifacts approved" })).toBeEnabled();
+      expect(ux).toHaveAttribute("aria-disabled", "false");
     });
     await waitFor(() => {
       expect(calls(spy, "GET", "/api/milestones").length).toBeGreaterThanOrEqual(2);

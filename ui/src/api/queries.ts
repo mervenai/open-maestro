@@ -1,4 +1,4 @@
-import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { QueryClient, useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "./client";
 import type {
   BlockerResult,
@@ -184,9 +184,13 @@ export interface StatusChangeVars {
  * the caller to render.
  * Test: Milestones.test asserts the PATCH body and the 409 rendering.
  */
+/** Every status write shares this key, so criterion ticks wait while one saves. */
+export const STATUS_MUTATION = ["milestone-status"] as const;
+
 export function useMilestoneStatus() {
   const onSuccess = useAfterMilestoneWrite();
   return useMutation({
+    mutationKey: STATUS_MUTATION,
     mutationFn: ({ epicId, milestoneId, body }: StatusChangeVars) =>
       apiFetch<StatusChangeResult>(milestonePath(epicId, milestoneId), { method: "PATCH", json: body }),
     onSuccess,
@@ -201,6 +205,16 @@ export interface CriterionVars {
 
 /** Every criterion write shares this key, so the board can tell one is in flight. */
 export const CRITERION_MUTATION = ["milestone-criterion"] as const;
+
+/**
+ * Why: M-5: a plan write must carry the etag the previous write returned, so
+ * no criterion tick or status change may start while another is saving.
+ * What: true while any criterion or status write is in flight.
+ * Test: Milestones.test in-flight case; StatusActions.test.
+ */
+export function usePlanWriteInFlight(): boolean {
+  return useIsMutating({ mutationKey: CRITERION_MUTATION }) + useIsMutating({ mutationKey: STATUS_MUTATION }) > 0;
+}
 
 /**
  * Why: DN-e2.1-2 / MAE-275: an exit criterion is verified only when the

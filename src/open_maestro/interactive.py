@@ -204,7 +204,7 @@ def _banner(
         "  /previous         revisit a completed or in-progress milestone\n"
         "  /select           open a TUI to select and edit suggested prompts\n"
         "  /prompts <milestone> [epic]  list playbook prompts for a milestone\n"
-        "  /complete <id>    mark a milestone complete (add --force to override)\n"
+        "  /complete <id>    mark a milestone complete (add --force <reason> to override)\n"
         "  /blocker <id> <reason>  record a milestone blocker\n"
         "  /track <id> <status>    update a milestone status inside an epic\n"
         "  /remember <text>  store a key decision or finding to project memory\n"

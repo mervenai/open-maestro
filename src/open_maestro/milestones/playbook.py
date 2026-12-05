@@ -255,8 +255,8 @@ def artifact_producers(
     ``/api/prompts`` offers it for *epic_id*), creates those paths empty in a
     scratch directory and runs ``detector.match_artifact`` there for every
     glob; returns ``{glob: [prompt id, ...]}`` in playbook order (``[]`` when
-    no prompt writes it). Targets that are absolute or climb out with ``..``
-    are ignored.
+    no prompt writes it). Targets and globs that are absolute or climb out
+    with ``..`` are ignored (such a glob gets ``[]``).
     Test: tests/test_ui_milestones.py
     ``test_get_names_the_prompt_producing_each_missing_artifact``.
     """
@@ -268,8 +268,7 @@ def artifact_producers(
         if template.default_track_only and epic_id != "default":
             continue
         target = _resolve_artifact_target(template, context).get("artifact_target", "")
-        parts = PurePosixPath(target).parts
-        if target and not PurePosixPath(target).is_absolute() and ".." not in parts:
+        if _inside(target):
             targets.setdefault(target, []).append(template.id)
     with tempfile.TemporaryDirectory(prefix="maestro-producers-") as tmp:
         root = Path(tmp)
@@ -284,7 +283,16 @@ def artifact_producers(
                     path.touch()
             except OSError:  # a target that collides with another one's directory
                 continue
-        return {glob: _producers_of(match_artifact(root, glob), targets) for glob in globs}
+        return {
+            glob: _producers_of(match_artifact(root, glob), targets) if _inside(glob) else []
+            for glob in globs
+        }
+
+
+def _inside(path: str) -> bool:
+    """What: True for a relative path or glob that does not climb out with ``..``."""
+    pure = PurePosixPath(path)
+    return bool(path) and not pure.is_absolute() and ".." not in pure.parts
 
 
 def _producers_of(matched: list[str], targets: dict[str, list[str]]) -> list[str]:

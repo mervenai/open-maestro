@@ -337,7 +337,8 @@ def unverified_note(milestone: Milestone) -> str:
     unticked = len(milestone.unverified_criteria())
     if not unticked:
         return ""
-    return f"completed with {unticked} of {len(milestone.exit_criteria)} exit criteria unverified"
+    total = len(dict.fromkeys(milestone.exit_criteria))  # a duplicated criterion counts once
+    return f"completed with {unticked} of {total} exit criteria unverified"
 
 
 def note_completion(milestone: Milestone, day: str, reason: str | None = None) -> list[str]:

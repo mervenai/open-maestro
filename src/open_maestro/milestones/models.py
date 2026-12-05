@@ -121,7 +121,7 @@ class Milestone(BaseModel):
         """Why/What: the exit criteria the operator has not ticked (DN-e2.1-2).
         Test: 3 criteria with 1 ticked -> the other 2."""
         ticked = set(self.exit_criteria_met)
-        return [c for c in self.exit_criteria if c not in ticked]
+        return [c for c in dict.fromkeys(self.exit_criteria) if c not in ticked]
 
     def completion(self) -> int:
         """Return 0-100 completion for this milestone.

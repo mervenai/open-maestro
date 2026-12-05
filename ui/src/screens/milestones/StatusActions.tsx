@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMilestoneStatus } from "../../api/queries";
+import { useMilestoneStatus, usePlanWriteInFlight } from "../../api/queries";
 import type { Epic, Milestone, MilestoneStatus } from "../../api/types";
 import { Button } from "../../ds/Button";
 import { CodeChip } from "../../ds/CodeChip";
@@ -67,7 +67,8 @@ interface MarkCompleteProps {
  * Why: DN-e2.1-2 / MAE-275: completing must not imply every exit criterion
  * holds, and MAE-242/AC2: a force-complete needs a reason on the record.
  * What: **Mark complete** opens a sheet listing the exit criteria as a
- * checklist (ticked only where the operator already ticked them); **Confirm
+ * checklist (the board's ticks, live, plus the sheet's own changes, so a
+ * tick saved on the board while the sheet is open is not undone); **Confirm
  * complete** PATCHes `{status:"completed", force:false, etag,
  * exit_criteria_met}` and the toast says how many stay unverified. A 409 gate
  * refusal shows the server's reason and a **Reason** field; **Force
@@ -77,22 +78,26 @@ interface MarkCompleteProps {
  */
 export function MarkComplete({ epic, milestone, etag, blocked, describedBy }: MarkCompleteProps) {
   const status = useMilestoneStatus();
+  const busy = usePlanWriteInFlight();
   const onError = useBoardError();
   const [open, setOpen] = useState(false);
-  const [ticks, setTicks] = useState<string[]>(milestone.exit_criteria_met);
+  // Only the sheet's own changes; everything else follows the board (review #1).
+  const [changes, setChanges] = useState<Record<string, boolean>>({});
   const [problem, setProblem] = useState<MutationProblem | null>(null);
   const [reason, setReason] = useState("");
-  const criteria = milestone.exit_criteria;
-  const unticked = criteria.filter((c) => !ticks.includes(c)).length;
+  const criteria = [...new Set(milestone.exit_criteria)];
+  const met = new Set(milestone.exit_criteria_met);
+  const ticks = criteria.filter((c) => changes[c] ?? met.has(c));
+  const unticked = criteria.length - ticks.length;
   const sheetId = `complete-${epic.id}-${milestone.id}`;
 
   const toggle = (c: string, on: boolean) => {
-    setTicks((t) => (on ? [...t.filter((x) => x !== c), c] : t.filter((x) => x !== c)));
+    setChanges((t) => ({ ...t, [c]: on }));
   };
 
   const complete = (force: boolean) => {
     setProblem(null);
-    const exit_criteria_met = criteria.filter((c) => ticks.includes(c));
+    const exit_criteria_met = ticks;
     const body = force
       ? { status: "completed" as const, force, etag, exit_criteria_met, reason: reason.trim() }
       : { status: "completed" as const, force, etag, exit_criteria_met };
@@ -121,7 +126,8 @@ export function MarkComplete({ epic, milestone, etag, blocked, describedBy }: Ma
         aria-expanded={open}
         aria-controls={open ? sheetId : undefined}
         onClick={() => {
-          setTicks(milestone.exit_criteria_met);
+          setChanges({});
+          setReason("");
           setProblem(null);
           setOpen(true);
         }}
@@ -160,7 +166,7 @@ export function MarkComplete({ epic, milestone, etag, blocked, describedBy }: Ma
             <Button
               variant="primary"
               size="sm"
-              disabled={status.isPending}
+              disabled={busy}
               onClick={() => {
                 complete(false);
               }}
@@ -204,7 +210,7 @@ export function MarkComplete({ epic, milestone, etag, blocked, describedBy }: Ma
                   />
                   <Button
                     size="sm"
-                    disabled={status.isPending || !reason.trim()}
+                    disabled={busy || !reason.trim()}
                     onClick={() => {
                       complete(true);
                     }}

@@ -21,16 +21,17 @@ function ready(ticked: string[] = ["UX/template/spec artifacts approved"]): Mile
 }
 
 async function openSheet(plan: MilestonePlan, extra: MockRoutes = {}) {
-  const spy = mockFetch({
+  const routes: MockRoutes = {
     "GET /api/project": { status: 200, body: fixtureProject },
     "GET /api/milestones": { status: 200, body: plan },
     ...extra,
-  });
+  };
+  const spy = mockFetch(routes);
   renderApp("/milestones");
   const board = await screen.findByRole("list", { name: BOARD });
   const current = within(board).getByRole("listitem", { name: "Design Blueprint" });
   await userEvent.click(within(current).getByRole("button", { name: "Mark complete" }));
-  return { spy, current, sheet: within(current).getByRole("region", { name: "Mark Design Blueprint complete" }) };
+  return { spy, routes, current, sheet: within(current).getByRole("region", { name: "Mark Design Blueprint complete" }) };
 }
 
 describe("MarkComplete sheet (DN-e2.1-2, MAE-242/AC2)", () => {
@@ -79,5 +80,48 @@ describe("MarkComplete sheet (DN-e2.1-2, MAE-242/AC2)", () => {
     const alert = await within(sheet).findByRole("alert");
     expect(alert).toHaveTextContent("Force complete needs a reason");
     expect(within(alert).queryByRole("button", { name: "Force complete" })).not.toBeInTheDocument();
+  });
+
+  it("a tick saved on the board while the sheet is open shows through and is sent (review #1)", async () => {
+    const data = "Data/API contracts frozen and signed off";
+    const { spy, routes, current, sheet } = await openSheet(ready([]), {
+      [`${PATCH}/criteria`]: { status: 200, body: { milestone: {}, etag: '"2"' } },
+      [PATCH]: { status: 200, body: { milestone: {}, summary: fixtureMilestones.summary, etag: '"3"' } },
+    });
+    routes["GET /api/milestones"] = { status: 200, body: { ...ready([data]), etag: '"2"' } }; // the server's refetch after the tick
+    const board = within(current).getByRole("list", { name: "Exit criteria of Design Blueprint" });
+    await userEvent.click(within(board).getByRole("checkbox", { name: data }));
+    await waitFor(() => {
+      expect(within(sheet).getByRole("checkbox", { name: data })).toBeChecked();
+    });
+    await userEvent.click(within(sheet).getByRole("button", { name: "Confirm complete" }));
+    await waitFor(() => {
+      expect(sentBodies(spy, PATCH)).toHaveLength(1);
+    });
+    expect(sentBodies(spy, PATCH)[0]).toMatchObject({ exit_criteria_met: [data], etag: '"2"' });
+  });
+
+  it("Confirm waits while a criterion write is in flight (review #2)", async () => {
+    const { spy, current, sheet } = await openSheet(ready([]), {
+      [`${PATCH}/criteria`]: { status: 200, body: { milestone: {}, etag: '"2"' } },
+    });
+    const real = spy.getMockImplementation();
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    spy.mockImplementation((input, init) =>
+      input === "/api/milestones/claims-intake/design-blueprint/criteria" ? held.then(() => real?.(input, init) as Promise<Response>) : (real?.(input, init) as Promise<Response>),
+    );
+    const board = within(current).getByRole("list", { name: "Exit criteria of Design Blueprint" });
+    await userEvent.click(within(board).getByRole("checkbox", { name: "UX/template/spec artifacts approved" }));
+    const confirm = within(sheet).getByRole("button", { name: "Confirm complete" });
+    await waitFor(() => {
+      expect(confirm).toBeDisabled();
+    });
+    release();
+    await waitFor(() => {
+      expect(confirm).toBeEnabled();
+    });
   });
 });

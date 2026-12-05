@@ -296,13 +296,15 @@ class TestMilestoneCommands:
     def test_complete_force_overrides_warning(self, tmp_path):
         store = MilestoneStore(tmp_path)
         store.load()
-        result = handle_complete_command(tmp_path, ["intake-discovery", "--force"])
+        result = handle_complete_command(tmp_path, ["intake-discovery", "--force", "signed", "off"])
         assert "completed" in result
 
     def test_complete_with_epic_prefix(self, tmp_path):
         store = MilestoneStore(tmp_path)
         store.load()
-        result = handle_complete_command(tmp_path, ["default/intake-discovery", "--force"])
+        result = handle_complete_command(
+            tmp_path, ["default/intake-discovery", "--force", "signed off"]
+        )
         assert "completed" in result
         plan = store.load()
         assert plan.get_milestone("default", "intake-discovery").status == MilestoneStatus.COMPLETED
@@ -1239,3 +1241,34 @@ class TestExitCriteriaMet:
         await server.set_milestone_status("default", "design-blueprint", "completed")
         notes = MilestoneStore(tmp_path).load().get_milestone("default", "design-blueprint").notes
         assert notes.endswith("completed with 3 of 3 exit criteria unverified")
+
+
+class TestS5ReviewFixes:
+    """Code review of PR S5: reason on every surface, duplicates, bad globs."""
+
+    def test_repl_force_without_a_reason_is_refused(self, tmp_path: Path) -> None:
+        # MAE-242/AC2 holds in the REPL too.
+        MilestoneStore(tmp_path).load()
+        reply = handle_complete_command(tmp_path, ["default/design-blueprint", "--force"])
+        assert "--force needs a reason" in reply
+        ms = MilestoneStore(tmp_path).load().get_milestone("default", "design-blueprint")
+        assert ms.status != MilestoneStatus.COMPLETED
+        assert ms.notes == ""
+
+    def test_duplicate_criteria_count_once(self) -> None:
+        from open_maestro.milestones.mutations import unverified_note
+
+        m = Milestone(id="m1", name="M", order=1, weight=1, exit_criteria=["a", "a", "b"])
+        assert m.unverified_criteria() == ["a", "b"]
+        assert unverified_note(m) == "completed with 2 of 2 exit criteria unverified"
+
+    def test_producers_skip_globs_that_leave_the_project(self, tmp_path: Path) -> None:
+        from open_maestro.milestones.playbook import artifact_producers
+
+        plan = MilestoneStore(tmp_path).load()
+        globs = ["../*", "/etc/*", "docs/blueprint*.md"]
+        assert artifact_producers(tmp_path, plan, "default", "design-blueprint", globs) == {
+            "../*": [],
+            "/etc/*": [],
+            "docs/blueprint*.md": ["design-001"],
+        }
