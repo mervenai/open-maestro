@@ -47,7 +47,7 @@ describe("Ask", () => {
   });
 
   it("disables chain and swarm with the reason on a scripted console (MAE-198)", async () => {
-    const reason = "scripted runtime: a replayed turn would be consumed as the chain plan (#53); the script does not declare supports_chain";
+    const reason = "This console replays a recorded script, which cannot plan a chain.";
     const routes = baseRoutes();
     routes["GET /api/models"] = {
       status: 200,
@@ -65,6 +65,11 @@ describe("Ask", () => {
     expect(swarm).toBeDisabled();
     expect(chain.closest("label")).toHaveAttribute("title", reason);
     expect(swarm.closest("label")).toHaveAttribute("title", SWARM_OFF_REASON);
+    // The reason is visible under the toggles, and each input names its line.
+    expect(chain).toHaveAccessibleDescription(`chain off: ${reason}`);
+    expect(swarm).toHaveAccessibleDescription(`swarm off: ${SWARM_OFF_REASON}`);
+    expect(screen.getByTestId("ask-toggle-help")).toHaveTextContent(reason);
+    expect(screen.getByRole("checkbox", { name: "dry-run" })).not.toHaveAttribute("aria-describedby");
     expect(screen.getByRole("checkbox", { name: "dry-run" })).toBeEnabled();
     await user.type(screen.getByLabelText("Request"), "hello");
     await user.click(screen.getByRole("button", { name: "Preview routing" }));

@@ -66,10 +66,13 @@ describe("turn preview copy (e2.1 S1, MAE-199/201/214)", () => {
   it("names the hand-off writer, the single agent and the planner's last cost", () => {
     expect(previewLine({ ...base, mode: "handoff", steps: [step("research", "research"), step("data-engineer", "writer")] })).toBe("research → writer hand-off (data-engineer)");
     expect(previewLine(base)).toBe("one agent: documentation");
-    expect(previewLine({ ...base, mode: "chain", chain: true, steps: [step("engineer", "planned")], planner_estimate: 0.0123 })).toBe(
-      "chain: steps chosen by the planner when the run starts; the planner costs ≈ $0.01 (last run)",
+    const chain: TurnPreview = { ...base, mode: "chain", chain: true, steps: [] };
+    expect(previewLine({ ...chain, planner_estimate: 0.0123 })).toBe(
+      "chain: steps chosen by the planner when the run starts; planner cost ≈ $0.01 (last chained run)",
     );
-    expect(previewLine({ ...base, mode: "chain", chain: true, steps: [] })).toMatch(/no planner cost recorded yet$/);
+    expect(previewLine(chain)).toMatch(/planner cost unknown \(last chained run\)$/);
+    expect(previewLine({ ...chain, planner_estimate: 0 })).toMatch(/planner cost ≈ \$0\.00 /);
+    expect(previewLine({ ...chain, planner_estimate: 0.001 })).toMatch(/planner cost < \$0\.01 /);
   });
 
   it("rates the picked model, else the console default, else the router", () => {

@@ -14,12 +14,16 @@ import { useConsoleStore } from "../state/store";
 /** MAE-198: why swarm is off on this console (scripted replays never swarm). */
 export const SWARM_OFF_REASON = "This console replays a script (scripted runtime): swarm is off.";
 
+/** Why/What: the id of the helper line that says why a toggle is off (MAE-198). Test: Ask.test aria-describedby. */
+const offHelpId = (key: string) => `ask-${key}-off`;
+
 /**
  * Why: MAE-124: work the playbook does not cover, routed like the REPL.
  * What: request textarea, Agent and Model selects (from /api/agents and
  * /api/models), chain / swarm / dry-run toggles (chain defaults to the
- * console's `--chain/--no-chain`, MAE-201; chain and swarm are disabled with
- * the reason as a tooltip when the console cannot run them, MAE-198), the
+ * console's `--chain/--no-chain`, MAE-201; chain and swarm are disabled when
+ * the console cannot run them, MAE-198, with the reason as visible helper
+ * text under the toggles that each input names via `aria-describedby`), the
  * rule-based preview of what the turn will run, labelled "expected" when the
  * router picks the agent (e2.1 S1, M-8); submit posts the turn and opens its
  * Run detail (a dry run shows the routing plan there and saves no session).
@@ -63,6 +67,7 @@ export function Ask() {
   const toggle = (key: "chain" | "swarm" | "dryRun", label: string, off: string | null = null) => (
     <label className="check" title={off ?? undefined}>
       <input
+        aria-describedby={off !== null ? offHelpId(key) : undefined}
         type="checkbox"
         checked={key === "chain" ? chain : key === "swarm" ? swarm : form[key]}
         disabled={off !== null}
@@ -75,6 +80,10 @@ export function Ask() {
   );
   const chainOff = consoleDefault.chain_supported ? null : (consoleDefault.chain_forced_reason ?? "This console cannot chain.");
   const swarmOff = consoleDefault.swarm_supported ? null : SWARM_OFF_REASON;
+  const offReasons = [
+    ["chain", chainOff],
+    ["swarm", swarmOff],
+  ] as const;
 
   return (
     <>
@@ -135,6 +144,17 @@ export function Ask() {
             {form.dryRun ? "Preview routing" : "Send"}
           </Button>
         </div>
+        {(chainOff ?? swarmOff) !== null && (
+          <div className="small muted" data-testid="ask-toggle-help">
+            {offReasons.map(([key, reason]) =>
+              reason === null ? null : (
+                <div key={key} id={offHelpId(key)}>
+                  {key} off: {reason}
+                </div>
+              ),
+            )}
+          </div>
+        )}
         {start.isError && (
           <div className="section-gap">
             <RunConflict error={start.error} />

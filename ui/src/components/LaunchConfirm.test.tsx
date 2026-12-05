@@ -6,7 +6,7 @@ import { fixtureModels } from "../test/fixturesRuns";
 import { mockFetch, renderApp, sentBodies } from "../test/render";
 import { baseRoutes } from "../test/routesRuns";
 
-const SCRIPTED_REASON = "scripted runtime: a replayed turn would be consumed as the chain plan (#53); the script does not declare supports_chain";
+const SCRIPTED_REASON = "This console replays a recorded script, which cannot plan a chain.";
 
 /** design-001 on the demo console: what `POST /api/runs/preview` answers (tests/fixtures/api/run-preview.json). */
 const HANDOFF: TurnPreview = {
@@ -65,11 +65,11 @@ describe("LaunchConfirm preview (e2.1 S1)", () => {
     const routes = baseRoutes();
     routes["POST /api/runs/preview"] = {
       status: 200,
-      body: { ...HANDOFF, mode: "chain", chain: true, chain_forced_off: false, chain_forced_reason: null, steps: [{ agent: "research", role: "planned", runtime: null, model: null }], planner_estimate: 0.0123 },
+      body: { ...HANDOFF, mode: "chain", chain: true, chain_forced_off: false, chain_forced_reason: null, steps: [], planner_estimate: 0.0123 },
     };
     const { sheet } = await openSheet(routes);
     expect(await within(sheet).findByTestId("turn-preview")).toHaveTextContent(
-      "chain: steps chosen by the planner when the run starts; the planner costs ≈ $0.01 (last run)",
+      "chain: steps chosen by the planner when the run starts; planner cost ≈ $0.01 (last chained run)",
     );
   });
 

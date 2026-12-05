@@ -2,7 +2,7 @@ import type { TurnPreview } from "../api/runTypes";
 import { MonoText } from "../ds/MonoText";
 import { previewLine } from "../lib/runs";
 
-const ROLE_LABEL = { research: "research", writer: "writer", single: "single", planned: "first planned step" } as const;
+const ROLE_LABEL = { research: "research", writer: "writer", single: "single" } as const;
 
 /**
  * Why: e2.1 S1 (MAE-201, MAE-199; DN-e2.1-4): approval must cover every agent
@@ -12,15 +12,20 @@ const ROLE_LABEL = { research: "research", writer: "writer", single: "single", p
  * label when the router may pick another agent (Ask, M-8). While a preview
  * loads, or the one on hand is for an earlier choice (`stale`), it says
  * "updating…" rather than show steps that may not be this launch's; a failed
- * preview says it is unavailable.
+ * preview says it is unavailable. Both containers are `aria-live="polite"`,
+ * so a screen reader hears the preview change as the choice changes.
  * Test: LaunchConfirm.test.tsx, Ask.test.tsx.
  */
 export function TurnPreviewSummary({ preview, pending, failed, stale }: { preview: TurnPreview | undefined; pending: boolean; failed: boolean; stale: boolean }) {
   if (!preview || stale) {
-    return <span className="muted small">{failed ? "preview unavailable" : pending || stale ? "updating…" : "—"}</span>;
+    return (
+      <span className="muted small" aria-live="polite">
+        {failed ? "preview unavailable" : pending || stale ? "updating…" : "—"}
+      </span>
+    );
   }
   return (
-    <div data-testid="turn-preview">
+    <div data-testid="turn-preview" aria-live="polite">
       <div>
         {previewLine(preview)}
         {preview.expected && <span className="muted small"> · expected: the router may pick another agent</span>}

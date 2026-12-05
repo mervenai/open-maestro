@@ -155,15 +155,19 @@ export function askBody(f: AskForm, runtime: string | null): StartRunBody {
  * Why: MAE-199 (DN-e2.1-4): the sheet must say what the turn will run in plain
  * words: the 2026-12-03 rehearsal's "one agent" was followed by a hand-off.
  * What: "one agent: research", "research → writer hand-off (data-engineer)",
- * or the chain line with the planner's last cost ("≈ $0.01 (last run)").
+ * or the chain line (no step named: the planner picks them at run time,
+ * DN-e2.1-4) with the planner's cost on the last chained run: "≈ $0.00" only
+ * for a cost that is truly 0, "< $0.01" for one that rounds to it, "unknown"
+ * when none is recorded.
  * Test: runs.test previewLine cases; LaunchConfirm.test hand-off line.
  */
 export function previewLine(p: TurnPreview): string {
   const writer = p.steps.find((s) => s.role === "writer");
   if (p.mode === "handoff" && writer) return `research → writer hand-off (${writer.agent})`;
   if (p.mode === "chain") {
-    const cost = p.planner_estimate != null ? `the planner costs ≈ ${fmtCost(p.planner_estimate)} (last run)` : "no planner cost recorded yet";
-    return `chain: steps chosen by the planner when the run starts; ${cost}`;
+    const c = p.planner_estimate;
+    const cost = c == null ? "unknown" : c > 0 && c < 0.005 ? "< $0.01" : `≈ ${fmtCost(c)}`;
+    return `chain: steps chosen by the planner when the run starts; planner cost ${cost} (last chained run)`;
   }
   const first = p.steps[0];
   return first ? `one agent: ${first.agent}` : "one agent, chosen by the router";

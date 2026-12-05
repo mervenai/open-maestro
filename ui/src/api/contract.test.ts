@@ -272,7 +272,7 @@ describe("shared API examples through normalize.ts", () => {
     expect(catalog.models).toHaveLength(3);
     expect(catalog.consoleDefault).toMatchObject({ runtime: "scripted", model: null, chain: false, chain_supported: false, swarm_supported: false });
     expect(catalog.consoleDefault.cost_tier).toEqual({ tier: "scripted", cost_level: "none" });
-    expect(catalog.consoleDefault.chain_forced_reason).toMatch(/^scripted runtime/);
+    expect(catalog.consoleDefault.chain_forced_reason).toBe("This console replays a recorded script, which cannot plan a chain.");
     expect(agentsOf(load("agents") as Schemas["AgentList"]).map((a) => a.id)).toEqual(["analyst", "engineer"]);
   });
 

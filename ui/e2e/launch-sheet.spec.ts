@@ -7,7 +7,8 @@
  * What: on the shared demo console, `/launch?prompt=design-001` opens the sheet
  * preselected; it previews the hand-off with both agents on the scripted
  * runtime, says why chain is off and rates the console default's cost; Ask's
- * chain and swarm toggles are disabled with the reason as a tooltip. Read-only:
+ * chain and swarm toggles are disabled with the reason as helper text each
+ * input names (`aria-describedby`). Read-only:
  * nothing is launched.
  * Test: `npm run e2e -- launch-sheet`.
  */
@@ -23,7 +24,7 @@ test("the launch sheet previews design-001's research → writer hand-off", asyn
   const preview = sheet.getByTestId("turn-preview");
   await expect(preview).toContainText("research → writer hand-off (data-engineer)");
   await expect(preview.getByRole("listitem")).toHaveText([/^research research on scripted\//, /^data-engineer writer on scripted\//]);
-  await expect(sheet.getByTestId("lc-chain-reason")).toContainText("Chain forced off on this console: scripted runtime");
+  await expect(sheet.getByTestId("lc-chain-reason")).toContainText("Chain forced off on this console: This console replays a recorded script, which cannot plan a chain.");
   await expect(sheet.getByTestId("lc-cost-tier")).toHaveText("scripted · cost_level none");
   expect(errors).toEqual([]);
 });
@@ -37,7 +38,10 @@ test("Ask disables chain and swarm on the scripted demo console, with the reason
   await expect(chain).toBeDisabled();
   await expect(chain).not.toBeChecked();
   await expect(swarm).toBeDisabled();
-  await expect(page.locator("label.check", { has: chain })).toHaveAttribute("title", /scripted runtime/);
+  await expect(page.locator("label.check", { has: chain })).toHaveAttribute("title", /replays a recorded script/);
+  await expect(chain).toHaveAccessibleDescription(/^chain off: This console replays a recorded script/);
+  await expect(swarm).toHaveAccessibleDescription(/^swarm off: .*swarm is off/);
+  await expect(page.getByTestId("ask-toggle-help")).toBeVisible();
   await expect(page.locator("label.check", { has: swarm })).toHaveAttribute("title", /swarm is off/);
   await expect(page.getByRole("checkbox", { name: "dry-run" })).toBeEnabled();
 
