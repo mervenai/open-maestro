@@ -1,6 +1,7 @@
 """Runs and the live event feed (MAE-123, MAE-124, MAE-125, MAE-126, MAE-129).
 
 - ``POST /api/runs``: launch a playbook prompt or free text -> 202 ``{run_id}``.
+- ``POST /api/runs/preview``: what that launch will run, by rule (e2.1 S1).
 - ``GET /api/runs?limit=``: ``{runs: [RunRecord...]}``, newest first.
 - ``GET /api/runs/{id}``: the record plus ``result_text`` (from ``<id>.md``).
 - ``GET /api/runs/{id}/events``: ``{events: [...]}`` from the ``<id>.ndjson`` sidecar.
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -26,13 +28,16 @@ from open_maestro.config.capabilities import CapabilityRegistry, TaskProfiler
 from open_maestro.config.models import ModelResolver
 from open_maestro.milestones.playbook import apply_input_answers
 from open_maestro.milestones.store import MilestoneStore
+from open_maestro.orchestrator.chain import PLANNER_ROW
+from open_maestro.orchestrator.preview import PreviewPins, chain_forced_reason, preview_turn
 from open_maestro.runtime.factory import list_runtimes, runtime_for_model
 from open_maestro.runtime.scripted import RUNTIME_NAME as SCRIPTED_RUNTIME
-from open_maestro.runtime.scripted import script_supports_chain
 from open_maestro.turns.flows import remember_prompt_inputs
 from open_maestro.turns.models import TurnRequest
+from open_maestro.turns.prompting import console_pm_prompt
 from open_maestro.turns.records import RunRecordStore
 from open_maestro.ui.auth import error_response
+from open_maestro.ui.bootstrap import ConsoleContext
 from open_maestro.ui.contract import (
     REFUSAL_RESPONSES,
     CancelAccepted,
@@ -41,9 +46,10 @@ from open_maestro.ui.contract import (
     RunDetail,
     RunEventList,
     RunList,
+    TurnPreview,
 )
 from open_maestro.ui.routes.milestones import NOT_INITIALIZED
-from open_maestro.ui.routes.prompts import PromptNotFound, find_prompt
+from open_maestro.ui.routes.prompts import FoundPrompt, PromptNotFound, find_prompt
 from open_maestro.ui.runs import RunInProgress, RunManager
 from open_maestro.ui.sse import EventFeed, event_stream_response, parse_since
 
@@ -58,6 +64,7 @@ NOT_RUNNING = "not_running"
 CONSOLE_UNAVAILABLE = "console_unavailable"
 INVALID_SINCE = "invalid_since"
 UNKNOWN_PIN = "unknown_pin"
+UNKNOWN_AGENT = "unknown_agent"
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 
@@ -100,11 +107,12 @@ def chain_forced_off(runtime: str | None, *, demo: bool = False) -> bool:
     consume it as the plan; a script written for chains (``supports_chain``,
     e2 B1.4a) answers the planner, each step and each critic pass with its
     own turn and may chain.
-    What: True for a scripted ``runtime`` (or a demo console) unless the
-    script (``OPEN_MAESTRO_SCRIPT``) declares ``supports_chain``.
+    What: True when :func:`~open_maestro.orchestrator.preview.chain_forced_reason`
+    gives a reason (a scripted ``runtime`` or a demo console, unless the script
+    declares ``supports_chain``); the preview shows that reason (e2.1 S1).
     Test: tests/test_scripted_chain.py::test_models_default_chain_follows_supports_chain.
     """
-    return (demo or runtime == SCRIPTED_RUNTIME) and not script_supports_chain()
+    return chain_forced_reason(runtime, demo=demo) is not None
 
 
 def unknown_pin(runtime: str | None, model: str | None) -> JSONResponse | None:
@@ -129,33 +137,39 @@ def unknown_pin(runtime: str | None, model: str | None) -> JSONResponse | None:
     return None
 
 
-def _request_for(
-    body: RunBody, manager: RunManager, root: Path
-) -> tuple[TurnRequest, str | None, str | None] | JSONResponse:
-    """Why: a playbook launch needs the rendered prompt and its milestone.
-    What: the ``TurnRequest`` (surface "ui"; CLI ``--runtime/--model/--agent``
-    fill unset pins; an unset ``chain`` takes ``default_chain``; swarm is off
-    on the scripted runtime, and chain too unless the script declares
-    ``supports_chain``, see ``chain_forced_off``) plus
-    (epic_id, milestone_id); a 404 response for an
-    unknown prompt. Remembered playbook answers fill unanswered inputs, and new
-    non-blank answers are saved for next time (R-2: re-read and merge).
-    Test: prompt "design-001" -> text is the rendered template, from_playbook True.
+@dataclass(frozen=True)
+class _Shape:
+    """Why/What: what a launch body resolves to before anything is written: the
+    playbook prompt (None for free text), the pins, read-only, the requested
+    chain and the agent the turn starts with (``agent``: the prompt's
+    registered ``agent_hint``, else the agent pin; None = routed).
+    Test: via _request_for and the preview route."""
+
+    found: FoundPrompt | None
+    pins: dict[str, str | None]
+    read_only: bool
+    chain: bool
+    agent: str | None
+
+
+def _shape(body: RunBody, ctx: ConsoleContext, root: Path) -> _Shape | JSONResponse:
+    """Why: the launch and its preview must resolve a body the same way (X-2).
+    What: a 422 ``unknown_pin``, 404 ``unknown_prompt`` or 422 ``unknown_agent``
+    (the turn would start on an agent the registry lacks and fail with a
+    KeyError) response, else the
+    :class:`_Shape`: CLI ``--runtime/--model/--agent`` fill unset pins; a pin
+    of another runtime alone gets that runtime's best model (MAE-220); an
+    unset ``read_only`` is the prompt's; an unset ``chain`` takes
+    ``default_chain``. Test: tests/test_ui_runs_preview.py.
     """
     refused = unknown_pin(body.runtime, body.model)
     if refused is not None:
         return refused
-    ctx = manager.ctx
-    pins = {
+    pins: dict[str, str | None] = {
         "agent_id": body.agent_id or ctx.default_agent,
         "model": body.model or ctx.default_model,
         "runtime": body.runtime or ctx.default_runtime,
     }
-    # A scripted turn replays a whole turn; chain/swarm planning would consume
-    # it as the plan (#53). A ``supports_chain`` script answers the planner,
-    # each step and each critic pass itself, and steps honour the scripted
-    # pin (MAE-191), so it may chain (e2 B1.4a); swarm stays off.
-    scripted = pins["runtime"] == SCRIPTED_RUNTIME
     found = None
     if body.prompt_id:
         try:
@@ -187,8 +201,38 @@ def _request_for(
         if body.chain is not None
         else default_chain(ctx.default_chain, read_only=read_only)
     )
+    # TurnService runs a registered playbook hint over the agent pin.
+    known = {a.id for a in ctx.registry.list()}
+    hint = found.template.agent_hint if found is not None else None
+    agent = hint if hint in known else pins["agent_id"]
+    if agent is not None and agent not in known:
+        return error_response(422, UNKNOWN_AGENT, f"Unknown agent {agent!r}.", agent_id=agent)
+    return _Shape(found, pins, read_only, chain, agent)
+
+
+def _request_for(
+    body: RunBody, manager: RunManager, root: Path
+) -> tuple[TurnRequest, str | None, str | None] | JSONResponse:
+    """Why: a playbook launch needs the rendered prompt and its milestone.
+    What: the ``TurnRequest`` (surface "ui"; pins, read-only and chain from
+    :func:`_shape`; swarm is off on the scripted runtime, and chain too unless
+    the script declares ``supports_chain``, see ``chain_forced_off``) plus
+    (epic_id, milestone_id); a 404 response for an
+    unknown prompt. Remembered playbook answers fill unanswered inputs, and new
+    non-blank answers are saved for next time (R-2: re-read and merge).
+    Test: prompt "design-001" -> text is the rendered template, from_playbook True.
+    """
+    shape = _shape(body, manager.ctx, root)
+    if isinstance(shape, JSONResponse):
+        return shape
+    found, pins, read_only = shape.found, shape.pins, shape.read_only
+    # A scripted turn replays a whole turn; chain/swarm planning would consume
+    # it as the plan (#53). A ``supports_chain`` script answers the planner,
+    # each step and each critic pass itself, and steps honour the scripted
+    # pin (MAE-191), so it may chain (e2 B1.4a); swarm stays off.
+    scripted = pins["runtime"] == SCRIPTED_RUNTIME
     common = {
-        "chain": chain and not chain_forced_off(pins["runtime"]),
+        "chain": shape.chain and not chain_forced_off(pins["runtime"]),
         "swarm": body.swarm and not scripted,
         "dry_run": body.dry_run,
         "prefer_local": body.prefer_local,
@@ -218,6 +262,103 @@ def _request_for(
         **common,
     )
     return req, found.epic_id, found.milestone_id
+
+
+def last_planner_cost(root: Path, *, scan: int = DEFAULT_LIMIT) -> float | None:
+    """Why: DN-e2.1-4: with Chain on, the sheet says "the planner costs ≈ $x
+    (last chained run)" instead of paying for a plan before approval.
+    What: the cost of the ``planner`` row of the newest run (of the last
+    ``scan``) that has one with a known cost; None when there is none.
+    Test: tests/test_ui_runs_preview.py::test_chain_preview_quotes_the_last_planner_cost.
+    """
+    for record in RunRecordStore(root).list_recent(limit=scan):
+        for step in record.steps or []:
+            if step.agent == PLANNER_ROW and step.cost is not None:
+                return step.cost
+    return None
+
+
+def _cached_planner_cost(request: Request, root: Path) -> float | None:
+    """Why: the sheet re-previews on every debounced edit; ``list_recent``
+    reads every record each time.
+    What: :func:`last_planner_cost`, re-scanned only when the runs directory
+    changed (records are written by atomic rename, which moves its mtime);
+    the cache lives on ``app.state``.
+    Test: tests/test_ui_runs_preview.py::test_planner_cost_is_rescanned_only_after_a_write.
+    """
+    try:
+        stamp = RunRecordStore(root).runs_dir.stat().st_mtime_ns
+    except OSError:
+        return None
+    cached: tuple[int, float | None] | None = getattr(request.app.state, "planner_cost", None)
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
+    cost = last_planner_cost(root)
+    request.app.state.planner_cost = (stamp, cost)
+    return cost
+
+
+@router.post("/runs/preview", response_model=TurnPreview, responses=REFUSAL_RESPONSES)
+def preview_run(body: RunBody, request: Request) -> dict[str, Any] | JSONResponse:
+    """Why: MAE-201/MAE-199 (DN-e2.1-4): the confirm sheet shows what the launch
+    will run (mode, each agent and its runtime, why chain is forced off)
+    before approval, for free: the PM's own rules, no model call.
+    What: ``TurnPreview`` for the body ``POST /api/runs`` takes, resolved the
+    same way (:func:`_shape`); nothing is written (inputs are not
+    remembered). The agent is the prompt's ``agent_hint`` when registered,
+    else the body's or console's agent, else the registry's pick. A free-text
+    (Ask) turn or an unpinned agent is ``expected: true`` (M-8). The chain is
+    off where the launch would force it off. 422 ``unknown_pin`` or
+    ``unknown_agent``, 404
+    ``unknown_prompt``, 503 without turn support.
+    Test: tests/test_ui_runs_preview.py, tests/test_turn_preview.py.
+    """
+    manager = _manager(request)
+    if manager is None:
+        return console_unavailable()
+    ctx = manager.ctx
+    root: Path = request.app.state.project_root
+    shape = _shape(body, ctx, root)
+    if isinstance(shape, JSONResponse):
+        return shape
+    found, pins = shape.found, shape.pins
+    text = body.text or ""
+    if found is not None:
+        inputs = found.template.inputs or []
+        base = body.text if body.edited and body.text else found.rendered
+        text = apply_input_answers(base, inputs, body.input_answers or {})
+    model = pins["model"]
+    runtime = pins["runtime"] or (runtime_for_model(model) if model else None)
+    settings = ctx.settings
+    # As TurnService._dry_run: the console's --dry-run/--show-plan count too.
+    dry_run = body.dry_run or settings.dry_run or settings.show_plan
+    # The writer is ranked on the prompt the PM receives (transcript, prior output).
+    pm_prompt = console_pm_prompt(
+        text,
+        manager.state,
+        runtime=runtime,
+        chain=shape.chain and not chain_forced_off(pins["runtime"]),
+        transcript_turns=settings.chain_transcript_turns,
+        dry_run=dry_run,
+    )
+    preview = preview_turn(
+        pm_prompt,
+        shape.agent,
+        shape.read_only,
+        shape.chain,
+        ctx.registry,
+        PreviewPins(runtime=runtime, model=model, dry_run=dry_run),
+    )
+    planner = _cached_planner_cost(request, root) if preview.mode == "chain" else None
+    # M-8: X-2 is claimed for playbook prompts only; an Ask turn is "expected".
+    # With no runtime pin and a session open, whether the run resumes it (and
+    # so drops the transcript the writer is ranked on) is the router's call.
+    expected = (
+        preview.expected
+        or found is None
+        or (runtime is None and manager.state.session_id is not None)
+    )
+    return {**asdict(preview), "planner_estimate": planner, "expected": expected}
 
 
 @router.post("/runs", status_code=202, response_model=RunAccepted, responses=REFUSAL_RESPONSES)

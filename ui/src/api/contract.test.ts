@@ -83,6 +83,8 @@ const EXAMPLE_SCHEMAS: Record<string, keyof Schemas | "ApiError"> = {
   // e2.1 S2: live usage events.
   "event-runtime-usage": "RuntimeUsageEvent",
   "event-run-usage": "RunUsageEvent",
+  // e2.1 S1: the Launch sheet's rule-based preview.
+  "run-preview": "TurnPreview",
 };
 
 /** `ApiError` is open and not referenced by any route, so it is not in the document. */
@@ -268,7 +270,9 @@ describe("shared API examples through normalize.ts", () => {
   it("models and agents: the catalogue and the console default", () => {
     const catalog = catalogOf(load("models") as Schemas["ModelCatalog"]);
     expect(catalog.models).toHaveLength(3);
-    expect(catalog.consoleDefault).toEqual({ runtime: "scripted", model: null, chain: false });
+    expect(catalog.consoleDefault).toMatchObject({ runtime: "scripted", model: null, chain: false, chain_supported: false, swarm_supported: false });
+    expect(catalog.consoleDefault.cost_tier).toEqual({ tier: "scripted", cost_level: "none" });
+    expect(catalog.consoleDefault.chain_forced_reason).toBe("This console replays a recorded script, which cannot plan a chain.");
     expect(agentsOf(load("agents") as Schemas["AgentList"]).map((a) => a.id)).toEqual(["analyst", "engineer"]);
   });
 

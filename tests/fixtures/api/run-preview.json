@@ -1,0 +1,22 @@
+{
+  "mode": "handoff",
+  "chain": false,
+  "chain_forced_off": true,
+  "chain_forced_reason": "This console replays a recorded script, which cannot plan a chain.",
+  "steps": [
+    {
+      "agent": "research",
+      "role": "research",
+      "runtime": "scripted",
+      "model": null
+    },
+    {
+      "agent": "data-engineer",
+      "role": "writer",
+      "runtime": "scripted",
+      "model": null
+    }
+  ],
+  "planner_estimate": null,
+  "expected": false
+}

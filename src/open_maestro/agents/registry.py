@@ -50,11 +50,15 @@ class AgentRegistry:
         Keyword matches are boosted by capability-aware signals: tasks that
         mention writing, editing, or creating files prefer agents whose tool
         lists include mutating tools, while purely read/analyze tasks prefer
-        read-only researchers.
+        read-only researchers. Ties break by agent id, never by load order
+        (the loader follows the filesystem, which differs by machine; MAE-171
+        class), so the pick is the same everywhere.
+
+        Test: tests/test_pm_handoff_characterization.py::test_writer_pick_ignores_registry_order.
         """
         keywords = self._extract_keywords(task_description)
         if not keywords:
-            return list(self._agents.values())[:1]
+            return sorted(self._agents.values(), key=lambda a: a.id)[:1]
 
         needs_writing = _task_requires_writing(task_description)
         needs_coding = _task_requires_coding(task_description)
@@ -90,13 +94,13 @@ class AgentRegistry:
 
             if score:
                 scores.append((score, agent))
-        scores.sort(key=lambda x: x[0], reverse=True)
+        scores.sort(key=lambda x: (-x[0], x[1].id))
         if scores:
             return [agent for _, agent in scores]
         # Fallback: return any available agent, prioritising read-only roles.
         return sorted(
             self._agents.values(),
-            key=lambda a: 0 if a.role.lower() in {"research", "researcher"} else 1,
+            key=lambda a: (0 if a.role.lower() in {"research", "researcher"} else 1, a.id),
         )[:1]
 
     @staticmethod

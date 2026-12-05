@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { fixtureLiveRecord, fixtureModels, RUN_LIVE } from "../test/fixturesRuns";
 import { mockFetch, renderApp, sentBodies } from "../test/render";
 import { baseRoutes } from "../test/routesRuns";
+import { SWARM_OFF_REASON } from "./Ask";
 
 describe("Ask", () => {
   it("posts the request with agent, model and toggles, then opens the run", async () => {
@@ -43,6 +44,53 @@ describe("Ask", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Lock held by 01JE1C4M7P2Q… · ui · pid 7 (run_in_progress)");
     // The model select starts on the console default, so no model/runtime is sent.
     expect(sentBodies(spy, "POST /api/runs")).toEqual([{ text: "hello", chain: true, swarm: false, dry_run: true }]);
+  });
+
+  it("disables chain and swarm with the reason on a scripted console (MAE-198)", async () => {
+    const reason = "This console replays a recorded script, which cannot plan a chain.";
+    const routes = baseRoutes();
+    routes["GET /api/models"] = {
+      status: 200,
+      body: { ...fixtureModels, default: { runtime: "scripted", model: null, chain: false, chain_supported: false, swarm_supported: false, chain_forced_reason: reason, cost_tier: null } },
+    };
+    routes["POST /api/runs"] = { status: 409, body: { error: "run_in_progress", run_id: RUN_LIVE, holder: { pid: 7, surface: "ui", started: null } } };
+    const spy = mockFetch(routes);
+    const user = userEvent.setup();
+    renderApp("/ask");
+    await screen.findByRole("option", { name: "console default (scripted)" });
+    const chain = screen.getByRole("checkbox", { name: "chain" });
+    const swarm = screen.getByRole("checkbox", { name: "swarm" });
+    expect(chain).toBeDisabled();
+    expect(chain).not.toBeChecked();
+    expect(swarm).toBeDisabled();
+    expect(chain.closest("label")).toHaveAttribute("title", reason);
+    expect(swarm.closest("label")).toHaveAttribute("title", SWARM_OFF_REASON);
+    // The reason is visible under the toggles, and each input names its line.
+    expect(chain).toHaveAccessibleDescription(`chain off: ${reason}`);
+    expect(swarm).toHaveAccessibleDescription(`swarm off: ${SWARM_OFF_REASON}`);
+    expect(screen.getByTestId("ask-toggle-help")).toHaveTextContent(reason);
+    expect(screen.getByRole("checkbox", { name: "dry-run" })).not.toHaveAttribute("aria-describedby");
+    expect(screen.getByRole("checkbox", { name: "dry-run" })).toBeEnabled();
+    await user.type(screen.getByLabelText("Request"), "hello");
+    await user.click(screen.getByRole("button", { name: "Preview routing" }));
+    await screen.findByRole("alert");
+    expect(sentBodies(spy, "POST /api/runs")).toEqual([{ text: "hello", chain: false, swarm: false, dry_run: true }]);
+  });
+
+  it("previews the turn, labelled expected when the router picks the agent (M-8)", async () => {
+    const routes = baseRoutes();
+    routes["POST /api/runs/preview"] = {
+      status: 200,
+      body: { mode: "single", chain: false, chain_forced_off: false, chain_forced_reason: null, steps: [{ agent: "research", role: "single", runtime: null, model: null }], planner_estimate: null, expected: true },
+    };
+    const spy = mockFetch(routes);
+    const user = userEvent.setup();
+    renderApp("/ask");
+    expect(screen.queryByTestId("ask-preview")).not.toBeInTheDocument();
+    await user.type(await screen.findByLabelText("Request"), "What does the claims service do?");
+    const preview = await screen.findByTestId("turn-preview");
+    expect(preview).toHaveTextContent("one agent: research · expected: the router may pick another agent");
+    expect(sentBodies(spy, "POST /api/runs/preview").at(-1)).toEqual({ text: "What does the claims service do?", chain: true, swarm: false, dry_run: true });
   });
 
   it("chain follows the console default instead of a hard-coded on (MAE-201)", async () => {

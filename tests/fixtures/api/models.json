@@ -28,6 +28,13 @@
   "default": {
     "runtime": "scripted",
     "model": null,
-    "chain": false
+    "chain": false,
+    "chain_supported": false,
+    "swarm_supported": false,
+    "chain_forced_reason": "This console replays a recorded script, which cannot plan a chain.",
+    "cost_tier": {
+      "tier": "scripted",
+      "cost_level": "none"
+    }
   }
 }

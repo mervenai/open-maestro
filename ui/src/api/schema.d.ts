@@ -545,6 +545,10 @@ export interface paths {
          *     turn: the console's ``--chain/--no-chain``, True when not given; False on a
          *     scripted or demo console, which never chains (#53), unless its script
          *     declares ``supports_chain`` (e2 B1.4a, ``chain_forced_off``).
+         *     e2.1 S1: ``chain_supported``/``swarm_supported`` (false on a scripted or
+         *     demo console unless the script declares ``supports_chain``; swarm never
+         *     there, MAE-198), ``chain_forced_reason`` and the console default's
+         *     ``cost_tier`` (MAE-214, :func:`default_cost_tier`).
          *     Test: GET /api/models -> a non-empty list and the console's default.
          */
         get: operations["models_api_models_get"];
@@ -786,6 +790,37 @@ export interface paths {
          *     turn support. Test: tests/test_ui_runs.py.
          */
         post: operations["launch_run_api_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Run
+         * @description Why: MAE-201/MAE-199 (DN-e2.1-4): the confirm sheet shows what the launch
+         *     will run (mode, each agent and its runtime, why chain is forced off)
+         *     before approval, for free: the PM's own rules, no model call.
+         *     What: ``TurnPreview`` for the body ``POST /api/runs`` takes, resolved the
+         *     same way (:func:`_shape`); nothing is written (inputs are not
+         *     remembered). The agent is the prompt's ``agent_hint`` when registered,
+         *     else the body's or console's agent, else the registry's pick. A free-text
+         *     (Ask) turn or an unpinned agent is ``expected: true`` (M-8). The chain is
+         *     off where the launch would force it off. 422 ``unknown_pin`` or
+         *     ``unknown_agent``, 404
+         *     ``unknown_prompt``, 503 without turn support.
+         *     Test: tests/test_ui_runs_preview.py, tests/test_turn_preview.py.
+         */
+        post: operations["preview_run_api_runs_preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1250,15 +1285,36 @@ export interface components {
         /**
          * ConsoleDefault
          * @description The console's ``--runtime``/``--model`` pins (null = the router decides) and
-         *     the chain toggle's default for a non-read-only turn (MAE-201).
+         *     the chain toggle's default for a non-read-only turn (MAE-201). e2.1 S1:
+         *     ``chain_supported``/``swarm_supported`` say whether this console can chain or
+         *     swarm at all (false on a scripted console, MAE-198) and ``chain_forced_reason``
+         *     says why not; ``cost_tier`` rates the console default (MAE-214; null when the
+         *     router picks per task).
          */
         ConsoleDefault: {
             /** Chain */
             chain: boolean;
+            /** Chain Forced Reason */
+            chain_forced_reason: string | null;
+            /** Chain Supported */
+            chain_supported: boolean;
+            cost_tier: components["schemas"]["CostTier"] | null;
             /** Model */
             model: string | null;
             /** Runtime */
             runtime: string | null;
+            /** Swarm Supported */
+            swarm_supported: boolean;
+        };
+        /**
+         * CostTier
+         * @description A model's capability tier and cost level, as the catalogue rates it (MAE-214).
+         */
+        CostTier: {
+            /** Cost Level */
+            cost_level: string;
+            /** Tier */
+            tier: string;
         };
         /**
          * CriticDecision
@@ -2041,6 +2097,25 @@ export interface components {
         PinRequest: {
             /** Pinned */
             pinned: boolean;
+        };
+        /**
+         * PreviewStep
+         * @description One agent call the turn will make: ``research`` then ``writer`` for a
+         *     hand-off, ``single`` for one agent. A chain lists no step: the planner
+         *     picks them when the run starts (DN-e2.1-4).
+         */
+        PreviewStep: {
+            /** Agent */
+            agent: string;
+            /** Model */
+            model: string | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "research" | "writer" | "single";
+            /** Runtime */
+            runtime: string | null;
         };
         /**
          * ProjectInfo
@@ -2889,6 +2964,36 @@ export interface components {
             input: number | null;
             /** Output */
             output: number | null;
+        };
+        /**
+         * TurnPreview
+         * @description ``POST /api/runs/preview``: the free, rule-based answer to "what will this
+         *     launch run?" (no model call). ``chain`` is the effective setting;
+         *     ``chain_forced_off``/``chain_forced_reason`` say why a chain cannot run
+         *     here; ``steps`` is empty for a chain (the planner decides at run time);
+         *     ``planner_estimate`` is the planner cost (USD) of the last chained run, null
+         *     when none is recorded; ``expected`` marks a preview that is only what the
+         *     rules expect (an Ask turn, or no pinned agent: a router may pick another),
+         *     M-8.
+         */
+        TurnPreview: {
+            /** Chain */
+            chain: boolean;
+            /** Chain Forced Off */
+            chain_forced_off: boolean;
+            /** Chain Forced Reason */
+            chain_forced_reason: string | null;
+            /** Expected */
+            expected: boolean;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "single" | "handoff" | "chain";
+            /** Planner Estimate */
+            planner_estimate: number | null;
+            /** Steps */
+            steps: components["schemas"]["PreviewStep"][];
         };
     };
     responses: never;
@@ -4385,6 +4490,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunAccepted"];
+                };
+            };
+            /** @description Invalid request, or a value this route refuses (its own code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    preview_run_api_runs_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TurnPreview"];
                 };
             };
             /** @description Invalid request, or a value this route refuses (its own code). */

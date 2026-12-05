@@ -92,10 +92,13 @@ def turn_is_pinned() -> bool:
 
 
 #: ``CallSite.role`` values (e2 B1.4a): a chain/swarm step, the per-step critic
-#: pass, and the chain planner's one call.
+#: pass, and the chain planner's one call; ``handoff`` is the writer call of a
+#: read-only -> writer hand-off (e2.1 S1, MAE-199), which a replaying runtime
+#: answers with the turn it just replayed.
 ROLE_STEP = "step"
 ROLE_CRITIC = "critic"
 ROLE_PLANNER = "planner"
+ROLE_HANDOFF = "handoff"
 
 
 @dataclass(frozen=True)

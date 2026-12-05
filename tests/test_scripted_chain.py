@@ -370,4 +370,13 @@ async def test_models_default_chain_follows_supports_chain(
     project = _console_project(tmp_path / "proj", monkeypatch, script or legacy)
     async with console_client(project) as (client, _app):
         body = (await client.get("/api/models")).json()
-    assert body["default"] == {"runtime": "scripted", "model": None, "chain": chain}
+    default = body["default"]
+    assert {k: default[k] for k in ("runtime", "model", "chain")} == {
+        "runtime": "scripted",
+        "model": None,
+        "chain": chain,
+    }
+    # MAE-198 (e2.1 S1): the capability the Ask toggles follow; swarm never.
+    assert default["chain_supported"] is chain
+    assert default["swarm_supported"] is False
+    assert (default["chain_forced_reason"] is None) is chain

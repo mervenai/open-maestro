@@ -113,6 +113,44 @@ describe("Launch", () => {
     expect(sentBodies(spy, "POST /api/runs")).toEqual([{ prompt_id: "design-004", chain: true }]);
   });
 
+  it("?prompt= preselects that prompt and opens its sheet (H-6), but never a locked one", async () => {
+    mockFetch(baseRoutes());
+    const { unmount } = renderApp("/launch?prompt=design-004");
+    const sheet = await screen.findByRole("region", { name: "Confirm launch" });
+    expect(within(sheet).getByText("design-004")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Selected\s+design-004/ })).toHaveAttribute("aria-pressed", "true");
+    unmount();
+
+    renderApp("/launch?prompt=design-002"); // after design-001, which has not run
+    expect(await screen.findByRole("button", { name: /Requires design-001/ })).toBeDisabled();
+    expect(screen.queryByRole("region", { name: "Confirm launch" })).not.toBeInTheDocument();
+  });
+
+  it("shows the artifact target with {date} resolved and groups unavailable models (MAE-214 AC2)", async () => {
+    const routes = baseRoutes();
+    const prompts = fixturePrompts.prompts.map((p) =>
+      p.id === "design-004" ? { ...p, artifact_target: "docs/plan-{date}.md", text: "Plan it.\nWrite the output to docs/plan-2026-12-06.md.\n" } : p,
+    );
+    routes["GET /api/prompts"] = { status: 200, body: { ...fixturePrompts, prompts } };
+    routes["GET /api/models"] = {
+      status: 200,
+      body: { ...fixtureModels, models: [...fixtureModels.models, { id: "kimi-k2", name: "Kimi K2", runtime: "kimi-cli", tier: "standard", cost_level: "low", available: false }] },
+    };
+    mockFetch(routes);
+    const user = userEvent.setup();
+    renderApp("/launch");
+
+    const card = await screen.findByRole("article", { name: "Generate Jira stories with BDD acceptance criteria" });
+    expect(within(card).getByText("docs/plan-2026-12-06.md")).toBeInTheDocument();
+    expect(within(card).queryByText(/\{date\}/)).not.toBeInTheDocument();
+
+    await user.click(within(card).getByRole("button", { name: /Select\s+design-004/ }));
+    const sheet = screen.getByRole("region", { name: "Confirm launch" });
+    const group = await within(sheet).findByRole("group", { name: "unavailable on this console" });
+    expect(within(group).getByRole("option", { name: "kimi-k2" })).toBeDisabled();
+    expect(within(sheet).getByRole("option", { name: "deepseek-flash" })).toBeEnabled();
+  });
+
   it("shows the lock holder inline on 409", async () => {
     const routes = baseRoutes();
     routes["POST /api/runs"] = {

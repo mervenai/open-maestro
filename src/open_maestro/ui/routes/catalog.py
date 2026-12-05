@@ -15,11 +15,13 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from open_maestro.config.capabilities import CapabilityRegistry
+from open_maestro.config.capabilities import CapabilityRegistry, TaskProfiler
+from open_maestro.orchestrator.preview import chain_forced_reason
 from open_maestro.runtime.factory import list_runtimes
+from open_maestro.runtime.scripted import RUNTIME_NAME as SCRIPTED_RUNTIME
 from open_maestro.ui.bootstrap import ConsoleContext
 from open_maestro.ui.contract import AgentList, ModelCatalog
-from open_maestro.ui.routes.runs import chain_forced_off, console_unavailable, default_chain
+from open_maestro.ui.routes.runs import console_unavailable, default_chain
 
 router = APIRouter(prefix="/api")
 
@@ -63,18 +65,54 @@ def models(request: Request) -> dict[str, Any]:
     turn: the console's ``--chain/--no-chain``, True when not given; False on a
     scripted or demo console, which never chains (#53), unless its script
     declares ``supports_chain`` (e2 B1.4a, ``chain_forced_off``).
+    e2.1 S1: ``chain_supported``/``swarm_supported`` (false on a scripted or
+    demo console unless the script declares ``supports_chain``; swarm never
+    there, MAE-198), ``chain_forced_reason`` and the console default's
+    ``cost_tier`` (MAE-214, :func:`default_cost_tier`).
     Test: GET /api/models -> a non-empty list and the console's default."""
     console: ConsoleContext | None = getattr(request.app.state, "console", None)
-    never_chains = console is not None and chain_forced_off(
-        console.default_runtime, demo=console.demo
-    )
+    runtime = console.default_runtime if console else None
+    model = console.default_model if console else None
+    reason = chain_forced_reason(runtime, demo=console.demo) if console else None
     default = {
-        "runtime": console.default_runtime if console else None,
-        "model": console.default_model if console else None,
-        "chain": not never_chains
+        "runtime": runtime,
+        "model": model,
+        "chain": reason is None
         and default_chain(console.default_chain if console else None, read_only=False),
+        "chain_supported": reason is None,
+        "swarm_supported": not (runtime == SCRIPTED_RUNTIME or (console and console.demo)),
+        "chain_forced_reason": reason,
+        "cost_tier": default_cost_tier(runtime, model),
     }
     return {"models": model_catalog(), "default": default}
+
+
+#: ``cost_tier`` of a scripted console: replays spend no tokens.
+SCRIPTED_TIER = {"tier": "scripted", "cost_level": "none"}
+
+
+def default_cost_tier(runtime: str | None, model: str | None) -> dict[str, str] | None:
+    """Why: MAE-214 (qa-003 F-4): "console default" showed no cost tier.
+    What: ``{tier, cost_level}`` of the console's default model: the pinned
+    model's catalogue row (by id or a per-runtime identifier); the scripted
+    runtime is :data:`SCRIPTED_TIER`; a runtime-only pin rates the model the
+    registry would pick on it for an unremarkable task; None with no pin (the
+    router picks per task) or an unknown model.
+    Test: tests/test_ui_runs_preview.py::test_models_report_capabilities_and_cost_tier.
+    """
+    if runtime == SCRIPTED_RUNTIME:
+        return dict(SCRIPTED_TIER)
+    registry = CapabilityRegistry.load()
+    if model is None and runtime is not None:
+        matched = registry.match(runtime, TaskProfiler.from_prompt(""))
+        model = matched.id if matched is not None else None
+    if model is None:
+        return None
+    for entry in registry.list_models():
+        if model == entry.id or model in entry.identifiers.values():
+            caps = entry.capabilities
+            return {"tier": str(caps.tier), "cost_level": str(caps.cost_level)}
+    return None
 
 
 @router.get("/agents", response_model=AgentList)

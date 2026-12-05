@@ -356,7 +356,12 @@ async def test_models_reports_the_console_default(project: Path) -> None:
     async with console_client(project) as (client, _app):
         body = (await client.get("/api/models")).json()
     # A scripted console never chains (#53), so the toggles default off (MAE-201).
-    assert body["default"] == {"runtime": "scripted", "model": None, "chain": False}
+    default = body["default"]
+    assert {k: default[k] for k in ("runtime", "model", "chain")} == {
+        "runtime": "scripted",
+        "model": None,
+        "chain": False,
+    }
 
 
 @pytest.mark.parametrize(
@@ -376,7 +381,16 @@ async def test_models_chain_default_follows_the_console_flag(
     )
     async with console_client(project, ctx) as (client, _app):
         body = (await client.get("/api/models")).json()
-    assert body["default"] == {"runtime": "claude-cli", "model": "claude-haiku", "chain": expected}
+    assert body["default"] == {
+        "runtime": "claude-cli",
+        "model": "claude-haiku",
+        "chain": expected,
+        # e2.1 S1 (MAE-198, MAE-214): capabilities and the default's cost tier.
+        "chain_supported": True,
+        "swarm_supported": True,
+        "chain_forced_reason": None,
+        "cost_tier": {"tier": "fast", "cost_level": "low"},
+    }
 
 
 @pytest.mark.parametrize(
@@ -399,9 +413,11 @@ def test_chain_is_set_at_the_request_edge(
     dataclass default is unchanged. Test: this test."""
     from types import SimpleNamespace
 
+    from open_maestro.agents.registry import AgentRegistry
     from open_maestro.ui.routes.runs import RunBody, _request_for
 
     ctx = SimpleNamespace(
+        registry=AgentRegistry({}),
         default_agent=None,
         default_model="claude-haiku",
         default_runtime="claude-cli",
@@ -418,10 +434,15 @@ def test_scripted_pin_still_forces_chain_off(project: Path) -> None:
     """Why/What: #53 stays intact: an explicit chain on a scripted pin is off. Test: this."""
     from types import SimpleNamespace
 
+    from open_maestro.agents.registry import AgentRegistry
     from open_maestro.ui.routes.runs import RunBody, _request_for
 
     ctx = SimpleNamespace(
-        default_agent=None, default_model=None, default_runtime="scripted", default_chain=True
+        registry=AgentRegistry({}),
+        default_agent=None,
+        default_model=None,
+        default_runtime="scripted",
+        default_chain=True,
     )
     built = _request_for(RunBody(text="hi", chain=True), SimpleNamespace(ctx=ctx), project)
     assert not isinstance(built, JSONResponse)
@@ -450,9 +471,11 @@ def test_runtime_only_pin_never_borrows_another_runtimes_model(
     Test: this test."""
     from types import SimpleNamespace
 
+    from open_maestro.agents.registry import AgentRegistry
     from open_maestro.ui.routes.runs import RunBody, _request_for
 
     ctx = SimpleNamespace(
+        registry=AgentRegistry({}),
         default_agent=None,
         default_model="claude-haiku",
         default_runtime="claude-cli",
@@ -472,10 +495,15 @@ def test_runtime_only_pin_without_a_console_model_stays_runtime_only(project: Pa
     runtime, MAE-191) instead of becoming a runtime+model pin. Test: this."""
     from types import SimpleNamespace
 
+    from open_maestro.agents.registry import AgentRegistry
     from open_maestro.ui.routes.runs import RunBody, _request_for
 
     ctx = SimpleNamespace(
-        default_agent=None, default_model=None, default_runtime="claude-cli", default_chain=False
+        registry=AgentRegistry({}),
+        default_agent=None,
+        default_model=None,
+        default_runtime="claude-cli",
+        default_chain=False,
     )
     built = _request_for(RunBody(text="hi", runtime="kimi-cli"), SimpleNamespace(ctx=ctx), project)
     assert not isinstance(built, JSONResponse)

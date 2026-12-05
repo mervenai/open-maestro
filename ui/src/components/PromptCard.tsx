@@ -3,7 +3,7 @@ import { Button } from "../ds/Button";
 import { CodeChip } from "../ds/CodeChip";
 import { MonoText } from "../ds/MonoText";
 import { StatusBadge } from "../ds/StatusBadge";
-import { historyLine } from "../lib/runs";
+import { historyLine, resolvedTarget } from "../lib/runs";
 
 /**
  * Why: MAE-123: each playbook prompt shows its id, agent hint, read-only
@@ -47,7 +47,7 @@ export function PromptCard({ prompt, selected, onSelect }: { prompt: Prompt; sel
       )}
       {prompt.target && (
         <div className="small muted">
-          Writes <MonoText>{prompt.target}</MonoText>
+          Writes <MonoText>{resolvedTarget(prompt)}</MonoText>
         </div>
       )}
       <div className="history">{historyLine(prompt)}</div>
