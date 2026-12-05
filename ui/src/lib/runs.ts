@@ -31,19 +31,21 @@ interface RecordUsage {
  * show one set of figures: while a run streams, the meter's running total,
  * with "≥" on output and cost until each call's result; once ended, the record.
  * What: formatted tokens in / out and cost. Running: the live `run.usage`
- * value per field, else the record's; "≥ $0.00" before the first call ends.
+ * value per field, else the record's; "≥ …" for a cost no call has reported yet.
  * Ended: the record, else the last live value. "≥" on every figure of a
  * `usage_partial` record, and on output and cost while the live frame is partial.
- * Test: RunDetail.test "ticks with ≥ while running", "partial usage"; Dashboard.test live run.
+ * Test: RunDetail.test "ticks with ≥ while running", "partial usage"; Dashboard.test live run;
+ * runs.test shownUsage.
  */
 export function shownUsage(rec: RecordUsage | undefined, live: UsageSnapshot | undefined, running: boolean): { tokensIn: string; tokensOut: string; cost: string } {
   const [recIn, recOut, recCost] = [rec?.tokens?.input ?? null, rec?.tokens?.output ?? null, rec?.cost ?? null];
   const ticking = running && live?.partial === true;
   const tin = running ? (live?.tokensIn ?? recIn) : (recIn ?? live?.tokensIn ?? null);
   const tout = running ? (live?.tokensOut ?? recOut) : (recOut ?? live?.tokensOut ?? null);
-  const cost = running ? (live?.cost ?? recCost ?? (ticking ? 0 : null)) : (recCost ?? live?.cost ?? null);
+  const cost = running ? (live?.cost ?? recCost) : (recCost ?? live?.cost ?? null);
   const all = rec?.usage_partial === true;
-  return { tokensIn: atLeast(all, tin, fmtInt(tin)), tokensOut: atLeast(all || ticking, tout, fmtInt(tout)), cost: atLeast(all || ticking, cost, fmtCost(cost)) };
+  const shownCost = ticking && cost === null ? "≥ …" : atLeast(all || ticking, cost, fmtCost(cost));
+  return { tokensIn: atLeast(all, tin, fmtInt(tin)), tokensOut: atLeast(all || ticking, tout, fmtInt(tout)), cost: shownCost };
 }
 
 /** Why/What: "≥ " before a known total when some call reported no usage (HIGH-2). Test: RunDetail.test partial usage; Runs.test partial rows. */

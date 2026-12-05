@@ -2,5 +2,6 @@
   "run_id": "01M8TS40D2KSXH47FS9NMDDBVX",
   "input_tokens": 18,
   "output_tokens": 7,
-  "source": "cli-stream"
+  "source": "cli-stream",
+  "call_id": "3f9c2a7e5b1d4c08a6e2f71b9d0c4e55"
 }

@@ -2700,9 +2700,16 @@ export interface components {
          *     replayed by a demo script). A lower bound until the call's ``result``:
          *     ``input_tokens`` counts main-thread messages, ``output_tokens`` all
          *     messages without thinking tokens. ``source`` is ``cli-stream`` when
-         *     bridged from claude-cli. On SSE and in ``<id>.ndjson``.
+         *     bridged from claude-cli. ``call_id`` names the runtime call (concurrent
+         *     swarm workers share a run id); the meter keeps one estimate per call. On
+         *     SSE and in ``<id>.ndjson``.
          */
         RuntimeUsageEvent: {
+            /**
+             * Call Id
+             * @default null
+             */
+            call_id?: string | null;
             /** Input Tokens */
             input_tokens: number;
             /** Output Tokens */

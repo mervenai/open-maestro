@@ -1,13 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { catalogOf } from "../api/normalize";
 import type { ConsoleDefault, ModelInfo, Prompt } from "../api/runTypes";
-import { atLeast, chainDefault, enforcedPin, partialUsageReason } from "./runs";
+import { atLeast, chainDefault, enforcedPin, partialUsageReason, shownUsage } from "./runs";
 
 describe("partial usage (MAE-236)", () => {
   it("prefixes ≥ only on a partial record with a known figure", () => {
     expect(atLeast(true, 25, "25")).toBe("≥ 25");
     expect(atLeast(true, null, "n/a")).toBe("n/a");
     expect(atLeast(false, 25, "25")).toBe("25");
+  });
+
+  it("shownUsage says the cost is unknown, not $0.00, while no call has reported one (e2.1 S2)", () => {
+    const live = { tokensIn: 8420, tokensOut: 310, cost: null, partial: true };
+    expect(shownUsage(undefined, live, true).cost).toBe("≥ …");
+    expect(shownUsage(undefined, { ...live, cost: 0.004 }, true).cost).toBe("≥ $0.00");
+    expect(shownUsage(undefined, { ...live, partial: false }, true).cost).not.toContain("≥");
   });
 
   it("names the reason", () => {

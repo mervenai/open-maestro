@@ -268,3 +268,7 @@ def test_runtime_usage_is_returned_but_never_rendered() -> None:
         outputs.append(buf.getvalue())
     assert outputs[0] == outputs[1]
     assert len(usage_events) == 4
+    # One printer per runtime call: its estimates share one call id, another
+    # printer (the stripped variant's) has its own.
+    assert len({e.payload["call_id"] for e in usage_events}) == 1
+    assert usage_events[0].payload["call_id"] != printer.call_id

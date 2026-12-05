@@ -303,6 +303,11 @@ def test_repeated_usage_of_one_message_is_not_republished() -> None:
     again = parse_claude_stream_line(line, {}, usage)
     assert ParsedEvent("runtime.usage", {"input_tokens": 4, "output_tokens": 2}) in first
     assert [e.type for e in again] == ["runtime.text"]
+    tagged = parse_claude_stream_line(line.replace('"m1"', '"m2"'), {}, {}, "call-7")
+    assert (
+        ParsedEvent("runtime.usage", {"input_tokens": 4, "output_tokens": 2, "call_id": "call-7"})
+        in tagged
+    )
 
 
 def test_assistant_without_usage_emits_no_usage_event() -> None:

@@ -30,7 +30,13 @@ from open_maestro.events.bus import EventBus
 from open_maestro.events.context import run_id
 from open_maestro.orchestrator.chain import ChainExecutor
 from open_maestro.orchestrator.pm import ProjectManager
-from open_maestro.runtime.base import RUNTIME_INTERRUPTED, AgentConfig, AgentResult, AgentRuntime
+from open_maestro.runtime.base import (
+    CALL_ID_KEY,
+    RUNTIME_INTERRUPTED,
+    AgentConfig,
+    AgentResult,
+    AgentRuntime,
+)
 from open_maestro.runtime.claude_cli import ClaudeCLIRuntime
 from open_maestro.runtime.stream_parse import claude_partial_usage
 from open_maestro.turns import ConversationState, TurnOutcome, TurnRequest
@@ -93,6 +99,8 @@ async def test_killed_claude_call_reports_streamed_tokens(
     # The stream printer forwards each assistant text block as runtime.text,
     # so two of them mean both lines are in the runtime's buffer.
     EventBus().on("runtime.text", lambda _t, p: texts.append(p))
+    usage: list[dict[str, Any]] = []
+    EventBus().on("runtime.usage", lambda _t, p: usage.append(p))
 
     task = asyncio.create_task(ClaudeCLIRuntime().run("go", AgentConfig(model="claude-haiku")))
     for _ in range(500):
@@ -103,6 +111,9 @@ async def test_killed_claude_call_reports_streamed_tokens(
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
+    # e2.1 S2: the interrupted end names the call its runtime.usage estimates named.
+    call_ids = {p[CALL_ID_KEY] for p in usage} | {p.pop(CALL_ID_KEY) for p in seen}
+    assert len(call_ids) == 1 and usage
     assert seen == [
         {
             "runtime": "claude-cli",

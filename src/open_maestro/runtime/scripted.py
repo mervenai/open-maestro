@@ -24,7 +24,8 @@ Script schema (example: ``tests/fixtures/scripted/minimal.yaml``)::
           - delay_ms: 40        # optional, default 0; asyncio.sleep before emitting
             type: tool.call     # tool.call | tool.result | runtime.text | chain.critic_gate
                                 # | runtime.usage ({input_tokens, output_tokens}: the
-                                #   call's running totals, e2.1 S2)
+                                #   call's running totals, e2.1 S2; the runtime adds
+                                #   the call's call_id, also in the result metadata)
             payload: {tool_name: Read, tool_input: {file_path: docs/brief.md}}
         write_files:            # optional; paths relative to the project root
           - {path: docs/out.md, content: "..."}
@@ -104,6 +105,7 @@ import asyncio
 import functools
 import os
 import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -114,6 +116,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from open_maestro import awaiting_input
 from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import (
+    CALL_ID_KEY,
     ROLE_CRITIC,
     ROLE_PLANNER,
     ROLE_STEP,
@@ -122,7 +125,7 @@ from open_maestro.runtime.base import (
     AgentRuntime,
     CallSite,
 )
-from open_maestro.runtime.stream_parse import TOOL_CALL
+from open_maestro.runtime.stream_parse import RUNTIME_USAGE, TOOL_CALL
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine, Sequence
@@ -632,10 +635,16 @@ class ScriptedRuntime(AgentRuntime):
             # and so spends nothing (the turn's usage counts once).
             return self._result(index, _no_usage(turn.result), tool_calls, start)
 
+        # e2.1 S2: one id per replayed call, on its runtime.usage and its result
+        # (so runtime.completed), as claude-cli tags them.
+        call_id = uuid.uuid4().hex
         for event in turn.events:
             if event.delay_ms and not fast:
                 await asyncio.sleep(event.delay_ms / 1000)
-            await self._event_bus.emit(event.type, dict(event.payload))
+            payload = dict(event.payload)
+            if event.type == RUNTIME_USAGE:
+                payload.setdefault(CALL_ID_KEY, call_id)
+            await self._event_bus.emit(event.type, payload)
 
         for target, content in targets:
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -644,7 +653,9 @@ class ScriptedRuntime(AgentRuntime):
         if turn.awaiting_input is not None:
             awaiting_input.write(root, _batch(turn.awaiting_input))
 
-        return self._result(index, turn.result, tool_calls, start)
+        result = self._result(index, turn.result, tool_calls, start)
+        result.metadata[CALL_ID_KEY] = call_id
+        return result
 
     def _result(
         self,

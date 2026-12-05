@@ -54,8 +54,13 @@ def error_subtype_marker(runtime: str, subtype: object, is_error: bool) -> str |
 
 #: MAE-219: bus event for a runtime call killed before it reported its usage
 #: (a cancel, a stream failure). Payload: ``{runtime, model, input_tokens,
-#: output_tokens, cost: None, partial: True}``.
+#: output_tokens, cost: None, partial: True, call_id}``.
 RUNTIME_INTERRUPTED = "runtime.interrupted"
+#: e2.1 S2: payload key (and ``AgentResult.metadata`` key) naming one runtime
+#: call, on its ``runtime.usage`` estimates and its ``runtime.completed`` /
+#: ``runtime.interrupted`` end, so concurrent calls (swarm workers) of one run
+#: stay apart in ``turns/usage_meter.py``.
+CALL_ID_KEY = "call_id"
 
 # MAE-217: True while a turn whose runtime/model the caller pinned is running.
 # A context variable rather than an ``AgentConfig`` field because a pinned turn

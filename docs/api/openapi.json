@@ -4246,8 +4246,20 @@
       },
       "RuntimeUsageEvent": {
         "additionalProperties": false,
-        "description": "``runtime.usage`` payload (e2.1 S2): one runtime call's streamed usage so\nfar, published when a claude-cli assistant message reports ``usage`` (or\nreplayed by a demo script). A lower bound until the call's ``result``:\n``input_tokens`` counts main-thread messages, ``output_tokens`` all\nmessages without thinking tokens. ``source`` is ``cli-stream`` when\nbridged from claude-cli. On SSE and in ``<id>.ndjson``.",
+        "description": "``runtime.usage`` payload (e2.1 S2): one runtime call's streamed usage so\nfar, published when a claude-cli assistant message reports ``usage`` (or\nreplayed by a demo script). A lower bound until the call's ``result``:\n``input_tokens`` counts main-thread messages, ``output_tokens`` all\nmessages without thinking tokens. ``source`` is ``cli-stream`` when\nbridged from claude-cli. ``call_id`` names the runtime call (concurrent\nswarm workers share a run id); the meter keeps one estimate per call. On\nSSE and in ``<id>.ndjson``.",
         "properties": {
+          "call_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Call Id"
+          },
           "input_tokens": {
             "minimum": 0,
             "title": "Input Tokens",

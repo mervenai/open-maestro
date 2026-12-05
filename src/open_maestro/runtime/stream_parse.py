@@ -27,12 +27,13 @@ Bus payloads (all keys always present unless marked optional):
   reason?}``, one per entry of the claude result event's
   ``permission_denials``. Claude's entries carry ``tool_name``, ``tool_use_id``
   and ``tool_input``; ``reason`` is copied only if a future CLI adds one.
-- ``runtime.usage``: ``{input_tokens, output_tokens}`` (claude only, e2.1 S2):
+- ``runtime.usage``: ``{input_tokens, output_tokens, call_id?}`` (claude only, e2.1 S2):
   this call's running totals, published when an assistant message reports
   new ``usage``. A lower bound until the call's ``result``: claude-cli streams
   usage per message without thinking tokens (H-3). ``input_tokens`` counts
   main-thread messages only (as the result does); ``output_tokens`` counts
-  subagent messages too. ``--include-partial-messages`` stays off.
+  subagent messages too. ``call_id`` names the call when the caller passes
+  one (``StreamPrinter.call_id``). ``--include-partial-messages`` stays off.
 
 ``bus_event_forwarder`` (``stream_printer.py``) adds ``source: "cli-stream"``
 (``events.bus.CLI_STREAM_SOURCE``) to every published payload; parsers do not.
@@ -45,6 +46,8 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
+
+from open_maestro.runtime.base import CALL_ID_KEY
 
 # Event types published on the EventBus. Everything else is printer-only.
 TOOL_CALL = "tool.call"
@@ -179,11 +182,14 @@ def _result_text(detail: Any) -> str:
     return str(detail)[:RESULT_SUMMARY_LIMIT]
 
 
-def _claude_usage(event: dict[str, Any], usage: dict[str, dict[str, int]]) -> list[ParsedEvent]:
+def _claude_usage(
+    event: dict[str, Any], usage: dict[str, dict[str, int]], call_id: str | None = None
+) -> list[ParsedEvent]:
     """Why: MAE-195: the console's counters must tick before the call's result.
     What: records this message's usage in ``usage`` (message id -> {input,
     output}; input only for main-thread messages) and returns one
-    ``runtime.usage`` with the call's totals, or [] when the message reports
+    ``runtime.usage`` with the call's totals (and ``call_id`` when given, so
+    concurrent calls of one run stay apart), or [] when the message reports
     no usage or the same usage again (one event per content block).
     Test: tests/test_stream_parse.py runtime.usage cases."""
     message = event.get("message")
@@ -199,10 +205,12 @@ def _claude_usage(event: dict[str, Any], usage: dict[str, dict[str, int]]) -> li
     if usage.get(key) == entry:
         return []
     usage[key] = entry
-    totals = {
+    totals: dict[str, Any] = {
         "input_tokens": sum(u["input"] for u in usage.values()),
         "output_tokens": sum(u["output"] for u in usage.values()),
     }
+    if call_id:
+        totals[CALL_ID_KEY] = call_id
     return [ParsedEvent(RUNTIME_USAGE, totals)]
 
 
@@ -269,6 +277,7 @@ def parse_claude_stream_line(
     line: str,
     tool_names: dict[str, str] | None = None,
     usage: dict[str, dict[str, int]] | None = None,
+    call_id: str | None = None,
 ) -> list[ParsedEvent]:
     """Parse one line of ``claude --output-format stream-json`` output.
 
@@ -281,6 +290,7 @@ def parse_claude_stream_line(
     its tool; without it results report ``tool_name="tool"``. ``usage``
     (optional, caller-owned, one per call) keeps each message's usage so
     ``runtime.usage`` carries the call's totals; ``system/init`` resets it.
+    ``call_id`` (optional) tags ``runtime.usage`` with the call it measures.
     Test: a ``tool_use`` line yields one ``tool.call``; a result line with two
     ``permission_denials`` yields ``result`` plus two denial events.
     """
@@ -294,7 +304,7 @@ def parse_claude_stream_line(
 
     etype = event.get("type")
     if etype == "assistant":
-        return _claude_assistant(event, names) + _claude_usage(event, per_message)
+        return _claude_assistant(event, names) + _claude_usage(event, per_message, call_id)
     if etype == "user":
         return _claude_user(event, names)
     if etype == "system":

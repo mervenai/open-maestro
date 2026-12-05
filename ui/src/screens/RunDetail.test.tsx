@@ -62,7 +62,7 @@ describe("RunDetail", () => {
     });
     expect(strip).toHaveTextContent("Tokens in8,420");
     expect(strip).toHaveTextContent("Tokens out≥ 310");
-    expect(strip).toHaveTextContent("Cost≥ $0.00");
+    expect(strip).toHaveTextContent("Cost≥ …");
     act(() => {
       usage(3, 15960, 880, null, true);
     });
