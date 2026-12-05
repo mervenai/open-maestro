@@ -229,12 +229,82 @@ def test_kimi_long_assistant_content_delta_capped() -> None:
     assert event.display == content
 
 
-def test_bus_event_types_are_exactly_the_bridged_four() -> None:
+def test_bus_event_types_are_exactly_the_bridged_five() -> None:
     assert BUS_EVENT_TYPES == {
         "tool.call",
         "tool.result",
         "runtime.text",
         "runtime.permission_denied",
+        "runtime.usage",
     }
     assert ParsedEvent("tool.call").is_bus_event
     assert not ParsedEvent("result").is_bus_event
+
+
+# --- e2.1 S2 (MAE-195): runtime.usage, this call's streamed usage ----------
+
+
+def _usage_events(name: str) -> list[dict[str, object]]:
+    names: dict[str, str] = {}
+    usage: dict[str, dict[str, int]] = {}
+    return [
+        ev.payload
+        for line in _lines(name)
+        for ev in parse_claude_stream_line(line, names, usage)
+        if ev.type == "runtime.usage"
+    ]
+
+
+def _results(name: str) -> list[dict[str, int]]:
+    events = [json.loads(line) for line in _lines(name)]
+    return [e["usage"] for e in events if e.get("type") == "result"]
+
+
+def test_assistant_usage_becomes_this_calls_running_totals() -> None:
+    """Pinned fixture, call 1: main-thread input 10 + 8; output 3 (main) +
+    3 (subagent) + 1 (main); call 2 restarts at its own ``system/init``."""
+    assert _usage_events("claude-subagent-pinned.ndjson") == [
+        {"input_tokens": 10, "output_tokens": 3},
+        {"input_tokens": 10, "output_tokens": 6},
+        {"input_tokens": 18, "output_tokens": 7},
+        {"input_tokens": 10, "output_tokens": 2},
+    ]
+
+
+def test_streamed_output_is_a_lower_bound_of_the_result() -> None:
+    """H-3: claude-cli streams usage per assistant message without thinking
+    tokens, so a call's last streamed output is below its result (3+3+1 vs
+    720 in the pinned fixture); main-thread input equals the result's."""
+    streamed = _usage_events("claude-subagent-pinned.ndjson")
+    first_call, second_call = streamed[2], streamed[3]
+    result_1, result_2 = _results("claude-subagent-pinned.ndjson")
+    assert first_call["output_tokens"] == 3 + 3 + 1
+    assert result_1["output_tokens"] == 720
+    assert first_call["output_tokens"] < result_1["output_tokens"]
+    assert second_call["output_tokens"] < result_2["output_tokens"]
+    assert first_call["input_tokens"] == result_1["input_tokens"]
+    assert second_call["input_tokens"] == result_2["input_tokens"]
+
+
+def test_repeated_usage_of_one_message_is_not_republished() -> None:
+    """A message streams one event per content block, each repeating its usage."""
+    line = json.dumps(
+        {
+            "type": "assistant",
+            "message": {
+                "id": "m1",
+                "content": [{"type": "text", "text": "hi"}],
+                "usage": {"input_tokens": 4, "output_tokens": 2},
+            },
+        }
+    )
+    usage: dict[str, dict[str, int]] = {}
+    first = parse_claude_stream_line(line, {}, usage)
+    again = parse_claude_stream_line(line, {}, usage)
+    assert ParsedEvent("runtime.usage", {"input_tokens": 4, "output_tokens": 2}) in first
+    assert [e.type for e in again] == ["runtime.text"]
+
+
+def test_assistant_without_usage_emits_no_usage_event() -> None:
+    line = json.dumps({"type": "assistant", "message": {"content": "hello"}})
+    assert [e.type for e in parse_claude_stream_line(line)] == ["runtime.text"]

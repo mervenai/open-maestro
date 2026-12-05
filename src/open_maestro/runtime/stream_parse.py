@@ -27,6 +27,12 @@ Bus payloads (all keys always present unless marked optional):
   reason?}``, one per entry of the claude result event's
   ``permission_denials``. Claude's entries carry ``tool_name``, ``tool_use_id``
   and ``tool_input``; ``reason`` is copied only if a future CLI adds one.
+- ``runtime.usage``: ``{input_tokens, output_tokens}`` (claude only, e2.1 S2):
+  this call's running totals, published when an assistant message reports
+  new ``usage``. A lower bound until the call's ``result``: claude-cli streams
+  usage per message without thinking tokens (H-3). ``input_tokens`` counts
+  main-thread messages only (as the result does); ``output_tokens`` counts
+  subagent messages too. ``--include-partial-messages`` stays off.
 
 ``bus_event_forwarder`` (``stream_printer.py``) adds ``source: "cli-stream"``
 (``events.bus.CLI_STREAM_SOURCE``) to every published payload; parsers do not.
@@ -45,7 +51,10 @@ TOOL_CALL = "tool.call"
 TOOL_RESULT = "tool.result"
 RUNTIME_TEXT = "runtime.text"
 RUNTIME_PERMISSION_DENIED = "runtime.permission_denied"
-BUS_EVENT_TYPES = frozenset({TOOL_CALL, TOOL_RESULT, RUNTIME_TEXT, RUNTIME_PERMISSION_DENIED})
+RUNTIME_USAGE = "runtime.usage"
+BUS_EVENT_TYPES = frozenset(
+    {TOOL_CALL, TOOL_RESULT, RUNTIME_TEXT, RUNTIME_PERMISSION_DENIED, RUNTIME_USAGE}
+)
 
 # Printer-only event types.
 RAW = "raw"  # not stream-json: the printer falls back to Markdown/plain text
@@ -170,6 +179,33 @@ def _result_text(detail: Any) -> str:
     return str(detail)[:RESULT_SUMMARY_LIMIT]
 
 
+def _claude_usage(event: dict[str, Any], usage: dict[str, dict[str, int]]) -> list[ParsedEvent]:
+    """Why: MAE-195: the console's counters must tick before the call's result.
+    What: records this message's usage in ``usage`` (message id -> {input,
+    output}; input only for main-thread messages) and returns one
+    ``runtime.usage`` with the call's totals, or [] when the message reports
+    no usage or the same usage again (one event per content block).
+    Test: tests/test_stream_parse.py runtime.usage cases."""
+    message = event.get("message")
+    raw = message.get("usage") if isinstance(message, dict) else None
+    if not isinstance(raw, dict):
+        return []
+    key = str(message.get("id") or f"message-{len(usage)}")
+    main_thread = not event.get("parent_tool_use_id")
+    entry = {
+        "input": (_count(raw.get("input_tokens")) or 0) if main_thread else 0,
+        "output": _count(raw.get("output_tokens")) or 0,
+    }
+    if usage.get(key) == entry:
+        return []
+    usage[key] = entry
+    totals = {
+        "input_tokens": sum(u["input"] for u in usage.values()),
+        "output_tokens": sum(u["output"] for u in usage.values()),
+    }
+    return [ParsedEvent(RUNTIME_USAGE, totals)]
+
+
 def _claude_assistant(event: dict[str, Any], tool_names: dict[str, str]) -> list[ParsedEvent]:
     out: list[ParsedEvent] = []
     for block in _message_content(event):
@@ -230,7 +266,9 @@ def _claude_result(event: dict[str, Any]) -> list[ParsedEvent]:
 
 
 def parse_claude_stream_line(
-    line: str, tool_names: dict[str, str] | None = None
+    line: str,
+    tool_names: dict[str, str] | None = None,
+    usage: dict[str, dict[str, int]] | None = None,
 ) -> list[ParsedEvent]:
     """Parse one line of ``claude --output-format stream-json`` output.
 
@@ -240,11 +278,14 @@ def parse_claude_stream_line(
     anything that is not a JSON object, else the events described in the
     module docstring, in block order. ``tool_names`` (optional, caller-owned)
     maps ``tool_use_id`` -> tool name across lines so ``tool.result`` can name
-    its tool; without it results report ``tool_name="tool"``.
+    its tool; without it results report ``tool_name="tool"``. ``usage``
+    (optional, caller-owned, one per call) keeps each message's usage so
+    ``runtime.usage`` carries the call's totals; ``system/init`` resets it.
     Test: a ``tool_use`` line yields one ``tool.call``; a result line with two
     ``permission_denials`` yields ``result`` plus two denial events.
     """
     names = tool_names if tool_names is not None else {}
+    per_message = usage if usage is not None else {}
     if not line.strip():
         return []
     event = _load_object(line)
@@ -253,11 +294,12 @@ def parse_claude_stream_line(
 
     etype = event.get("type")
     if etype == "assistant":
-        return _claude_assistant(event, names)
+        return _claude_assistant(event, names) + _claude_usage(event, per_message)
     if etype == "user":
         return _claude_user(event, names)
     if etype == "system":
         if event.get("subtype") == "init":
+            per_message.clear()
             payload = {"session_id": event.get("session_id"), "model": event.get("model")}
             return [ParsedEvent(SYSTEM_INIT, payload)]
         return []  # thinking_tokens, hook responses, ...: internal noise
