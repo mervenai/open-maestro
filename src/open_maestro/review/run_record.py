@@ -18,6 +18,8 @@ from typing import Any
 
 from open_maestro.review.blueprint import DeepReviewResult
 from open_maestro.review.gate import sha
+from open_maestro.review.sampling import SAMPLES_KEY
+from open_maestro.runtime.base import MODEL_TURNS
 from open_maestro.turns.critic_gates import Verdict
 from open_maestro.turns.records import RunRecord, RunStatus, RunStep, TokenUsage
 
@@ -55,6 +57,26 @@ def total_cost(review: DeepReviewResult) -> float | None:
     return sum(costs) if costs else None
 
 
+def _usage_part(persona: str, row: dict[str, Any]) -> str:
+    """Why: MAE-250/AC2: a sampled persona must show what its extra samples cost.
+    What: ``<persona> <seat> $<cost>``; with N > 1 samples, ``<persona> ×N
+    <seat> $<all samples> (extra sample $<samples 2..N>, +<their wall time>s)``.
+    Test: tests/test_review_sampling.py::test_usage_line_shows_the_extra_sample_cost.
+    """
+    samples = row.get(SAMPLES_KEY) or []
+    if len(samples) < 2:
+        return f"{persona} {_seat(row)} {_cost(row.get('cost'))}"
+    extra = samples[1:]
+    costs = [s.get("cost") for s in extra]
+    extra_cost = None if None in costs else sum(costs)
+    seconds = sum(s.get("seconds") or 0 for s in extra)
+    plural = "s" if len(extra) > 1 else ""
+    return (
+        f"{persona} ×{len(samples)} {_seat(row)} {_cost(row.get('cost'))} "
+        f"(extra sample{plural} {_cost(extra_cost)}, +{seconds:.0f}s)"
+    )
+
+
 def usage_line(review: DeepReviewResult) -> str | None:
     """Why: the operator must see what a review spent, per persona and in total.
     What: ``review: <persona> <runtime>/<model> $<cost> · ... · total $<sum>``
@@ -64,10 +86,7 @@ def usage_line(review: DeepReviewResult) -> str | None:
     """
     if not review.persona_usage:
         return None
-    parts = [
-        f"{persona} {_seat(row)} {_cost(row.get('cost'))}"
-        for persona, row in review.persona_usage.items()
-    ]
+    parts = [_usage_part(persona, row) for persona, row in review.persona_usage.items()]
     total = f"total {_cost(total_cost(review) or 0.0)}"
     if usage_partial(review):
         total += " (usage partial)"
@@ -140,7 +159,8 @@ def _turn_cap_notice(persona: str, row: dict[str, Any]) -> str | None:
     record (``RunStep`` has no turns field, so it is a record notice).
     What: ``<persona>: turns: <capped> → retried at <budget>`` plus
     `` (finished in N)`` when the last attempt reported its turns; None
-    without a retry.
+    without a retry. MAE-251: with a claude-cli model-turn count, that is the
+    figure shown, and the notice says what ``num_turns`` also counts.
     Test: {"turn_cap_retry": {"num_turns": 13, "max_turns": 24}, "num_turns": 19}
     -> "fidelity: turns: 13 → retried at 24 (finished in 19)".
     """
@@ -151,7 +171,13 @@ def _turn_cap_notice(persona: str, row: dict[str, Any]) -> str | None:
     notice = (
         f"{persona}: turns: {'?' if first is None else first} → retried at {retry['max_turns']}"
     )
-    if row.get("num_turns") is not None:
+    model_turns = row.get(MODEL_TURNS)
+    if model_turns is not None:
+        notice += (
+            f" (finished in {model_turns} model turns; claude-cli num_turns "
+            f"{row.get('num_turns')} also counts each tool result)"
+        )
+    elif row.get("num_turns") is not None:
         notice += f" (finished in {row['num_turns']})"
     return notice
 

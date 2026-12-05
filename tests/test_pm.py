@@ -1385,7 +1385,8 @@ class TestDeepReviewPin:
         review_rows = [s for s in steps if s["agent"].startswith("review.")]
         assert review_rows and all(r["runtime"] == "fake" for r in review_rows)
         assert all(r["model"] == "fake-model" for r in review_rows)
-        assert result.cost_usd == pytest.approx(0.02 * len(review_rows))
+        # MAE-250 (M-4): the auto deep review samples blind-reader twice.
+        assert result.cost_usd == pytest.approx(0.02 * (len(review_rows) + 1))
         # The engineer row reported no usage: the total is a flagged lower bound.
         assert result.metadata["usage_partial"] is True
 
