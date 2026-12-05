@@ -1,7 +1,8 @@
 /**
  * Display formatters shared by Launch, Run detail, Runs, Inbox and the
  * Dashboard. Number and time formats follow the preview (`fmtInt`, `fmtCost`,
- * `fmtClock`, `fmtDur`, `fmtTs`).
+ * `fmtClock`, `fmtDur`, `fmtTs`). Every time is shown in the browser's local
+ * zone; never slice an ISO string (MAE-273).
  */
 
 const pad = (n: number, w = 2): string => String(n).padStart(w, "0");
@@ -49,6 +50,21 @@ export function fmtWhen(iso: string | null | undefined, now: Date = new Date()):
   const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   if (d.toDateString() === now.toDateString()) return `Today ${hm}`;
   return `${d.toLocaleString("en-US", { month: "short" })} ${d.getDate()} ${hm}`;
+}
+
+/**
+ * Why: MAE-273: absolute times (Projects "Last opened", a blocker's day) were
+ * cut out of the UTC string, so they read hours off outside UTC; the server
+ * sends UTC `Z` (DN-e2.1-3) and only the browser shows local time.
+ * What: local "YYYY-MM-DD HH:MM", or "YYYY-MM-DD" with `dateOnly`; unparsable → "—".
+ * Test: under TZ=Pacific/Auckland, fmtStamp("2026-11-30T09:15:00Z") === "2026-11-30 22:15".
+ */
+export function fmtStamp(iso: string | null | undefined, dateOnly = false): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  const day = `${String(d.getFullYear())}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return dateOnly ? day : `${day} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 /** Why/What: 26-char ULIDs are long for tables; keep 12 + "…". Test: shortId("01JE1A9R6K2TX5HB8N3VD0QZ7K") === "01JE1A9R6K2T…". */

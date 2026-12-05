@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client";
-import { elapsedSeconds, fmtClock, fmtCost, fmtDur, fmtInt, fmtWhen, promptTitle, shortId } from "./format";
+import { elapsedSeconds, fmtClock, fmtCost, fmtDur, fmtInt, fmtStamp, fmtTs, fmtWhen, promptTitle, shortId } from "./format";
 import { askBody, holderOf, isLive } from "./runs";
 
 describe("format", () => {
@@ -22,6 +22,29 @@ describe("format", () => {
     expect(fmtWhen("2026-11-30T09:41:00", now)).toBe("Today 09:41");
     expect(fmtWhen("2026-11-28T15:12:00", now)).toBe("Nov 28 15:12");
     expect(fmtWhen(null, now)).toBe("—");
+  });
+});
+
+// setup.ts pins TZ=Pacific/Auckland: NZDT, UTC+13, in these fixtures' November/December.
+describe("local time (MAE-273, DN-e2.1-3)", () => {
+  it("runs in a non-UTC zone", () => {
+    expect(new Date("2026-11-30T09:15:00Z").getTimezoneOffset()).toBe(-13 * 60);
+  });
+
+  it("shows a UTC Z value as local wall time, never the UTC digits", () => {
+    expect(fmtStamp("2026-11-30T09:15:00Z")).toBe("2026-11-30 22:15");
+    expect(fmtStamp("2026-11-30T12:00:00Z", true)).toBe("2026-12-01");
+    expect(fmtStamp("2026-11-30T09:15:00+00:00")).toBe("2026-11-30 22:15");
+    expect(fmtWhen("2026-11-30T09:41:00Z", new Date("2026-11-30T23:00:00"))).toBe("Today 22:41");
+    expect(fmtWhen("2026-12-02T20:44:00Z", new Date("2026-12-01T12:00:00"))).toBe("Dec 3 09:44");
+    expect(fmtTs("2026-11-30T09:15:07.250Z")).toBe("22:15:07.250");
+  });
+
+  it("reads a naive value as local time and rejects junk", () => {
+    expect(fmtStamp("2026-11-25T10:00:00")).toBe("2026-11-25 10:00");
+    expect(fmtStamp("2026-11-25T10:00:00", true)).toBe("2026-11-25");
+    expect(fmtStamp("soon")).toBe("—");
+    expect(fmtStamp(null)).toBe("—");
   });
 });
 

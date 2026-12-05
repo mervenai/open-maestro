@@ -3,6 +3,10 @@ import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { resetConsoleStore } from "../state/store";
 
+// e2.1 S4 (MAE-273, X-5): every Vitest run renders times in a non-UTC zone
+// (UTC+13 in the fixtures' November), so a UTC string shown as is fails.
+process.env.TZ = "Pacific/Auckland";
+
 // jsdom lacks matchMedia, EventSource and scrollTo; real browsers have all three.
 // Default to "light system theme" and "no EventSource" (useEventStream no-ops).
 beforeEach(() => {
