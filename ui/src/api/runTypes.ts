@@ -49,7 +49,10 @@ type LateRunFields =
   | "critic_gates"
   | "git_head"
   | "review_doc"
-  | "review_sha";
+  | "review_sha"
+  | "answered_by"
+  | "answered_at"
+  | "answered_count";
 
 /**
  * e2 B1.2 (DN-e2-4): one critic pass of a run, as `critic_gates[]` rows hold

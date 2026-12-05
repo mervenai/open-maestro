@@ -48,7 +48,9 @@ from open_maestro.turns.critic_gates import (
     normalize_verdict,
     worst_verdict,
 )
+from open_maestro.turns.lock import RunLock
 from open_maestro.turns.models import ConversationState, Surface, TurnOutcome, TurnRequest
+from open_maestro.turns.recovery import PROCESS_DIED, usage_from_events
 
 try:  # POSIX; elsewhere ``amend`` is best-effort without a cross-process lock.
     import fcntl
@@ -262,6 +264,12 @@ class RunRecord(BaseModel):
     # a doc outside the project). Untrusted on read (records are writable).
     review_doc: str | None = None
     review_sha: str | None = None
+    # e2.1 S3 (DN-e2.1-5, MAE-272; additive): set on the source run when the
+    # follow-up answering its questions starts: that run's id, when, and how
+    # many questions it answered (``awaiting`` is then 0). Null/0 otherwise.
+    answered_by: str | None = None
+    answered_at: datetime | None = None
+    answered_count: int = 0
 
     @field_validator("prompt")
     @classmethod
@@ -274,7 +282,7 @@ class RunRecord(BaseModel):
         # Records written before e2 may hold the critic's raw APPROVE: read as PASS.
         return normalize_verdict(value)
 
-    @field_validator("started", "ended")
+    @field_validator("started", "ended", "answered_at")
     @classmethod
     def _aware(cls, value: datetime | None) -> datetime | None:
         # A hand-edited or foreign record may hold a naive time: read it as UTC
@@ -406,6 +414,46 @@ class RunRecordStore:
             # repo can ship ``id: ../../x``, as ``prune`` notes).
             self._write(record, path)
         return record, result
+
+    def recover_orphans(self, lock: RunLock) -> list[RunRecord]:
+        """Why: MAE-192: a run whose process died (``kill -9``) stays
+        ``running`` forever, and the next console shows a false "Running" pill.
+        What: removes a stale ``run.lock`` (dead pid), then finalises every
+        ``running``/``queued`` record whose id is not the live lock holder's
+        run: ``failed``, ``error: process died``, ``ended`` and usage from its
+        ``.ndjson`` (``turns.recovery``; none -> ``tokens: null``), always
+        ``usage_partial``. Under the amend lock, re-read first, so a record
+        finalised meanwhile is left alone. A run that holds no lock (a
+        ``maestro --review`` record) is finalised too; its own ``finalize``
+        rewrites the record when it ends. Returns the recovered records.
+        Test: tests/test_run_recovery.py.
+        """
+        holder = lock.reclaim_stale()
+        live = holder.run_id if holder is not None else None
+        if not self.runs_dir.exists():
+            return []
+        recovered: list[RunRecord] = []
+        with self._amend_lock():
+            for path in sorted(self.runs_dir.glob("*.yaml")):
+                record = self._load(path)
+                if record is None or record.status in TERMINAL_STATUSES or record.id == live:
+                    continue
+                logger.warning(
+                    "Run %s was left %s by a dead process; marked failed.",
+                    record.id,
+                    record.status.value,
+                )
+                usage = usage_from_events(path.with_suffix(".ndjson"))
+                record.status = RunStatus.FAILED
+                record.error = PROCESS_DIED
+                record.ended = usage.last_ts or record.started
+                if usage.tokens_in is not None or usage.tokens_out is not None:
+                    record.tokens = TokenUsage(input=usage.tokens_in, output=usage.tokens_out)
+                record.cost = usage.cost if usage.cost is not None else record.cost
+                record.usage_partial = True
+                self._write(record, path)
+                recovered.append(record)
+        return recovered
 
     def get(self, run_id: str) -> RunRecord | None:
         """Why/What: load one record, or None when missing or unreadable.

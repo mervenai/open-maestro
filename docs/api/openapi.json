@@ -3399,6 +3399,34 @@
             ],
             "title": "Agent"
           },
+          "answered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answered At"
+          },
+          "answered_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answered By"
+          },
+          "answered_count": {
+            "default": 0,
+            "title": "Answered Count",
+            "type": "integer"
+          },
           "artifact_warning": {
             "anyOf": [
               {
@@ -3739,6 +3767,9 @@
           "git_head",
           "review_doc",
           "review_sha",
+          "answered_by",
+          "answered_at",
+          "answered_count",
           "result_text"
         ],
         "title": "RunDetail",
@@ -3830,6 +3861,34 @@
               }
             ],
             "title": "Agent"
+          },
+          "answered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answered At"
+          },
+          "answered_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answered By"
+          },
+          "answered_count": {
+            "default": 0,
+            "title": "Answered Count",
+            "type": "integer"
           },
           "artifact_warning": {
             "anyOf": [
@@ -4159,7 +4218,10 @@
           "critic_gates",
           "git_head",
           "review_doc",
-          "review_sha"
+          "review_sha",
+          "answered_by",
+          "answered_at",
+          "answered_count"
         ],
         "title": "RunRecord",
         "type": "object"

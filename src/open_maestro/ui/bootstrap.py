@@ -38,7 +38,9 @@ from open_maestro.session.store import SessionStore
 from open_maestro.sources.config import SourceRegistry
 from open_maestro.sources.sync import sync_source
 from open_maestro.turns.critic_gates import critic_blocking_from_env
+from open_maestro.turns.lock import RunLock
 from open_maestro.turns.models import TurnSettings
+from open_maestro.turns.records import RunRecordStore
 
 logger = logging.getLogger(__name__)
 
@@ -132,6 +134,22 @@ async def open_memory(project_root: Path, *, disabled: bool) -> MemoryClient | N
     return memory
 
 
+def recover_orphaned_runs(project_root: Path) -> list[str]:
+    """Why: MAE-192 (OQ-e2.1-4: console start only): a run whose process died
+    must not read "running" in the console that starts next.
+    What: ``RunRecordStore.recover_orphans`` for the project's run lock;
+    returns the recovered run ids. Never raises: a failure is logged and the
+    console starts anyway.
+    Test: tests/test_run_recovery.py::test_console_start_recovers_the_orphan.
+    """
+    try:
+        records = RunRecordStore(project_root).recover_orphans(RunLock(project_root))
+    except Exception as exc:
+        logger.warning("Could not recover orphaned runs in %s: %s", project_root, exc)
+        return []
+    return [r.id for r in records]
+
+
 def _arg(args: argparse.Namespace, name: str, default: Any = None) -> Any:
     return getattr(args, name, default)
 
@@ -152,6 +170,7 @@ async def build_console_context(
         raise NoAgentsError("No agent definitions found.")
     session_dir = _arg(args, "session_dir")
     no_memory = bool(_arg(args, "no_memory", False))
+    recover_orphaned_runs(project_root)
     return ConsoleContext(
         project_root=project_root,
         settings=TurnSettings.from_args(

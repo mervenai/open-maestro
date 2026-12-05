@@ -38,7 +38,10 @@
       "critic_gates": [],
       "git_head": null,
       "review_doc": null,
-      "review_sha": null
+      "review_sha": null,
+      "answered_by": null,
+      "answered_at": null,
+      "answered_count": 0
     },
     {
       "id": "01M8TS40D2KSXH47FS9NMDDBVX",
@@ -135,7 +138,10 @@
       ],
       "git_head": null,
       "review_doc": null,
-      "review_sha": null
+      "review_sha": null,
+      "answered_by": null,
+      "answered_at": null,
+      "answered_count": 0
     }
   ]
 }

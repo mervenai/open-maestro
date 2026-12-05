@@ -2451,6 +2451,15 @@ export interface components {
         RunDetail: {
             /** Agent */
             agent: string | null;
+            /** Answered At */
+            answered_at: string | null;
+            /** Answered By */
+            answered_by: string | null;
+            /**
+             * Answered Count
+             * @default 0
+             */
+            answered_count: number;
             /** Artifact Warning */
             artifact_warning: string | null;
             /**
@@ -2597,6 +2606,15 @@ export interface components {
         RunRecord: {
             /** Agent */
             agent: string | null;
+            /** Answered At */
+            answered_at: string | null;
+            /** Answered By */
+            answered_by: string | null;
+            /**
+             * Answered Count
+             * @default 0
+             */
+            answered_count: number;
             /** Artifact Warning */
             artifact_warning: string | null;
             /**
