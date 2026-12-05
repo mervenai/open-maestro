@@ -406,6 +406,7 @@ REFUSAL_422 = {
     ("patch", "/api/milestones/{epic_id}/{milestone_id}"),  # invalid_status
     ("post", "/api/milestones/{epic_id}/{milestone_id}/blockers"),  # invalid_blocker
     ("post", "/api/runs"),  # unknown_pin
+    ("post", "/api/runs/preview"),  # unknown_pin (e2.1 S1)
     ("get", "/api/events"),  # invalid_since
     ("post", "/api/awaiting-input"),  # unknown_question
     ("post", "/api/interactions/{interaction_id}"),  # invalid_value

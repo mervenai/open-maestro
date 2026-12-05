@@ -95,6 +95,7 @@ __all__ = [
     "BlockerResolved",
     "CancelAccepted",
     "ConsoleDefault",
+    "CostTier",
     "CriticDecision",
     "CriticDecisionBody",
     "CriticDecisionEvent",
@@ -137,6 +138,7 @@ __all__ = [
     "PermissionDenial",
     "PersonaReport",
     "PinRequest",
+    "PreviewStep",
     "ProjectEntry",
     "ProjectInfo",
     "ProjectInitResult",
@@ -171,6 +173,7 @@ __all__ = [
     "TodoStatus",
     "TodoUpdatedEvent",
     "TokenUsage",
+    "TurnPreview",
     "VALIDATION_RESPONSES",
     "event_payloads",
 ]
@@ -861,13 +864,28 @@ class ModelInfo(_Contract):
     available: bool
 
 
+class CostTier(_Contract):
+    """A model's capability tier and cost level, as the catalogue rates it (MAE-214)."""
+
+    tier: str
+    cost_level: str
+
+
 class ConsoleDefault(_Contract):
     """The console's ``--runtime``/``--model`` pins (null = the router decides) and
-    the chain toggle's default for a non-read-only turn (MAE-201)."""
+    the chain toggle's default for a non-read-only turn (MAE-201). e2.1 S1:
+    ``chain_supported``/``swarm_supported`` say whether this console can chain or
+    swarm at all (false on a scripted console, MAE-198) and ``chain_forced_reason``
+    says why not; ``cost_tier`` rates the console default (MAE-214; null when the
+    router picks per task)."""
 
     runtime: str | None
     model: str | None
     chain: bool
+    chain_supported: bool
+    swarm_supported: bool
+    chain_forced_reason: str | None
+    cost_tier: CostTier | None
 
 
 class ModelCatalog(_Contract):
@@ -1034,6 +1052,38 @@ class RunUsageEvent(BaseModel):
     cost_partial: bool
 
 
+# --------------------------------------------------------------------------
+# Launch preview (e2.1 S1: MAE-201, MAE-199; DN-e2.1-4)
+
+
+class PreviewStep(_Contract):
+    """One agent call the turn will make: ``research`` then ``writer`` for a
+    hand-off, ``single`` for one agent, ``planned`` for a chain's first agent
+    (the planner picks the rest when the run starts)."""
+
+    agent: str
+    role: Literal["research", "writer", "single", "planned"]
+    runtime: str | None
+    model: str | None
+
+
+class TurnPreview(_Contract):
+    """``POST /api/runs/preview``: the free, rule-based answer to "what will this
+    launch run?" (no model call). ``chain`` is the effective setting;
+    ``chain_forced_off``/``chain_forced_reason`` say why a chain cannot run
+    here; ``planner_estimate`` is the last recorded planner cost (USD) for a
+    chain, null when none; ``expected`` marks a preview the LLM router may
+    change (no pinned agent: an Ask turn)."""
+
+    mode: Literal["single", "handoff", "chain"]
+    chain: bool
+    chain_forced_off: bool
+    chain_forced_reason: str | None
+    steps: list[PreviewStep]
+    planner_estimate: float | None
+    expected: bool
+
+
 def response_examples() -> dict[str, type[BaseModel]]:
     """Why: the shared example files (``tests/fixtures/api/<name>.json``) are the
     contract's worked examples; both pytest and Vitest load them.
@@ -1110,4 +1160,6 @@ _EXAMPLES: dict[str, type[BaseModel]] = {
     # e2.1 S2: live usage events.
     "event-runtime-usage": RuntimeUsageEvent,
     "event-run-usage": RunUsageEvent,
+    # e2.1 S1: the Launch sheet's rule-based preview.
+    "run-preview": TurnPreview,
 }

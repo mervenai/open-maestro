@@ -188,6 +188,44 @@ def _chain_transcript(history: list[dict[str, str]], turns: int) -> list[dict[st
     return [{**msg, "content": _handoff_excerpt(msg["content"])} for msg in recent]
 
 
+def console_pm_prompt(
+    user_input: str,
+    state: ConversationState,
+    *,
+    runtime: str | None,
+    chain: bool,
+    transcript_turns: int,
+    dry_run: bool,
+) -> str:
+    """Why: e2.1 S1 (X-2): the Launch preview must rank the hand-off writer on
+    the prompt the PM will receive, and a console turn's prompt carries the
+    conversation: the transcript when no session is resumed (or a chain starts
+    fresh, MAE-227) and the previous output for an execution-style follow-up
+    (MSTRO-113). Both move ``registry.select``'s ranking.
+    What: the prompt ``TurnService._run`` hands ``pm.handle`` for a console
+    (``ui``) turn with this ``state``; ``runtime`` None (the router picks)
+    counts as a fresh session. Mirrors ``_run`` without side effects.
+    Test: tests/test_turn_preview.py::test_every_playbook_preview_equals_the_executed_run
+    (one console, every prompt in turn: prior output and sessions accumulate).
+    """
+    chain_fresh = chain and bool(state.history)
+    include_history = chain_fresh or runtime is None or _turn_includes_history(state, runtime)
+    history = (
+        _chain_transcript(state.history, transcript_turns)
+        if chain_fresh
+        else state.history
+        if include_history
+        else []
+    )
+    handoff_input = user_input
+    if not dry_run and state.prior_turn_output and _is_execution_follow_up(user_input):
+        handoff_input = (
+            f"{user_input}\n\n[Previous turn's output — act on this]\n"
+            f"{_handoff_excerpt(state.prior_turn_output)}"
+        )
+    return _assemble_prompt(handoff_input, history)
+
+
 # Result phrasings that indicate the agent finished without writing and
 # expected someone else to persist its output ("read-only worker" role-play).
 _NO_WRITE_HANDOFF_PATTERN = re.compile(

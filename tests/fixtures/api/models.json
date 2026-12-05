@@ -28,6 +28,13 @@
   "default": {
     "runtime": "scripted",
     "model": null,
-    "chain": false
+    "chain": false,
+    "chain_supported": false,
+    "swarm_supported": false,
+    "chain_forced_reason": "scripted runtime: a replayed turn would be consumed as the chain plan (#53); the script does not declare supports_chain",
+    "cost_tier": {
+      "tier": "scripted",
+      "cost_level": "none"
+    }
   }
 }

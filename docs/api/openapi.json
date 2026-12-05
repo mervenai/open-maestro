@@ -613,11 +613,36 @@
       },
       "ConsoleDefault": {
         "additionalProperties": false,
-        "description": "The console's ``--runtime``/``--model`` pins (null = the router decides) and\nthe chain toggle's default for a non-read-only turn (MAE-201).",
+        "description": "The console's ``--runtime``/``--model`` pins (null = the router decides) and\nthe chain toggle's default for a non-read-only turn (MAE-201). e2.1 S1:\n``chain_supported``/``swarm_supported`` say whether this console can chain or\nswarm at all (false on a scripted console, MAE-198) and ``chain_forced_reason``\nsays why not; ``cost_tier`` rates the console default (MAE-214; null when the\nrouter picks per task).",
         "properties": {
           "chain": {
             "title": "Chain",
             "type": "boolean"
+          },
+          "chain_forced_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chain Forced Reason"
+          },
+          "chain_supported": {
+            "title": "Chain Supported",
+            "type": "boolean"
+          },
+          "cost_tier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CostTier"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "model": {
             "anyOf": [
@@ -640,14 +665,42 @@
               }
             ],
             "title": "Runtime"
+          },
+          "swarm_supported": {
+            "title": "Swarm Supported",
+            "type": "boolean"
           }
         },
         "required": [
           "runtime",
           "model",
-          "chain"
+          "chain",
+          "chain_supported",
+          "swarm_supported",
+          "chain_forced_reason",
+          "cost_tier"
         ],
         "title": "ConsoleDefault",
+        "type": "object"
+      },
+      "CostTier": {
+        "additionalProperties": false,
+        "description": "A model's capability tier and cost level, as the catalogue rates it (MAE-214).",
+        "properties": {
+          "cost_level": {
+            "title": "Cost Level",
+            "type": "string"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tier",
+          "cost_level"
+        ],
+        "title": "CostTier",
         "type": "object"
       },
       "CriticDecision": {
@@ -2435,6 +2488,56 @@
           "pinned"
         ],
         "title": "PinRequest",
+        "type": "object"
+      },
+      "PreviewStep": {
+        "additionalProperties": false,
+        "description": "One agent call the turn will make: ``research`` then ``writer`` for a\nhand-off, ``single`` for one agent, ``planned`` for a chain's first agent\n(the planner picks the rest when the run starts).",
+        "properties": {
+          "agent": {
+            "title": "Agent",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "role": {
+            "enum": [
+              "research",
+              "writer",
+              "single",
+              "planned"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime"
+          }
+        },
+        "required": [
+          "agent",
+          "role",
+          "runtime",
+          "model"
+        ],
+        "title": "PreviewStep",
         "type": "object"
       },
       "ProjectInfo": {
@@ -4743,6 +4846,73 @@
         ],
         "title": "TokenUsage",
         "type": "object"
+      },
+      "TurnPreview": {
+        "additionalProperties": false,
+        "description": "``POST /api/runs/preview``: the free, rule-based answer to \"what will this\nlaunch run?\" (no model call). ``chain`` is the effective setting;\n``chain_forced_off``/``chain_forced_reason`` say why a chain cannot run\nhere; ``planner_estimate`` is the last recorded planner cost (USD) for a\nchain, null when none; ``expected`` marks a preview the LLM router may\nchange (no pinned agent: an Ask turn).",
+        "properties": {
+          "chain": {
+            "title": "Chain",
+            "type": "boolean"
+          },
+          "chain_forced_off": {
+            "title": "Chain Forced Off",
+            "type": "boolean"
+          },
+          "chain_forced_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chain Forced Reason"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "boolean"
+          },
+          "mode": {
+            "enum": [
+              "single",
+              "handoff",
+              "chain"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "planner_estimate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planner Estimate"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "mode",
+          "chain",
+          "chain_forced_off",
+          "chain_forced_reason",
+          "steps",
+          "planner_estimate",
+          "expected"
+        ],
+        "title": "TurnPreview",
+        "type": "object"
       }
     }
   },
@@ -6099,7 +6269,7 @@
     },
     "/api/models": {
       "get": {
-        "description": "Why: the pickers must default to the console's ``--runtime``/``--model``\npin, not to the first catalogue entry (which would override the pin, e.g.\nrun a premium cloud model on a ``--runtime scripted`` demo console).\nWhat: ``{models: [...], default: {runtime, model}}`` (see\n:func:`model_catalog`); ``default`` holds the console's pins, None when\nunpinned (the router decides) or without turn support. ``default.chain``\n(MAE-201) is the Launch/Ask chain toggle's default for a non-read-only\nturn: the console's ``--chain/--no-chain``, True when not given; False on a\nscripted or demo console, which never chains (#53), unless its script\ndeclares ``supports_chain`` (e2 B1.4a, ``chain_forced_off``).\nTest: GET /api/models -> a non-empty list and the console's default.",
+        "description": "Why: the pickers must default to the console's ``--runtime``/``--model``\npin, not to the first catalogue entry (which would override the pin, e.g.\nrun a premium cloud model on a ``--runtime scripted`` demo console).\nWhat: ``{models: [...], default: {runtime, model}}`` (see\n:func:`model_catalog`); ``default`` holds the console's pins, None when\nunpinned (the router decides) or without turn support. ``default.chain``\n(MAE-201) is the Launch/Ask chain toggle's default for a non-read-only\nturn: the console's ``--chain/--no-chain``, True when not given; False on a\nscripted or demo console, which never chains (#53), unless its script\ndeclares ``supports_chain`` (e2 B1.4a, ``chain_forced_off``).\ne2.1 S1: ``chain_supported``/``swarm_supported`` (false on a scripted or\ndemo console unless the script declares ``supports_chain``; swarm never\nthere, MAE-198), ``chain_forced_reason`` and the console default's\n``cost_tier`` (MAE-214, :func:`default_cost_tier`).\nTest: GET /api/models -> a non-empty list and the console's default.",
         "operationId": "models_api_models_get",
         "responses": {
           "200": {
@@ -6745,6 +6915,73 @@
           }
         },
         "summary": "Launch Run"
+      }
+    },
+    "/api/runs/preview": {
+      "post": {
+        "description": "Why: MAE-201/MAE-199 (DN-e2.1-4): the confirm sheet shows what the launch\nwill run (mode, each agent and its runtime, why chain is forced off)\nbefore approval, for free: the PM's own rules, no model call.\nWhat: ``TurnPreview`` for the body ``POST /api/runs`` takes, resolved the\nsame way (:func:`_shape`); nothing is written (inputs are not\nremembered). The agent is the prompt's ``agent_hint`` when registered,\nelse the body's or console's agent, else the router's pick\n(``expected: true``). The chain is off where the launch would force it\noff. 422 ``unknown_pin``, 404 ``unknown_prompt``, 503 without turn support.\nTest: tests/test_ui_runs_preview.py, tests/test_turn_preview.py.",
+        "operationId": "preview_run_api_runs_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TurnPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Preview Run Api Runs Preview Post"
+                }
+              }
+            },
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Preview Run"
       }
     },
     "/api/runs/{run_id}": {

@@ -356,8 +356,12 @@ async def test_models_reports_the_console_default(project: Path) -> None:
     async with console_client(project) as (client, _app):
         body = (await client.get("/api/models")).json()
     # A scripted console never chains (#53), so the toggles default off (MAE-201).
-    assert body["default"] == {"runtime": "scripted", "model": None, "chain": False}
-
+    default = body["default"]
+    assert {k: default[k] for k in ("runtime", "model", "chain")} == {
+        "runtime": "scripted",
+        "model": None,
+        "chain": False,
+    }
 
 @pytest.mark.parametrize(
     ("console_chain", "expected"), [(None, True), (True, True), (False, False)]
@@ -376,7 +380,16 @@ async def test_models_chain_default_follows_the_console_flag(
     )
     async with console_client(project, ctx) as (client, _app):
         body = (await client.get("/api/models")).json()
-    assert body["default"] == {"runtime": "claude-cli", "model": "claude-haiku", "chain": expected}
+    assert body["default"] == {
+        "runtime": "claude-cli",
+        "model": "claude-haiku",
+        "chain": expected,
+        # e2.1 S1 (MAE-198, MAE-214): capabilities and the default's cost tier.
+        "chain_supported": True,
+        "swarm_supported": True,
+        "chain_forced_reason": None,
+        "cost_tier": {"tier": "fast", "cost_level": "low"},
+    }
 
 
 @pytest.mark.parametrize(
