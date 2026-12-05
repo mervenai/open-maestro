@@ -105,7 +105,9 @@ class TurnRequest:
     resume: tuple[str, str] | None = None
     # The prompt for a fresh session when ``resume``'s session is rejected as
     # unknown (a seeded prompt carrying the source's result); None = the
-    # transcript, as for any rejected resume (e2.1 S3 critique, HIGH 2).
+    # transcript, as for any rejected resume (e2.1 S3 critique, HIGH 2). With no
+    # ``resume`` it is the first prompt itself (a seeded follow-up), so
+    # ``text`` stays the user's words in the run record.
     resume_fallback: str | None = None
 
     def __post_init__(self) -> None:

@@ -552,6 +552,8 @@ class TurnService:
             )
 
         prompt = _assemble_prompt(handoff_input, history)
+        if req.resume is None and req.resume_fallback:  # seeded follow-up: no session to resume
+            prompt = req.resume_fallback
         logger.debug(
             "Assembled prompt: %s bytes, history turns=%d, resume=%s",
             len(prompt.encode()),

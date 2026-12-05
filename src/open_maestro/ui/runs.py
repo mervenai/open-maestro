@@ -195,7 +195,7 @@ class ActiveRun:
     #: Info notice emitted once the run record is open (its label).
     notice: str | None = None
     #: True once ``on_started`` passed its cancel check (the record is open).
-    started: bool = False
+    record_open: bool = False
 
 
 def scripted_turn_candidates(req: TurnRequest) -> list[str]:
@@ -391,7 +391,8 @@ class RunManager:
             return self._start(run), False
         label = SEEDED_NOTICE.format(run_id=source_id)
         req = TurnRequest(
-            text=self._seed_prompt(source_id, record, text, label),
+            text=text,
+            resume_fallback=self._seed_prompt(source_id, record, text, label),
             runtime=self.ctx.default_runtime,
             model=self.ctx.default_model,
             agent_id=record.agent or self.ctx.default_agent,
@@ -618,7 +619,7 @@ class RunManager:
         async def started(rid: str) -> None:
             if run.cancel_requested:  # cancelled before the task first ran
                 raise asyncio.CancelledError
-            run.started = True
+            run.record_open = True
             if run.answering is not None:
                 # Off the loop: ``amend`` may wait on another process's flock.
                 await asyncio.to_thread(self._mark_answered, rid, run.answering)
@@ -649,7 +650,7 @@ class RunManager:
             logger.exception("Console run %s failed", run.run_id)
             outcome = TurnOutcome(run_id=run.run_id, error=f"{type(exc).__name__}: {exc}")
         run.finishing = True
-        if run.answering is not None and not run.started:
+        if run.answering is not None and not run.record_open:
             # Review finding 3: rulings that never started (cancelled before
             # their record opened, or refused by ``TurnService``) amend
             # nothing and must not take the batch with them.

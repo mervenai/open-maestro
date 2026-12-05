@@ -13,6 +13,7 @@ pytest.importorskip("sse_starlette")
 from ui_console_support import (  # noqa: E402
     DESIGN_LAUNCH,
     RULINGS_TURN,
+    assert_holder_started_iso,
     console_client,
     console_context,
     design_turn,
@@ -133,6 +134,7 @@ async def test_rulings_refused_while_another_run_is_active(
             "/api/awaiting-input", json={"batch_id": batch["id"], "answers": {"1": "ok"}}
         )
         assert resp.status_code == 409 and resp.json()["error"] == "run_in_progress"
+        assert_holder_started_iso(resp.json())
         assert marker_path(project).exists()
         await client.post(f"/api/runs/{busy}/cancel")
         await app.state.runs.wait_idle(timeout=10)

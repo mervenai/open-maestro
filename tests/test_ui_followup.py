@@ -23,6 +23,7 @@ from ui_console_support import (  # noqa: E402
     ASK_TURN,
     DESIGN_LAUNCH,
     RULINGS_TURN,
+    assert_holder_started_iso,
     console_client,
     console_context,
     design_turn,
@@ -153,7 +154,7 @@ async def test_follow_up_resumes_the_source_session(
 
 
 async def test_run_without_a_session_gets_a_labelled_seeded_turn(
-    console_project: Path, resumed: list[str]
+    console_project: Path, resumed: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Why: MAE-213/AC2 (OQ-e2.1-5): a run with no session (a chain) starts a
     fresh turn seeded from its result excerpt and artifact paths, labelled.
@@ -162,6 +163,20 @@ async def test_run_without_a_session_gets_a_labelled_seeded_turn(
     carries the label, the excerpt, both artifact paths and the request; the
     record's notices carry the label; the console conversation is untouched.
     Test: this test."""
+    sent: list[str] = []
+    original = ScriptedRuntime.run_with_hooks
+
+    async def run_with_hooks(self: ScriptedRuntime, prompt: str, *args: Any, **kwargs: Any):
+        sent.append(prompt)
+        return await original(self, prompt, *args, **kwargs)
+
+    async def run(self: ScriptedRuntime, prompt: str, config: Any = None):
+        sent.append(prompt)
+        return await original_run(self, prompt, config=config)
+
+    original_run = ScriptedRuntime.run
+    monkeypatch.setattr(ScriptedRuntime, "run_with_hooks", run_with_hooks)
+    monkeypatch.setattr(ScriptedRuntime, "run", run)
     source = _finished(
         console_project,
         "SRC-CHAIN",
@@ -181,11 +196,13 @@ async def test_run_without_a_session_gets_a_labelled_seeded_turn(
         assert app.state.runs.state.session_id == "console-session"
     label = SEEDED_NOTICE.format(run_id=source.id)
     assert resumed == []
-    prompt = follow["prompt"]
-    assert prompt.startswith(f"[Follow-up to run {source.id}. {label}]")
+    assert follow["prompt"] == "Fix it."  # the user's words, not the seed
+    assert len(sent) == 1
+    prompt = sent[0]
+    assert f"[Follow-up to run {source.id}. {label}]" in prompt
     assert "Save the summary to docs/summary.md." in prompt
     assert "- docs/contract.md" in prompt and "- docs/x.md" in prompt
-    assert prompt.rstrip().endswith("Fix it.")
+    assert "Follow-up request:\nFix it." in prompt
     assert label in follow["notices"]
 
 
@@ -295,5 +312,6 @@ async def test_follow_up_refusals(console_project: Path, monkeypatch: pytest.Mon
         for target in ("SRC-DONE", busy):
             resp = await client.post(f"/api/runs/{target}/follow-up", json={"text": "x"})
             assert resp.status_code == 409 and resp.json()["error"] == "run_in_progress"
+            assert_holder_started_iso(resp.json())
         await client.post(f"/api/runs/{busy}/cancel")
         await app.state.runs.wait_idle(timeout=10)
