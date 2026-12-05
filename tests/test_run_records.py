@@ -733,6 +733,31 @@ def test_records_without_steps_still_load(tmp_path: Path) -> None:
     assert [r.id for r in store.list_recent()] == ["OLD1"]
 
 
+def test_awaiting_record_written_before_s3_loads_unanswered(tmp_path: Path) -> None:
+    """Why: MAE-272/AC3: ``answered_by/at/count`` are additive (e2.1 S3).
+    What: an awaiting_input record with no answered_* keys loads as today
+    (status, awaiting 2) with answered_by/at null and answered_count 0, and an
+    amended one round-trips its aware answered_at. Test: this test."""
+    store = RunRecordStore(tmp_path)
+    store.runs_dir.mkdir(parents=True)
+    legacy = {
+        "id": "OLD2",
+        "surface": "ui",
+        "status": "awaiting_input",
+        "started": "2026-12-03T10:00:00Z",
+        "awaiting": 2,
+    }
+    store.path("OLD2").write_text(yaml.safe_dump(legacy), encoding="utf-8")
+    loaded = store.get("OLD2")
+    assert loaded is not None
+    assert loaded.status is RunStatus.AWAITING_INPUT and loaded.awaiting == 2
+    assert (loaded.answered_by, loaded.answered_at, loaded.answered_count) == (None, None, 0)
+    store.amend("OLD2", lambda r: setattr(r, "answered_at", datetime(2026, 12, 3, 10, 5)))
+    amended = store.get("OLD2")
+    assert amended is not None
+    assert amended.answered_at == datetime(2026, 12, 3, 10, 5, tzinfo=UTC)
+
+
 def _gate(verdict: str, **extra: Any) -> dict[str, Any]:
     return {
         "verdict": verdict,

@@ -59,6 +59,33 @@ describe("Runs", () => {
     expect(complete).not.toHaveTextContent("≥");
   });
 
+  it("an answered source reads 'answered in <run>' beside its status (MAE-272)", async () => {
+    const routes = baseRoutes();
+    const answered = record({ id: RUN_DONE, prompt_id: "design-001", answered_by: RUN_LIVE, answered_at: "2026-11-30T09:50:00Z", answered_count: 2 });
+    routes["GET /api/runs"] = { status: 200, body: { runs: [answered] } };
+    mockFetch(routes);
+    renderApp("/runs");
+    const table = await screen.findByRole("table", { name: "Run records, newest first" });
+    const row = within(table).getAllByRole("row")[1] as HTMLElement;
+    expect(row).toHaveTextContent("completed answered in 01JE1C4M7P2Q…");
+    expect(row).not.toHaveTextContent(/awaiting/i);
+    expect(within(row).getByRole("link", { name: /01JE1C4M7P2Q/ })).toHaveAttribute("href", `/runs/${RUN_LIVE}`);
+  });
+
+  it("an answered source whose follow-up was cancelled says so, from the list (PM decision)", async () => {
+    const routes = baseRoutes();
+    const answered = record({ id: RUN_DONE, prompt_id: "design-001", answered_by: RUN_LIVE, answered_count: 2 });
+    const follow = record({ id: RUN_LIVE, status: "cancelled" });
+    routes["GET /api/runs"] = { status: 200, body: { runs: [follow, answered] } };
+    const spy = mockFetch(routes);
+    renderApp("/runs");
+    const table = await screen.findByRole("table", { name: "Run records, newest first" });
+    const row = within(table).getByRole("link", { name: /01JE1A9R6K2T/ }).closest("tr") as HTMLElement;
+    expect(row).toHaveTextContent("completed answered in 01JE1C4M7P2Q… (cancelled)");
+    // The list already knows the follow-up's status: no per-row detail fetch.
+    expect(spy.mock.calls.some(([u]) => typeof u === "string" && u.startsWith(`/api/runs/${RUN_LIVE}`))).toBe(false);
+  });
+
   it("highlights the running row", async () => {
     const routes = baseRoutes();
     routes["GET /api/runs"] = { status: 200, body: [...fixtureRuns, record({ id: RUN_LIVE, status: "running", started: new Date().toISOString(), ended: null })] };

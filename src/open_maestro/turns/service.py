@@ -114,6 +114,9 @@ _NO_LOCAL_HINT = (
     "(e.g., http://localhost:11434/v1)."
 )
 CANCELLED = "Cancelled."
+#: The notice (on the run record) when a Run detail follow-up's resumed
+#: session is rejected and ``TurnRequest.resume_fallback`` runs instead.
+RESUME_FALLBACK_NOTICE = "session could not be resumed; continued from a seeded prompt"
 
 
 class TurnRenderer(Protocol):
@@ -523,6 +526,10 @@ class TurnService:
             if include_history
             else []
         )
+        if req.resume is not None:
+            # e2.1 S3 (H-2): a Run detail follow-up resumes its source run's
+            # session, not the conversation's; the backend holds the context.
+            effective_session_id, history = req.resume[0], []
         dry_run = self._dry_run(req)
 
         # MSTRO-113: execution-style follow-ups ("ok, proceed with the
@@ -531,13 +538,22 @@ class TurnService:
         # lose anchoring in a long resumed thread and produce adjacent work
         # instead of executing the stated recommendations.
         handoff_input = user_input
-        if not dry_run and state.prior_turn_output and _is_execution_follow_up(user_input):
+        # Not for a resumed earlier run (e2.1 S3): its session holds its own
+        # output; the conversation's last output may be another run's.
+        if (
+            not dry_run
+            and req.resume is None
+            and state.prior_turn_output
+            and _is_execution_follow_up(user_input)
+        ):
             handoff_input = (
                 f"{user_input}\n\n[Previous turn's output — act on this]\n"
                 f"{_handoff_excerpt(state.prior_turn_output)}"
             )
 
         prompt = _assemble_prompt(handoff_input, history)
+        if req.resume is None and req.resume_fallback:  # seeded follow-up: no session to resume
+            prompt = req.resume_fallback
         logger.debug(
             "Assembled prompt: %s bytes, history turns=%d, resume=%s",
             len(prompt.encode()),
@@ -619,10 +635,12 @@ class TurnService:
                 # conversation instead of the native resume.
                 await self.io.notify(
                     "warning",
-                    f"session {dead_session} could not be resumed; started a new session",
+                    RESUME_FALLBACK_NOTICE
+                    if req.resume_fallback
+                    else f"session {dead_session} could not be resumed; started a new session",
                 )
                 state.session_id = state.session_runtime = None
-                prompt = _assemble_prompt(handoff_input, state.history)
+                prompt = req.resume_fallback or _assemble_prompt(handoff_input, state.history)
                 result = await self.renderer.execute(
                     handle_with(prompt, None), turn_number=state.turn
                 )

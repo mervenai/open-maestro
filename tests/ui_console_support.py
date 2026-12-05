@@ -268,3 +268,14 @@ def frame_data(frame: dict[str, str]) -> dict[str, Any]:
     """What: the decoded ``data`` of a parsed SSE frame."""
     data: dict[str, Any] = json.loads(frame["data"])
     return data
+
+
+def assert_holder_started_iso(body: dict[str, Any]) -> None:
+    """Why/What: a 409 ``run_in_progress`` body's ``holder.started`` is an
+    ISO-8601 string (RunConflict renders it as a time; a bool once shadowed it).
+    Test: used by the 409 tests of runs, follow-up and awaiting-input."""
+    from datetime import datetime
+
+    started = body["holder"]["started"]
+    assert isinstance(started, str), started
+    datetime.fromisoformat(started)

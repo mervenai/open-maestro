@@ -260,7 +260,8 @@ describe("invalidationsFor", () => {
     expect(invalidationsFor("blocker.added")).toEqual([queryKeys.milestones, queryKeys.project, runKeys.prompts]);
     expect(invalidationsFor("blocker.resolved")).toEqual([queryKeys.milestones, queryKeys.project, runKeys.prompts]);
     expect(invalidationsFor("awaiting.cleared")).toEqual([runKeys.awaiting]);
-    expect(invalidationsFor("run.started")).toEqual([runKeys.runs, queryKeys.project]);
+    // e2.1 S3: a rulings follow-up's run.started follows the amend of its source, whose Gates header must refresh.
+    expect(invalidationsFor("run.started")).toEqual([runKeys.runs, queryKeys.project, gateKeys.all]);
     expect(invalidationsFor("tool.call")).toEqual([]);
   });
 

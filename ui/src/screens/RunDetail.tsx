@@ -3,7 +3,9 @@ import { Link, useParams } from "react-router";
 import { ApiError } from "../api/client";
 import { useCancelRun, useRun, useRunEvents } from "../api/runQueries";
 import type { RunDetailRecord, RunStatus, RunStep } from "../api/runTypes";
+import { AnsweredIn } from "../components/AnsweredIn";
 import { CriticGateList } from "../components/CriticGateList";
+import { FollowUpBox } from "../components/FollowUpBox";
 import { LogStream } from "../components/LogStream";
 import { MetricStrip } from "../components/MetricStrip";
 import { PendingInteractionCard } from "../components/PendingInteractionCard";
@@ -210,6 +212,14 @@ function RunRecordPanel({ rec, status }: { rec: RunDetailRecord; status: RunStat
             </dd>
           </>
         )}
+        {rec.answered_by && (
+          <>
+            <dt>Questions</dt>
+            <dd data-testid="run-answered">
+              {rec.answered_count ?? 0} {rec.answered_count === 1 ? "question" : "questions"} · <AnsweredIn by={rec.answered_by} />
+            </dd>
+          </>
+        )}
         {rec.dry_run && (
           <>
             <dt>Dry run</dt>
@@ -371,6 +381,7 @@ function RunDetailView({ id }: { id: string }) {
           )}
         </section>
       </div>
+      <FollowUpBox runId={rec.id} live={running} awaiting={status === "awaiting_input"} />
     </>
   );
 }

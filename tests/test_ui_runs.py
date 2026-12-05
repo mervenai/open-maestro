@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse  # noqa: E402
 from ui_console_support import (  # noqa: E402
     ASK_TURN,
     RULINGS_TURN,
+    assert_holder_started_iso,
     console_client,
     console_context,
     design_turn,
@@ -203,7 +204,7 @@ async def test_second_launch_while_running_is_409_with_holder(
         body = resp.json()
         assert body["error"] == "run_in_progress" and body["run_id"] == first
         assert body["holder"]["pid"] == os.getpid() and body["holder"]["surface"] == "ui"
-        assert body["holder"]["started"]
+        assert_holder_started_iso(body)
         assert (await client.post(f"/api/runs/{first}/cancel")).status_code == 202
         await app.state.runs.wait_idle(timeout=10)
 

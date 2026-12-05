@@ -1,4 +1,4 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { GateDoc, GateStatus, PersonaReport } from "../api/gateQueries";
@@ -286,6 +286,36 @@ describe("Gates & Review", () => {
     expect(await within(block).findByRole("listitem", { name: "Critic gate 2" })).toBeInTheDocument();
     expect(within(block).queryByRole("button", { name: "Acknowledge" })).not.toBeInTheDocument();
     expect(within(block).queryByRole("form", { name: "Decide on critic gate 2" })).not.toBeInTheDocument();
+  });
+
+  it("an answered source's run header reads 'answered in <run>' (e2.1 S3, MAE-272)", async () => {
+    const routes = gateRoutes();
+    routes[`GET /api/runs/${RUN_DONE}`] = {
+      status: 200,
+      body: detail(RUN_DONE, [warnGate], { status: "completed", awaiting: 0, answered_by: RUN_LIVE, answered_at: "2026-11-30T10:30:00Z", answered_count: 2 }),
+    };
+    mockFetch(routes);
+    renderApp(`/gates?doc=${encodeURIComponent(DOC)}`);
+    const done = await screen.findByRole("region", { name: `Critic gates of run ${RUN_DONE}` });
+    const note = await within(done).findByTestId("answered-in");
+    expect(note).toHaveTextContent("answered in 01JE1C4M7P2Q…");
+    expect(done).not.toHaveTextContent(/awaiting input/i);
+  });
+
+  it("an answered source's run header shows a cancelled follow-up (PM decision, DN-e2.1-5 kept)", async () => {
+    const routes = gateRoutes();
+    routes[`GET /api/runs/${RUN_DONE}`] = {
+      status: 200,
+      body: detail(RUN_DONE, [warnGate], { status: "completed", awaiting: 0, answered_by: RUN_LIVE, answered_count: 2 }),
+    };
+    routes[`GET /api/runs/${RUN_LIVE}`] = { status: 200, body: detail(RUN_LIVE, [], { status: "cancelled" }) };
+    mockFetch(routes);
+    renderApp(`/gates?doc=${encodeURIComponent(DOC)}`);
+    const done = await screen.findByRole("region", { name: `Critic gates of run ${RUN_DONE}` });
+    const note = await within(done).findByTestId("answered-in");
+    await waitFor(() => {
+      expect(note).toHaveTextContent("answered in 01JE1C4M7P2Q… (cancelled)");
+    });
   });
 
   it("shows the review command with the cost note and copies it (DN-e2-7)", async () => {

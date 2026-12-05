@@ -238,6 +238,19 @@ class RunLock:
         holder = current[1]
         return holder if pid_alive(holder.pid) else None
 
+    def reclaim_stale(self) -> LockHolder | None:
+        """Why: console start finalises orphaned runs (e2.1 S3, MAE-192) and
+        must leave no dead ``run.lock`` behind (QA: "no run.lock").
+        What: the live holder (lock untouched), or None after removing a
+        dead-pid or unparsable lock (warning logged; absent: nothing to do).
+        Test: tests/test_run_recovery.py (dead pid -> None and no file).
+        """
+        try:
+            self._reclaim_if_stale()
+        except RunLockHeld as held:
+            return held.holder
+        return None
+
     def _reclaim_if_stale(self) -> None:
         """Why: a crashed run (SIGKILL, power loss) leaves its lock behind.
         What: raises ``RunLockHeld`` for a live holder; removes a dead-pid or

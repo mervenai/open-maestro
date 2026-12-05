@@ -99,6 +99,16 @@ class TurnRequest:
     # Which surface started the turn; recorded on the run record and the run
     # lock (MAE-113, MAE-116). Headless unless the caller says otherwise (MAE-164).
     surface: Surface = "headless"
+    # e2.1 S3 (H-2, MAE-213): ``(session_id, runtime)`` of an earlier run this
+    # turn continues (the Run detail follow-up box): resumed instead of the
+    # conversation's own ``state.session_id``; None = the usual continuity.
+    resume: tuple[str, str] | None = None
+    # The prompt for a fresh session when ``resume``'s session is rejected as
+    # unknown (a seeded prompt carrying the source's result); None = the
+    # transcript, as for any rejected resume (e2.1 S3 critique, HIGH 2). With no
+    # ``resume`` it is the first prompt itself (a seeded follow-up), so
+    # ``text`` stays the user's words in the run record.
+    resume_fallback: str | None = None
 
     def __post_init__(self) -> None:
         check_surface(self.surface)

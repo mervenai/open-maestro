@@ -102,5 +102,8 @@
   "git_head": null,
   "review_doc": null,
   "review_sha": null,
+  "answered_by": null,
+  "answered_at": null,
+  "answered_count": 0,
   "result_text": "Contract drafted; 2 questions for the lead.\n\n---\nVendor: scripted\nModel: smart\nRuntime: scripted"
 }

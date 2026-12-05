@@ -1278,6 +1278,41 @@
         "title": "FieldError",
         "type": "object"
       },
+      "FollowUpAccepted": {
+        "additionalProperties": false,
+        "description": "202 of ``POST /api/runs/{id}/follow-up``: the new run, and whether it is\na fresh turn seeded from the source's result excerpt and artifact paths\n(``seeded: true``, OQ-e2.1-5: the source had no session this console can\nresume) rather than a resume of the source's session.",
+        "properties": {
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seeded": {
+            "title": "Seeded",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "run_id",
+          "seeded"
+        ],
+        "title": "FollowUpAccepted",
+        "type": "object"
+      },
+      "FollowUpBody": {
+        "description": "Why/What: ``POST /api/runs/{id}/follow-up``: ``{text}``, the follow-up\nrequest (blank -> 422). Unknown keys are ignored.\nTest: {\"text\": \"  \"} -> 422.",
+        "properties": {
+          "text": {
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "FollowUpBody",
+        "type": "object"
+      },
       "GateDoc": {
         "additionalProperties": false,
         "description": "One doc of ``GET /api/gates/docs`` (e2 B2, the Gates & Review doc\npicker): a blueprint artifact on disk or an in-scope doc named in a\nretained run's critic gate ``files``. ``reviewed``: the ledger has a row\nfor the current ``sha``; ``gate_passed``: ``GateLedger.check(doc,\n\"deep-review\")`` (true when not ``gated``); ``critic_gates``: gates of\nretained runs that touched it; ``open_blocks``: BLOCK gates without a\ndecision.",
@@ -3399,6 +3434,34 @@
             ],
             "title": "Agent"
           },
+          "answered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answered At"
+          },
+          "answered_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answered By"
+          },
+          "answered_count": {
+            "default": 0,
+            "title": "Answered Count",
+            "type": "integer"
+          },
           "artifact_warning": {
             "anyOf": [
               {
@@ -3739,6 +3802,9 @@
           "git_head",
           "review_doc",
           "review_sha",
+          "answered_by",
+          "answered_at",
+          "answered_count",
           "result_text"
         ],
         "title": "RunDetail",
@@ -3830,6 +3896,34 @@
               }
             ],
             "title": "Agent"
+          },
+          "answered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answered At"
+          },
+          "answered_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answered By"
+          },
+          "answered_count": {
+            "default": 0,
+            "title": "Answered Count",
+            "type": "integer"
           },
           "artifact_warning": {
             "anyOf": [
@@ -4159,7 +4253,10 @@
           "critic_gates",
           "git_head",
           "review_doc",
-          "review_sha"
+          "review_sha",
+          "answered_by",
+          "answered_at",
+          "answered_count"
         ],
         "title": "RunRecord",
         "type": "object"
@@ -5211,7 +5308,7 @@
         "summary": "Awaiting Input"
       },
       "post": {
-        "description": "Why: rulings go back to the agent in the same session (MAE-127).\nWhat: 202 ``{run_id}`` of the follow-up turn (started now, or queued behind\nthe batch's own source run while it finishes), and the marker is cleared\n(``awaiting.cleared {batch_id}`` on the bus).\n404 ``no_batch``; 409 ``stale_batch`` when ``batch_id`` is not the current\nmarker's, or ``run_in_progress`` while another run holds the slot (the\nmarker stays); 422 ``unknown_question``.\nTest: tests/test_ui_awaiting.py.",
+        "description": "Why: rulings go back to the agent in the same session (MAE-127).\nWhat: 202 ``{run_id}`` of the follow-up turn (started now, or queued behind\nthe batch's own source run while it finishes), and the marker is cleared\n(``awaiting.cleared {batch_id}`` on the bus). The source run's record is\namended when the follow-up starts; a follow-up dropped before it starts\nputs the batch back (e2.1 S3).\n404 ``no_batch``; 409 ``stale_batch`` when ``batch_id`` is not the current\nmarker's, or ``run_in_progress`` while another run holds the slot (the\nmarker stays); 422 ``unknown_question``.\nTest: tests/test_ui_awaiting.py.",
         "operationId": "post_rulings_api_awaiting_input_post",
         "requestBody": {
           "content": {
@@ -7248,6 +7345,76 @@
           }
         },
         "summary": "Run Events"
+      }
+    },
+    "/api/runs/{run_id}/follow-up": {
+      "post": {
+        "description": "Why: MAE-213: ask a finished run to save or fix its output from Run detail.\nWhat: 202 ``{run_id, seeded}``; 404 ``unknown_run`` (missing, unreadable\nor invalid id); 409 ``run_in_progress`` while any run holds the slot or\nthe source has not ended; 422 for a blank ``text``; 503 without a console.\nTest: tests/test_ui_followup.py.",
+        "operationId": "follow_up_api_runs__run_id__follow_up_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowUpBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowUpAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequest"
+                }
+              }
+            },
+            "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Follow Up"
       }
     },
     "/api/session/reset": {

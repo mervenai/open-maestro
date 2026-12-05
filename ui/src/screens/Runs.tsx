@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { useRuns } from "../api/runQueries";
 import type { RunRecord } from "../api/runTypes";
+import { AnsweredIn } from "../components/AnsweredIn";
 import { CodeChip } from "../ds/CodeChip";
 import { DataTable, type Column } from "../ds/DataTable";
 import { PageHeader } from "../ds/PageHeader";
@@ -20,7 +21,7 @@ function Usage({ r, value, text }: { r: RunRecord; value: number | null | undefi
   return reason ? <span title={reason}>{shown}</span> : <>{text}</>;
 }
 
-function columns(now: number): Column<RunRecord>[] {
+function columns(now: number, statusOf: ReadonlyMap<string, RunRecord["status"]>): Column<RunRecord>[] {
   return [
     {
       key: "id",
@@ -32,7 +33,15 @@ function columns(now: number): Column<RunRecord>[] {
         </Link>
       ),
     },
-    { key: "status", header: "Status", cell: (r) => <StatusBadge status={r.status} /> },
+    {
+      key: "status",
+      header: "Status",
+      cell: (r) => (
+        <>
+          <StatusBadge status={r.status} /> <AnsweredIn by={r.answered_by} status={r.answered_by ? statusOf.get(r.answered_by) : undefined} />
+        </>
+      ),
+    },
     {
       key: "prompt",
       header: "Prompt",
@@ -84,7 +93,7 @@ export function Runs() {
       ) : (
         <DataTable
           caption="Run records, newest first"
-          columns={columns(now)}
+          columns={columns(now, new Map(runs.data.map((r) => [r.id, r.status])))}
           rows={runs.data}
           rowKey={(r) => r.id}
           isCurrent={(r) => isLive(r.status)}

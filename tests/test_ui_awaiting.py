@@ -13,6 +13,7 @@ pytest.importorskip("sse_starlette")
 from ui_console_support import (  # noqa: E402
     DESIGN_LAUNCH,
     RULINGS_TURN,
+    assert_holder_started_iso,
     console_client,
     console_context,
     design_turn,
@@ -133,6 +134,7 @@ async def test_rulings_refused_while_another_run_is_active(
             "/api/awaiting-input", json={"batch_id": batch["id"], "answers": {"1": "ok"}}
         )
         assert resp.status_code == 409 and resp.json()["error"] == "run_in_progress"
+        assert_holder_started_iso(resp.json())
         assert marker_path(project).exists()
         await client.post(f"/api/runs/{busy}/cancel")
         await app.state.runs.wait_idle(timeout=10)
@@ -200,3 +202,49 @@ async def test_queued_follow_up_resumes_on_the_source_runtime(project: Path) -> 
         runs = {r["id"]: r for r in (await client.get("/api/runs")).json()["runs"]}
     assert runs[follow]["runtime"] == "scripted"
     assert runs[follow]["session_id"] == runs[source]["session_id"]
+
+
+async def test_source_is_amended_when_its_follow_up_starts(project: Path) -> None:
+    """Why: MAE-272/AC1 (DN-e2.1-5): after the rulings follow-up starts, the
+    source must stop reading "awaiting input" (Run detail, Runs, Gates).
+    What: at the follow-up's ``run.started`` the source record already reads
+    completed, awaiting 0, answered_by = the follow-up, answered_count 2 and an
+    aware answered_at; GET /api/runs lists the same. Test: this test."""
+    from open_maestro.turns.records import RunRecordStore
+
+    at_start: list[Any] = []
+    holder: dict[str, str] = {}
+
+    def on_started(event: str, payload: dict[str, Any]) -> None:
+        if event == "run.started" and payload.get("run_id") == holder.get("follow"):
+            at_start.append(RunRecordStore(project).get(holder["source"]))
+
+    EventBus().on("*", on_started)
+    try:
+        async with console_client(project) as (client, app):
+            source = (await client.post("/api/runs", json=DESIGN_LAUNCH)).json()["run_id"]
+            holder["source"] = source
+            await wait_run_done(client, app, source)
+            batch = (await client.get("/api/awaiting-input")).json()["batch"]
+            # The follow-up id is known only from the 202, after the task is
+            # created; its run.started cannot fire before the next await.
+            resp = await client.post(
+                "/api/awaiting-input",
+                json={"batch_id": batch["id"], "answers": {"1": "REST", "2": "DEFER"}},
+            )
+            holder["follow"] = resp.json()["run_id"]
+            await wait_run_done(client, app, holder["follow"])
+            listed = {r["id"]: r for r in (await client.get("/api/runs")).json()["runs"]}
+            detail = (await client.get(f"/api/runs/{source}")).json()
+    finally:
+        EventBus().off("*", on_started)
+
+    assert len(at_start) == 1 and at_start[0] is not None
+    amended = at_start[0]
+    assert str(amended.status) == "completed" and amended.awaiting == 0
+    assert amended.answered_by == holder["follow"] and amended.answered_count == 2
+    assert amended.answered_at is not None and amended.answered_at.tzinfo is not None
+    for view in (listed[source], detail):
+        assert view["status"] == "completed" and view["awaiting"] == 0
+        assert view["answered_by"] == holder["follow"] and view["answered_count"] == 2
+        assert view["answered_at"].endswith("Z")

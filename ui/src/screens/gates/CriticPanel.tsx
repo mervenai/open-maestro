@@ -7,6 +7,7 @@ import { CriticGateList } from "../../components/CriticGateList";
 import { Button } from "../../ds/Button";
 import { MonoText } from "../../ds/MonoText";
 import { StatusBadge } from "../../ds/StatusBadge";
+import { AnsweredIn } from "../../components/AnsweredIn";
 import { fmtWhen, shortId } from "../../lib/format";
 import { isLive } from "../../lib/runs";
 import { groupByRun } from "./gateText";
@@ -69,6 +70,7 @@ export function RunGates({ runId, rows, ns, highlight = false }: { runId: string
         </Link>
         <span className="muted">{rec.prompt_id ?? "free-form"}</span>
         <StatusBadge status={rec.status} />
+        <AnsweredIn by={rec.answered_by} />
         <span className="muted">ended {fmtWhen(rec.ended)}</span>
       </div>
       {gates.length === 0 ? (

@@ -119,7 +119,9 @@ export interface paths {
          * @description Why: rulings go back to the agent in the same session (MAE-127).
          *     What: 202 ``{run_id}`` of the follow-up turn (started now, or queued behind
          *     the batch's own source run while it finishes), and the marker is cleared
-         *     (``awaiting.cleared {batch_id}`` on the bus).
+         *     (``awaiting.cleared {batch_id}`` on the bus). The source run's record is
+         *     amended when the follow-up starts; a follow-up dropped before it starts
+         *     puts the batch back (e2.1 S3).
          *     404 ``no_batch``; 409 ``stale_batch`` when ``batch_id`` is not the current
          *     marker's, or ``run_in_progress`` while another run holds the slot (the
          *     marker stays); 422 ``unknown_question``.
@@ -923,6 +925,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/follow-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Follow Up
+         * @description Why: MAE-213: ask a finished run to save or fix its output from Run detail.
+         *     What: 202 ``{run_id, seeded}``; 404 ``unknown_run`` (missing, unreadable
+         *     or invalid id); 409 ``run_in_progress`` while any run holds the slot or
+         *     the source has not ended; 422 for a blank ``text``; 503 without a console.
+         *     Test: tests/test_ui_followup.py.
+         */
+        post: operations["follow_up_api_runs__run_id__follow_up_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/session/reset": {
         parameters: {
             query?: never;
@@ -1589,6 +1615,29 @@ export interface components {
             loc: (string | number)[];
             /** Msg */
             msg: string;
+        };
+        /**
+         * FollowUpAccepted
+         * @description 202 of ``POST /api/runs/{id}/follow-up``: the new run, and whether it is
+         *     a fresh turn seeded from the source's result excerpt and artifact paths
+         *     (``seeded: true``, OQ-e2.1-5: the source had no session this console can
+         *     resume) rather than a resume of the source's session.
+         */
+        FollowUpAccepted: {
+            /** Run Id */
+            run_id: string;
+            /** Seeded */
+            seeded: boolean;
+        };
+        /**
+         * FollowUpBody
+         * @description Why/What: ``POST /api/runs/{id}/follow-up``: ``{text}``, the follow-up
+         *     request (blank -> 422). Unknown keys are ignored.
+         *     Test: {"text": "  "} -> 422.
+         */
+        FollowUpBody: {
+            /** Text */
+            text: string;
         };
         /**
          * GateDoc
@@ -2451,6 +2500,15 @@ export interface components {
         RunDetail: {
             /** Agent */
             agent: string | null;
+            /** Answered At */
+            answered_at: string | null;
+            /** Answered By */
+            answered_by: string | null;
+            /**
+             * Answered Count
+             * @default 0
+             */
+            answered_count: number;
             /** Artifact Warning */
             artifact_warning: string | null;
             /**
@@ -2597,6 +2655,15 @@ export interface components {
         RunRecord: {
             /** Agent */
             agent: string | null;
+            /** Answered At */
+            answered_at: string | null;
+            /** Answered By */
+            answered_by: string | null;
+            /**
+             * Answered Count
+             * @default 0
+             */
+            answered_count: number;
             /** Artifact Warning */
             artifact_warning: string | null;
             /**
@@ -4742,6 +4809,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunEventList"];
+                };
+            };
+            /** @description Invalid request. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequest"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    follow_up_api_runs__run_id__follow_up_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FollowUpBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowUpAccepted"];
                 };
             };
             /** @description Invalid request. */
