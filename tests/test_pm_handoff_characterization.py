@@ -10,7 +10,9 @@ move, and must pass unchanged after it.
 What: pins, for the bundled agents and every software-consulting playbook prompt
 (rendered with a fixed date and epic), which agents are read-only, whether the
 hand-off is wanted, and which writer is chosen; plus the decision as seen
-through ``ProjectManager.handle`` on a stub runtime (one call or two).
+through ``ProjectManager.handle`` on a stub runtime (one call or two). The
+writers were computed with the 487cd84 source of ``pm.py`` on the bundled
+agents in id order (see ``_bundled_registry``).
 
 Test: ``pytest tests/test_pm_handoff_characterization.py``.
 """
@@ -52,18 +54,18 @@ READ_ONLY_AGENTS = {
 
 #: prompt id -> (agent_hint, hint is read-only, hand-off wanted (pinned), writer or None)
 PLAYBOOK_HANDOFFS: dict[str, tuple[str, bool, bool, str | None]] = {
-    "intake-001": ("research", True, True, "version-control"),
+    "intake-001": ("research", True, True, "data-engineer"),
     "intake-002": ("research", True, True, "javascript-engineer"),
     "intake-003": ("research", True, True, "documentation"),
     "intake-004": ("product-owner", False, True, None),
-    "plan-001": ("research", True, True, "javascript-engineer"),
+    "plan-001": ("research", True, True, "data-engineer"),
     "plan-002": ("research", True, True, "data-engineer"),
     "design-001": ("research", True, True, "data-engineer"),
     "design-002": ("documentation", False, True, None),
     "design-003": ("research", True, True, "javascript-engineer"),
     "design-004": ("documentation", False, True, None),
-    "design-005": ("research", True, True, "documentation"),
-    "design-006": ("research", True, True, "engineer"),
+    "design-005": ("research", True, True, "data-engineer"),
+    "design-006": ("research", True, True, "data-engineer"),
     "build-001": ("research", True, True, "data-engineer"),
     "build-002": ("documentation", False, True, None),
     "build-003": ("engineer", False, True, None),
@@ -76,9 +78,9 @@ PLAYBOOK_HANDOFFS: dict[str, tuple[str, bool, bool, str | None]] = {
     "impl-004": ("engineer", False, True, None),
     "impl-005": ("security", False, True, None),
     "qa-001": ("qa", True, True, "java-engineer"),
-    "qa-002": ("qa", True, True, "ops"),
+    "qa-002": ("qa", True, True, "data-scientist"),
     "qa-003": ("qa", True, True, "ops"),
-    "qa-004": ("qa", True, True, "web-ui-engineer"),
+    "qa-004": ("qa", True, True, "javascript-engineer"),
     "demo-001": ("documentation", False, True, None),
     "demo-002": ("qa", True, True, "gcp-ops"),
     "demo-003": ("documentation", False, True, None),
@@ -89,7 +91,12 @@ PLAYBOOK_HANDOFFS: dict[str, tuple[str, bool, bool, str | None]] = {
 
 
 def _bundled_registry() -> AgentRegistry:
-    return AgentLoader.load_tiered_dirs(None, None, BUNDLED_AGENTS)
+    """Why: ``registry.select`` breaks score ties by registry order, and the
+    loader adds agents in filesystem order (``rglob``: APFS and ext4 differ),
+    so the writer for a tie differs by machine. Sorted by id, it is pinned.
+    What: the bundled agents in id order. Test: the playbook table below."""
+    loaded = AgentLoader.load_tiered_dirs(None, None, BUNDLED_AGENTS)
+    return AgentRegistry({a.id: a for a in sorted(loaded.list(), key=lambda a: a.id)})
 
 
 def _rendered(template: PromptTemplate) -> str:

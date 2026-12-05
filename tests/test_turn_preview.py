@@ -23,6 +23,7 @@ from typing import Any
 import pytest
 
 from open_maestro.agents.loader import AgentLoader
+from open_maestro.agents.registry import AgentRegistry
 from open_maestro.milestones.playbook import load_playbook
 from open_maestro.orchestrator.preview import (
     DIRECT_ACTION_REASON,
@@ -40,8 +41,12 @@ BUNDLED_AGENTS = Path(__file__).resolve().parents[1] / "agents"
 STUB = "stub"
 
 
-def _registry() -> Any:
-    return AgentLoader.load_tiered_dirs(None, None, BUNDLED_AGENTS)
+def _registry() -> AgentRegistry:
+    """Why/What: the bundled agents in id order: score ties break by registry
+    order, which otherwise follows the filesystem (see the characterization
+    test). Test: helper."""
+    loaded = AgentLoader.load_tiered_dirs(None, None, BUNDLED_AGENTS)
+    return AgentRegistry({a.id: a for a in sorted(loaded.list(), key=lambda a: a.id)})
 
 
 def _prompts(root: Path) -> list[Any]:
