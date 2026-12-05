@@ -1687,7 +1687,7 @@ export interface components {
         /**
          * FollowUpBody
          * @description Why/What: ``POST /api/runs/{id}/follow-up``: ``{text}``, the follow-up
-         *     request (blank -> 422). Unknown keys are ignored.
+         *     request (blank or over 20,000 characters -> 422). Unknown keys are ignored.
          *     Test: {"text": "  "} -> 422.
          */
         FollowUpBody: {

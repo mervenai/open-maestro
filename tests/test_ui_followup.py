@@ -350,9 +350,9 @@ async def test_crafted_run_data_cannot_pose_as_the_request(console_project: Path
 
 async def test_follow_up_refusals(console_project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Why: the route's refusals (MAE-213; 409 ``run_in_progress`` only).
-    What: unknown id -> 404 unknown_run; blank text -> 422; while a run is
-    active -> 409 run_in_progress for a finished run and for the running
-    source itself. Test: this test."""
+    What: unknown id -> 404 unknown_run; blank text, or text over 20,000
+    chars (MAE-282) -> 422; while a run is active -> 409 run_in_progress for
+    a finished run and for the running source itself. Test: this test."""
     _finished(console_project, "SRC-DONE", runtime="scripted", session_id="s1")
     monkeypatch.setenv(
         "OPEN_MAESTRO_SCRIPT", str(write_script(console_project, [slow_turn("ask")]))
@@ -363,6 +363,8 @@ async def test_follow_up_refusals(console_project: Path, monkeypatch: pytest.Mon
         assert missing.status_code == 404 and missing.json()["error"] == "unknown_run"
         blank = await client.post("/api/runs/SRC-DONE/follow-up", json={"text": "  "})
         assert blank.status_code == 422
+        long = await client.post("/api/runs/SRC-DONE/follow-up", json={"text": "B" * 20_001})
+        assert (long.status_code, long.json()["error"]) == (422, "invalid_request")
         busy = (await client.post("/api/runs", json={"text": "slow", "chain": False})).json()[
             "run_id"
         ]

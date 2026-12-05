@@ -718,6 +718,7 @@
         "description": "Body of ``PATCH /api/milestones/{epic}/{ms}/criteria``.",
         "properties": {
           "criterion": {
+            "maxLength": 1000,
             "title": "Criterion",
             "type": "string"
           },
@@ -1359,9 +1360,10 @@
         "type": "object"
       },
       "FollowUpBody": {
-        "description": "Why/What: ``POST /api/runs/{id}/follow-up``: ``{text}``, the follow-up\nrequest (blank -> 422). Unknown keys are ignored.\nTest: {\"text\": \"  \"} -> 422.",
+        "description": "Why/What: ``POST /api/runs/{id}/follow-up``: ``{text}``, the follow-up\nrequest (blank or over 20,000 characters -> 422). Unknown keys are ignored.\nTest: {\"text\": \"  \"} -> 422.",
         "properties": {
           "text": {
+            "maxLength": 20000,
             "minLength": 1,
             "title": "Text",
             "type": "string"
@@ -3371,6 +3373,7 @@
           "agent_id": {
             "anyOf": [
               {
+                "maxLength": 128,
                 "type": "string"
               },
               {
@@ -3417,6 +3420,7 @@
           "model": {
             "anyOf": [
               {
+                "maxLength": 128,
                 "type": "string"
               },
               {
@@ -3467,6 +3471,7 @@
           "runtime": {
             "anyOf": [
               {
+                "maxLength": 128,
                 "type": "string"
               },
               {
@@ -4616,6 +4621,7 @@
             "anyOf": [
               {
                 "items": {
+                  "maxLength": 1000,
                   "type": "string"
                 },
                 "type": "array"
@@ -4658,6 +4664,7 @@
           "reason": {
             "anyOf": [
               {
+                "maxLength": 500,
                 "type": "string"
               },
               {
