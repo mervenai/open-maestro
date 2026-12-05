@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - (e2.1 S6b; MAE-250, MAE-251; DN-e2.1-6) **The review gate samples blind-reader twice.** `maestro --review` and the auto deep review run blind-reader `MAESTRO_BLIND_SAMPLES` times (default 2; `1` restores one sample), one after the other. The gate passes only if every sample passes; when samples disagree it fails with a reconciliation note listing the differing counts, and the ledger gets one combined row (`samples=N`). The usage line shows the extra sample's cost and wall time. A turn-cap retry's notice now says what claude-cli's `num_turns` counts: the cap held (run 5's retry used 20 model turns of 24), and the 81 also counted each tool result. `model_turns` is recorded beside it.
+- (e2.1 S4; MAE-273, MAE-253; DN-e2.1-3) **Times in the console are local, not hours off.** Projects "Last opened", the Launch card's "Last run" and the persona review rows showed UTC digits or a naive time read in the wrong zone. Maestro now writes every timestamp as UTC ISO-8601 with `Z` (review ledger, prompt history, milestone plan, awaiting batches, project registry) and the browser shows local time. Values stored before this read as local time (run records: UTC); stored files are not rewritten.
+- (e2.1 S4; MAE-274) **A reopened launch URL no longer shows "Session expired" when the session is still valid.** A spent `#t=` token makes the console check the session cookie before giving up, and the Session expired page offers "Reopen console" first, relaunching only after that.
 
 ## [4.2.1] - 2026-12-05
 

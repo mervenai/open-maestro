@@ -19,7 +19,7 @@ import subprocess
 import sys
 import time
 from collections.abc import AsyncIterator, Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -245,6 +245,12 @@ def test_shift_moves_naive_values_as_local_time(pin_tz: Callable[[str], None]) -
     assert demo._shift(datetime(2027, 4, 3, 12), day, "local") == datetime(2027, 4, 4, 11)
     assert demo._shift("2027-04-03", day, "local") == "2027-04-04"
     assert demo._shift("soon", day, "local") == "soon"
+    # A date moves by whole days even across a DST change, and in any zone.
+    pin_tz("America/Los_Angeles")  # PDT ends 2026-11-01 02:00 -> 01:00
+    assert demo._shift("2026-11-01", day, "local") == "2026-11-02"
+    assert demo._shift(date(2026, 11, 1), day + timedelta(hours=23), "local") == date(2026, 11, 2)
+    assert demo._shift("2026-11-01", -timedelta(hours=1), "local") == "2026-10-31"
+    assert demo._shift("2026-11-01T00:30:00", day, "local") == "2026-11-01T23:30:00"
 
 
 @pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs time.tzset")

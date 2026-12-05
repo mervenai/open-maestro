@@ -131,11 +131,20 @@ def _shift(value: Any, delta: timedelta, naive_as: NaiveAs) -> Any:
     """Why: MAE-253: a naive value moved as if it were UTC was shown hours off
     in any other zone.
     What: ``value`` moved by ``delta`` in its own format (date-only, naive ISO,
-    ISO with ``Z`` or an offset, or a YAML date/datetime). A naive or date-only
-    value is read per ``naive_as`` (DN-e2.1-3: local, except run records) and
-    written back in that frame, so it names the moved instant; ``Z`` and offset
-    values keep their form. Anything unparsable is returned unchanged.
+    ISO with ``Z`` or an offset, or a YAML date/datetime). A naive value is read
+    per ``naive_as`` (DN-e2.1-3: local, except run records) and written back in
+    that frame, so it names the moved instant; a date moves by whole days
+    (``delta.days``, as before), so a DST change never shifts it; ``Z`` and
+    offset values keep their form. Anything unparsable is returned unchanged.
     Test: tests/test_demo_mode.py::test_shift_moves_naive_values_as_local_time."""
+    days = timedelta(days=delta.days)
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return value + days
+    if isinstance(value, str) and len(value) == 10:  # date only
+        try:
+            return (date.fromisoformat(value) + days).isoformat()
+        except ValueError:
+            return value
     parsed = parse_stored(value, naive_as)
     if parsed is None:
         return value
@@ -143,10 +152,6 @@ def _shift(value: Any, delta: timedelta, naive_as: NaiveAs) -> Any:
     frame = moved.astimezone() if naive_as == "local" else moved
     if isinstance(value, datetime):
         return moved if value.tzinfo else frame.replace(tzinfo=None)
-    if isinstance(value, date):
-        return frame.date()
-    if len(value) == 10:  # date only
-        return frame.date().isoformat()
     if value.endswith("Z"):
         return moved.isoformat().replace("+00:00", "Z")
     zone = datetime.fromisoformat(value).tzinfo
