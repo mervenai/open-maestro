@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { useRuns } from "../api/runQueries";
 import type { RunRecord } from "../api/runTypes";
+import { AnsweredIn } from "../components/AnsweredIn";
 import { CodeChip } from "../ds/CodeChip";
 import { DataTable, type Column } from "../ds/DataTable";
 import { PageHeader } from "../ds/PageHeader";
@@ -32,7 +33,15 @@ function columns(now: number): Column<RunRecord>[] {
         </Link>
       ),
     },
-    { key: "status", header: "Status", cell: (r) => <StatusBadge status={r.status} /> },
+    {
+      key: "status",
+      header: "Status",
+      cell: (r) => (
+        <>
+          <StatusBadge status={r.status} /> <AnsweredIn by={r.answered_by} />
+        </>
+      ),
+    },
     {
       key: "prompt",
       header: "Prompt",
