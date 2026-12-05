@@ -170,7 +170,8 @@ Stay on Dashboard. Stop sharing by 9:45.
 | Stale "awaiting input" | After the follow-up, the design-001 run and its critic header still read "awaiting input · 2 questions" while the Inbox shows 0. Ignore; the follow-up run below it is the one that completed. |
 | Launch card | The design-001 card reads "Never run" and lists a target file that differs from what the run writes. Don't read either. |
 | Step 4 Run detail | Shows Agent data-engineer with Calls "1 research (handoff)" / "2 data-engineer": the built-in read-then-write handoff, not chaining. If asked: "the research agent read, then handed the write to the engineer; that split is fixed, chaining is the switch you saw off." |
-| Step 12 Mark complete | It flips the three exit criteria to ✓, including "contracts frozen and signed off", although OQ-4 is still deferred. If asked: "the artifact check gates the button; sign-off is design-005's job and OQ-4 stays open against it." |
+| Step 12 Mark complete | Only what is ticked shows ✓; the other two read "not verified" and the plan note says 2 of 3 unverified. If asked about sign-off: OQ-4 stays open against design-005. |
+| Step 12 other columns | Intake and Execution Planning columns show every criterion "not verified" (older plan, nothing ticked) — expected. |
 | "Live, it's minutes" (step 5) | Rehearsal 1 ran design-001 to completion in 2.5-8.7 min (`docs/demo/live-rehearsal-script.md` §5). Don't promise a tighter figure. |
 | The "weeks" side | Ask the client; never answer for them. If they give a figure, repeat theirs, not ours. |
 | Ahead of time at 8:30 | 20 s on **Todos & Notes**: three seeded todos, tick **Done** on one, then the "Memory not available" notice: "project memory plugs in when it's installed; here it's off, and the screen says so." |

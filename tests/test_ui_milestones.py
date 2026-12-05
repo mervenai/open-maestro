@@ -509,6 +509,32 @@ async def test_get_names_the_prompt_producing_each_missing_artifact(
     assert _ms(body, "intake-discovery")["artifact_check"]["producers"]["requirements/*"] == []
 
 
+async def test_board_parses_the_playbook_once(
+    authed: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Review M3: one GET with several milestones missing artifacts parses the
+    # playbook once, and an unchanged playbook is not parsed again.
+    from open_maestro.milestones import playbook
+
+    route._PRODUCERS_CACHE.clear()
+    calls: list[Path] = []
+    real = playbook.load_playbook
+
+    def counting(project_path: Path, plan: Any = None) -> Any:
+        calls.append(project_path)
+        return real(project_path, plan=plan)
+
+    monkeypatch.setattr(route, "load_playbook", counting)
+    body = (await authed.get("/api/milestones")).json()
+    missing = [
+        m for e in body["epics"] for m in e["milestones"] if m["artifact_check"]["required_missing"]
+    ]
+    assert len(missing) >= 2
+    assert len(calls) == 1
+    assert (await authed.get("/api/milestones")).json()["epics"] == body["epics"]
+    assert len(calls) == 1
+
+
 async def test_get_serves_exit_criteria_met_none_ticked_by_default(
     authed: httpx.AsyncClient,
 ) -> None:

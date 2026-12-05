@@ -157,6 +157,16 @@ def _slugify(name: str) -> str:
     return re.sub(r"[^a-z0-9_-]+", "-", name.lower()).strip("-") or "epic"
 
 
+def playbook_source(project_path: Path) -> Path:
+    """Why: callers that cache by the playbook's mtime need the same file
+    ``load_playbook`` reads. What: the project override, else the bundled one.
+    Test: tests/test_milestones.py::TestProducersCache."""
+    override = project_path / ".open-maestro" / "playbook.yaml"
+    if override.exists():
+        return override
+    return Path(__file__).parent / "playbooks" / "software-consulting.yaml"
+
+
 def load_playbook(
     project_path: Path,
     plan: MilestonePlan | None = None,
@@ -167,12 +177,7 @@ def load_playbook(
     1. ``.open-maestro/playbook.yaml`` inside the project.
     2. The bundled default ``software-consulting`` playbook.
     """
-    project_override = project_path / ".open-maestro" / "playbook.yaml"
-    if project_override.exists():
-        source = project_override
-    else:
-        source = Path(__file__).parent / "playbooks" / "software-consulting.yaml"
-
+    source = playbook_source(project_path)
     raw = yaml.safe_load(source.read_text(encoding="utf-8"))
 
     decks: dict[str, MilestonePromptDeck] = {}
@@ -244,6 +249,7 @@ def artifact_producers(
     epic_id: str,
     milestone_id: str,
     globs: list[str],
+    playbook: PromptPlaybook | None = None,
 ) -> dict[str, list[str]]:
     """Name the playbook prompts that write each artifact glob of a milestone.
 
@@ -255,8 +261,9 @@ def artifact_producers(
     ``/api/prompts`` offers it for *epic_id*), creates those paths empty in a
     scratch directory and runs ``detector.match_artifact`` there for every
     glob; returns ``{glob: [prompt id, ...]}`` in playbook order (``[]`` when
-    no prompt writes it). Targets and globs that are absolute or climb out
-    with ``..`` are ignored (such a glob gets ``[]``).
+    no prompt writes it). A caller answering many milestones passes the
+    already-loaded *playbook* so the YAML is parsed once. Targets and globs
+    that are absolute or climb out with ``..`` are ignored (such a glob gets ``[]``).
     Test: tests/test_ui_milestones.py
     ``test_get_names_the_prompt_producing_each_missing_artifact``.
     """
@@ -264,7 +271,8 @@ def artifact_producers(
         return {}
     context = _default_context(plan, epic_id=epic_id)
     targets: dict[str, list[str]] = {}
-    for template in load_playbook(project_path, plan=plan).prompts_for(milestone_id):
+    playbook = playbook or load_playbook(project_path, plan=plan)
+    for template in playbook.prompts_for(milestone_id):
         if template.default_track_only and epic_id != "default":
             continue
         target = _resolve_artifact_target(template, context).get("artifact_target", "")

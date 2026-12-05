@@ -206,14 +206,22 @@ export interface CriterionVars {
 /** Every criterion write shares this key, so the board can tell one is in flight. */
 export const CRITERION_MUTATION = ["milestone-criterion"] as const;
 
+/** Blocker add and resolve share this key so they count as plan writes too. */
+export const BLOCKER_MUTATION = ["milestone-blocker"] as const;
+
 /**
  * Why: M-5: a plan write must carry the etag the previous write returned, so
- * no criterion tick or status change may start while another is saving.
- * What: true while any criterion or status write is in flight.
+ * no criterion tick, status change or blocker write may start while another is saving.
+ * What: true while any criterion, status or blocker write is in flight.
  * Test: Milestones.test in-flight case; StatusActions.test.
  */
 export function usePlanWriteInFlight(): boolean {
-  return useIsMutating({ mutationKey: CRITERION_MUTATION }) + useIsMutating({ mutationKey: STATUS_MUTATION }) > 0;
+  return (
+    useIsMutating({ mutationKey: CRITERION_MUTATION }) +
+      useIsMutating({ mutationKey: STATUS_MUTATION }) +
+      useIsMutating({ mutationKey: BLOCKER_MUTATION }) >
+    0
+  );
 }
 
 /**
@@ -244,6 +252,7 @@ export interface AddBlockerVars {
 export function useAddBlocker() {
   const onSuccess = useAfterMilestoneWrite();
   return useMutation({
+    mutationKey: BLOCKER_MUTATION,
     mutationFn: ({ epicId, milestoneId, body }: AddBlockerVars) =>
       apiFetch<BlockerResult>(`${milestonePath(epicId, milestoneId)}/blockers`, { method: "POST", json: body }),
     onSuccess,
@@ -264,6 +273,7 @@ export interface ResolveBlockerVars {
 export function useResolveBlocker() {
   const onSuccess = useAfterMilestoneWrite();
   return useMutation({
+    mutationKey: BLOCKER_MUTATION,
     mutationFn: ({ epicId, milestoneId, blockerId, etag }: ResolveBlockerVars) =>
       apiFetch<BlockerResult>(`${milestonePath(epicId, milestoneId)}/blockers/${encodeURIComponent(blockerId)}`, {
         method: "DELETE",

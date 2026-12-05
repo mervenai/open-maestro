@@ -21,6 +21,7 @@ const ACTIONS: Partial<Record<MilestoneStatus, { label: string; done: string }>>
  */
 export function StatusActions({ epic, milestone, etag }: { epic: Epic; milestone: Milestone; etag?: string }) {
   const status = useMilestoneStatus();
+  const busy = usePlanWriteInFlight();
   const onError = useBoardError();
   const action = ACTIONS[milestone.status];
   if (!action) return null;
@@ -41,7 +42,7 @@ export function StatusActions({ epic, milestone, etag }: { epic: Epic; milestone
     <div className="ms-actions" style={{ marginTop: 6 }}>
       <Button
         size="sm"
-        disabled={status.isPending}
+        disabled={busy}
         aria-label={`${action.label} ${milestone.name}`}
         onClick={() => {
           run(action.done);
@@ -121,7 +122,7 @@ export function MarkComplete({ epic, milestone, etag, blocked, describedBy }: Ma
     <>
       <Button
         variant="primary"
-        disabled={blocked || status.isPending}
+        disabled={blocked || busy}
         aria-describedby={blocked ? describedBy : undefined}
         aria-expanded={open}
         aria-controls={open ? sheetId : undefined}

@@ -33,6 +33,7 @@ unverified", and ``force`` needs a ``reason`` (``422 reason_required``).
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -58,7 +59,12 @@ from open_maestro.milestones.mutations import (
     set_exit_criterion,
     set_milestone_status,
 )
-from open_maestro.milestones.playbook import artifact_producers
+from open_maestro.milestones.playbook import (
+    PromptPlaybook,
+    artifact_producers,
+    load_playbook,
+    playbook_source,
+)
 from open_maestro.milestones.store import (
     MilestoneNotInitialized,
     MilestoneStore,
@@ -138,14 +144,42 @@ def _milestone_checks(
     return {(s.epic_id, s.milestone_id): s for s in MilestoneDetector(root).detect(plan)}
 
 
+_PRODUCERS_CACHE: dict[tuple[Any, ...], dict[str, list[str]]] = {}
+_PRODUCERS_CACHE_MAX = 256
+
+
 def _producers(
-    root: Path, plan: MilestonePlan, epic_id: str, milestone_id: str, missing: list[str]
+    root: Path,
+    plan: MilestonePlan,
+    epic_id: str,
+    milestone_id: str,
+    missing: list[str],
+    loaded: list[PromptPlaybook],
 ) -> dict[str, list[str]]:
     """Why: MAE-242: the gate names the prompt for each missing glob; a broken
-    playbook must not take the board down with it. What: ``artifact_producers``,
-    or ``[]`` per glob when the playbook cannot be read."""
+    playbook must not take the board down with it, and a board of N milestones
+    must not parse the playbook N times. What: ``artifact_producers``, cached by
+    (playbook path and mtime, epic, milestone, what the targets render from,
+    globs); the playbook is parsed at most once per request (*loaded* holds it),
+    or ``[]`` per glob when it cannot be read.
+    Test: tests/test_ui_milestones.py::test_board_parses_the_playbook_once.
+    """
     try:
-        return artifact_producers(root, plan, epic_id, milestone_id, missing)
+        source = playbook_source(root)
+        epic = plan.get_epic(epic_id)
+        key = (
+            str(source), source.stat().st_mtime, epic_id, milestone_id, date.today(),
+            plan.project_id, epic.name if epic else "", tuple(missing),
+        )  # fmt: skip
+        if key not in _PRODUCERS_CACHE:
+            if not loaded:
+                loaded.append(load_playbook(root, plan=plan))
+            if len(_PRODUCERS_CACHE) >= _PRODUCERS_CACHE_MAX:
+                _PRODUCERS_CACHE.clear()
+            _PRODUCERS_CACHE[key] = artifact_producers(
+                root, plan, epic_id, milestone_id, missing, playbook=loaded[0]
+            )
+        return {glob: list(ids) for glob, ids in _PRODUCERS_CACHE[key].items()}
     except (OSError, ValueError, yaml.YAMLError, KeyError, TypeError, AttributeError):
         return {glob: [] for glob in missing}
 
@@ -178,6 +212,7 @@ def _plan_body(
     checks = _milestone_checks(root, plan)
     advisory_text, advisory = _advisory_lines(root)
     body = plan.model_dump(mode="json")
+    loaded: list[PromptPlaybook] = []
     for epic in body["epics"]:
         for ms in epic["milestones"]:
             check = checks.get((epic["id"], ms["id"]))
@@ -185,7 +220,7 @@ def _plan_body(
             ms["artifact_check"] = {
                 "required_missing": missing,
                 "detected": list(check.detected_artifacts) if check else [],
-                "producers": _producers(root, plan, epic["id"], ms["id"], missing),
+                "producers": _producers(root, plan, epic["id"], ms["id"], missing, loaded),
             }
             in_progress = ms["status"] == MilestoneStatus.IN_PROGRESS.value
             ms["gate_advisory"] = advisory if in_progress else []

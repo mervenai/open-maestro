@@ -275,6 +275,31 @@ describe("Milestones board", () => {
     });
   });
 
+  it("Start waits while a blocker write is in flight", async () => {
+    const spy = setup(gateReady(), { [`POST ${BASE}/implementation/blockers`]: { status: 201, body: { blocker: {}, summary: fixtureMilestones.summary, etag: '"2"' } } });
+    const real = spy.getMockImplementation();
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    spy.mockImplementation((input, init) =>
+      input === `${BASE}/implementation/blockers` ? held.then(() => real?.(input, init) as Promise<Response>) : (real?.(input, init) as Promise<Response>),
+    );
+
+    const impl = await column("Implementation");
+    await userEvent.click(within(impl).getByRole("button", { name: "Add blocker to Implementation" }));
+    await userEvent.type(within(impl).getByLabelText("Description"), "Waiting on staging creds");
+    await userEvent.click(within(impl).getByRole("button", { name: "Add blocker" }));
+    const start = within(await column("Build Planning")).getByRole("button", { name: "Start Build Planning" });
+    await waitFor(() => {
+      expect(start).toBeDisabled();
+    });
+    release();
+    await waitFor(() => {
+      expect(start).toBeEnabled();
+    });
+  });
+
   it("resolves a blocker", async () => {
     const url = `${BASE}/build-planning/blockers/RR-2`;
     const spy = setup(gateReady(), { [`DELETE ${url}`]: { status: 200, body: { blocker: {}, summary: fixtureMilestones.summary, etag: '"2"' } } });
