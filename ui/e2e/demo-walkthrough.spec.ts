@@ -99,6 +99,14 @@ test.describe("demo walkthrough (design §9)", () => {
     await expect(page.getByRole("listitem", { name: "Build Planning" }).getByTestId("blocker")).toContainText(
       "staging DB access",
     );
+    // e2.1 S5 (MAE-242/AC1): the missing blueprint names the prompt that writes it.
+    const missing = page.getByRole("listitem", { name: "Design Blueprint" }).getByRole("list", { name: "Missing required artifacts" });
+    await expect(missing).toContainText("docs/blueprint*.md");
+    await expect(missing).toContainText("Produced by design-001 · Launch");
+    await expect(missing.getByRole("link", { name: "Launch design-001 to produce docs/blueprint*.md" })).toHaveAttribute(
+      "href",
+      "/launch?milestone=default%2Fdesign-blueprint&prompt=design-001",
+    );
   });
 
   test("step 04 Launch design-001 with remembered inputs and the confirm sheet", async () => {
@@ -258,12 +266,31 @@ test.describe("demo walkthrough (design §9)", () => {
     await expect(blueprint.getByText("All required artifacts detected.")).toBeVisible();
     // The design run wrote the blueprint and its review, so the gate passes
     // without Force complete (design §9 step 10).
-    const patched = page.waitForResponse((r) => r.url().includes("/api/milestones/") && r.request().method() === "PATCH");
     await blueprint.getByRole("button", { name: "Mark complete" }).click();
+    // e2.1 S5 (DN-e2.1-2, MAE-275/AC1): the sheet lists the criteria unticked;
+    // the presenter ticks the one the demo can show (docs/jira-stories.csv).
+    const sheet = blueprint.getByRole("region", { name: "Mark Design Blueprint complete" });
+    const jira = "Jira stories with BDD acceptance criteria created";
+    await expect(sheet.getByRole("checkbox")).toHaveCount(3);
+    await sheet.getByRole("checkbox", { name: jira }).check();
+    await expect(sheet.getByRole("status")).toHaveText("2 of 3 exit criteria will be recorded as unverified.");
+    const patched = page.waitForResponse((r) => r.url().includes("/api/milestones/") && r.request().method() === "PATCH");
+    await sheet.getByRole("button", { name: "Confirm complete" }).click();
     expect((await patched).status()).toBe(200);
-    await expect(page.getByText(/Design Blueprint marked complete · overall \d+%/)).toBeVisible();
+    await expect(page.getByText(/Design Blueprint marked complete · overall \d+% · 2 of 3 exit criteria unverified/)).toBeVisible();
     await expect(blueprint.getByRole("button", { name: "Force complete" })).toHaveCount(0);
     await expect(page.locator('[data-testid="milestone-column"][data-status="completed"]')).toHaveCount(3);
+    // X-6: ✓ only for the ticked criterion; the other two read "not verified",
+    // and the board and the plan's note agree.
+    await expect(blueprint.getByRole("checkbox", { name: jira })).toBeChecked();
+    await expect(blueprint.getByRole("checkbox", { name: /^Data\/API contracts frozen and signed off/ })).not.toBeChecked();
+    await expect(blueprint.getByText("· not verified")).toHaveCount(2);
+    await expect(blueprint.getByTestId("criteria-unverified")).toHaveText("2 of 3 exit criteria not verified");
+    const notes = await page.evaluate(async () => {
+      const plan = (await (await fetch("/api/milestones")).json()) as { epics: { milestones: { id: string; notes: string }[] }[] };
+      return plan.epics[0]?.milestones.find((m) => m.id === "design-blueprint")?.notes ?? "";
+    });
+    expect(notes).toContain("completed with 2 of 3 exit criteria unverified");
     await page.getByRole("link", { name: "Dashboard", exact: true }).click();
     // 20 + 15 of 100 weight done → 35%, up from 26%.
     await expect(page.getByTestId("kpi-overall")).toContainText("35%");
