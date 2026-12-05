@@ -137,6 +137,29 @@ export function isArtifactDetected(a: Artifact, m: Milestone): boolean {
   return a.detected;
 }
 
+/**
+ * Why: DN-e2.1-2: a completed milestone must not claim criteria nobody
+ * verified; the board says how many are unticked, as the plan's note does.
+ * What: "N of M exit criteria not verified" for N unticked criteria, or null
+ * when every criterion is ticked or none is defined.
+ * Test: milestones.test "unverifiedLine".
+ */
+export function unverifiedLine(m: Milestone): string | null {
+  const ticked = new Set(m.exit_criteria_met);
+  const unticked = m.exit_criteria.filter((c) => !ticked.has(c)).length;
+  return unticked ? `${unticked} of ${m.exit_criteria.length} exit criteria not verified` : null;
+}
+
+/**
+ * Why: MAE-242 / H-6: the gate links each missing artifact to the prompt that
+ * writes it; S1's Launch preselects `?prompt=` within `?milestone=`.
+ * What: `/launch?milestone=<epic>/<ms>&prompt=<id>` (encoded).
+ * Test: GateBox.test asserts the href.
+ */
+export function launchHref(epicId: string, milestoneId: string, promptId: string): string {
+  return `/launch?milestone=${encodeURIComponent(`${epicId}/${milestoneId}`)}&prompt=${encodeURIComponent(promptId)}`;
+}
+
 export const MUTATION_ERRORS = {
   DRIFT: "drift",
   ARTIFACT_CHECK_FAILED: "artifact_check_failed",

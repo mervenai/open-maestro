@@ -134,6 +134,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ms-list .ok { color: var(--good); }
 .ms-list .no { color: var(--ink-3); }
 .ms-list .miss { color: var(--crit); }
+.ms-check { margin: 2px 0 0; width: 13px; height: 13px; accent-color: var(--good); }
+.gate-sheet textarea { display: block; width: 100%; margin: 4px 0 6px; font: inherit; }
 .ms-sec { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-3); }
 .blocker { background: var(--crit-soft); color: var(--ink); border-radius: var(--r-md); padding: 8px; font-size: 0.8rem; }
 .blocker b { color: var(--crit); font-weight: 600; }

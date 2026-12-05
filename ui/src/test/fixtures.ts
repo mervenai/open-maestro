@@ -22,6 +22,7 @@ const ms = (m: Partial<Milestone> & Pick<Milestone, "id" | "name" | "order" | "w
   completed_at: null,
   artifacts: [],
   exit_criteria: [],
+  exit_criteria_met: [],
   blockers: [],
   notes: "",
   ...m,
@@ -59,6 +60,8 @@ export const fixtureMilestones: MilestonePlan = {
           status: "completed",
           progress: 100,
           exit_criteria: ["Architecture verified against real repos", "Design decisions ratified"],
+          // e2.1 S5: one ticked; Intake (above) is an older plan's completion, none ticked.
+          exit_criteria_met: ["Architecture verified against real repos"],
           artifacts: [art("docs/execution-plan*.md", true, true)],
         }),
         ms({

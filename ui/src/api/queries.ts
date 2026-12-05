@@ -2,6 +2,8 @@ import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/re
 import { ApiError, apiFetch } from "./client";
 import type {
   BlockerResult,
+  CriterionChangeRequest,
+  CriterionChangeResult,
   InitResult,
   MilestonePlan,
   NewBlockerRequest,
@@ -187,6 +189,33 @@ export function useMilestoneStatus() {
   return useMutation({
     mutationFn: ({ epicId, milestoneId, body }: StatusChangeVars) =>
       apiFetch<StatusChangeResult>(milestonePath(epicId, milestoneId), { method: "PATCH", json: body }),
+    onSuccess,
+  });
+}
+
+export interface CriterionVars {
+  epicId: string;
+  milestoneId: string;
+  body: CriterionChangeRequest;
+}
+
+/** Every criterion write shares this key, so the board can tell one is in flight. */
+export const CRITERION_MUTATION = ["milestone-criterion"] as const;
+
+/**
+ * Why: DN-e2.1-2 / MAE-275: an exit criterion is verified only when the
+ * operator ticks it on the board.
+ * What: `PATCH /api/milestones/{epic}/{ms}/criteria {criterion, met, etag}`;
+ * on success the returned etag is cached before the refetch, so the next tick
+ * sends it (M-5). A 409 `drift` rejects with `ApiError`.
+ * Test: Milestones.test "ticks a criterion with the etag".
+ */
+export function useSetCriterion() {
+  const onSuccess = useAfterMilestoneWrite();
+  return useMutation({
+    mutationKey: CRITERION_MUTATION,
+    mutationFn: ({ epicId, milestoneId, body }: CriterionVars) =>
+      apiFetch<CriterionChangeResult>(`${milestonePath(epicId, milestoneId)}/criteria`, { method: "PATCH", json: body }),
     onSuccess,
   });
 }

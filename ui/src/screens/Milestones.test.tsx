@@ -16,7 +16,7 @@ function gateReady(): MilestonePlan {
   const plan = structuredClone(fixtureMilestones);
   plan.etag = '"1.5"';
   const bp = plan.epics[0]?.milestones.find((m) => m.id === "design-blueprint");
-  if (bp) bp.artifact_check = { required_missing: [], detected: ["docs/blueprint.md"] };
+  if (bp) bp.artifact_check = { required_missing: [], detected: ["docs/blueprint.md"], producers: {} };
   return plan;
 }
 
@@ -42,6 +42,14 @@ async function column(name: string): Promise<HTMLElement> {
 }
 
 const ok = (summary = fixtureMilestones.summary) => ({ status: 200, body: { milestone: {}, summary, etag: '"2"' } });
+
+/** Opens the Mark complete sheet and confirms it (DN-e2.1-2). */
+async function confirmComplete(current: HTMLElement): Promise<HTMLElement> {
+  await userEvent.click(within(current).getByRole("button", { name: "Mark complete" }));
+  const sheet = within(current).getByRole("region", { name: "Mark Design Blueprint complete" });
+  await userEvent.click(within(sheet).getByRole("button", { name: "Confirm complete" }));
+  return sheet;
+}
 
 describe("Milestones board", () => {
   it("renders one column per lifecycle milestone", async () => {
@@ -93,7 +101,7 @@ describe("Milestones board", () => {
   it("uses the server's live artifact check over stale detected flags", async () => {
     const plan = structuredClone(fixtureMilestones);
     const bp = plan.epics[0]?.milestones.find((m) => m.id === "design-blueprint");
-    if (bp) bp.artifact_check = { required_missing: ["docs/*spec*.md"], detected: [] };
+    if (bp) bp.artifact_check = { required_missing: ["docs/*spec*.md"], detected: [], producers: {} };
     setup(plan);
 
     const current = await column("Design Blueprint");
@@ -106,10 +114,10 @@ describe("Milestones board", () => {
 
     const current = await column("Design Blueprint");
     expect(within(current).getByText("All required artifacts detected.")).toBeInTheDocument();
-    await userEvent.click(within(current).getByRole("button", { name: "Mark complete" }));
+    await confirmComplete(current);
 
-    expect(calls(spy, "PATCH", `${BASE}/design-blueprint`)).toEqual([{ status: "completed", force: false, etag: '"1.5"' }]);
-    expect(await screen.findByText("Design Blueprint marked complete · overall 41%")).toBeInTheDocument();
+    expect(calls(spy, "PATCH", `${BASE}/design-blueprint`)).toEqual([{ status: "completed", force: false, etag: '"1.5"', exit_criteria_met: [] }]);
+    expect(await screen.findByText("Design Blueprint marked complete · overall 41% · 3 of 3 exit criteria unverified")).toBeInTheDocument();
     await waitFor(() => {
       expect(calls(spy, "GET", "/api/milestones").length).toBeGreaterThanOrEqual(2);
     });
@@ -123,16 +131,26 @@ describe("Milestones board", () => {
     const spy = setup(gateReady(), { [`PATCH ${BASE}/design-blueprint`]: refusal });
 
     const current = await column("Design Blueprint");
-    await userEvent.click(within(current).getByRole("button", { name: "Mark complete" }));
+    await confirmComplete(current);
 
     const alert = await within(current).findByRole("alert");
     expect(alert).toHaveTextContent("Required artifacts are missing.");
     expect(alert).toHaveTextContent("docs/blueprint*.md");
-    await userEvent.click(within(alert).getByRole("button", { name: "Force complete" }));
+    // MAE-242/AC2: Force needs a reason, which travels with the request.
+    const force = within(alert).getByRole("button", { name: "Force complete" });
+    expect(force).toBeDisabled();
+    await userEvent.type(within(alert).getByLabelText("Reason (recorded on the plan)"), "Client signed off on paper");
+    await userEvent.click(force);
     await waitFor(() => {
       expect(calls(spy, "PATCH", `${BASE}/design-blueprint`)).toHaveLength(2);
     });
-    expect(calls(spy, "PATCH", `${BASE}/design-blueprint`)[1]).toEqual({ status: "completed", force: true, etag: '"1.5"' });
+    expect(calls(spy, "PATCH", `${BASE}/design-blueprint`)[1]).toEqual({
+      status: "completed",
+      force: true,
+      etag: '"1.5"',
+      exit_criteria_met: [],
+      reason: "Client signed off on paper",
+    });
   });
 
   it("shows the review-gate problems from a 409 review_gate_failed", async () => {
@@ -140,7 +158,7 @@ describe("Milestones board", () => {
     setup(gateReady(), { [`PATCH ${BASE}/design-blueprint`]: refusal });
 
     const current = await column("Design Blueprint");
-    await userEvent.click(within(current).getByRole("button", { name: "Mark complete" }));
+    await confirmComplete(current);
     const alert = await within(current).findByRole("alert");
     expect(alert).toHaveTextContent("The adversarial review gate has not passed.");
     expect(alert).toHaveTextContent("docs/blueprint.md: no audit");
@@ -151,13 +169,86 @@ describe("Milestones board", () => {
     const spy = setup(gateReady(), { [`PATCH ${BASE}/design-blueprint`]: { status: 409, body: { error: "drift", detail: "changed" } } });
 
     const current = await column("Design Blueprint");
-    await userEvent.click(within(current).getByRole("button", { name: "Mark complete" }));
+    await confirmComplete(current);
     const alert = await within(current).findByRole("alert");
     expect(alert).toHaveTextContent("milestones.yaml changed on disk");
     expect(within(alert).queryByRole("button", { name: "Force complete" })).not.toBeInTheDocument();
     await waitFor(() => {
       expect(calls(spy, "GET", "/api/milestones").length).toBeGreaterThanOrEqual(2);
     });
+  });
+
+  it("shows a criterion as met only when ticked, and 'not verified' on completed milestones (MAE-275/AC1, AC3)", async () => {
+    setup(fixtureMilestones);
+
+    // Execution Planning: completed with one of two ticked.
+    const plan = await column("Execution Planning");
+    expect(within(plan).getByRole("checkbox", { name: "Architecture verified against real repos" })).toBeChecked();
+    const unticked = within(plan).getByRole("checkbox", { name: /^Design decisions ratified/ });
+    expect(unticked).not.toBeChecked();
+    expect(unticked).toHaveAccessibleName(/^Design decisions ratified\s?· not verified$/); // jsdom drops the space
+    expect(within(plan).getByTestId("criteria-unverified")).toHaveTextContent("1 of 2 exit criteria not verified");
+
+    // Intake: an older plan's completion, nothing ticked, so nothing reads as met.
+    const intake = await column("Intake & Discovery");
+    const boxes = within(intake).getAllByRole("checkbox");
+    expect(boxes).toHaveLength(3);
+    for (const box of boxes) expect(box).not.toBeChecked();
+    expect(within(intake).getAllByText("· not verified")).toHaveLength(3);
+    expect(within(intake).getByTestId("criteria-unverified")).toHaveTextContent("3 of 3 exit criteria not verified");
+
+    // In progress: unticked, but no "not verified" verdict yet.
+    const current = await column("Design Blueprint");
+    expect(within(current).queryByText("· not verified")).not.toBeInTheDocument();
+    expect(within(current).queryByTestId("criteria-unverified")).not.toBeInTheDocument();
+  });
+
+  it("ticks a criterion with the etag and disables every criterion checkbox until the write returns (M-5)", async () => {
+    const url = `${BASE}/design-blueprint/criteria`;
+    const done = { status: 200, body: { milestone: {}, etag: '"2"' } };
+    const spy = setup(gateReady(), { [`PATCH ${url}`]: done });
+    const real = spy.getMockImplementation();
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    spy.mockImplementation((input, init) =>
+      input === url && init?.method === "PATCH" ? held.then(() => real?.(input, init) as Promise<Response>) : (real?.(input, init) as Promise<Response>),
+    );
+
+    const current = await column("Design Blueprint");
+    const jira = within(current).getByRole("checkbox", { name: "Jira stories with BDD acceptance criteria created" });
+    await userEvent.click(jira);
+    expect(calls(spy, "PATCH", url)).toEqual([{ criterion: "Jira stories with BDD acceptance criteria created", met: true, etag: '"1.5"' }]);
+    await waitFor(() => {
+      expect(within(current).getByRole("checkbox", { name: "UX/template/spec artifacts approved" })).toBeDisabled();
+    });
+    expect(within(await column("Build Planning")).getAllByRole("checkbox")[0]).toBeDisabled();
+    release();
+    await waitFor(() => {
+      expect(within(current).getByRole("checkbox", { name: "UX/template/spec artifacts approved" })).toBeEnabled();
+    });
+    await waitFor(() => {
+      expect(calls(spy, "GET", "/api/milestones").length).toBeGreaterThanOrEqual(2);
+    });
+  });
+
+  it("sends the sheet's ticks with Mark complete and toasts how many stay unverified (MAE-275/AC1)", async () => {
+    const spy = setup(gateReady(), { [`PATCH ${BASE}/design-blueprint`]: ok() });
+    const current = await column("Design Blueprint");
+    await userEvent.click(within(current).getByRole("button", { name: "Mark complete" }));
+    const sheet = within(current).getByRole("region", { name: "Mark Design Blueprint complete" });
+    const checklist = within(sheet).getByRole("list", { name: "Exit criteria checklist for Design Blueprint" });
+    for (const box of within(checklist).getAllByRole("checkbox")) expect(box).not.toBeChecked();
+    expect(within(sheet).getByRole("status")).toHaveTextContent("3 of 3 exit criteria will be recorded as unverified.");
+    await userEvent.click(within(checklist).getByRole("checkbox", { name: "Jira stories with BDD acceptance criteria created" }));
+    expect(within(sheet).getByRole("status")).toHaveTextContent("2 of 3 exit criteria will be recorded as unverified.");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Confirm complete" }));
+
+    expect(calls(spy, "PATCH", `${BASE}/design-blueprint`)).toEqual([
+      { status: "completed", force: false, etag: '"1.5"', exit_criteria_met: ["Jira stories with BDD acceptance criteria created"] },
+    ]);
+    expect(await screen.findByText(/Design Blueprint marked complete · overall \d+% · 2 of 3 exit criteria unverified/)).toBeInTheDocument();
   });
 
   it("adds a blocker from the inline form", async () => {
