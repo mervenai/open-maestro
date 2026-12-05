@@ -61,7 +61,10 @@ effects (events, file writes, the awaiting-input marker) only on the first call
 of a runtime instance; later calls on the same instance return its result
 alone, with zero usage (the record sums every call, MAE-225), because one
 console turn may call the runtime more than once (the PM's read-only analysis
-pass hands off to a writer pass, MAE-130). Within a turn the order is:
+pass hands off to a writer pass, MAE-130). The writer's call carries
+``CallSite(ROLE_HANDOFF, ...)``, and it gets the turn the instance replayed
+last in every mode, sequential and plain turns included (MAE-199): one
+hand-off, one scripted turn. Within a turn the order is:
 events, then file writes, then the awaiting-input marker (last, as the
 playbook protocol requires), then the result. The project root is
 ``config.cwd`` when given, else the current directory.
@@ -118,6 +121,7 @@ from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import (
     CALL_ID_KEY,
     ROLE_CRITIC,
+    ROLE_HANDOFF,
     ROLE_PLANNER,
     ROLE_STEP,
     AgentConfig,
@@ -472,6 +476,8 @@ class ScriptedRuntime(AgentRuntime):
         self._next_turn = 0
         #: Indexes of id-selected turns already replayed by this instance.
         self._replayed: set[int] = set()
+        #: The turn this instance replayed last (a hand-off writer reuses it).
+        self._last_turn: int | None = None
         #: DN-11 turn selection; see :meth:`_take_turn`. Settable after creation
         #: (the console's runtime factory sets it per request).
         self.turn_id = turn_id
@@ -583,8 +589,25 @@ class ScriptedRuntime(AgentRuntime):
         ``replay_effects`` is False for a selected turn this instance has
         already replayed; None when a chain-aware script has no turn left for
         the call. A legacy script keeps its per-instance cursor, the last turn
-        repeating. Test: two run() calls with turn_id=["x"] -> True, False."""
+        repeating. A hand-off writer (``ROLE_HANDOFF``) gets the turn this
+        instance replayed last, without its side effects (MAE-199).
+        Test: two run() calls with turn_id=["x"] -> True, False;
+        tests/test_scripted_handoff.py."""
         script = self._load()
+        if site is not None and site.role == ROLE_HANDOFF and self._last_turn is not None:
+            # MAE-199: the writer of a hand-off finishes the turn the read-only
+            # call replayed; it must not consume (or replay) another one.
+            return self._last_turn, script.turns[self._last_turn], False
+        taken = self._pick_turn(script, site)
+        if taken is not None:
+            self._last_turn = taken[0]
+        return taken
+
+    def _pick_turn(
+        self, script: Script, site: CallSite | None
+    ) -> tuple[int, ScriptTurn, bool] | None:
+        """Why/What: :meth:`_take_turn` for a call that is not a hand-off writer.
+        Test: via _take_turn."""
         selected = self._selected_turn(script, site)
         if selected is not None:
             first = selected not in self._replayed

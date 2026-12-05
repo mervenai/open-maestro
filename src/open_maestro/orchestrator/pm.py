@@ -62,10 +62,12 @@ from open_maestro.orchestrator.swarm import SwarmExecutor, SwarmPlanner
 from open_maestro.runtime import quota as quota_mod
 from open_maestro.runtime.availability import is_model_available
 from open_maestro.runtime.base import (
+    ROLE_HANDOFF,
     SESSION_NOT_FOUND,
     AgentConfig,
     AgentResult,
     AgentRuntime,
+    CallSite,
     pinned_turn,
 )
 from open_maestro.runtime.factory import create_runtime, select_runtime_for_task
@@ -1404,8 +1406,13 @@ class ProjectManager:
         resume: bool,
         fork: bool,
         dry_run: bool,
+        call_site: CallSite | None = None,
     ) -> tuple[AgentResult, AgentConfig]:
-        """Run a single agent through the runtime and return its result."""
+        """Run a single agent through the runtime and return its result.
+
+        ``call_site`` tells a replaying runtime which call this is (the
+        hand-off writer, MAE-199); real runtimes ignore it.
+        """
         agent_config = agent.to_config()
         agent_config["model"] = resolved_model
         # MAE-228: a read-only step runs in the runtime's read-only mode (no
@@ -1445,6 +1452,7 @@ class ProjectManager:
         config = AgentConfig(
             **agent_config,
             task_profile=profile,
+            call_site=call_site,
         )
 
         # Inject any open project todos into the agent's system prompt so the
@@ -1648,6 +1656,8 @@ class ProjectManager:
             resume=False,
             fork=False,
             dry_run=False,
+            # MAE-199: a scripted runtime answers with the turn it just replayed.
+            call_site=CallSite(ROLE_HANDOFF, writer.id),
         )
 
         # Preserve the handoff trail in metadata.
