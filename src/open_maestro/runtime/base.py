@@ -34,6 +34,9 @@ RESULT_SUBTYPE = "subtype"
 TERMINAL_REASON = "terminal_reason"
 STOP_REASON = "stop_reason"
 MAX_TURNS_SUBTYPE = "error_max_turns"
+#: MAE-251: model responses in a claude-cli stream, the unit ``--max-turns``
+#: caps. Its ``num_turns`` also counts each tool result (81 for 20 responses).
+MODEL_TURNS = "model_turns"
 
 
 def error_subtype_marker(runtime: str, subtype: object, is_error: bool) -> str | None:

@@ -22,6 +22,13 @@ from open_maestro.review.personas import PERSONAS, READER_ROLES, render
 from open_maestro.runtime.base import AgentConfig, AgentResult, AgentRuntime
 
 
+@pytest.fixture(autouse=True)
+def _one_blind_sample(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These fakes script one reply per persona; N=2 sampling (MAE-250) is
+    pinned in tests/test_review_sampling.py."""
+    monkeypatch.setenv("MAESTRO_BLIND_SAMPLES", "1")
+
+
 class FakeRuntime(AgentRuntime):
     """Runtime returning canned text; records prompts."""
 

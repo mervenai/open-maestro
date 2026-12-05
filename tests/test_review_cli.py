@@ -28,6 +28,13 @@ REPORTS = {
 FAIL_FIDELITY = "RESULT blockers=2 should_fix=0 contradictions=0 weakened=0"
 
 
+@pytest.fixture(autouse=True)
+def _one_blind_sample(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These seats script one reply per persona; N=2 sampling (MAE-250) and
+    its CLI output are pinned in tests/test_review_sampling.py."""
+    monkeypatch.setenv("MAESTRO_BLIND_SAMPLES", "1")
+
+
 class _Seat(AgentRuntime):
     """A persona seat answering with fixed text and optional usage."""
 

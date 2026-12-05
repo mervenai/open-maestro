@@ -25,6 +25,7 @@ import logging
 import os
 import re
 import subprocess
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,9 +40,17 @@ from open_maestro.review.persona_guard import (
     scrub_state_refs,
 )
 from open_maestro.review.personas import render
+from open_maestro.review.sampling import (
+    BLIND_READER,
+    SAMPLES_KEY,
+    blind_samples,
+    combine_samples,
+    sampled_report,
+)
 from open_maestro.review.staging import StagedReview, staged_review
 from open_maestro.runtime.base import (
     MAX_TURNS_SUBTYPE,
+    MODEL_TURNS,
     RESULT_SUBTYPE,
     TERMINAL_REASON,
     AgentConfig,
@@ -359,7 +368,11 @@ class DeepReviewResult:
     # the turn that triggered the review can count what the audit spent.
     # MAE-249: ``num_turns`` (latest attempt) and, after a turn-cap retry,
     # ``turn_cap_retry`` = ``{"num_turns": <capped attempt>, "max_turns": <retry budget>}``.
+    # MAE-250: a sampled persona's row also has ``samples`` = per-sample
+    # ``{"cost", "seconds"}``, and ``model_turns`` (MAE-251) on claude-cli.
     persona_usage: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # MAE-250: persona -> reconciliation note, when its samples disagreed.
+    reconciliation: dict[str, str] = field(default_factory=dict)
     # MAE-158: the temp copy of the project the personas ran in (removed when
     # the review ends; kept here for debugging a run's paths).
     staged_root: str | None = None
@@ -375,6 +388,8 @@ class DeepReviewResult:
         for persona, (verdict, fails) in self.persona_verdicts.items():
             status = "PASS" if verdict == "pass" else f"FAIL ({'; '.join(fails)})"
             lines.append(f"## {persona}: {status}")
+            if persona in self.reconciliation:
+                lines.append(f"- {self.reconciliation[persona]}")
             adm = self.admissions.get(persona)
             if adm:
                 lines.append(f"- {adm.summary}")
@@ -634,6 +649,8 @@ def _add_persona_usage(
     if turns is not None:
         row["num_turns"] = turns  # MAE-249: the latest attempt's turns
     meta = getattr(out, "metadata", None) or {}
+    if meta.get(MODEL_TURNS) is not None:
+        row[MODEL_TURNS] = meta[MODEL_TURNS]  # MAE-251: what --max-turns caps
     seen = meta.get("models_seen") or []
     if seen:
         row["models_seen"] = sorted(set(row.get("models_seen") or []) | set(seen))
@@ -871,17 +888,20 @@ async def _run_gating_personas(
                 result.errors[persona_id] = f"ledger: {exc}"
             continue
         prompt = render(persona_id, **kwargs)
-        reseats = 0
-        budget_retries = 0
-        while True:
-            seated_model: str | None = None
-            try:
+
+        async def run_sample(pool: set[str]) -> str:
+            """Why/What: one seated run of *prompt* (quota re-seat, turn-cap
+            retry), its usage added to the persona's row; the unstaged report,
+            or raises with the persona's error.
+            Test: tests/test_review_max_turns.py, tests/test_review_sampling.py.
+            """
+            reseats = 0
+            while True:
+                seated_model: str | None = None
                 if seat_models:
                     # Production path: seat on a configured model, not the
                     # runtime SDK default (gpt-4o) — see _seat_persona_runtime.
-                    runtime, seated_model = _seat_persona_runtime(
-                        used_models, model_exclude, pin=pin
-                    )
+                    runtime, seated_model = _seat_persona_runtime(pool, model_exclude, pin=pin)
                     cfg = _persona_config(
                         seated_model, PERSONA_MAX_TURNS, cwd=staged.root, project=project
                     )
@@ -906,18 +926,13 @@ async def _run_gating_personas(
                         )
                         reseats += 1
                         continue
-                    if (
-                        seat_models
-                        and seated_model
-                        and budget_retries < 1
-                        and _is_max_turns_error(out)
-                    ):
+                    if seat_models and seated_model and _is_max_turns_error(out):
                         # MSTRO-135 follow-up: the seat was cut off mid-audit
                         # by its turn cap. The prompts instruct a budget-aware
                         # audit, so one bigger-budget attempt on the same seat
                         # often completes; without the retry the persona is
-                        # recorded as errored and its report is lost.
-                        budget_retries += 1
+                        # recorded as errored and its report is lost. MAE-251:
+                        # a fresh session (no --resume), capped at 2x.
                         result.persona_usage[persona_id]["turn_cap_retry"] = {
                             "num_turns": out.num_turns,
                             "max_turns": PERSONA_MAX_TURNS * 2,
@@ -938,20 +953,62 @@ async def _run_gating_personas(
                         _add_persona_usage(result, persona_id, runtime, seated_model, out)
                     if out.is_error:
                         raise RuntimeError(_persona_error(out, cfg.max_turns or 0))
-                report = _unstage_text(out.text, staged.root, project)
-                break
+                return _unstage_text(out.text, staged.root, project)
+
+        # MAE-250: blind-reader runs N samples, one after the other. Later
+        # samples seat from the pool sample 1 saw, so they land on its seat.
+        samples = blind_samples() if persona_id == BLIND_READER else 1
+        seat_pool = set(used_models)
+        reports: list[str] = []
+        for i in range(samples):
+            started = time.monotonic()
+            cost_before = result.persona_usage.get(persona_id, {}).get("cost")
+            try:
+                reports.append(await run_sample(used_models if i == 0 else set(seat_pool)))
             except Exception as exc:
                 result.errors[persona_id] = str(exc)[:300]
                 logger.warning("persona %s failed on %s: %s", persona_id, doc, exc)
                 break
-        if persona_id in result.errors:
-            continue
-        result.persona_reports[persona_id] = report
-        result.admissions[persona_id] = admission_summary(report)
+            if samples > 1:
+                row = result.persona_usage[persona_id]
+                cost = None if row["cost"] is None else row["cost"] - (cost_before or 0.0)
+                row.setdefault(SAMPLES_KEY, []).append(
+                    {"cost": cost, "seconds": round(time.monotonic() - started, 1)}
+                )
+        if persona_id not in result.errors:
+            _record_reports(result, ledger, persona_id, reports)
+
+
+def _record_reports(
+    result: DeepReviewResult, ledger: GateLedger, persona_id: str, reports: list[str]
+) -> None:
+    """Why: MAE-250: one sample records as before; N samples record ONE
+    combined row (``record_counts``) that fails unless every sample passed.
+    What: sets the persona's report, admissions, verdict and (on disagreement)
+    reconciliation note; a ledger failure becomes ``errors[persona]``.
+    Test: tests/test_review_sampling.py::test_one_combined_ledger_row.
+    """
+    doc = result.doc
+    if len(reports) == 1:
+        result.persona_reports[persona_id] = reports[0]
+        result.admissions[persona_id] = admission_summary(reports[0])
         try:
-            result.persona_verdicts[persona_id] = ledger.record(doc, persona_id, report)
+            result.persona_verdicts[persona_id] = ledger.record(doc, persona_id, reports[0])
         except Exception as exc:
             result.errors[persona_id] = f"ledger: {exc}"
+        return
+    try:
+        sampled = combine_samples(persona_id, reports)
+        result.persona_verdicts[persona_id] = ledger.record_counts(doc, persona_id, sampled.counts)
+    except Exception as exc:
+        result.persona_reports[persona_id] = sampled_report(reports, None)
+        result.errors[persona_id] = f"ledger: {exc}"
+        return
+    result.persona_reports[persona_id] = sampled_report(reports, sampled.note)
+    result.admissions[persona_id] = admission_summary(reports[sampled.pick])
+    if sampled.note:
+        result.reconciliation[persona_id] = sampled.note
+        logger.warning("deep review %s: %s", doc, sampled.note)
 
 
 def _persist_persona_reports(result: DeepReviewResult, project: Path) -> None:

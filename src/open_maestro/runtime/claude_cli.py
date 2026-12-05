@@ -18,6 +18,7 @@ from open_maestro.config.capabilities import TaskProfile
 from open_maestro.config.models import ModelResolver
 from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import (
+    MODEL_TURNS,
     RESULT_SUBTYPE,
     RUNTIME_INTERRUPTED,
     SESSION_NOT_FOUND,
@@ -716,10 +717,15 @@ class ClaudeCLIRuntime(AgentRuntime):
         The stream ends with a ``{"type": "result"}`` event carrying the same
         payload the plain json format returns in whole; earlier lines are
         assistant/user/system events that the stream printer has already
-        rendered live.
+        rendered live. MAE-251: ``metadata[MODEL_TURNS]`` = distinct assistant
+        message ids, the unit ``--max-turns`` caps; claude-cli's own
+        ``num_turns`` also counts each tool result, so parallel tool calls
+        push it past the cap (tests/test_claude_cli_turn_cap.py).
         """
         result_event: dict[str, Any] | None = None
         texts: list[str] = []
+        # MAE-251: one id per model response; parallel tool calls share it.
+        response_ids: set[str] = set()
         for line in raw.splitlines():
             stripped = line.strip()
             if not stripped:
@@ -734,13 +740,19 @@ class ClaudeCLIRuntime(AgentRuntime):
             if etype == "result":
                 result_event = event
             elif etype == "assistant":
-                for block in event.get("message", {}).get("content") or []:
+                message = event.get("message", {})
+                if message.get("id"):
+                    response_ids.add(str(message["id"]))
+                for block in message.get("content") or []:
                     if isinstance(block, dict) and block.get("type") == "text":
                         texts.append(str(block.get("text", "")))
         if result_event is not None:
             data = dict(result_event)
             data.pop("type", None)
-            return ClaudeCLIRuntime._result_from_dict(data, duration_ms=duration_ms)
+            parsed = ClaudeCLIRuntime._result_from_dict(data, duration_ms=duration_ms)
+            if response_ids:
+                parsed.metadata[MODEL_TURNS] = len(response_ids)
+            return parsed
         if texts:
             # No result event (truncated stream): recover the assistant text.
             return AgentResult(
