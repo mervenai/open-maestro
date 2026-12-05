@@ -17,7 +17,15 @@ from datetime import date, datetime
 from enum import Enum
 from typing import Annotated, Any
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 from open_maestro.timeutil import to_utc, utc_now
 
@@ -79,6 +87,9 @@ class Milestone(BaseModel):
     completed_at: date | None = None
     artifacts: list[Artifact] = Field(default_factory=list)
     exit_criteria: list[str] = Field(default_factory=list)
+    #: The criteria the operator ticked (DN-e2.1-2): only these show ✓. A plan
+    #: written before e2.1 has none, so nothing reads as verified (MAE-275).
+    exit_criteria_met: list[str] = Field(default_factory=list)
     blockers: list[Blocker] = Field(default_factory=list)
     notes: str = ""
 
@@ -86,7 +97,31 @@ class Milestone(BaseModel):
     def _dates_consistent(self) -> Milestone:
         if self.completed_at and self.started_at and self.completed_at < self.started_at:
             raise ValueError("completed_at cannot be before started_at")
+        known = self.known_criteria_met(self.exit_criteria_met)
+        if known != self.exit_criteria_met:  # assign only on change: keeps fields_set exact
+            self.exit_criteria_met = known
         return self
+
+    def known_criteria_met(self, met: list[str]) -> list[str]:
+        """Why: a tick must name a criterion the milestone still defines (a
+        criterion renamed or removed by hand would otherwise count as verified).
+        What: the entries of *met* that are in ``exit_criteria``, once each, in
+        criteria order. Test: test_milestones.py
+        ``test_unknown_entries_are_dropped_on_read_and_write``.
+        """
+        ticked = set(met)
+        return [c for c in dict.fromkeys(self.exit_criteria) if c in ticked]
+
+    @field_serializer("exit_criteria_met")
+    def _serialize_met(self, met: list[str]) -> list[str]:
+        """What: drops unknown ticks on write too (``to_dict``, API bodies)."""
+        return self.known_criteria_met(met)
+
+    def unverified_criteria(self) -> list[str]:
+        """Why/What: the exit criteria the operator has not ticked (DN-e2.1-2).
+        Test: 3 criteria with 1 ticked -> the other 2."""
+        ticked = set(self.exit_criteria_met)
+        return [c for c in self.exit_criteria if c not in ticked]
 
     def completion(self) -> int:
         """Return 0-100 completion for this milestone.

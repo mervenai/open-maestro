@@ -1088,3 +1088,154 @@ class TestIntakeRequiresSynthesis:
         _write_synthesis(tmp_path)
         by_key = {(s.epic_id, s.milestone_id): s for s in MilestoneDetector(tmp_path).detect(plan)}
         assert by_key[("default", "intake-discovery")].suggested_status == MilestoneStatus.COMPLETED
+
+
+# --- e2.1 S5 (MAE-275, MAE-242/AC2; DN-e2.1-2): exit criteria ticked by the operator ---
+
+BLUEPRINT_CRITERIA = [
+    "Data/API contracts frozen and signed off",
+    "UX/template/spec artifacts approved",
+    "Jira stories with BDD acceptance criteria created",
+]
+
+
+class TestExitCriteriaMet:
+    """A criterion is verified only when the operator ticked it (DN-e2.1-2)."""
+
+    def test_older_plan_reads_as_none_ticked(self, tmp_path: Path) -> None:
+        # MAE-275/AC3: a plan written before e2.1 has no exit_criteria_met key.
+        plan = MilestoneStore(tmp_path).load()
+        raw = yaml.safe_load((tmp_path / ".open-maestro" / "milestones.yaml").read_text())
+        for ms in raw["epics"][0]["milestones"]:
+            ms.pop("exit_criteria_met", None)
+            ms["status"] = "completed"
+        (tmp_path / ".open-maestro" / "milestones.yaml").write_text(yaml.safe_dump(raw))
+        plan = MilestoneStore(tmp_path).load()
+        assert all(m.exit_criteria_met == [] for m in plan.epics[0].milestones)
+
+    def test_unknown_entries_are_dropped_on_read_and_write(self) -> None:
+        m = Milestone(
+            id="m1",
+            name="M",
+            order=1,
+            weight=1,
+            exit_criteria=["a", "b"],
+            exit_criteria_met=["b", "stale", "a", "b"],
+        )
+        assert m.exit_criteria_met == ["a", "b"]  # read: known, deduplicated, in criteria order
+        m.exit_criteria_met.append("ghost")
+        m.exit_criteria = ["b"]
+        assert m.model_dump()["exit_criteria_met"] == ["b"]  # write: dropped again
+
+    def test_set_exit_criterion_round_trip_and_drift_guard(self, tmp_path: Path) -> None:
+        from open_maestro.milestones import mutations
+
+        MilestoneStore(tmp_path).load()
+        session = mutations.open_session(tmp_path)
+        result = mutations.set_exit_criterion(
+            session, "default", "design-blueprint", BLUEPRINT_CRITERIA[2], True
+        )
+        assert result["exit_criteria_met"] == [BLUEPRINT_CRITERIA[2]]
+        assert "ticked" in result["memory"]
+        mutations.commit(session)
+        reloaded = MilestoneStore(tmp_path).load()
+        assert reloaded.get_milestone("default", "design-blueprint").exit_criteria_met == [
+            BLUEPRINT_CRITERIA[2]
+        ]
+        # Unticking stores the removal; a criterion that is not defined is refused.
+        session = mutations.open_session(tmp_path)
+        mutations.set_exit_criterion(
+            session, "default", "design-blueprint", BLUEPRINT_CRITERIA[2], False
+        )
+        with pytest.raises(mutations.UnknownCriterionError):
+            mutations.set_exit_criterion(session, "default", "design-blueprint", "nope", True)
+        with pytest.raises(mutations.UnknownRefError):
+            mutations.set_exit_criterion(session, "default", "nope", BLUEPRINT_CRITERIA[0], True)
+        # Another writer saved in between: the existing drift guard refuses.
+        other = MilestoneStore(tmp_path)
+        other.update(other.load(), auto_populate=False)
+        import os
+
+        os.utime(other.file_path, (1, 1))
+        with pytest.raises(mutations.DriftError):
+            mutations.commit(session)
+
+    def test_completion_records_n_of_m_unverified(self, tmp_path: Path) -> None:
+        # MAE-275/AC1: 3 criteria, 1 ticked -> "completed with 2 of 3 ...".
+        from open_maestro.milestones import mutations
+
+        MilestoneStore(tmp_path).load()
+        session = mutations.open_session(tmp_path)
+        mutations.set_exit_criterion(
+            session, "default", "design-blueprint", BLUEPRINT_CRITERIA[0], True
+        )
+        result = mutations.set_milestone_status(
+            session, "default", "design-blueprint", "completed", when="2026-12-06"
+        )
+        mutations.commit(session)
+        note = "[2026-12-06] completed with 2 of 3 exit criteria unverified"
+        ms = MilestoneStore(tmp_path).load().get_milestone("default", "design-blueprint")
+        assert ms.notes == note
+        assert "completed with 2 of 3 exit criteria unverified" in result["memory"]
+
+    def test_completion_with_every_criterion_ticked_adds_no_note(self, tmp_path: Path) -> None:
+        from open_maestro.milestones import mutations
+
+        MilestoneStore(tmp_path).load()
+        session = mutations.open_session(tmp_path)
+        for c in BLUEPRINT_CRITERIA:
+            mutations.set_exit_criterion(session, "default", "design-blueprint", c, True)
+        mutations.set_milestone_status(session, "default", "design-blueprint", "completed")
+        assert session.plan.get_milestone("default", "design-blueprint").notes == ""
+
+    def test_force_reason_is_recorded_on_the_plan(self, tmp_path: Path) -> None:
+        # MAE-242/AC2: a force-complete records its reason on the plan.
+        from open_maestro.milestones import mutations
+
+        MilestoneStore(tmp_path).load()
+        session = mutations.open_session(tmp_path)
+        mutations.set_milestone_status(
+            session,
+            "default",
+            "design-blueprint",
+            "completed",
+            when="2026-12-06",
+            reason="Client signed off on paper",
+        )
+        assert session.plan.get_milestone("default", "design-blueprint").notes == (
+            "[2026-12-06] completed with 3 of 3 exit criteria unverified "
+            "[2026-12-06] force-completed: Client signed off on paper"
+        )
+
+    def test_repl_complete_records_the_same_note(self, tmp_path: Path) -> None:
+        # MAE-275/AC4 (REPL): /complete records the note, and a --force reason.
+        MilestoneStore(tmp_path).load()
+        reply = handle_complete_command(
+            tmp_path, ["default/design-blueprint", "--force", "OQ-4", "deferred"]
+        )
+        assert "completed with 3 of 3 exit criteria unverified" in reply
+        notes = MilestoneStore(tmp_path).load().get_milestone("default", "design-blueprint").notes
+        assert "completed with 3 of 3 exit criteria unverified" in notes
+        assert notes.endswith("force-completed: OQ-4 deferred")
+        # /track ... completed goes through the same helper.
+        handle_track_command(tmp_path, ["default/build-planning", "completed"])
+        notes = MilestoneStore(tmp_path).load().get_milestone("default", "build-planning").notes
+        assert "exit criteria unverified" in notes
+
+    async def test_mcp_set_milestone_status_records_the_same_note(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # MAE-275/AC4 (MCP): the MCP tool goes through mutations.set_milestone_status.
+        pytest.importorskip("mcp")
+        from open_maestro.mcp import server
+
+        MilestoneStore(tmp_path).load()
+        monkeypatch.setattr(server, "_project_root", lambda: tmp_path)
+
+        async def _no_memory(*_args: object) -> None:
+            return None
+
+        monkeypatch.setattr(server, "_record_memory", _no_memory)
+        await server.set_milestone_status("default", "design-blueprint", "completed")
+        notes = MilestoneStore(tmp_path).load().get_milestone("default", "design-blueprint").notes
+        assert notes.endswith("completed with 3 of 3 exit criteria unverified")

@@ -55,6 +55,10 @@ class InvalidEpicError(ValueError):
     """A new epic was rejected: bad id/name, duplicate id, or duplicate order."""
 
 
+class UnknownCriterionError(ValueError):
+    """An exit criterion that the milestone does not define."""
+
+
 @dataclass
 class MutationSession:
     """A loaded plan plus the disk state it was loaded from."""
@@ -282,6 +286,76 @@ def add_milestone_note(
     }
 
 
+def set_exit_criterion(
+    session: MutationSession,
+    epic_id: str,
+    milestone_id: str,
+    criterion: str,
+    met: bool,
+) -> dict[str, Any]:
+    """Tick or untick one exit criterion of a milestone.
+
+    Why: DN-e2.1-2 / MAE-275: a criterion is a human claim with nothing to
+    detect, so it counts as verified only when the operator ticks it.
+    What: adds *criterion* to (or removes it from) ``exit_criteria_met``;
+    raises ``UnknownRefError`` for an unknown milestone and
+    ``UnknownCriterionError`` for a criterion the milestone does not define.
+    The caller commits (drift-guarded).
+    Test: tests/test_milestones.py::TestExitCriteriaMet round trip.
+    """
+    milestone = session.plan.get_milestone(epic_id, milestone_id)
+    if milestone is None:
+        raise UnknownRefError(f"Unknown milestone '{milestone_id}' in epic '{epic_id}'.")
+    if criterion not in milestone.exit_criteria:
+        raise UnknownCriterionError(
+            f"'{epic_id}/{milestone_id}' has no exit criterion '{criterion}'."
+        )
+    others = [c for c in milestone.exit_criteria_met if c != criterion]
+    ticked = [*others, criterion] if met else others
+    milestone.exit_criteria_met = milestone.known_criteria_met(ticked)
+    day = date.today().isoformat()
+    return {
+        "epic": epic_id,
+        "milestone": milestone_id,
+        "criterion": criterion,
+        "met": met,
+        "exit_criteria_met": list(milestone.exit_criteria_met),
+        "memory": (
+            f"{session.plan.project_id}: exit criterion on {epic_id}/{milestone_id} "
+            f"{'ticked' if met else 'unticked'} ({day}): {criterion}"
+        ),
+    }
+
+
+def unverified_note(milestone: Milestone) -> str:
+    """Why: DN-e2.1-2: completing with unticked criteria is allowed, but the
+    plan must say so rather than imply every criterion holds.
+    What: "completed with N of M exit criteria unverified" (N unticked), or ""
+    when every criterion is ticked or none is defined.
+    Test: 3 criteria, 1 ticked -> "completed with 2 of 3 exit criteria unverified".
+    """
+    unticked = len(milestone.unverified_criteria())
+    if not unticked:
+        return ""
+    return f"completed with {unticked} of {len(milestone.exit_criteria)} exit criteria unverified"
+
+
+def note_completion(milestone: Milestone, day: str, reason: str | None = None) -> list[str]:
+    """Why: the console, the REPL and the MCP server must record a completion
+    the same way (MAE-275/AC4, MAE-242/AC2).
+    What: appends the dated ``unverified_note`` and, given a *reason* (a
+    force-complete), "force-completed: <reason>"; returns the texts appended.
+    Test: tests/test_milestones.py::TestExitCriteriaMet note cases.
+    """
+    texts = [t for t in (unverified_note(milestone),) if t]
+    reason_text = " ".join((reason or "").split())
+    if reason_text:
+        texts.append(f"force-completed: {reason_text}")
+    for text in texts:
+        _append_note(milestone, day, text)
+    return texts
+
+
 def set_milestone_status(
     session: MutationSession,
     epic_id: str,
@@ -289,8 +363,13 @@ def set_milestone_status(
     status: str,
     note: str | None = None,
     when: str | date | None = None,
+    reason: str | None = None,
 ) -> dict[str, Any]:
-    """Flip a milestone status, appending an optional dated one-line note."""
+    """Flip a milestone status, appending an optional dated one-line note.
+
+    A transition to completed also records ``note_completion`` (the
+    unverified exit criteria and a force *reason*).
+    """
     try:
         new_status = MilestoneStatus(status)
     except ValueError as exc:
@@ -310,6 +389,9 @@ def set_milestone_status(
     note_text = note.strip() if note else ""
     if note_text:
         _append_note(milestone, day, note_text)
+    if new_status == MilestoneStatus.COMPLETED and old_status != MilestoneStatus.COMPLETED:
+        recorded = note_completion(milestone, day, reason)
+        note_text = "; ".join([t for t in (note_text,) if t] + recorded)
     epic = session.plan.get_epic(epic_id)
     if (
         epic is not None
