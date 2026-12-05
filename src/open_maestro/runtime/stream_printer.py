@@ -20,6 +20,7 @@ import asyncio
 import inspect
 import json
 import logging
+import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -70,6 +71,11 @@ class StreamPrinter:
         self._buffer: list[str] = []
         # tool_use_id -> tool name, so claude tool.result events name their tool.
         self._tool_names: dict[str, str] = {}
+        # message id -> usage, so runtime.usage carries this call's totals (MAE-195).
+        self._usage: dict[str, dict[str, int]] = {}
+        # One printer per runtime call: tags its runtime.usage and the call's end
+        # (claude_cli puts it in AgentResult.metadata) for the usage meter.
+        self.call_id = uuid.uuid4().hex
 
     def _emit(self, line: str, *, style: str | None = None) -> None:
         """Print a single line with a colored label prefix."""
@@ -88,7 +94,7 @@ class StreamPrinter:
         if label == "kimi":
             return parse_kimi_stream_line(line)
         if label == "claude":
-            return parse_claude_stream_line(line, self._tool_names)
+            return parse_claude_stream_line(line, self._tool_names, self._usage, self.call_id)
         return None
 
     def _render_event(self, event: ParsedEvent, line: str) -> None:
@@ -121,7 +127,8 @@ class StreamPrinter:
         elif event.type == RAW:
             self._render_plain(line)
         # runtime.permission_denied is not rendered: the denied call was
-        # already shown as a "tool_result ERROR" line.
+        # already shown as a "tool_result ERROR" line. runtime.usage is for
+        # the bus only: the REPL shows usage once, from the result.
 
     def _try_render_markdown(self, line: str) -> bool:
         """If a line looks like Markdown, render it."""

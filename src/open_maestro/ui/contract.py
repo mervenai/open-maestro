@@ -993,6 +993,47 @@ class MemoryNote(_Contract):
     duplicate: bool
 
 
+# --- e2.1 S2 (MAE-195): live usage events ------------------------------------
+
+
+class RuntimeUsageEvent(BaseModel):
+    """``runtime.usage`` payload (e2.1 S2): one runtime call's streamed usage so
+    far, published when a claude-cli assistant message reports ``usage`` (or
+    replayed by a demo script). A lower bound until the call's ``result``:
+    ``input_tokens`` counts main-thread messages, ``output_tokens`` all
+    messages without thinking tokens. ``source`` is ``cli-stream`` when
+    bridged from claude-cli. ``call_id`` names the runtime call (concurrent
+    swarm workers share a run id); the meter keeps one estimate per call. On
+    SSE and in ``<id>.ndjson``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    input_tokens: int = Field(..., ge=0)
+    output_tokens: int = Field(..., ge=0)
+    source: Literal["cli-stream"] | None = None
+    call_id: str | None = None
+
+
+class RunUsageEvent(BaseModel):
+    """``run.usage`` payload (e2.1 S2, X-3): the run's running totals from the
+    per-run meter (``turns/usage_meter.py``), at most one estimate per second:
+    completed calls summed plus the call in progress. ``cost_partial`` is true
+    while a call is in progress (its output and cost are lower bounds, shown
+    with "≥") or when a counted call reported no cost. At each call end the
+    call's ``result`` totals replace its estimate; the last frame of a run
+    equals its record's ``tokens``/``cost``. Replaces, never adds to, the
+    previous frame. On SSE and in ``<id>.ndjson``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    tokens_in: int | None = Field(..., ge=0)
+    tokens_out: int | None = Field(..., ge=0)
+    cost: float | None = Field(..., ge=0)
+    cost_partial: bool
+
+
 def response_examples() -> dict[str, type[BaseModel]]:
     """Why: the shared example files (``tests/fixtures/api/<name>.json``) are the
     contract's worked examples; both pytest and Vitest load them.
@@ -1016,6 +1057,9 @@ _EVENT_PAYLOADS: dict[str, type[BaseModel]] = {
     "todo.updated": TodoUpdatedEvent,
     CRITIC_GATE_EVENT: CriticGateEvent,
     CRITIC_DECISION_EVENT: CriticDecisionEvent,
+    # e2.1 S2: live usage.
+    "runtime.usage": RuntimeUsageEvent,
+    "run.usage": RunUsageEvent,
 }
 
 _EXAMPLES: dict[str, type[BaseModel]] = {
@@ -1063,4 +1107,7 @@ _EXAMPLES: dict[str, type[BaseModel]] = {
     "artifacts": ArtifactList,
     "artifact-diff": ArtifactDiff,
     "artifact-diff-not-git": ArtifactDiff,
+    # e2.1 S2: live usage events.
+    "event-runtime-usage": RuntimeUsageEvent,
+    "event-run-usage": RunUsageEvent,
 }

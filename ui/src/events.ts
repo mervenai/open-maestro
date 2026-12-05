@@ -44,6 +44,8 @@ export const LOG_EVENTS = [
 export const LIFECYCLE_EVENTS = [
   "run.started",
   "run.completed",
+  // e2.1 S2 (MAE-195): the run's live usage; drives the metric strip, not the log.
+  "run.usage",
   "notice",
   "interaction.requested",
   "interaction.resolved",

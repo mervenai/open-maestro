@@ -77,6 +77,40 @@ describe("ingest + seedRunEvents", () => {
   });
 });
 
+describe("live usage (MAE-195, e2.1 S2)", () => {
+  const usage = (runSeq: number, tokensIn: number, tokensOut: number, cost: number | null, partial: boolean): EventFrame => ({
+    seq: 100 + runSeq,
+    runSeq,
+    runId: "U",
+    ts: `2026-12-06T10:00:${String(runSeq).padStart(2, "0")}Z`,
+    name: "run.usage",
+    payload: { run_id: "U", tokens_in: tokensIn, tokens_out: tokensOut, cost, cost_partial: partial },
+  });
+  const usageOfU = () => useConsoleStore.getState().runs.U?.usage;
+
+  it("run.usage replaces the value; per-call events no longer feed it (no max)", () => {
+    const { ingest } = useConsoleStore.getState();
+    ingest(usage(1, 28, 7, null, true));
+    expect(usageOfU()).toEqual({ tokensIn: 28, tokensOut: 7, cost: null, partial: true });
+    // A big per-call cost or token count used to win through max; it is ignored now.
+    ingest({ seq: 110, runSeq: 2, runId: "U", ts: "2026-12-06T10:00:02Z", name: "runtime.completed", payload: { input_tokens: 9999, cost: 5 } });
+    // The call's result replaces the estimate even where it is lower (input 18 < 28).
+    ingest(usage(3, 18, 720, 0.09, false));
+    expect(usageOfU()).toEqual({ tokensIn: 18, tokensOut: 720, cost: 0.09, partial: false });
+    ingest(usage(4, 28, 722, 0.09, true));
+    expect(usageOfU()?.tokensIn).toBe(28);
+  });
+
+  it("an older replayed frame never rolls the value back", () => {
+    const { ingest, seedRunEvents } = useConsoleStore.getState();
+    ingest(usage(5, 900, 90, null, true));
+    seedRunEvents("U", [usage(2, 400, 20, null, true), { ...usage(3, 0, 0, null, false), name: "tool.call", payload: { tool_name: "Read" } }]);
+    expect(usageOfU()?.tokensIn).toBe(900);
+    seedRunEvents("U", [usage(2, 400, 20, null, true), usage(6, 1200, 340, 0.0116, false)]);
+    expect(usageOfU()).toEqual({ tokensIn: 1200, tokensOut: 340, cost: 0.0116, partial: false });
+  });
+});
+
 describe("pending interactions (MAE-212)", () => {
   it("keep one card per id whether listed twice or replayed on the stream", () => {
     const wire = { id: "ia-9", run_id: "R", key: "repo.clarify", kind: "select", message: "Which repo?", choices: [] };

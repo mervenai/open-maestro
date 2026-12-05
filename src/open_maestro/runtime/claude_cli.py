@@ -18,6 +18,7 @@ from open_maestro.config.capabilities import TaskProfile
 from open_maestro.config.models import ModelResolver
 from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import (
+    CALL_ID_KEY,
     MODEL_TURNS,
     RESULT_SUBTYPE,
     RUNTIME_INTERRUPTED,
@@ -43,7 +44,12 @@ from open_maestro.runtime.stream_parse import (
     model_key,
     off_pin_report,
 )
-from open_maestro.runtime.stream_printer import bus_event_forwarder, create_printer, pump_stream
+from open_maestro.runtime.stream_printer import (
+    StreamPrinter,
+    bus_event_forwarder,
+    create_printer,
+    pump_stream,
+)
 
 if TYPE_CHECKING:
     from open_maestro.runtime.claude_sdk import ClaudeSDKRuntime
@@ -135,7 +141,7 @@ def subagent_pin_env(model: str | None) -> dict[str, str]:
 
 def _with_model_report(
     result: AgentResult,
-    stream: str,
+    printer: StreamPrinter,
     requested_model: str | None,
     resumed_from: str | None = None,
 ) -> AgentResult:
@@ -144,14 +150,16 @@ def _with_model_report(
     What: reduces ``result`` to this call's cost (``per_call_report``, with
     ``resumed_from`` the ``--resume`` session id) and merges
     ``off_pin_report`` of this call's model usage (``models_seen``,
-    ``off_pin_models``, ``subagent_models_unknown``) into ``result.metadata``;
+    ``off_pin_models``, ``subagent_models_unknown``) into ``result.metadata``
+    with the call's ``call_id`` (``printer`` is the call's stdout printer);
     returns ``result``.
     Test: a stream whose result ``modelUsage`` lists haiku and sonnet, requested
     haiku -> metadata["off_pin_models"] == {"claude-sonnet-5-5": cost};
     tests/test_session_cost.py for resumed calls.
     """
-    usage = per_call_report(result, stream, resumed_from=resumed_from)
+    usage = per_call_report(result, printer.get_buffer(), resumed_from=resumed_from)
     result.metadata.update(off_pin_report(usage, requested_model))
+    result.metadata[CALL_ID_KEY] = printer.call_id
     return result
 
 
@@ -173,20 +181,22 @@ def _forget_session_cost(session_id: str | None) -> None:
 _PENDING_EMITS: set[asyncio.Task[None]] = set()
 
 
-async def _emit_interrupted_usage(stream: str, model: str | None) -> None:
+async def _emit_interrupted_usage(printer: StreamPrinter, model: str | None) -> None:
     """Why: MAE-219 (qa-003 D-15): a cancelled plan-001 spent about $1.46 and
     its record said ``tokens: null, cost: null``; MAE-217 review: a killed run
     must still name the off-pin model it spent on.
     What: emits ``runtime.interrupted`` with the tokens the partial stream
     reported (``claude_partial_usage``) and its model report (``models_seen``,
     ``off_pin_models``, ...); the cost is unknown until claude's result event,
-    which never came. The emit is shielded, so a second cancellation while it
+    which never came; ``call_id`` names the call (``printer`` is its stdout
+    printer). The emit is shielded, so a second cancellation while it
     is delivered does not drop it. Never raises: it runs while a cancellation
     or error is propagating, and the caller re-raises that.
     Test: tests/test_cancelled_usage.py test_killed_claude_call_reports_streamed_tokens,
     test_killed_call_names_an_off_pin_model, test_interrupted_usage_survives_a_second_cancel.
     """
     try:
+        stream = printer.get_buffer()
         usage = claude_partial_usage(stream)
         payload = {
             "runtime": "claude-cli",
@@ -195,6 +205,7 @@ async def _emit_interrupted_usage(stream: str, model: str | None) -> None:
             "output_tokens": usage["output"],
             "cost": None,
             "partial": True,
+            CALL_ID_KEY: printer.call_id,
             **off_pin_report(claude_model_usage(stream), model),
         }
         task = asyncio.ensure_future(EventBus().emit(RUNTIME_INTERRUPTED, payload))
@@ -594,7 +605,7 @@ class ClaudeCLIRuntime(AgentRuntime):
                 )
                 if not fork:  # a fork spends on its own session, not the parent's
                     _forget_session_cost(resume_session)
-                return _with_model_report(timed_out, partial, requested_model)
+                return _with_model_report(timed_out, stdout_printer, requested_model)
             except BaseException:
                 # A reader task or process.wait() failed (stream error,
                 # cancellation, ...). Kill the child and let the pumps drain
@@ -620,7 +631,7 @@ class ClaudeCLIRuntime(AgentRuntime):
                 # tokens it streamed so a cancelled run still shows its spend.
                 if not fork:  # a fork spends on its own session, not the parent's
                     _forget_session_cost(resume_session)
-                await _emit_interrupted_usage(stdout_printer.get_buffer(), requested_model)
+                await _emit_interrupted_usage(stdout_printer, requested_model)
                 raise
 
         finally:
@@ -645,16 +656,19 @@ class ClaudeCLIRuntime(AgentRuntime):
             if stdout.strip():
                 parsed = self._parse_stream_output(stdout, duration_ms=duration_ms)
                 if parsed.is_error or parsed.text:
-                    return _with_model_report(parsed, stdout, requested_model, resume_session)
+                    return _with_model_report(
+                        parsed, stdout_printer, requested_model, resume_session
+                    )
             logger.error("Claude CLI failed (rc=%s): %s", process.returncode, stderr)
             return AgentResult(
                 text=stderr or f"claude exited with code {process.returncode}",
                 is_error=True,
                 duration_ms=duration_ms,
+                metadata={CALL_ID_KEY: stdout_printer.call_id},
             )
 
         parsed = self._parse_stream_output(stdout, duration_ms=duration_ms)
-        return _with_model_report(parsed, stdout, requested_model, resume_session)
+        return _with_model_report(parsed, stdout_printer, requested_model, resume_session)
 
     @staticmethod
     def _result_from_dict(data: dict[str, Any], *, duration_ms: int | None = None) -> AgentResult:

@@ -133,18 +133,20 @@ describe("useEventStream", () => {
       es.emit("run.started", { seq: 7, run_id: RUN, ts: "2026-11-30T10:00:00Z", event: "run.started", prompt_id: "design-001", agent: "research" }, "7");
       es.emit(
         "tool.call",
-        { seq: 8, run_id: RUN, ts: "2026-11-30T10:00:02Z", event: "tool.call", tool_name: "Read", input_summary: '{"file_path": "docs/plan.md"}', tokens: { input: 8420, output: 0 } },
+        { seq: 8, run_id: RUN, ts: "2026-11-30T10:00:02Z", event: "tool.call", tool_name: "Read", input_summary: '{"file_path": "docs/plan.md"}' },
         "8",
       );
+      // e2.1 S2: the strip's usage comes from run.usage (a listened-for event), never from a log line.
+      es.emit("run.usage", { seq: 9, run_id: RUN, ts: "2026-11-30T10:00:03Z", event: "run.usage", tokens_in: 8420, tokens_out: 0, cost: null, cost_partial: true }, "9");
     });
     const s = useConsoleStore.getState();
     expect(s.streamStatus).toBe("open");
     expect(s.activeRun).toEqual({ runId: RUN, promptId: "design-001", startedAt: "2026-11-30T10:00:00Z" });
-    expect(s.lastSeq).toBe(8);
+    expect(s.lastSeq).toBe(9);
     const lines = s.runs[RUN]?.lines ?? [];
     expect(lines.map((l) => l.name)).toEqual(["run.started", "tool.call"]);
     expect(lines[1]).toMatchObject({ kind: "tool", msg: 'Read · {"file_path": "docs/plan.md"}', seq: 8 });
-    expect(s.runs[RUN]?.usage.tokensIn).toBe(8420);
+    expect(s.runs[RUN]?.usage).toEqual({ tokensIn: 8420, tokensOut: 0, cost: null, partial: true });
   });
 
   it("accepts the design's wrapped frame {type, payload} too", () => {
@@ -187,7 +189,7 @@ describe("useEventStream", () => {
     const s = useConsoleStore.getState();
     expect(s.activeRun).toBeNull();
     expect(s.runs[RUN]?.status).toBe("awaiting_input");
-    expect(s.runs[RUN]?.usage).toEqual({ tokensIn: 41210, tokensOut: 6893, cost: 0.3 });
+    expect(s.runs[RUN]?.usage).toEqual({ tokensIn: 41210, tokensOut: 6893, cost: 0.3, partial: false });
     expect(s.inboxCount).toBe(2);
     // After cancelling an in-flight fetch of the run's record (a microtask).
     await vi.waitFor(() => {

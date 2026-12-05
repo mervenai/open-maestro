@@ -2671,6 +2671,58 @@ export interface components {
             verdict: ("PASS" | "WARN" | "BLOCK") | null;
         };
         /**
+         * RunUsageEvent
+         * @description ``run.usage`` payload (e2.1 S2, X-3): the run's running totals from the
+         *     per-run meter (``turns/usage_meter.py``), at most one estimate per second:
+         *     completed calls summed plus the call in progress. ``cost_partial`` is true
+         *     while a call is in progress (its output and cost are lower bounds, shown
+         *     with "≥") or when a counted call reported no cost. At each call end the
+         *     call's ``result`` totals replace its estimate; the last frame of a run
+         *     equals its record's ``tokens``/``cost``. Replaces, never adds to, the
+         *     previous frame. On SSE and in ``<id>.ndjson``.
+         */
+        RunUsageEvent: {
+            /** Cost */
+            cost: number | null;
+            /** Cost Partial */
+            cost_partial: boolean;
+            /** Run Id */
+            run_id: string;
+            /** Tokens In */
+            tokens_in: number | null;
+            /** Tokens Out */
+            tokens_out: number | null;
+        };
+        /**
+         * RuntimeUsageEvent
+         * @description ``runtime.usage`` payload (e2.1 S2): one runtime call's streamed usage so
+         *     far, published when a claude-cli assistant message reports ``usage`` (or
+         *     replayed by a demo script). A lower bound until the call's ``result``:
+         *     ``input_tokens`` counts main-thread messages, ``output_tokens`` all
+         *     messages without thinking tokens. ``source`` is ``cli-stream`` when
+         *     bridged from claude-cli. ``call_id`` names the runtime call (concurrent
+         *     swarm workers share a run id); the meter keeps one estimate per call. On
+         *     SSE and in ``<id>.ndjson``.
+         */
+        RuntimeUsageEvent: {
+            /**
+             * Call Id
+             * @default null
+             */
+            call_id?: string | null;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Run Id */
+            run_id: string;
+            /**
+             * Source
+             * @default null
+             */
+            source?: "cli-stream" | null;
+        };
+        /**
          * SessionReset
          * @description ``POST /api/session/reset``: the dropped session id, or null.
          */

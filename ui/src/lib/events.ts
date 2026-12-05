@@ -223,26 +223,33 @@ export function toLogLine(f: EventFrame, index = 0): LogLine {
   return { id, seq: runSeq ?? f.seq, ts: f.ts, name: f.name, kind, msg, findings };
 }
 
+/** Usage ticks (e2.1 S2): they update the metric strip and are not log lines. */
+export const USAGE_EVENTS: ReadonlySet<string> = new Set(["run.usage", "runtime.usage"]);
+
 export interface UsageSnapshot {
   tokensIn: number | null;
   tokensOut: number | null;
   cost: number | null;
+  /** True while a call's output and cost are lower bounds (`run.usage` `cost_partial`), or the run's usage is partial. */
+  partial: boolean;
 }
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
 /**
- * Why: the metric strip ticks while a run streams; events that carry usage
- * report it cumulatively (`tokens:{input,output}` as in run.completed, or
- * Anthropic-style `usage:{input_tokens,output_tokens}`), plus `cost`/`cost_usd`.
- * What: returns whatever usage the payload carries (nulls for absent fields).
- * Test: {tokens:{input:5,output:2}, cost:0.1} → {5, 2, 0.1}; {} → all null.
+ * Why: MAE-195 (e2.1 S2): a run's live total comes from `run.usage` (the
+ * per-run meter: completed calls summed plus the call in progress) and its
+ * final one from `run.completed`; per-call events must not feed the strip
+ * (taking their max hid a chain's running total).
+ * What: `run.usage` → `{tokens_in, tokens_out, cost, partial: cost_partial}`;
+ * `run.completed` carrying `tokens`/`cost` → those (`partial`: `usage_partial`);
+ * any other frame → null (it does not change the snapshot).
+ * Test: events.test usageOf; store.test "run.usage replaces".
  */
-export function usageOf(p: Json): UsageSnapshot {
-  const t = isObject(p.tokens) ? p.tokens : isObject(p.usage) ? p.usage : null;
-  return {
-    tokensIn: t ? num(t.input) ?? num(t.input_tokens) : null,
-    tokensOut: t ? num(t.output) ?? num(t.output_tokens) : null,
-    cost: num(p.cost) ?? num(p.cost_usd),
-  };
+export function usageOf(f: Pick<EventFrame, "name" | "payload">): UsageSnapshot | null {
+  const p = f.payload;
+  if (f.name === "run.usage") return { tokensIn: num(p.tokens_in), tokensOut: num(p.tokens_out), cost: num(p.cost), partial: p.cost_partial === true };
+  if (f.name !== "run.completed" || (!isObject(p.tokens) && num(p.cost) === null)) return null;
+  const t = isObject(p.tokens) ? p.tokens : {};
+  return { tokensIn: num(t.input), tokensOut: num(t.output), cost: num(p.cost), partial: p.usage_partial === true };
 }

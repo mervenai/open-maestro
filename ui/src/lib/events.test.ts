@@ -69,9 +69,15 @@ describe("formatEvent", () => {
 });
 
 describe("usageOf", () => {
-  it("reads tokens/cost and Anthropic-style usage", () => {
-    expect(usageOf({ tokens: { input: 5, output: 2 }, cost: 0.1 })).toEqual({ tokensIn: 5, tokensOut: 2, cost: 0.1 });
-    expect(usageOf({ usage: { input_tokens: 7, output_tokens: 1 }, cost_usd: 0.2 })).toEqual({ tokensIn: 7, tokensOut: 1, cost: 0.2 });
-    expect(usageOf({})).toEqual({ tokensIn: null, tokensOut: null, cost: null });
+  it("reads run.usage (MAE-195) and the final run.completed totals", () => {
+    expect(usageOf(f("run.usage", { tokens_in: 900, tokens_out: 90, cost: null, cost_partial: true }))).toEqual({ tokensIn: 900, tokensOut: 90, cost: null, partial: true });
+    expect(usageOf(f("run.completed", { status: "completed", tokens: { input: 5, output: 2 }, cost: 0.1, usage_partial: false }))).toEqual({ tokensIn: 5, tokensOut: 2, cost: 0.1, partial: false });
+  });
+
+  it("ignores per-call and usage-less frames (no per-call max)", () => {
+    expect(usageOf(f("runtime.completed", { input_tokens: 7, output_tokens: 1, cost: 0.2 }))).toBeNull();
+    expect(usageOf(f("runtime.usage", { input_tokens: 7, output_tokens: 1 }))).toBeNull();
+    expect(usageOf(f("tool.call", { tokens: { input: 5, output: 2 }, cost: 0.1 }))).toBeNull();
+    expect(usageOf(f("run.completed", { status: "refused", tokens: null, cost: null }))).toBeNull();
   });
 });

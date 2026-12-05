@@ -185,11 +185,13 @@ describe("Dashboard", () => {
     expect(await within(live).findByRole("link", { name: "Open run" })).toHaveAttribute("href", `/runs/${RUN_LIVE}`);
     act(() => {
       const es = FakeEventSource.latest();
-      for (let seq = 1; seq <= 6; seq++) es.emit("tool.call", { seq, run_id: RUN_LIVE, event: "tool.call", tool_name: "Read", input_summary: `file-${seq}.md`, tokens: { input: 1000 * seq, output: 10 * seq }, cost: 0.01 * seq });
+      for (let seq = 1; seq <= 6; seq++) es.emit("tool.call", { seq, run_id: RUN_LIVE, event: "tool.call", tool_name: "Read", input_summary: `file-${seq}.md` });
+      // e2.1 S2: the meter's running total; "≥" on output and cost until the call's result.
+      es.emit("run.usage", { seq: 7, run_id: RUN_LIVE, event: "run.usage", tokens_in: 6000, tokens_out: 60, cost: 0.06, cost_partial: true });
     });
     const lines = within(live).getByRole("log").querySelectorAll(".log-line");
     expect([...lines].map((l) => l.querySelector(".msg")?.textContent)).toEqual(["Read · file-3.md", "Read · file-4.md", "Read · file-5.md", "Read · file-6.md"]);
-    expect(live).toHaveTextContent("6,000 in · 60 out · $0.06");
+    expect(live).toHaveTextContent("6,000 in · ≥ 60 out · ≥ $0.06");
     expect(within(live).getByText("design-001")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /^Running design-001 · 01:0\d$/ })).toHaveClass("lock-pill", "is-running");
   });

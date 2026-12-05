@@ -80,6 +80,9 @@ const EXAMPLE_SCHEMAS: Record<string, keyof Schemas | "ApiError"> = {
   artifacts: "ArtifactList",
   "artifact-diff": "ArtifactDiff",
   "artifact-diff-not-git": "ArtifactDiff",
+  // e2.1 S2: live usage events.
+  "event-runtime-usage": "RuntimeUsageEvent",
+  "event-run-usage": "RunUsageEvent",
 };
 
 /** `ApiError` is open and not referenced by any route, so it is not in the document. */

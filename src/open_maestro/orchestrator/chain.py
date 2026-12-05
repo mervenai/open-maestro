@@ -41,6 +41,7 @@ from open_maestro.orchestrator.gate_hook import (
 )
 from open_maestro.runtime import quota as quota_mod
 from open_maestro.runtime.base import (
+    CALL_ID_KEY,
     ROLE_CRITIC,
     ROLE_PLANNER,
     ROLE_STEP,
@@ -294,7 +295,9 @@ def call_usage(model: str | None, result: AgentResult) -> dict[str, Any]:
     so its record can only total the runtime calls that finished before the
     cancel; each ``runtime.completed`` event carries that call's usage.
     What: ``{model, input_tokens, output_tokens, cost}`` of one call, plus
-    ``models_seen``/``off_pin_models`` when the runtime reported them.
+    ``models_seen``/``off_pin_models`` when the runtime reported them and the
+    runtime's ``call_id`` (e2.1 S2: the usage meter retires that call's
+    estimate, not a concurrent worker's).
     Test: call_usage("m", AgentResult(text="", cost_usd=0.5, input_tokens=3))
     == {"model": "m", "input_tokens": 3, "output_tokens": None, "cost": 0.5}.
     """
@@ -306,6 +309,8 @@ def call_usage(model: str | None, result: AgentResult) -> dict[str, Any]:
     }
     _copy_model_report(result.metadata, usage)
     usage.pop("partial", None)
+    if result.metadata.get(CALL_ID_KEY):
+        usage[CALL_ID_KEY] = result.metadata[CALL_ID_KEY]
     return usage
 
 

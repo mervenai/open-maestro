@@ -244,3 +244,31 @@ def test_quiet_printer_renders_nothing_but_parses_and_buffers() -> None:
 def test_write_returns_no_events_for_labels_without_a_parser() -> None:
     printer = create_printer("openai", quiet=True)
     assert printer.write('{"type":"assistant"}\n') == []
+
+
+def test_runtime_usage_is_returned_but_never_rendered() -> None:
+    """e2.1 S2: the REPL must not print ``runtime.usage``; the terminal output
+    of the pinned fixture equals that of the same lines without ``usage``."""
+    import json
+
+    lines = (_FIXTURES / "claude-subagent-pinned.ndjson").read_text().splitlines(keepends=True)
+
+    def strip(line: str) -> str:
+        event = json.loads(line)
+        if event.get("type") == "assistant":
+            event["message"].pop("usage", None)
+        return json.dumps(event) + "\n"
+
+    outputs, usage_events = [], []
+    for variant in (lines, [strip(line) for line in lines]):
+        printer = create_printer("claude")
+        buf = _captured(printer)
+        for line in variant:
+            usage_events.extend(e for e in printer.write(line) if e.type == "runtime.usage")
+        outputs.append(buf.getvalue())
+    assert outputs[0] == outputs[1]
+    assert len(usage_events) == 4
+    # One printer per runtime call: its estimates share one call id, another
+    # printer (the stripped variant's) has its own.
+    assert len({e.payload["call_id"] for e in usage_events}) == 1
+    assert usage_events[0].payload["call_id"] != printer.call_id

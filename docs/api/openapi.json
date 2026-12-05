@@ -4185,6 +4185,117 @@
         "title": "RunStep",
         "type": "object"
       },
+      "RunUsageEvent": {
+        "additionalProperties": false,
+        "description": "``run.usage`` payload (e2.1 S2, X-3): the run's running totals from the\nper-run meter (``turns/usage_meter.py``), at most one estimate per second:\ncompleted calls summed plus the call in progress. ``cost_partial`` is true\nwhile a call is in progress (its output and cost are lower bounds, shown\nwith \"≥\") or when a counted call reported no cost. At each call end the\ncall's ``result`` totals replace its estimate; the last frame of a run\nequals its record's ``tokens``/``cost``. Replaces, never adds to, the\nprevious frame. On SSE and in ``<id>.ndjson``.",
+        "properties": {
+          "cost": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "cost_partial": {
+            "title": "Cost Partial",
+            "type": "boolean"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "tokens_in": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens In"
+          },
+          "tokens_out": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens Out"
+          }
+        },
+        "required": [
+          "run_id",
+          "tokens_in",
+          "tokens_out",
+          "cost",
+          "cost_partial"
+        ],
+        "title": "RunUsageEvent",
+        "type": "object"
+      },
+      "RuntimeUsageEvent": {
+        "additionalProperties": false,
+        "description": "``runtime.usage`` payload (e2.1 S2): one runtime call's streamed usage so\nfar, published when a claude-cli assistant message reports ``usage`` (or\nreplayed by a demo script). A lower bound until the call's ``result``:\n``input_tokens`` counts main-thread messages, ``output_tokens`` all\nmessages without thinking tokens. ``source`` is ``cli-stream`` when\nbridged from claude-cli. ``call_id`` names the runtime call (concurrent\nswarm workers share a run id); the meter keeps one estimate per call. On\nSSE and in ``<id>.ndjson``.",
+        "properties": {
+          "call_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Call Id"
+          },
+          "input_tokens": {
+            "minimum": 0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "minimum": 0,
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "const": "cli-stream",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source"
+          }
+        },
+        "required": [
+          "run_id",
+          "input_tokens",
+          "output_tokens"
+        ],
+        "title": "RuntimeUsageEvent",
+        "type": "object"
+      },
       "SessionReset": {
         "additionalProperties": false,
         "description": "``POST /api/session/reset``: the dropped session id, or null.",

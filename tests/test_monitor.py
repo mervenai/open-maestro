@@ -118,3 +118,26 @@ def test_render_contains_state_values(state: MonitorState) -> None:
     assert "kimi-code/k3" in plain
     assert "researcher" in plain
     assert "summarize" in plain
+
+
+def test_render_ignores_live_usage_events(state: MonitorState) -> None:
+    """e2.1 S2: runtime.usage / run.usage ticks never appear in Recent activity;
+    the panel renders identically with or without them."""
+    from rich.console import Console
+
+    def text(s: MonitorState) -> str:
+        console = Console(force_terminal=False, width=120)
+        with console.capture() as capture:
+            console.print(render(s))
+        return capture.get()
+
+    state.update("tool.call", {"tool_name": "Read"})
+    without = text(state)
+    stamp = state.recent_events[0]["ts"]
+    for _ in range(10):
+        state.update("runtime.usage", {"input_tokens": 5, "output_tokens": 1})
+        state.update("run.usage", {"tokens_in": 5, "tokens_out": 1, "cost": None})
+    for event in state.recent_events:
+        event["ts"] = stamp
+    assert text(state) == without
+    assert "usage" not in text(state)
