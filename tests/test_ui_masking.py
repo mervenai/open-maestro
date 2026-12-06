@@ -133,7 +133,7 @@ def test_http_server_masks_url_and_keeps_header_names() -> None:
     }
     view = mask_mcp_server("demo-http", server)
     assert SECRET not in json.dumps(view)
-    assert view["url"] == "https://example.invalid/mcp"
+    assert view["url"] == "https://example.invalid/…"  # the path is never shown (LOW-12)
     assert view["header_names"] == ["Authorization", "X-Trace"]
     assert view["type"] == "http"
 
@@ -151,6 +151,30 @@ def test_a_secret_in_a_key_name_or_command_is_not_shown() -> None:
     assert view["env_keys"] == [NOT_AN_ENV_NAME]
     assert view["header_names"] == [INVALID_NAME]
     assert view["flags"] == [] and view["values_hidden"] == 1
+
+
+@pytest.mark.parametrize(
+    ("command", "shown"),
+    [
+        ("/home/jj/bin/x --token abc", "x --token"),
+        ("API_KEY=abc tool", REDACTED),
+        ("npx -y tracker-mcp --api-key=sk-live-123", "npx --api-key -y"),
+        ("C:\\tools\\mcp.exe", "mcp.exe"),
+        ("   ", REDACTED),
+    ],
+)
+def test_a_command_shows_its_basename_and_flag_names_only(command: str, shown: str) -> None:
+    """Why: a whole shell line in ``command`` must not leak its values (critique #8)."""
+    view = mask_mcp_server("x", {"command": command})
+    assert view["command"] == shown
+    assert "abc" not in json.dumps(view) and "sk-live" not in json.dumps(view)
+
+
+def test_an_mcp_url_path_is_hidden_but_mask_url_keeps_it() -> None:
+    hook = "https://hooks.example/services/T0123ABCD/B0123/abcDEF123xyz"
+    assert mask_mcp_server("h", {"url": hook})["url"] == "https://hooks.example/…"
+    assert mask_mcp_server("h", {"url": "https://h.example/"})["url"] == "https://h.example/"
+    assert mask_url("https://h.example/org/repo.git") == "https://h.example/org/repo.git"
 
 
 @pytest.mark.parametrize("server", ["npx tracker", ["a"], None, 3])

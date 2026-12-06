@@ -18,7 +18,9 @@ only what it knows to be safe:
 - **``api_key_env``** becomes ``{name, set}``; the name is shown only when it
   looks like an environment variable name and not like a secret.
 - **MCP servers** are projected through an allowlist (:func:`mask_mcp_server`):
-  no env value, no argument value, no header value is ever copied.
+  no env value, no argument value, no header value is ever copied; ``command``
+  is the executable's basename plus flag names (the ``args`` rule), and ``url``
+  is ``scheme://host[:port]`` with any path shown as ``/…``.
 
 Wording everywhere is :data:`REDACTED` (``[REDACTED]``).
 """
@@ -44,6 +46,10 @@ _SCP_RE = re.compile(r"^[^\s@/:]+@([A-Za-z0-9.-]+):([^\s:]*)$")
 # A URL inside free text: scheme at a word start, up to whitespace or a quote.
 _URL_IN_TEXT_RE = re.compile(r"(?i)(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*://[^\s'\"<>`]+")
 _PLAIN_PATH_RE = re.compile(r"^(?:/|\./|\.\./|~/)[^\s@?#]*$")
+# An executable's basename: one token, no shell syntax.
+_EXECUTABLE_RE = re.compile(r"^[\w@.+:-]{1,128}$")
+#: What an MCP server URL shows in place of its path (LOW-12: webhook-style tokens).
+PATH_HIDDEN = "/…"
 
 
 class ApiKeyEnvView(TypedDict):
@@ -97,12 +103,13 @@ def _mask_path(path: str) -> str:
     return "/".join(out)
 
 
-def mask_url(value: str) -> str:
+def mask_url(value: str, *, keep_path: bool = True) -> str:
     """Why: a URL's userinfo and query are where tokens live (DN-e3.10).
     What: ``scheme://host[:port]/path`` for a URL (``scheme:///path`` when it
     has no host, e.g. ``file:``), ``host:path`` for an scp-like remote, a plain
     filesystem path unchanged, ``[REDACTED]`` for anything else. Token-like
-    path segments are redacted too (:func:`_mask_path`).
+    path segments are redacted too (:func:`_mask_path`); with ``keep_path``
+    False a URL's non-empty path reads :data:`PATH_HIDDEN`.
     Test: tests/test_ui_masking.py (token-only userinfo, ``user:pass@``, query).
     """
     text = value.strip()
@@ -119,14 +126,13 @@ def mask_url(value: str) -> str:
     scheme = parts.scheme.lower()
     if not scheme or not re.fullmatch(r"[a-z][a-z0-9+.-]*", scheme):
         return REDACTED
+    path = _mask_path(parts.path) if keep_path or parts.path in {"", "/"} else PATH_HIDDEN
     if host is None:
-        return (
-            f"{scheme}://{_mask_path(parts.path)}" if not parts.netloc and parts.path else REDACTED
-        )
+        return f"{scheme}://{path}" if not parts.netloc and parts.path else REDACTED
     if ":" in host:
         host = f"[{host}]"
     netloc = host if port is None else f"{host}:{port}"
-    return f"{scheme}://{netloc}{_mask_path(parts.path)}"
+    return f"{scheme}://{netloc}{path}"
 
 
 def url_text(text: str) -> str:
@@ -192,13 +198,30 @@ def _flags(args: list[Any]) -> tuple[list[str], int]:
     return sorted(flags), values
 
 
+def _mask_command(command: str) -> str:
+    """Why: a ``command`` may hold a whole shell line (``x --token abc``), and
+    ``redact_text`` does not catch every value shape (critique #8).
+    What: the first token's basename (``[REDACTED]`` unless it is one plain
+    token and not secret-shaped) followed by the flag names among the rest,
+    as for ``args``; every value is dropped.
+    Test: "/home/u/bin/x --token abc" -> "x --token".
+    """
+    tokens = command.split()
+    if not tokens:
+        return REDACTED
+    exe = re.split(r"[\\/]", tokens[0])[-1]
+    shown = exe if _EXECUTABLE_RE.match(exe) and not _secret_shaped(exe) else REDACTED
+    return " ".join([shown, *_flags(tokens[1:])[0]])
+
+
 def mask_mcp_server(name: str, server: object) -> McpServerView:
     """Why: ``mcp.json`` servers carry secrets in ``env``, ``args``, ``url`` and
     ``headers`` (DN-e3.8, DN-e3.10).
     What: the allowlisted projection ``{name, type, command, args_count, flags,
     values_hidden, env_keys, header_names, url}``: flag names only, env and
-    header names only, ``url`` through :func:`mask_url`, ``command`` through
-    :func:`mask_text`; a non-mapping server reads ``{name, invalid: true}``.
+    header names only, ``url`` through :func:`mask_url` without its path,
+    ``command`` through :func:`_mask_command`; a non-mapping server reads
+    ``{name, invalid: true}``.
     Test: tests/test_ui_masking.py (stdio with env and ``--api-key``, http with headers).
     """
     if not isinstance(server, Mapping):
@@ -212,13 +235,13 @@ def mask_mcp_server(name: str, server: object) -> McpServerView:
     return {
         "name": mask_text(name),
         "type": kind if isinstance(kind, str) and _HEADER_NAME_RE.match(kind) else None,
-        "command": mask_text(command) if isinstance(command, str) else None,
+        "command": _mask_command(command) if isinstance(command, str) else None,
         "args_count": len(args),
         "flags": flags,
         "values_hidden": hidden,
         "env_keys": _names(server.get("env"), _ENV_NAME_RE, NOT_AN_ENV_NAME),
         "header_names": _names(server.get("headers"), _HEADER_NAME_RE, INVALID_NAME),
-        "url": mask_url(url) if isinstance(url, str) else None,
+        "url": mask_url(url, keep_path=False) if isinstance(url, str) else None,
     }
 
 
@@ -239,6 +262,7 @@ def mask_mcp_config(config: Mapping[str, Any] | None) -> list[McpServerView]:
 __all__ = [
     "INVALID_NAME",
     "NOT_AN_ENV_NAME",
+    "PATH_HIDDEN",
     "REDACTED",
     "ApiKeyEnvView",
     "McpServerView",
