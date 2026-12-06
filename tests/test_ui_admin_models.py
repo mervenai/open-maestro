@@ -8,10 +8,14 @@ quota and latency per model (X-3); edits go through ``safe_write`` with
 
 from __future__ import annotations
 
+import hashlib
+import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 pytest.importorskip("fastapi")
 pytest.importorskip("sse_starlette")
@@ -21,11 +25,33 @@ from ui_console_support import (  # noqa: E402
     console_context,
     init_project,
     wait_run_done,
+    write_script,
 )
 
-from open_maestro.runtime import factory  # noqa: E402
+from open_maestro.config.capabilities import CapabilityRegistry  # noqa: E402
+from open_maestro.runtime import availability, factory  # noqa: E402
+from open_maestro.runtime import quota as quota_mod  # noqa: E402
 
 BAD_YAML = "models:\n  claude-haiku: [\n"
+#: The demo fixture's file (S0): comments around the one override.
+DEMO = (
+    "# Demo project capability overrides.\n"
+    "models:\n"
+    "  claude-haiku:\n"
+    "    capabilities:\n"
+    "      # Same value as the packaged default.\n"
+    "      relative_cost: 2.0\n"
+)
+HAIKU_ID = "claude-haiku-4-5-20251001"
+PLANTED_KEY = "sk-ant-api03-" + "Q" * 40
+
+
+@pytest.fixture(autouse=True)
+def clean_quota() -> Iterator[None]:
+    """Why/What: the exhausted set is process-wide; every test starts and ends empty."""
+    quota_mod.clear()
+    yield
+    quota_mod.clear()
 
 
 @pytest.fixture
@@ -139,3 +165,258 @@ async def test_pinned_launch_is_refused_with_config_error(project: Path, where: 
     assert resp.json()["error"] == "config_error"
     assert resp.json()["file"] == str(bad)
     assert preview.status_code == 422 and preview.json()["error"] == "config_error"
+
+
+# --- the table (MAE-291, X-3) -----------------------------------------------
+
+
+def _seed(root: Path, text: str = DEMO) -> Path:
+    path = root / ".open-maestro" / "capabilities.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _seed_latency(measurements: dict[str, float]) -> None:
+    path = Path.home() / ".open-maestro" / "latency.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {"measurements": {k: {"tokens_per_second": v} for k, v in measurements.items()}}
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+
+def _rows(body: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {row["id"]: row for row in body["rows"]}
+
+
+async def test_table_lists_every_model_without_the_raw_file(project: Path) -> None:
+    path = _seed(project)
+    async with console_client(project) as (client, _):
+        resp = await client.get("/api/admin/models")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert list(_rows(body)) == list(CapabilityRegistry.load().models)
+    haiku = _rows(body)["claude-haiku"]
+    assert haiku["overridden_fields"] == ["relative_cost"]
+    assert haiku["runtimes"] == [{"runtime": "claude-cli", "identifier": HAIKU_ID}]
+    assert haiku["prices_editable"] is False and _rows(body)["deepseek-flash"]["prices_editable"]
+    assert haiku["quota"] == {
+        "exhausted": False,
+        "scope": f"this console since {body['quota_since']}",
+    }
+    assert body["project_file"] == {
+        "path": str(path),
+        "exists": True,
+        "etag": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "has_comments": True,
+        "tracked": False,
+    }
+    assert body["config_error"] is None
+    assert "Same value as the packaged default" not in resp.text
+
+
+async def test_latency_joins_by_id_then_identifier(project: Path) -> None:
+    _seed_latency({"claude-haiku": 80.0, "claude-sonnet-5-5": 40.0, "unknown": 12.5})
+    async with console_client(project) as (client, _):
+        body = (await client.get("/api/admin/models")).json()
+    rows = _rows(body)
+    assert (rows["claude-haiku"]["tokens_per_second"], rows["claude-haiku"]["latency_key"]) == (
+        80.0,
+        "claude-haiku",
+    )
+    assert rows["claude-sonnet"]["latency_key"] == "claude-sonnet-5-5"
+    assert rows["claude-sonnet"]["tokens_per_second"] == 40.0
+    assert rows["claude-opus-5-5"]["tokens_per_second"] is None
+    assert body["other_latency"] == [{"key": "unknown", "tokens_per_second": 12.5}]
+    assert "router reads the model id key" in body["latency_note"]
+
+
+async def test_endpoint_is_masked(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A hand-edited endpoint with a pasted key and a token URL leaks neither."""
+    _seed(
+        project,
+        "models:\n  deepseek-flash:\n    endpoint:\n      runtime: openai-sdk\n"
+        f"      base_url: https://user:tok3n@api.example.com/v1?key={PLANTED_KEY}\n"
+        f"      api_key_env: {PLANTED_KEY}\n",
+    )
+    monkeypatch.setenv("DASHSCOPE_API_KEY", PLANTED_KEY)
+    async with console_client(project) as (client, _):
+        resp = await client.get("/api/admin/models")
+    rows = _rows(resp.json())
+    assert rows["deepseek-flash"]["endpoint"] == {
+        "runtime": "openai-sdk",
+        "base_url": "https://api.example.com/v1",
+        "api_key_env": {"name": "<not an environment variable name>", "set": False},
+    }
+    assert rows["qwen-plus"]["endpoint"]["api_key_env"] == {
+        "name": "DASHSCOPE_API_KEY",
+        "set": True,
+    }
+    assert PLANTED_KEY not in resp.text and "tok3n" not in resp.text
+
+
+async def test_availability_reason_per_row(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(availability, "_has_binary", lambda name: False)
+    calls: list[int] = []
+    monkeypatch.setattr(availability, "_ollama_models", lambda: calls.append(1) or set())
+    async with console_client(project) as (client, _):
+        rows = _rows((await client.get("/api/admin/models")).json())
+    assert rows["claude-haiku"]["available"] is False
+    assert rows["claude-haiku"]["unavailable_reason"] == "claude-cli: the claude CLI is not on PATH"
+    assert len(calls) <= 1  # one Ollama fetch per request (MAE-291 AC4)
+
+
+async def test_quota_state_and_clear(project: Path) -> None:
+    quota_mod.mark_exhausted(HAIKU_ID)
+    quota_mod.mark_exhausted("deepseek-flash")
+    async with console_client(project) as (client, _):
+        before = _rows((await client.get("/api/admin/models")).json())
+        cleared = await client.post("/api/admin/quota/clear")
+        after = _rows((await client.get("/api/admin/models")).json())
+    assert before["claude-haiku"]["quota"]["exhausted"] is True
+    assert before["deepseek-flash"]["quota"]["exhausted"] is True
+    assert cleared.status_code == 200
+    assert cleared.json() == {"cleared": ["claude-haiku-4-5-20251001", "deepseek-flash"]}
+    assert not any(row["quota"]["exhausted"] for row in after.values())
+    assert quota_mod.exhausted() == set()
+
+
+QUOTA_TURN: dict[str, Any] = {
+    "id": "ask",
+    "result": {
+        "text": "Your credit balance is too low.",
+        "is_error": True,
+        "metadata": {
+            "quota_exhausted": "balance or quota exhausted",
+            "quota_exhausted_model": "claude-haiku",
+        },
+    },
+}
+
+
+async def test_step0_a_scripted_quota_error_marks_the_model(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S2 step 0: a scripted turn with ``is_error`` and ``quota_exhausted``
+    metadata reaches ``quota.mark_exhausted`` (``orchestrator/pm.py:503``), so
+    the X-3 "Clear quota" clause can run on a scratch scripted console."""
+    monkeypatch.setenv("OPEN_MAESTRO_SCRIPT", str(write_script(project, [QUOTA_TURN])))
+    monkeypatch.setenv("OPEN_MAESTRO_SCRIPT_FAST", "1")
+    async with console_client(project) as (client, app):
+        resp = await client.post("/api/runs", json={"text": "hi", "chain": False})
+        assert resp.status_code == 202, resp.text
+        await wait_run_done(client, app, resp.json()["run_id"])
+        rows = _rows((await client.get("/api/admin/models")).json())
+        cleared = (await client.post("/api/admin/quota/clear")).json()
+    assert rows["claude-haiku"]["quota"]["exhausted"] is True
+    assert cleared == {"cleared": ["claude-haiku"]}
+
+
+# --- edits (MAE-292) ----------------------------------------------------------
+
+
+async def _etag(client: Any) -> str:
+    return (await client.get("/api/admin/models")).json()["project_file"]["etag"]
+
+
+async def test_patch_writes_and_the_catalogue_follows(project: Path) -> None:
+    path = _seed(project)
+    async with console_client(project) as (client, _):
+        tag = await _etag(client)
+        resp = await client.patch(
+            "/api/admin/capabilities/claude-haiku",
+            json={"tier": "premium", "relative_cost": 0.9},
+            headers={"If-Match": f'"{tag}"'},
+        )
+        catalogue = {m["id"]: m for m in (await client.get("/api/models")).json()["models"]}
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["changed"] is True and body["comments_preserved"] is True
+    assert (body["row"]["tier"], body["row"]["relative_cost"]) == ("premium", 0.9)
+    assert sorted(body["row"]["overridden_fields"]) == ["relative_cost", "tier"]
+    assert body["project_file"]["etag"] == hashlib.sha256(path.read_bytes()).hexdigest() != tag
+    assert catalogue["claude-haiku"]["tier"] == "premium"
+    assert "# Same value as the packaged default." in path.read_text()
+    assert (path.parent / "capabilities.yaml.bak").read_text() == DEMO
+
+
+@pytest.mark.parametrize(
+    ("model_id", "body", "headers", "status", "code"),
+    [
+        ("claude-haiku", {"relative_cost": 1}, {}, 428, "precondition_required"),
+        ("claude-haiku", {"relative_cost": 1}, {"If-Match": "0" * 64}, 409, "drift"),
+        ("no-such-model", {"relative_cost": 1}, None, 404, "unknown_model"),
+        ("claude-haiku", {"price_input_per_million": 1}, None, 422, "field_not_editable"),
+        ("claude-haiku", {"tier": "galactic"}, None, 422, "invalid_capability"),
+        ("claude-haiku", {"relative_cost": -1}, None, 422, "invalid_capability"),
+        ("claude-haiku", {"identifiers": {"claude-cli": "x"}}, None, 422, "invalid_request"),
+        ("claude-haiku", {}, None, 422, "invalid_capability"),
+    ],
+)
+async def test_patch_refusals_leave_the_file_byte_identical(
+    project: Path,
+    model_id: str,
+    body: dict[str, Any],
+    headers: dict[str, str] | None,
+    status: int,
+    code: str,
+) -> None:
+    path = _seed(project)
+    before = path.read_bytes()
+    async with console_client(project) as (client, _):
+        sent = headers if headers is not None else {"If-Match": await _etag(client)}
+        resp = await client.patch(f"/api/admin/capabilities/{model_id}", json=body, headers=sent)
+    assert resp.status_code == status, resp.text
+    assert resp.json()["error"] == code
+    if code == "invalid_capability" and body:
+        assert resp.json()["field"] == next(iter(body))
+    assert path.read_bytes() == before
+    assert sorted(p.name for p in path.parent.glob("capabilities.yaml.bak*")) == []
+
+
+async def test_patch_tracked_file_needs_confirmation(project: Path) -> None:
+    path = _seed(project)
+    git = ["git", "-C", str(project), "-c", "user.email=t@t", "-c", "user.name=t"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "add", "-f", str(path)], check=True)
+    subprocess.run([*git, "commit", "-qm", "track"], check=True)
+    async with console_client(project) as (client, _):
+        listed = (await client.get("/api/admin/models")).json()["project_file"]
+        url = "/api/admin/capabilities/claude-haiku"
+        headers = {"If-Match": listed["etag"]}
+        refused = await client.patch(url, json={"relative_cost": 0.9}, headers=headers)
+        confirmed = await client.patch(
+            url, json={"relative_cost": 0.9, "confirm_tracked": True}, headers=headers
+        )
+    assert listed["tracked"] is True
+    assert (refused.status_code, refused.json()["error"]) == (409, "tracked_by_git")
+    assert confirmed.status_code == 200, confirmed.text
+
+
+async def test_patch_refuses_a_symlink(project: Path, tmp_path_factory: Any) -> None:
+    target = tmp_path_factory.mktemp("elsewhere") / "caps.yaml"
+    target.write_text(DEMO, encoding="utf-8")
+    link = project / ".open-maestro" / "capabilities.yaml"
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(target)
+    async with console_client(project) as (client, _):
+        resp = await client.patch(
+            "/api/admin/capabilities/claude-haiku",
+            json={"relative_cost": 0.9},
+            headers={"If-Match": await _etag(client)},
+        )
+    assert (resp.status_code, resp.json()["error"]) == (409, "symlink_refused")
+    assert target.read_text() == DEMO
+
+
+async def test_patch_on_a_corrupt_file_is_config_error(project: Path) -> None:
+    path = _corrupt(project)
+    async with console_client(project) as (client, _):
+        listed = (await client.get("/api/admin/models")).json()
+        resp = await client.patch(
+            "/api/admin/capabilities/claude-haiku",
+            json={"relative_cost": 0.9},
+            headers={"If-Match": listed["project_file"]["etag"]},
+        )
+    assert listed["config_error"]["file"] == str(path)
+    assert (resp.status_code, resp.json()["error"]) == (422, "config_error")
+    assert path.read_text() == BAD_YAML

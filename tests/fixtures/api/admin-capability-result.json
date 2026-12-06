@@ -1,0 +1,40 @@
+{
+  "row": {
+    "id": "claude-haiku",
+    "name": "Claude Haiku 4.5",
+    "provider": "anthropic",
+    "runtimes": [
+      {
+        "runtime": "claude-cli",
+        "identifier": "claude-haiku-4-5-20251001"
+      }
+    ],
+    "tier": "fast",
+    "cost_level": "low",
+    "relative_cost": 0.9,
+    "price_input_per_million": null,
+    "price_output_per_million": null,
+    "prices_editable": false,
+    "available": true,
+    "unavailable_reason": null,
+    "quota": {
+      "exhausted": false,
+      "scope": "this console since 2026-12-06T09:00:00+00:00"
+    },
+    "tokens_per_second": 82.4,
+    "latency_key": "claude-haiku",
+    "overridden_fields": [
+      "relative_cost"
+    ],
+    "endpoint": null
+  },
+  "project_file": {
+    "path": "/home/dev/project/.open-maestro/capabilities.yaml",
+    "exists": true,
+    "etag": "2921186c7d5c7c795bec2623f4cee2d3622fc59a949c919339bf3ad0fee19832",
+    "has_comments": true,
+    "tracked": false
+  },
+  "changed": true,
+  "comments_preserved": true
+}

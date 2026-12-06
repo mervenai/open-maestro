@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import functools
 from unittest import mock
 
 import pytest
 
-from open_maestro.config.capabilities import CapabilityRegistry
+from open_maestro.config.capabilities import CapabilityRegistry, ModelCapability
 from open_maestro.runtime import availability
 
 
@@ -182,19 +181,48 @@ def test_availability_reason_for_cli_and_unknown_runtimes(registry: CapabilityRe
 
 def test_one_ollama_fetch_per_request(registry: CapabilityRegistry) -> None:
     """Why: every local row used to probe Ollama (2 s each) (DN-e3.5, critique #14).
-    What: a shared memoised fetcher makes the whole table one call."""
+    What: request_probes() gives one memoised fetcher and a per-runtime cache,
+    so the whole table is one Ollama call and one runtime check per runtime."""
     calls: list[int] = []
+    runtime_checks: list[str] = []
+    real = availability._runtime_reason
 
     def fetch() -> set[str]:
         calls.append(1)
         return {"llama3.3"}
 
-    once = functools.cache(fetch)
+    def counted(name: str, ollama: object = None) -> str | None:
+        runtime_checks.append(name)
+        return real(name, ollama)  # type: ignore[arg-type]
+
     local = [m for m in registry.list_models("openai-sdk") if m.provider in ("ollama", "local")]
     with (
         mock.patch.object(availability, "_sdk_package_available", return_value=True),
+        mock.patch.object(availability, "_ollama_models", side_effect=fetch),
+        mock.patch.object(availability, "_runtime_reason", side_effect=counted),
         mock.patch.dict("os.environ", {}, clear=True),
     ):
-        reasons = [availability.availability_reason("openai-sdk", m, once) for m in local]
-    assert len(local) >= 4 and len(calls) == 1
-    assert reasons[0] is None or "not pulled" in reasons[0]
+        ollama, cache = availability.request_probes()
+        reasons = [availability.availability_reason("openai-sdk", m, ollama, cache) for m in local]
+    assert len(local) >= 4 and len(calls) == 1 and runtime_checks == ["openai-sdk"]
+    assert reasons[0] is None and "not pulled" in (reasons[1] or "")
+
+
+def test_a_pasted_key_in_api_key_env_is_not_echoed(registry: CapabilityRegistry) -> None:
+    model = registry.models["deepseek-flash"]
+    pasted = ModelCapability.from_dict(
+        "x",
+        {
+            "identifiers": {"openai-sdk": "x"},
+            "endpoint": {"base_url": "https://h/v1", "api_key_env": "sk-live-abc123def456"},
+        },
+    )
+    with (
+        mock.patch.object(availability, "_sdk_package_available", return_value=True),
+        mock.patch.dict("os.environ", {"OPENAI_API_KEY": "k"}, clear=True),
+    ):
+        assert availability.availability_reason("openai-sdk", model) == (
+            "DEEPSEEK_API_KEY is not set"
+        )
+        reason = availability.availability_reason("openai-sdk", pasted) or ""
+    assert "sk-live" not in reason and "api_key_env" in reason

@@ -8,8 +8,10 @@ SDK credentials.
 
 from __future__ import annotations
 
+import functools
 import logging
 import os
+import re
 import shutil
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -89,6 +91,8 @@ OllamaFetch = Callable[[], set[str]]
 
 _NO_OLLAMA = "Ollama is not running or has no models (OLLAMA_HOST)"
 _NO_LOCAL_ENDPOINT = "the local endpoint in OPENAI_BASE_URL does not answer"
+_ENDPOINT_KEY_UNSET = "the endpoint's api_key_env does not name a set variable"
+_ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 _NO_OPENAI_CREDENTIALS = "OPENAI_API_KEY is not set and OPENAI_BASE_URL is not a cloud endpoint"
 
 
@@ -188,7 +192,10 @@ def is_runtime_available(runtime_name: str) -> bool:
 
 
 def availability_reason(
-    runtime_name: str, model: ModelCapability, ollama: OllamaFetch | None = None
+    runtime_name: str,
+    model: ModelCapability,
+    ollama: OllamaFetch | None = None,
+    runtime_reasons: dict[str, str | None] | None = None,
 ) -> str | None:
     """Why *model* is not reachable through *runtime_name* right now (None: it is).
 
@@ -198,11 +205,16 @@ def availability_reason(
     provider-aware: CLI runtimes require the vendor binary on PATH; cloud SDK
     runtimes require credentials or a configured endpoint; local/Ollama models
     require the local server to be running and the model to be pulled.
-    ``ollama`` replaces the Ollama list fetch (pass one memoised fetcher per
-    request).
+    ``ollama`` replaces the Ollama list fetch and ``runtime_reasons`` caches
+    the per-runtime part: a request passes one of each (:func:`request_probes`).
     Test: tests/test_availability.py (reasons; one Ollama call per request).
     """
-    reason = _runtime_reason(runtime_name, ollama)
+    if runtime_reasons is None:
+        reason = _runtime_reason(runtime_name, ollama)
+    else:
+        if runtime_name not in runtime_reasons:
+            runtime_reasons[runtime_name] = _runtime_reason(runtime_name, ollama)
+        reason = runtime_reasons[runtime_name]
     if reason is not None:
         return reason
 
@@ -217,7 +229,10 @@ def availability_reason(
             return _openai_sdk_local_reason(identifier, ollama)
         if model.endpoint is not None and model.endpoint.runtime == "openai-sdk":
             key = model.endpoint.api_key_env
-            return None if os.environ.get(key) else f"{key} is not set"
+            if os.environ.get(key):
+                return None
+            # Name the variable only when it is one (a pasted key must not echo).
+            return f"{key} is not set" if _ENV_NAME_RE.match(key) else _ENDPOINT_KEY_UNSET
         # No model-specific endpoint: this model is only reachable through the
         # generic OpenAI credentials. Another provider's endpoint key (e.g.
         # DEEPSEEK_API_KEY for DeepSeek) must not make it look selectable —
@@ -231,6 +246,13 @@ def availability_reason(
         return _NO_OPENAI_CREDENTIALS
 
     return f"the {runtime_name} runtime serves no catalogue model"
+
+
+def request_probes() -> tuple[OllamaFetch, dict[str, str | None]]:
+    """Why: one table request must probe Ollama and each runtime at most once (DN-e3.5).
+    What: a memoised Ollama fetcher and an empty per-runtime reason cache to pass
+    to :func:`availability_reason`. Test: tests/test_availability.py."""
+    return functools.cache(lambda: _ollama_models()), {}
 
 
 def is_model_available(runtime_name: str, model: ModelCapability) -> bool:

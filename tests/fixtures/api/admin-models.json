@@ -1,0 +1,617 @@
+{
+  "rows": [
+    {
+      "id": "kimi-coding-fast",
+      "name": "Kimi for Coding",
+      "provider": "kimi",
+      "runtimes": [
+        {
+          "runtime": "kimi-cli",
+          "identifier": "kimi-code/kimi-for-coding"
+        }
+      ],
+      "tier": "fast",
+      "cost_level": "low",
+      "relative_cost": 3.0,
+      "price_input_per_million": null,
+      "price_output_per_million": null,
+      "prices_editable": false,
+      "available": true,
+      "unavailable_reason": null,
+      "quota": {
+        "exhausted": false,
+        "scope": "this console since 2026-12-06T09:00:00+00:00"
+      },
+      "tokens_per_second": null,
+      "latency_key": null,
+      "overridden_fields": [],
+      "endpoint": null
+    },
+    {
+      "id": "kimi-k3",
+      "name": "Kimi K3",
+      "provider": "kimi",
+      "runtimes": [
+        {
+          "runtime": "kimi-cli",
+          "identifier": "kimi-code/k3"
+        }
+      ],
+      "tier": "premium",
+      "cost_level": "medium",
+      "relative_cost": 3.5,
+      "price_input_per_million": null,
+      "price_output_per_million": null,
+      "prices_editable": false,
+      "available": true,
+      "unavailable_reason": null,
+      "quota": {
+        "exhausted": false,
+        "scope": "this console since 2026-12-06T09:00:00+00:00"
+      },
+      "tokens_per_second": null,
+      "latency_key": null,
+      "overridden_fields": [],
+      "endpoint": null
+    },
+    {
+      "id": "claude-opus-5-5",
+      "name": "Claude Opus 5.5",
+      "provider": "anthropic",
+      "runtimes": [
+        {
+          "runtime": "claude-cli",
+          "identifier": "claude-opus-5-5"
+        }
+      ],
+      "tier": "premium",
+      "cost_level": "high",
+      "relative_cost": 6.4,
+      "price_input_per_million": 4.0,
+      "price_output_per_million": 20.0,
+      "prices_editable": false,
+      "available": true,
+      "unavailable_reason": null,
+      "quota": {
+        "exhausted": false,
+        "scope": "this console since 2026-12-06T09:00:00+00:00"
+      },
+      "tokens_per_second": null,
+      "latency_key": null,
+      "overridden_fields": [],
+      "endpoint": null
+    },
+    {
+      "id": "claude-fable-5-1",
+      "name": "Claude Fable 5.1",
+      "provider": "anthropic",
+      "runtimes": [
+        {
+          "runtime": "claude-cli",
+          "identifier": "claude-fable-5-1"
+        }
+      ],
+      "tier": "premium",
+      "cost_level": "high",
+      "relative_cost": 9.0,
+      "price_input_per_million": null,
+      "price_output_per_million": null,
+      "prices_editable": false,
+      "available": true,
+      "unavailable_reason": null,
+      "quota": {
+        "exhausted": false,
+        "scope": "this console since 2026-12-06T09:00:00+00:00"
+      },
+      "tokens_per_second": null,
+      "latency_key": null,
+      "overridden_fields": [],
+      "endpoint": null
+    },
+    {
+      "id": "claude-haiku",
+      "name": "Claude Haiku 4.5",
+      "provider": "anthropic",
+      "runtimes": [
+        {
+          "runtime": "claude-cli",
+          "identifier": "claude-haiku-4-5-20251001"
+        }
+      ],
+      "tier": "fast",
+      "cost_level": "low",
+      "relative_cost": 2.0,
+      "price_input_per_million": null,
+      "price_output_per_million": null,
+      "prices_editable": false,
+      "available": true,
+      "unavailable_reason": null,
+      "quota": {
+        "exhausted": false,
+        "scope": "this console since 2026-12-06T09:00:00+00:00"
+      },
+      "tokens_per_second": 82.4,
+      "latency_key": "claude-haiku",
+      "overridden_fields": [
+        "relative_cost"
+      ],
+      "endpoint": null
+    },
+    {
+      "id": "claude-sonnet",
+      "name": "Claude Sonnet 5.5",
+      "provider": "anthropic",
+      "runtimes": [
+        {
+          "runtime": "claude-cli",
+          "identifier": "claude-sonnet-5-5"
+        }
+      ],
+      "tier": "standard",
+      "cost_level": "medium",
+      "relative_cost": 4.0,
+      "price_input_per_million": null,
+      "price_output_per_million": null,
+      "prices_editable": false,
+      "available": true,
+      "unavailable_reason": null,
+      "quota": {
+        "exhausted": false,
+        "scope": "this console since 2026-12-06T09:00:00+00:00"
+      },
+      "tokens_per_second": 41.0,
+      "latency_key": "claude-sonnet-5-5",
+      "overridden_fields": [],
+      "endpoint": null
+    },
+    {
+      "id": "claude-opus-4-7",
+      "name": "Claude Opus 4.7",
+      "provider": "anthropic",
+      "runtimes": [
+        {
+          "runtime": "claude-cli",
+          "identifier": "claude-opus-4-7"
+        }
+      ],
+      "tier": "premium",
+      "cost_level": "high",
+      "relative_cost": 8.0,
+      "price_input_per_million": null,
+      "price_output_per_million": null,
+      "prices_editable": false,
+      "available": true,
+      "unavailable_reason": null,
+      "quota": {
+        "exhausted": false,
+        "scope": "this console since 2026-12-06T09:00:00+00:00"
+      },
+      "tokens_per_second": null,
+      "latency_key": null,
+      "overridden_fields": [],
+      "endpoint": null
+    },
+    {
+      "id": "deepseek-flash",
+      "name": "DeepSeek V4.1 Flash",
+      "provider": "deepseek",
+      "runtimes": [
+        {
+          "runtime": "openai-sdk",
+          "identifier": "deepseek-flash"
+        }
+      ],
+      "tier": "standard",
+      "cost_level": "low",
+      "relative_cost": 0.4,
+      "price_input_per_million": 0.3,
+      "price_output_per_million": 1.2,
+      "prices_editable": true,
+      "available": false,
+      "unavailable_reason": "openai-sdk: no OpenAI credentials, cloud endpoint or local server is configured",
+      "quota": {
+        "exhausted": true,
+        "scope": "this console since 2026-12-06T09:00:00+00:00"
+      },
+      "tokens_per_second": null,
+      "latency_key": null,
+      "overridden_fields": [],
+      "endpoint": {
+        "runtime": "openai-sdk",
+        "base_url": "https://api.deepseek.com/v1",
+        "api_key_env": {
+          "name": "DEEPSEEK_API_KEY",
+          "set": false
+        }
+      }
+    },
+    {
+      "id": "openai-gpt4o-mini",
+      "name": "GPT-4o mini",
+      "provider": "openai",
+      "runtimes": [
+        {
+          "runtime": "openai-sdk",
+          "identifier": "gpt-4o-mini"
+        }
+      ],
+      "tier": "fast",
+      "cost_level": "low",
+      "relative_cost": 1.0,
+      "price_input_per_million": null,
+      "price_output_per_million": null,
+      "prices_editable": true,
+      "available": false,
+      "unavailable_reason": "openai-sdk: no OpenAI credentials, cloud endpoint or local server is configured",
+      "quota": {
+        "exhausted": false,
+        "scope": "this console since 2026-12-06T09:00:00+00:00"
+      },
+      "tokens_per_second": null,
+      "latency_key": null,
+      "overridden_fields": [],
+      "endpoint": null
+    },
+    {
+      "id": "openai-gpt4o",
+      "name": "GPT-4o",
+      "provider": "openai",
+      "runtimes": [
+        {
+          "runtime": "openai-sdk",
+          "identifier": "gpt-4o"
+        }
+      ],
+      "tier": "standard",
+      "cost_level": "medium",
+      "relative_cost": 4.0,
+      "price_input_per_million": null,
+      "price_output_per_million": null,
+      "prices_editable": true,
+      "available": false,
+      "unavailable_reason": "openai-sdk: no OpenAI credentials, cloud endpoint or local server is configured",
+      "quota": {
+        "exhausted": false,
+        "scope": "this console since 2026-12-06T09:00:00+00:00"
+      },
+      "tokens_per_second": null,
+      "latency_key": null,
+      "overridden_fields": [],
+      "endpoint": null
+    },
+    {
+      "id": "openai-o3-mini",
+      "name": "o3-mini",
+      "provider": "openai",
+      "runtimes": [
+        {
+          "runtime": "openai-sdk",
+          "identifier": "o3-mini"
+        }
+      ],
+      "tier": "reasoning",
+      "cost_level": "medium",
+      "relative_cost": 6.0,
+      "price_input_per_million": null,
+      "price_output_per_million": null,
+      "prices_editable": true,
+      "available": false,
+      "unavailable_reason": "openai-sdk: no OpenAI credentials, cloud endpoint or local server is configured",
+      "quota": {
+        "exhausted": false,
+        "scope": "this console since 2026-12-06T09:00:00+00:00"
+      },
+      "tokens_per_second": null,
+      "latency_key": null,
+      "overridden_fields": [],
+      "endpoint": null
+    },
+    {
+      "id": "qwen-plus",
+      "name": "Qwen Plus",
+      "provider": "alibaba",
+      "runtimes": [
+        {
+          "runtime": "openai-sdk",
+          "identifier": "qwen-plus"
+        }
+      ],
+      "tier": "standard",
+      "cost_level": "medium",
+      "relative_cost": 2.5,
+      "price_input_per_million": null,
+      "price_output_per_million": null,
+      "prices_editable": true,
+      "available": false,
+      "unavailable_reason": "openai-sdk: no OpenAI credentials, cloud endpoint or local server is configured",
+      "quota": {
+        "exhausted": false,
+        "scope": "this console since 2026-12-06T09:00:00+00:00"
+      },
+      "tokens_per_second": null,
+      "latency_key": null,
+      "overridden_fields": [],
+      "endpoint": {
+        "runtime": "openai-sdk",
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "api_key_env": {
+          "name": "DASHSCOPE_API_KEY",
+          "set": false
+        }
+      }
+    },
+    {
+      "id": "qwen-max",
+      "name": "Qwen Max",
+      "provider": "alibaba",
+      "runtimes": [
+        {
+          "runtime": "openai-sdk",
+          "identifier": "qwen-max"
+        }
+      ],
+      "tier": "premium",
+      "cost_level": "medium",
+      "relative_cost": 4.0,
+      "price_input_per_million": null,
+      "price_output_per_million": null,
+      "prices_editable": true,
+      "available": false,
+      "unavailable_reason": "openai-sdk: no OpenAI credentials, cloud endpoint or local server is configured",
+      "quota": {
+        "exhausted": false,
+        "scope": "this console since 2026-12-06T09:00:00+00:00"
+      },
+      "tokens_per_second": null,
+      "latency_key": null,
+      "overridden_fields": [],
+      "endpoint": {
+        "runtime": "openai-sdk",
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "api_key_env": {
+          "name": "DASHSCOPE_API_KEY",
+          "set": false
+        }
+      }
+    },
+    {
+      "id": "qwen-coder-plus",
+      "name": "Qwen Coder Plus",
+      "provider": "alibaba",
+      "runtimes": [
+        {
+          "runtime": "openai-sdk",
+          "identifier": "qwen-coder-plus"
+        }
+      ],
+      "tier": "fast",
+      "cost_level": "low",
+      "relative_cost": 2.0,
+      "price_input_per_million": null,
+      "price_output_per_million": null,
+      "prices_editable": true,
+      "available": false,
+      "unavailable_reason": "openai-sdk: no OpenAI credentials, cloud endpoint or local server is configured",
+      "quota": {
+        "exhausted": false,
+        "scope": "this console since 2026-12-06T09:00:00+00:00"
+      },
+      "tokens_per_second": null,
+      "latency_key": null,
+      "overridden_fields": [],
+      "endpoint": {
+        "runtime": "openai-sdk",
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "api_key_env": {
+          "name": "DASHSCOPE_API_KEY",
+          "set": false
+        }
+      }
+    },
+    {
+      "id": "ollama-llama3-3",
+      "name": "Ollama Llama 3.3",
+      "provider": "ollama",
+      "runtimes": [
+        {
+          "runtime": "openai-sdk",
+          "identifier": "llama3.3"
+        }
+      ],
+      "tier": "fast",
+      "cost_level": "low",
+      "relative_cost": 0.1,
+      "price_input_per_million": null,
+      "price_output_per_million": null,
+      "prices_editable": true,
+      "available": false,
+      "unavailable_reason": "openai-sdk: no OpenAI credentials, cloud endpoint or local server is configured",
+      "quota": {
+        "exhausted": false,
+        "scope": "this console since 2026-12-06T09:00:00+00:00"
+      },
+      "tokens_per_second": null,
+      "latency_key": null,
+      "overridden_fields": [],
+      "endpoint": null
+    },
+    {
+      "id": "ollama-qwen2-5-coder",
+      "name": "Ollama Qwen 2.5 Coder",
+      "provider": "ollama",
+      "runtimes": [
+        {
+          "runtime": "openai-sdk",
+          "identifier": "qwen2.5-coder"
+        }
+      ],
+      "tier": "fast",
+      "cost_level": "low",
+      "relative_cost": 0.1,
+      "price_input_per_million": null,
+      "price_output_per_million": null,
+      "prices_editable": true,
+      "available": false,
+      "unavailable_reason": "openai-sdk: no OpenAI credentials, cloud endpoint or local server is configured",
+      "quota": {
+        "exhausted": false,
+        "scope": "this console since 2026-12-06T09:00:00+00:00"
+      },
+      "tokens_per_second": null,
+      "latency_key": null,
+      "overridden_fields": [],
+      "endpoint": null
+    },
+    {
+      "id": "ollama-qwen3-8b",
+      "name": "Ollama Qwen 3 8B",
+      "provider": "ollama",
+      "runtimes": [
+        {
+          "runtime": "openai-sdk",
+          "identifier": "qwen3:8b"
+        }
+      ],
+      "tier": "fast",
+      "cost_level": "low",
+      "relative_cost": 0.08,
+      "price_input_per_million": null,
+      "price_output_per_million": null,
+      "prices_editable": true,
+      "available": false,
+      "unavailable_reason": "openai-sdk: no OpenAI credentials, cloud endpoint or local server is configured",
+      "quota": {
+        "exhausted": false,
+        "scope": "this console since 2026-12-06T09:00:00+00:00"
+      },
+      "tokens_per_second": null,
+      "latency_key": null,
+      "overridden_fields": [],
+      "endpoint": null
+    },
+    {
+      "id": "ollama-llama3-1-8b",
+      "name": "Ollama Llama 3.1 8B",
+      "provider": "ollama",
+      "runtimes": [
+        {
+          "runtime": "openai-sdk",
+          "identifier": "llama3.1:8b"
+        }
+      ],
+      "tier": "fast",
+      "cost_level": "low",
+      "relative_cost": 0.05,
+      "price_input_per_million": null,
+      "price_output_per_million": null,
+      "prices_editable": true,
+      "available": false,
+      "unavailable_reason": "openai-sdk: no OpenAI credentials, cloud endpoint or local server is configured",
+      "quota": {
+        "exhausted": false,
+        "scope": "this console since 2026-12-06T09:00:00+00:00"
+      },
+      "tokens_per_second": null,
+      "latency_key": null,
+      "overridden_fields": [],
+      "endpoint": null
+    },
+    {
+      "id": "ollama-qwen2-5-coder-32b",
+      "name": "Ollama Qwen 2.5 Coder 32B",
+      "provider": "ollama",
+      "runtimes": [
+        {
+          "runtime": "openai-sdk",
+          "identifier": "qwen2.5-coder:32b"
+        }
+      ],
+      "tier": "standard",
+      "cost_level": "low",
+      "relative_cost": 0.2,
+      "price_input_per_million": null,
+      "price_output_per_million": null,
+      "prices_editable": true,
+      "available": false,
+      "unavailable_reason": "openai-sdk: no OpenAI credentials, cloud endpoint or local server is configured",
+      "quota": {
+        "exhausted": false,
+        "scope": "this console since 2026-12-06T09:00:00+00:00"
+      },
+      "tokens_per_second": null,
+      "latency_key": null,
+      "overridden_fields": [],
+      "endpoint": null
+    },
+    {
+      "id": "ollama-deepseek-coder-v2",
+      "name": "Ollama DeepSeek Coder V2",
+      "provider": "ollama",
+      "runtimes": [
+        {
+          "runtime": "openai-sdk",
+          "identifier": "deepseek-coder-v2"
+        }
+      ],
+      "tier": "premium",
+      "cost_level": "low",
+      "relative_cost": 0.3,
+      "price_input_per_million": null,
+      "price_output_per_million": null,
+      "prices_editable": true,
+      "available": false,
+      "unavailable_reason": "openai-sdk: no OpenAI credentials, cloud endpoint or local server is configured",
+      "quota": {
+        "exhausted": false,
+        "scope": "this console since 2026-12-06T09:00:00+00:00"
+      },
+      "tokens_per_second": null,
+      "latency_key": null,
+      "overridden_fields": [],
+      "endpoint": null
+    },
+    {
+      "id": "local-openai-generic",
+      "name": "Local OpenAI-compatible",
+      "provider": "local",
+      "runtimes": [
+        {
+          "runtime": "openai-sdk",
+          "identifier": "local-model"
+        }
+      ],
+      "tier": "standard",
+      "cost_level": "low",
+      "relative_cost": 0.1,
+      "price_input_per_million": null,
+      "price_output_per_million": null,
+      "prices_editable": true,
+      "available": false,
+      "unavailable_reason": "openai-sdk: no OpenAI credentials, cloud endpoint or local server is configured",
+      "quota": {
+        "exhausted": false,
+        "scope": "this console since 2026-12-06T09:00:00+00:00"
+      },
+      "tokens_per_second": null,
+      "latency_key": null,
+      "overridden_fields": [],
+      "endpoint": null
+    }
+  ],
+  "other_latency": [
+    {
+      "key": "unknown",
+      "tokens_per_second": 12.5
+    }
+  ],
+  "latency_note": "The router reads the model id key; other keys are listed under Other measurements.",
+  "quota_since": "2026-12-06T09:00:00+00:00",
+  "project_file": {
+    "path": "/home/dev/project/.open-maestro/capabilities.yaml",
+    "exists": true,
+    "etag": "0514f0ef5ec895a1cfd945defca179a592eb05775852b58b8f669b94a065ec77",
+    "has_comments": true,
+    "tracked": false
+  },
+  "config_error": null
+}

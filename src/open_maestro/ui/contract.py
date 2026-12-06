@@ -1221,8 +1221,127 @@ _E3_S1_EVENTS: dict[str, type[BaseModel]] = {}
 # --- end e3-S1 ---
 
 # --- e3-S2 --- Admin > Models (MAE-291/292); owner S2.
+
+
+class AdminApiKeyEnv(_Contract):
+    """``api_key_env`` as a name and whether it is set; never the value (DN-e3.10)."""
+
+    name: str
+    set: bool
+
+
+class AdminEndpoint(_Contract):
+    """A model's own OpenAI-compatible endpoint; ``base_url`` masked to scheme://host/path."""
+
+    runtime: str
+    base_url: str
+    api_key_env: AdminApiKeyEnv
+
+
+class AdminRuntime(_Contract):
+    """One runtime that serves the model and the model's identifier there."""
+
+    runtime: str
+    identifier: str
+
+
+class AdminQuota(_Contract):
+    """Quota state of this console process only (``runtime/quota.py``, DN-e3.5)."""
+
+    exhausted: bool
+    scope: str
+
+
+class AdminModelRow(_Contract):
+    """One catalogue model for Admin > Models (MAE-291). ``relative_cost`` is the
+    router's primary sort key ("Routing order"); prices are editable only where
+    ``prices_editable`` (openai-sdk rows); ``overridden_fields`` are the
+    capability keys the project file sets; ``tokens_per_second`` comes from
+    ``latency.yaml`` under ``latency_key`` (the id first, then an identifier)."""
+
+    id: str
+    name: str
+    provider: str
+    runtimes: list[AdminRuntime]
+    tier: str
+    cost_level: str
+    relative_cost: float
+    price_input_per_million: float | None
+    price_output_per_million: float | None
+    prices_editable: bool
+    available: bool
+    unavailable_reason: str | None
+    quota: AdminQuota
+    tokens_per_second: float | None
+    latency_key: str | None
+    overridden_fields: list[str]
+    endpoint: AdminEndpoint | None
+
+
+class AdminLatency(_Contract):
+    """A ``latency.yaml`` measurement that matches no catalogue model."""
+
+    key: str
+    tokens_per_second: float | None
+
+
+class AdminProjectFile(_Contract):
+    """The project ``.open-maestro/capabilities.yaml``: its sha256 ``etag``
+    (send it as ``If-Match``), whether it has comments and is committed."""
+
+    path: str
+    exists: bool
+    etag: str
+    has_comments: bool
+    tracked: bool
+
+
+class AdminModels(_Contract):
+    """``GET /api/admin/models`` (MAE-291/292)."""
+
+    rows: list[AdminModelRow]
+    other_latency: list[AdminLatency]
+    latency_note: str
+    quota_since: str
+    project_file: AdminProjectFile
+    config_error: CapabilityConfigError | None
+
+
+class CapabilityPatchBody(BaseModel):
+    """Why/What: ``PATCH /api/admin/capabilities/{model_id}``: only the keys sent
+    change; ``confirm_tracked`` overwrites a committed file. Unknown keys -> 422.
+    Test: {"identifiers": {}} -> 422."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    relative_cost: float | None = None
+    tier: str | None = None
+    cost_level: str | None = None
+    price_input_per_million: float | None = None
+    price_output_per_million: float | None = None
+    confirm_tracked: bool = False
+
+
+class AdminCapabilityResult(_Contract):
+    """The edited row, the file's new state, and whether its comments survived."""
+
+    row: AdminModelRow
+    project_file: AdminProjectFile
+    changed: bool
+    comments_preserved: bool
+
+
+class QuotaCleared(_Contract):
+    """``POST /api/admin/quota/clear``: the keys this console no longer skips."""
+
+    cleared: list[str]
+
+
 _E3_S2_EXAMPLES: dict[str, type[BaseModel]] = {
     "models-config-error": ModelCatalog,
+    "admin-models": AdminModels,
+    "admin-capability-result": AdminCapabilityResult,
+    "admin-quota-cleared": QuotaCleared,
 }
 _E3_S2_EVENTS: dict[str, type[BaseModel]] = {
     # "event.name": EventModel,
