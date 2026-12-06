@@ -13,7 +13,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from open_maestro.agents.definition import AgentDefinition
+from open_maestro.agents.definition import (
+    ORIGIN_BUNDLED,
+    ORIGIN_HOME,
+    ORIGIN_PROJECT,
+    AgentDefinition,
+    source_origin,
+)
 from open_maestro.agents.registry import AgentRegistry
 from open_maestro.skills.registry import SkillRegistry
 from open_maestro.sources.sync import GitSource
@@ -119,14 +125,21 @@ class AgentLoader:
         directories and appended to each agent's system prompt.
         """
         registry: AgentRegistry = AgentRegistry()
-        for directory in (bundled_dir, user_dir, project_dir):
+        tiers = (
+            (bundled_dir, ORIGIN_BUNDLED),
+            (user_dir, ORIGIN_HOME),
+            (project_dir, ORIGIN_PROJECT),
+        )
+        for directory, origin in tiers:
             if directory is not None and directory.exists():
-                tier = AgentRegistry.from_directory(directory)
+                tier = AgentRegistry.from_directory(directory, origin=origin)
                 registry = registry.merge(tier)
 
         for source in agent_sources or []:
             if source.content_path.exists():
-                tier = AgentRegistry.from_directory(source.content_path)
+                tier = AgentRegistry.from_directory(
+                    source.content_path, origin=source_origin(source.name)
+                )
                 registry = registry.merge(tier)
 
         registry = _resolve_inheritance(registry)
@@ -144,11 +157,15 @@ class AgentLoader:
         )
         for source in skill_sources or []:
             if source.content_path.exists():
-                tier = SkillRegistry.from_directory(source.content_path, exclude=source.exclude)
+                tier = SkillRegistry.from_directory(
+                    source.content_path, exclude=source.exclude, origin=source_origin(source.name)
+                )
                 merged = dict(skill_registry._skills)
                 merged.update(tier._skills)
                 skill_registry = SkillRegistry(merged)
-        return _resolve_skills(registry, skill_registry)
+        resolved = _resolve_skills(registry, skill_registry)
+        resolved.skills = skill_registry.list()
+        return resolved
 
     @classmethod
     def load_defaults(cls) -> AgentRegistry:

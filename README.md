@@ -198,7 +198,9 @@ Sources are cloned to ``~/.open-maestro/sources/`` and refreshed once per day
 (by default) using ``git ls-remote`` to check for updates.  Each source can
 optionally specify a subdirectory (e.g., ``agents/`` or ``skills/``) where the
 Markdown files live, plus a list of glob exclude patterns to skip non-skill
-files such as documentation.
+files such as documentation. In the console, Admin › Sources & skills has a
+Sync now button that reloads that console's agents; a running REPL keeps the
+agents it loaded at start until it is restarted.
 
 ## Agent definitions
 

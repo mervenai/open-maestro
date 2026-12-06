@@ -1,0 +1,40 @@
+{
+  "agents": [
+    {
+      "id": "analyst",
+      "name": "Analyst",
+      "role": "analyst",
+      "description": "Reads the codebase and explains it.",
+      "origin": "bundled",
+      "path": "analyst.md",
+      "declared_model": "smart",
+      "model_note": "Fallback only: the router picks first; used when it finds no model.",
+      "skills": [],
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob"
+      ],
+      "read_only": true
+    },
+    {
+      "id": "frontend",
+      "name": "Frontend Engineer",
+      "role": "engineer",
+      "description": "",
+      "origin": "source:team",
+      "path": "frontend.md",
+      "declared_model": "default",
+      "model_note": "Fallback only: the router picks first; used when it finds no model.",
+      "skills": [
+        "react"
+      ],
+      "tools": [
+        "Read",
+        "Edit",
+        "Write"
+      ],
+      "read_only": false
+    }
+  ]
+}

@@ -41,7 +41,14 @@ const E3_S1_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = { "console-settings
 const E3_S2_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = {};
 // --- end e3-S2 ---
 // --- e3-S3 --- agents, sources, skills, MCP (MAE-293/294); owner S3.
-const E3_S3_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = {};
+const E3_S3_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = {
+  "admin-agents": "AdminAgents",
+  "admin-sources": "AdminSources",
+  "admin-skills": "AdminSkills",
+  "admin-mcp": "AdminMcp",
+  "admin-sync-accepted": "SyncAccepted",
+  "event-admin-sources-synced": "AdminSourcesSyncedEvent",
+};
 // --- end e3-S3 ---
 // --- e3-S4 --- usage rollups (MAE-295/296); owner S4.
 const E3_S4_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = {};
@@ -313,6 +320,14 @@ describe("shared API examples through normalize.ts", () => {
 // --- e3-S2 --- Admin > Models (MAE-291/292); owner S2.
 // --- end e3-S2 ---
 // --- e3-S3 --- agents, sources, skills, MCP (MAE-293/294); owner S3.
+describe("e3 S3 admin registry examples (MAE-293)", () => {
+  it("the MCP example names env keys and headers but holds no demo secret", () => {
+    const mcp = load("admin-mcp") as Schemas["AdminMcp"];
+    expect(JSON.stringify(mcp)).not.toContain("demo-secret-not-real");
+    expect(mcp.servers.map((s) => s.name)).toEqual(["demo-http", "demo-tracker"]);
+    expect(mcp.servers[1]?.env_keys).toEqual(["TRACKER_TOKEN"]);
+  });
+});
 // --- end e3-S3 ---
 // --- e3-S4 --- usage rollups (MAE-295/296); owner S4.
 // --- end e3-S4 ---

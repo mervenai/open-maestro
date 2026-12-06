@@ -1,0 +1,45 @@
+{
+  "sources": [
+    {
+      "name": "team",
+      "kind": "agents",
+      "url": "https://git.example.com/org/agents.git",
+      "ref": "main",
+      "subdir": "agents",
+      "last_sync": "2026-12-06T07:12:03Z",
+      "last_remote_head": "4f2c9e1d0b7a6c5e3f1a2b4c6d8e0f1a2b3c4d5e",
+      "stale": false,
+      "checked_out": true,
+      "sync": {
+        "state": "ok",
+        "job_id": "9b1f2c3d4e5f",
+        "started_at": "2026-12-06T07:12:01Z",
+        "finished_at": "2026-12-06T07:12:03Z",
+        "message": "Synced; agents reloaded.",
+        "agents_reloaded": true
+      }
+    },
+    {
+      "name": "claude-mpm-skills",
+      "kind": "skills",
+      "url": "https://github.com/bobmatnyc/claude-mpm-skills",
+      "ref": null,
+      "subdir": null,
+      "last_sync": null,
+      "last_remote_head": null,
+      "stale": true,
+      "checked_out": false,
+      "sync": {
+        "state": "idle",
+        "job_id": null,
+        "started_at": null,
+        "finished_at": null,
+        "message": null,
+        "agents_reloaded": false
+      }
+    }
+  ],
+  "sync_enabled": true,
+  "sync_disabled_reason": null,
+  "deadline_seconds": 60.0
+}

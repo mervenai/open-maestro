@@ -11,7 +11,8 @@ export interface DataTableProps<T> {
   caption: string;
   columns: Column<T>[];
   rows: T[];
-  rowKey: (row: T) => string;
+  /** A unique key per row; `index` is there for rows with no unique field. */
+  rowKey: (row: T, index: number) => string;
   isCurrent?: (row: T) => boolean;
   empty?: ReactNode;
 }
@@ -46,8 +47,8 @@ export function DataTable<T>({ caption, columns, rows, rowKey, isCurrent, empty 
               </td>
             </tr>
           ) : (
-            rows.map((row) => (
-              <tr key={rowKey(row)} className={isCurrent?.(row) ? "is-current" : undefined}>
+            rows.map((row, index) => (
+              <tr key={rowKey(row, index)} className={isCurrent?.(row) ? "is-current" : undefined}>
                 {columns.map((c) => (
                   <td key={c.key} className={c.numeric ? "num" : undefined}>
                     {c.cell(row)}

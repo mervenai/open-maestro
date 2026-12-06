@@ -1,0 +1,36 @@
+{
+  "file": "~/demo/.open-maestro/mcp.json",
+  "servers": [
+    {
+      "name": "demo-http",
+      "invalid": false,
+      "type": "http",
+      "command": null,
+      "args_count": 0,
+      "flags": [],
+      "values_hidden": 0,
+      "env_keys": [],
+      "header_names": [
+        "Authorization"
+      ],
+      "url": "https://example.invalid/…"
+    },
+    {
+      "name": "demo-tracker",
+      "invalid": false,
+      "type": null,
+      "command": "demo-tracker-mcp",
+      "args_count": 2,
+      "flags": [
+        "--api-key"
+      ],
+      "values_hidden": 1,
+      "env_keys": [
+        "TRACKER_TOKEN"
+      ],
+      "header_names": [],
+      "url": null
+    }
+  ],
+  "differs_from_running": false
+}

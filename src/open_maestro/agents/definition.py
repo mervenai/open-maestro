@@ -11,6 +11,17 @@ import yaml
 
 from open_maestro.config.capabilities import RequiredCapabilities
 
+# Where an agent or skill definition was loaded from (MAE-293, Admin › Agents).
+ORIGIN_BUNDLED = "bundled"
+ORIGIN_HOME = "home"
+ORIGIN_PROJECT = "project"
+
+
+def source_origin(name: str) -> str:
+    """Why/What: the origin of a definition loaded from the Git source ``name``.
+    Test: source_origin("team") == "source:team"."""
+    return f"source:{name}"
+
 
 @dataclass
 class AgentDefinition:
@@ -37,6 +48,11 @@ class AgentDefinition:
     # ``ops``) declare ``allow_git_write: true``; every other agent's Claude
     # steps deny ``git commit``/``git push``/``git reset --hard``.
     allow_git_write: bool = False
+    # MAE-293: where the file was loaded from (an ``ORIGIN_*`` tier or
+    # ``source:<name>``) and its path relative to that tier's directory;
+    # set by ``AgentRegistry.from_directory``, "" when built in code.
+    origin: str = ""
+    path: str = ""
 
     @property
     def system_prompt(self) -> str:
@@ -77,6 +93,8 @@ class AgentDefinition:
             instructions=merged_instructions,
             extra={**base.extra, **child.extra},
             allow_git_write=child.allow_git_write or base.allow_git_write,
+            origin=child.origin,
+            path=child.path,
         )
 
     def to_config(self) -> dict[str, Any]:

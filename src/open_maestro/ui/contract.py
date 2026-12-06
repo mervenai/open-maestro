@@ -1217,11 +1217,150 @@ _E3_S2_EVENTS: dict[str, type[BaseModel]] = {
 # --- end e3-S2 ---
 
 # --- e3-S3 --- agents, sources, skills, MCP (MAE-293/294); owner S3.
+#: A source sync's lifecycle (DN-e3.7): ``idle`` until the first Sync now of
+#: this console; ``cancelled`` when the console stops mid-sync.
+SyncStateName = Literal["idle", "running", "ok", "failed", "timeout", "cancelled"]
+
+
+class AdminAgent(_Contract):
+    """One row of ``GET /api/admin/agents`` (MAE-293). ``origin``: ``bundled``,
+    ``home``, ``project`` or ``source:<name>`` (null for a registry built in
+    code); ``path`` is relative to that tier's directory. ``declared_model``
+    is the agent file's ``model:``, a fallback only (``model_note``, DN-e3.4)."""
+
+    id: str
+    name: str
+    role: str
+    description: str
+    origin: str | None
+    path: str | None
+    declared_model: str
+    model_note: str
+    skills: list[str]
+    tools: list[str]
+    read_only: bool
+
+
+class AdminAgents(_Contract):
+    """``GET /api/admin/agents``: the console's agents, sorted by id."""
+
+    agents: list[AdminAgent]
+
+
+class AdminSyncStatus(_Contract):
+    """The last Sync now of one source in this console (in memory; the durable
+    ``last_sync``/``last_remote_head`` live in ``~/.open-maestro/sources.yaml``).
+    ``message`` is masked (DN-e3.10)."""
+
+    state: SyncStateName
+    job_id: str | None = None
+    started_at: str | None = None
+    finished_at: str | None = None
+    message: str | None = None
+    agents_reloaded: bool = False
+
+
+class AdminSource(_Contract):
+    """One configured source. ``url`` is ``scheme://host[:port]/path`` (no
+    userinfo or query, DN-e3.10); ``stale`` past the 24 h sync TTL."""
+
+    name: str
+    kind: str
+    url: str
+    ref: str | None
+    subdir: str | None
+    last_sync: str | None
+    last_remote_head: str | None
+    stale: bool
+    checked_out: bool
+    sync: AdminSyncStatus
+
+
+class AdminSources(_Contract):
+    """``GET /api/admin/sources``. ``sync_enabled`` is false on the demo
+    (``sync_disabled_reason`` says why); ``deadline_seconds`` bounds a whole sync."""
+
+    sources: list[AdminSource]
+    sync_enabled: bool
+    sync_disabled_reason: str | None
+    deadline_seconds: float
+
+
+class AdminSkill(_Contract):
+    """One discovered skill and where it was loaded from (as ``AdminAgent.origin``)."""
+
+    id: str
+    name: str
+    tags: list[str]
+    origin: str | None
+
+
+class AdminSkills(_Contract):
+    """``GET /api/admin/skills``: the skills the console's agents can embed, sorted by id."""
+
+    skills: list[AdminSkill]
+
+
+class AdminMcpServer(_Contract):
+    """One MCP server through the allowlist (``ui.masking.mask_mcp_server``):
+    names and counts only, never an argument, env or header value; ``url`` is
+    ``scheme://host[:port]`` with any path shown as ``/…``. ``invalid`` alone
+    when the entry is not a mapping."""
+
+    name: str
+    invalid: bool = False
+    type: str | None = None
+    command: str | None = None
+    args_count: int = 0
+    flags: list[str] = Field(default_factory=list)
+    values_hidden: int = 0
+    env_keys: list[str] = Field(default_factory=list)
+    header_names: list[str] = Field(default_factory=list)
+    url: str | None = None
+
+
+class AdminMcp(_Contract):
+    """``GET /api/admin/mcp`` (DN-e3.8): the MCP file as it reads now (``file``
+    with the home directory as ``~``; null when none is found) and whether it
+    differs from what the console loaded at start."""
+
+    file: str | None
+    servers: list[AdminMcpServer]
+    differs_from_running: bool
+
+
+class SyncAccepted(_Contract):
+    """202 of ``POST /api/admin/sources/{kind}/{name}/sync``: the job runs in
+    the background; ``admin.sources.synced`` frames report it."""
+
+    job_id: str
+    kind: str
+    name: str
+    state: Literal["running"]
+
+
+class AdminSourcesSyncedEvent(_Contract):
+    """``admin.sources.synced``: a Sync now started (``running``) or ended.
+    ``agents_reloaded``: the console's agents were rebuilt in-process."""
+
+    job_id: str
+    kind: str
+    name: str
+    state: SyncStateName
+    message: str | None
+    agents_reloaded: bool
+
+
 _E3_S3_EXAMPLES: dict[str, type[BaseModel]] = {
-    # "admin-mcp": AdminMcp,
+    "admin-agents": AdminAgents,
+    "admin-sources": AdminSources,
+    "admin-skills": AdminSkills,
+    "admin-mcp": AdminMcp,
+    "admin-sync-accepted": SyncAccepted,
+    "event-admin-sources-synced": AdminSourcesSyncedEvent,
 }
 _E3_S3_EVENTS: dict[str, type[BaseModel]] = {
-    # "admin.sources.synced": AdminSourcesSyncedEvent,
+    "admin.sources.synced": AdminSourcesSyncedEvent,
 }
 # --- end e3-S3 ---
 

@@ -504,6 +504,10 @@ async function route(req, res) {
   // --- e3-S2 --- Admin > Models (MAE-291/292); owner S2.
   // --- end e3-S2 ---
   // --- e3-S3 --- agents, sources, skills, MCP (MAE-293/294); owner S3.
+  // The shared contract examples; Sync now answers as the demo does (409 disabled_in_demo).
+  const adminRead = /^\/api\/admin\/(agents|sources|skills|mcp)$/.exec(p);
+  if (m === "GET" && adminRead) return json(res, 200, JSON.parse(readFileSync(join(UI_DIR, "..", "tests", "fixtures", "api", `admin-${adminRead[1]}.json`), "utf-8")));
+  if (m === "POST" && /^\/api\/admin\/sources\/[^/]+\/[^/]+\/sync$/.test(p)) return json(res, 409, { error: "disabled_in_demo", detail: "Sync now is disabled in demo." });
   // --- end e3-S3 ---
   // --- e3-S4 --- usage rollups (MAE-295/296); owner S4.
   // --- end e3-S4 ---

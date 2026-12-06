@@ -4,6 +4,126 @@
  */
 
 export interface paths {
+    "/api/admin/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Agents
+         * @description Why: Admin › Agents shows which agents this console routes to and where
+         *     each came from (MAE-293 AC1). What: ``{agents: [AdminAgent]}`` sorted by
+         *     id, from the live ``ctx.registry`` (so a Sync now reload shows at once);
+         *     503 without turn support. Test: tests/test_ui_admin_registry.py.
+         */
+        get: operations["admin_agents_api_admin_agents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Mcp
+         * @description Why: Admin › MCP names the MCP file and its servers without any secret
+         *     (MAE-293 AC3, DN-e3.8). What: the file as it reads now (the console's
+         *     ``--mcp-config`` first, then the usual candidates), each server through
+         *     ``mask_mcp_config``, and ``differs_from_running`` when the file or its
+         *     contents differ from what the console loaded at start; never the raw file.
+         *     503 without turn support. Test: tests/test_ui_admin_registry.py.
+         */
+        get: operations["admin_mcp_api_admin_mcp_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Skills
+         * @description Why: Admin › Sources & skills lists the skills agents can embed (MAE-293
+         *     AC2). What: ``{skills: [{id, name, tags, origin}]}`` sorted by id, as the
+         *     loader found them (empty for an injected registry); 503 without turn
+         *     support. Test: tests/test_ui_admin_registry.py.
+         */
+        get: operations["admin_skills_api_admin_skills_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Sources
+         * @description Why: Admin › Sources lists ``~/.open-maestro/sources.yaml`` with each
+         *     source's last sync (MAE-293 AC2). What: ``AdminSources``; the URL masked to
+         *     ``scheme://host/path``; ``sync_enabled`` false on the demo; 503 without
+         *     turn support. Test: tests/test_ui_admin_registry.py.
+         */
+        get: operations["admin_sources_api_admin_sources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/sources/{kind}/{name}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync Now
+         * @description Why: Sync now updates one source and makes its agents usable without a
+         *     restart (MAE-294). What: 202 ``{job_id, kind, name, state: "running"}``
+         *     and the job runs in the background (``admin.sources.synced`` reports it);
+         *     409 ``disabled_in_demo`` on the demo, 404 ``unknown_source``, 409
+         *     ``run_in_progress`` while a run holds the slot, 409 ``sync_in_progress``
+         *     while another sync runs; 503 without turn support.
+         *     Test: tests/test_ui_admin_sync.py.
+         */
+        post: operations["sync_now_api_admin_sources__kind___name__sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agents": {
         parameters: {
             query?: never;
@@ -1102,6 +1222,208 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AdminAgent
+         * @description One row of ``GET /api/admin/agents`` (MAE-293). ``origin``: ``bundled``,
+         *     ``home``, ``project`` or ``source:<name>`` (null for a registry built in
+         *     code); ``path`` is relative to that tier's directory. ``declared_model``
+         *     is the agent file's ``model:``, a fallback only (``model_note``, DN-e3.4).
+         */
+        AdminAgent: {
+            /** Declared Model */
+            declared_model: string;
+            /** Description */
+            description: string;
+            /** Id */
+            id: string;
+            /** Model Note */
+            model_note: string;
+            /** Name */
+            name: string;
+            /** Origin */
+            origin: string | null;
+            /** Path */
+            path: string | null;
+            /** Read Only */
+            read_only: boolean;
+            /** Role */
+            role: string;
+            /** Skills */
+            skills: string[];
+            /** Tools */
+            tools: string[];
+        };
+        /**
+         * AdminAgents
+         * @description ``GET /api/admin/agents``: the console's agents, sorted by id.
+         */
+        AdminAgents: {
+            /** Agents */
+            agents: components["schemas"]["AdminAgent"][];
+        };
+        /**
+         * AdminMcp
+         * @description ``GET /api/admin/mcp`` (DN-e3.8): the MCP file as it reads now (``file``
+         *     with the home directory as ``~``; null when none is found) and whether it
+         *     differs from what the console loaded at start.
+         */
+        AdminMcp: {
+            /** Differs From Running */
+            differs_from_running: boolean;
+            /** File */
+            file: string | null;
+            /** Servers */
+            servers: components["schemas"]["AdminMcpServer"][];
+        };
+        /**
+         * AdminMcpServer
+         * @description One MCP server through the allowlist (``ui.masking.mask_mcp_server``):
+         *     names and counts only, never an argument, env or header value; ``url`` is
+         *     ``scheme://host[:port]`` with any path shown as ``/…``. ``invalid`` alone
+         *     when the entry is not a mapping.
+         */
+        AdminMcpServer: {
+            /**
+             * Args Count
+             * @default 0
+             */
+            args_count: number;
+            /** Command */
+            command: string | null;
+            /** Env Keys */
+            env_keys: string[];
+            /** Flags */
+            flags: string[];
+            /** Header Names */
+            header_names: string[];
+            /**
+             * Invalid
+             * @default false
+             */
+            invalid: boolean;
+            /** Name */
+            name: string;
+            /** Type */
+            type: string | null;
+            /** Url */
+            url: string | null;
+            /**
+             * Values Hidden
+             * @default 0
+             */
+            values_hidden: number;
+        };
+        /**
+         * AdminSkill
+         * @description One discovered skill and where it was loaded from (as ``AdminAgent.origin``).
+         */
+        AdminSkill: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Origin */
+            origin: string | null;
+            /** Tags */
+            tags: string[];
+        };
+        /**
+         * AdminSkills
+         * @description ``GET /api/admin/skills``: the skills the console's agents can embed, sorted by id.
+         */
+        AdminSkills: {
+            /** Skills */
+            skills: components["schemas"]["AdminSkill"][];
+        };
+        /**
+         * AdminSource
+         * @description One configured source. ``url`` is ``scheme://host[:port]/path`` (no
+         *     userinfo or query, DN-e3.10); ``stale`` past the 24 h sync TTL.
+         */
+        AdminSource: {
+            /** Checked Out */
+            checked_out: boolean;
+            /** Kind */
+            kind: string;
+            /** Last Remote Head */
+            last_remote_head: string | null;
+            /** Last Sync */
+            last_sync: string | null;
+            /** Name */
+            name: string;
+            /** Ref */
+            ref: string | null;
+            /** Stale */
+            stale: boolean;
+            /** Subdir */
+            subdir: string | null;
+            sync: components["schemas"]["AdminSyncStatus"];
+            /** Url */
+            url: string;
+        };
+        /**
+         * AdminSources
+         * @description ``GET /api/admin/sources``. ``sync_enabled`` is false on the demo
+         *     (``sync_disabled_reason`` says why); ``deadline_seconds`` bounds a whole sync.
+         */
+        AdminSources: {
+            /** Deadline Seconds */
+            deadline_seconds: number;
+            /** Sources */
+            sources: components["schemas"]["AdminSource"][];
+            /** Sync Disabled Reason */
+            sync_disabled_reason: string | null;
+            /** Sync Enabled */
+            sync_enabled: boolean;
+        };
+        /**
+         * AdminSourcesSyncedEvent
+         * @description ``admin.sources.synced``: a Sync now started (``running``) or ended.
+         *     ``agents_reloaded``: the console's agents were rebuilt in-process.
+         */
+        AdminSourcesSyncedEvent: {
+            /** Agents Reloaded */
+            agents_reloaded: boolean;
+            /** Job Id */
+            job_id: string;
+            /** Kind */
+            kind: string;
+            /** Message */
+            message: string | null;
+            /** Name */
+            name: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "idle" | "running" | "ok" | "failed" | "timeout" | "cancelled";
+        };
+        /**
+         * AdminSyncStatus
+         * @description The last Sync now of one source in this console (in memory; the durable
+         *     ``last_sync``/``last_remote_head`` live in ``~/.open-maestro/sources.yaml``).
+         *     ``message`` is masked (DN-e3.10).
+         */
+        AdminSyncStatus: {
+            /**
+             * Agents Reloaded
+             * @default false
+             */
+            agents_reloaded: boolean;
+            /** Finished At */
+            finished_at: string | null;
+            /** Job Id */
+            job_id: string | null;
+            /** Message */
+            message: string | null;
+            /** Started At */
+            started_at: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "idle" | "running" | "ok" | "failed" | "timeout" | "cancelled";
+        };
         /**
          * AgentInfo
          * @description One agent of the console's tiered registry.
@@ -3102,6 +3424,24 @@ export interface components {
             total_weight: number;
         };
         /**
+         * SyncAccepted
+         * @description 202 of ``POST /api/admin/sources/{kind}/{name}/sync``: the job runs in
+         *     the background; ``admin.sources.synced`` frames report it.
+         */
+        SyncAccepted: {
+            /** Job Id */
+            job_id: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /**
+             * State
+             * @constant
+             */
+            state: "running";
+        };
+        /**
          * Todo
          * @description One todo from ``.open-maestro/todos.json`` (the domain ``TodoItem``,
          *     strict). ``updated_at`` is the item's version: send it back as
@@ -3236,6 +3576,208 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    admin_agents_api_admin_agents_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAgents"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    admin_mcp_api_admin_mcp_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminMcp"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    admin_skills_api_admin_skills_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSkills"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    admin_sources_api_admin_sources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSources"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    sync_now_api_admin_sources__kind___name__sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncAccepted"];
+                };
+            };
+            /** @description Invalid request. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequest"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     agents_api_agents_get: {
         parameters: {
             query?: never;

@@ -74,9 +74,11 @@ const E3_S2_EVENTS: readonly string[] = [
 ];
 // --- end e3-S2 ---
 // --- e3-S3 --- agents, sources, skills, MCP (MAE-293/294); owner S3.
-const E3_S3_EVENTS: readonly string[] = [
-  // "admin.sources.synced",
-];
+/** MAE-294: a Sync now started or ended (`AdminSourcesSyncedEvent`). */
+export const ADMIN_SOURCES_SYNCED = "admin.sources.synced";
+const E3_S3_EVENTS: readonly string[] = [ADMIN_SOURCES_SYNCED];
+/** = `adminRegistryKeys.all` (`api/adminRegistryQueries.ts`; events.test asserts it), kept here so this section needs no import. */
+const ADMIN_REGISTRY_KEY: QueryKey = ["admin-registry"];
 // --- end e3-S3 ---
 // --- e3-S4 --- usage rollups (MAE-295/296); owner S4.
 const E3_S4_EVENTS: readonly string[] = [
@@ -123,6 +125,8 @@ export function invalidationsFor(name: string, runId: string | null = null): Que
   // --- e3-S2 --- Admin > Models (MAE-291/292); owner S2.
   // --- end e3-S2 ---
   // --- e3-S3 --- agents, sources, skills, MCP (MAE-293/294); owner S3.
+  // A sync may have reloaded the agents: Ask's picker (cached forever) and every Admin registry view refetch.
+  if (name === ADMIN_SOURCES_SYNCED) return [runKeys.agents, ADMIN_REGISTRY_KEY];
   // --- end e3-S3 ---
   // --- e3-S4 --- usage rollups (MAE-295/296); owner S4.
   // --- end e3-S4 ---

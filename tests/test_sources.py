@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -18,6 +21,8 @@ from open_maestro.sources.config import (
 )
 from open_maestro.sources.sync import (
     GitSource,
+    SyncAborted,
+    SyncControl,
     _fast_forward,
     resolve_remote_default_branch,
     sync_source,
@@ -359,3 +364,232 @@ class TestGitArgumentInjection:
             _fast_forward(source.checkout_path, f"--upload-pack=touch {marker};false")
 
         assert not marker.exists()
+
+
+# --- e3 S3 (MAE-294, DN-e3.7): one overall deadline, process-group kill, cleanup.
+
+FAKE_GIT = """#!/bin/sh
+# A fake git (no network): logs each call, then behaves per FAKE_GIT_HANG.
+echo "$*" >> "$FAKE_GIT_LOG.args"
+while [ "$1" = "-c" ]; do shift 2; done
+echo "$1" >> "$FAKE_GIT_LOG"
+case "$1" in
+  clone)
+    for last in "$@"; do :; done
+    mkdir -p "$last/.git" && touch "$last/.git/index.lock"
+    ;;
+  fetch|ls-remote|rev-parse)
+    mkdir -p .git 2>/dev/null && touch .git/shallow.lock 2>/dev/null
+    if [ "$1" != "$FAKE_GIT_HANG" ]; then
+      [ "$1" = rev-parse ] && sleep "${FAKE_GIT_STEP:-0}"
+      [ "$1" = ls-remote ] && sleep "${FAKE_GIT_STEP:-0}" && echo "abc123	HEAD"
+      [ "$1" = rev-parse ] && echo "def456"
+      exit 0
+    fi
+    ;;
+  *) exit 0 ;;
+esac
+# A grandchild (ignores SIGTERM when FAKE_GIT_STUBBORN is set) keeps the pipe open.
+if [ -n "$FAKE_GIT_STUBBORN" ]; then (trap '' TERM; exec sleep 300) & else sleep 300 & fi
+echo $! > "$FAKE_GIT_PIDS"
+sleep 300
+"""
+
+
+@pytest.fixture
+def fake_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Why: the deadline tests must not touch the network or a real remote.
+    What: puts a fake ``git`` first on PATH; returns its call log."""
+    bin_dir = tmp_path / "fakebin"
+    bin_dir.mkdir()
+    script = bin_dir / "git"
+    script.write_text(FAKE_GIT)
+    script.chmod(0o755)
+    log = tmp_path / "git.log"
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_GIT_LOG", str(log))
+    monkeypatch.setenv("FAKE_GIT_PIDS", str(tmp_path / "git.pids"))
+    return log
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def _grandchild(tmp_path: Path) -> int:
+    return int((tmp_path / "git.pids").read_text().strip())
+
+
+class TestBoundedSync:
+    """MAE-294 AC3: the deadline kills the whole process group and leaves no
+    lock file or half-clone; no git call starts after the deadline."""
+
+    def test_deadline_kills_the_group_and_removes_the_half_clone(
+        self, tmp_path: Path, fake_git: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("FAKE_GIT_HANG", "clone")
+        source = GitSource(name="slow", kind="agents", url="https://h/x.git", ref="main")
+        control = SyncControl.after(1.0, grace=0.5)
+        started = time.monotonic()
+        with pytest.raises(SyncAborted) as caught:
+            sync_source(source, control=control)
+        assert caught.value.reason == "timeout"
+        assert time.monotonic() - started < 1.0 + 0.5 + 2.0
+        assert not _alive(_grandchild(tmp_path))
+        assert not source.checkout_path.exists()  # the half-clone is gone
+        assert source.last_sync is None
+
+    def test_a_term_ignoring_grandchild_is_killed_after_the_grace(
+        self, tmp_path: Path, fake_git: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("FAKE_GIT_HANG", "clone")
+        monkeypatch.setenv("FAKE_GIT_STUBBORN", "1")
+        source = GitSource(name="stubborn", kind="agents", url="https://h/x.git", ref="main")
+        started = time.monotonic()
+        with pytest.raises(SyncAborted):
+            sync_source(source, control=SyncControl.after(0.5, grace=0.5))
+        elapsed = time.monotonic() - started
+        assert 0.9 <= elapsed < 3.0  # deadline + the TERM grace, then KILL
+        assert not _alive(_grandchild(tmp_path))
+
+    @pytest.mark.parametrize("age", [3600.0, 1.0])  # critique #8: a 1 s old foreign lock too
+    def test_update_timeout_removes_its_lock_files_and_keeps_the_checkout(
+        self, tmp_path: Path, fake_git: Path, monkeypatch: pytest.MonkeyPatch, age: float
+    ) -> None:
+        source = GitSource(name="locked", kind="agents", url="https://h/x.git", ref="main")
+        (source.checkout_path / ".git" / "refs").mkdir(parents=True)
+        foreign = source.checkout_path / ".git" / "refs" / "main.lock"
+        foreign.write_text("")
+        os.utime(foreign, (time.time() - age, time.time() - age))  # another process's
+        monkeypatch.setenv("FAKE_GIT_HANG", "fetch")  # the fake fetch writes .git/shallow.lock
+        with pytest.raises(SyncAborted):
+            sync_source(source, force=True, control=SyncControl.after(1.0, grace=0.5))
+        assert source.checkout_path.exists()
+        assert list(source.checkout_path.rglob("*.lock")) == [foreign]
+        # Auto-gc/maintenance is off, so nothing detaches from the killed group.
+        assert (
+            "-c gc.auto=0 -c maintenance.auto=false fetch" in Path(f"{fake_git}.args").read_text()
+        )
+
+    def test_one_deadline_spans_every_call_and_none_starts_after_it(
+        self, tmp_path: Path, fake_git: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # ls-remote and rev-parse each take 0.6 s: alone each fits a 1 s
+        # per-call timeout, together they overrun the shared deadline.
+        monkeypatch.setenv("FAKE_GIT_STEP", "0.6")
+        source = GitSource(name="steps", kind="agents", url="https://h/x.git", ref="main")
+        (source.checkout_path / ".git").mkdir(parents=True)
+        with pytest.raises(SyncAborted):
+            sync_source(source, force=True, control=SyncControl.after(1.0, grace=0.2))
+        calls = fake_git.read_text().split()
+        assert "fetch" not in calls and "reset" not in calls
+        assert source.last_sync is None
+
+    def test_cancel_stops_the_running_call(
+        self, tmp_path: Path, fake_git: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("FAKE_GIT_HANG", "clone")
+        source = GitSource(name="cancel", kind="agents", url="https://h/x.git", ref="main")
+        control = SyncControl.after(30.0, grace=0.5)
+        threading.Timer(0.5, control.cancel.set).start()
+        started = time.monotonic()
+        with pytest.raises(SyncAborted) as caught:
+            sync_source(source, control=control)
+        assert caught.value.reason == "cancelled"
+        assert time.monotonic() - started < 3.0
+        assert not _alive(_grandchild(tmp_path))
+        assert not source.checkout_path.exists()
+
+    def test_next_sync_clones_fresh_after_a_timeout(
+        self, tmp_path: Path, tmp_git_repo: Path, fake_git: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("FAKE_GIT_HANG", "clone")
+        source = GitSource(
+            name="retry", kind="agents", url=str(tmp_git_repo), ref="main", subdir="agents"
+        )
+        with pytest.raises(SyncAborted):
+            sync_source(source, control=SyncControl.after(0.5, grace=0.2))
+        monkeypatch.delenv("FAKE_GIT_HANG")
+        monkeypatch.setenv("PATH", os.environ["PATH"].split(":", 1)[1])  # the real git again
+        updated = sync_source(source, control=SyncControl.after(30.0))
+        assert (updated.content_path / "frontend.md").exists()
+        assert updated.last_sync is not None
+
+
+class TestCheckoutGuard:
+    """Critique #1 (CRITICAL): a checkout dir without ``.git`` (a half-clone
+    left by a crash) is not a checkout. git run there would walk up to an
+    enclosing work tree (a ``git init ~`` dotfiles HOME) and ``reset --hard`` it."""
+
+    @staticmethod
+    def _dotfiles_home() -> tuple[Path, dict[str, str]]:
+        home = Path.home()
+        _git(home, "init", "-q")
+        (home / ".zshrc").write_text("x\n")
+        _git(home, "add", ".zshrc")
+        _git(home, "-c", "user.email=t@e", "-c", "user.name=T", "commit", "-qm", "i")
+        (home / ".zshrc").write_text("x\ndirty\n")
+        _git(home, "remote", "add", "origin", "https://example.invalid/x.git")
+        return home, _home_state(home)
+
+    @pytest.mark.parametrize("bounded", [False, True], ids=["cli", "sync-now"])
+    def test_a_dir_without_git_is_recloned_and_the_enclosing_repo_is_untouched(
+        self, tmp_git_repo: Path, bounded: bool
+    ) -> None:
+        home, before = self._dotfiles_home()
+        source = GitSource(name="x", kind="agents", url=str(tmp_git_repo), ref="main")
+        source.checkout_path.mkdir(parents=True)  # empty: no .git
+        control = SyncControl.after(30.0) if bounded else None
+        updated = sync_source(source, force=True, control=control)
+        assert _home_state(home) == before
+        assert (home / ".zshrc").read_text() == "x\ndirty\n"
+        assert (source.checkout_path / ".git").is_dir()
+        assert (updated.checkout_path / "agents" / "frontend.md").exists()
+        assert updated.last_remote_head
+
+    def test_an_aborted_reclone_removes_the_dir_without_git(
+        self, tmp_path: Path, fake_git: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("FAKE_GIT_HANG", "clone")
+        source = GitSource(name="half", kind="agents", url="https://h/x.git", ref="main")
+        (source.checkout_path / "agents").mkdir(parents=True)  # a half-clone from a crash
+        with pytest.raises(SyncAborted):
+            sync_source(source, force=True, control=SyncControl.after(0.5, grace=0.2))
+        assert not source.checkout_path.exists()
+        assert "remote" not in fake_git.read_text().split()  # nothing ran inside it
+
+
+def _home_state(home: Path) -> dict[str, str]:
+    """What: HOME repo's remote, HEAD, index and tracked-file status (porcelain)."""
+
+    def out(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(home), *args], capture_output=True, text=True, check=True
+        ).stdout
+
+    return {
+        "remote": out("remote", "get-url", "origin"),
+        "head": out("rev-parse", "HEAD"),
+        "index": out("ls-files", "--stage"),
+        "status": out("status", "--porcelain", "--untracked-files=no"),
+    }
+
+
+def test_registry_save_is_atomic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """MAE-294 AC5: a failed save leaves the previous ``sources.yaml`` whole."""
+    path = tmp_path / "sources.yaml"
+    SourceRegistry([GitSource(name="a", kind="agents", url="https://h/a")]).save(path)
+    before = path.read_text()
+
+    def boom(*_args: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", boom)
+    with pytest.raises(OSError):
+        SourceRegistry([GitSource(name="b", kind="agents", url="https://h/b")]).save(path)
+    assert path.read_text() == before
+    assert [p.name for p in tmp_path.iterdir()] == ["sources.yaml"]

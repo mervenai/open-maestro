@@ -1,0 +1,18 @@
+{
+  "skills": [
+    {
+      "id": "react",
+      "name": "React",
+      "tags": [
+        "frontend"
+      ],
+      "origin": "source:kit"
+    },
+    {
+      "id": "review",
+      "name": "Review",
+      "tags": [],
+      "origin": "bundled"
+    }
+  ]
+}

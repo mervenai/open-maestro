@@ -1,6 +1,554 @@
 {
   "components": {
     "schemas": {
+      "AdminAgent": {
+        "additionalProperties": false,
+        "description": "One row of ``GET /api/admin/agents`` (MAE-293). ``origin``: ``bundled``,\n``home``, ``project`` or ``source:<name>`` (null for a registry built in\ncode); ``path`` is relative to that tier's directory. ``declared_model``\nis the agent file's ``model:``, a fallback only (``model_note``, DN-e3.4).",
+        "properties": {
+          "declared_model": {
+            "title": "Declared Model",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "model_note": {
+            "title": "Model Note",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "read_only": {
+            "title": "Read Only",
+            "type": "boolean"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "skills": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "role",
+          "description",
+          "origin",
+          "path",
+          "declared_model",
+          "model_note",
+          "skills",
+          "tools",
+          "read_only"
+        ],
+        "title": "AdminAgent",
+        "type": "object"
+      },
+      "AdminAgents": {
+        "additionalProperties": false,
+        "description": "``GET /api/admin/agents``: the console's agents, sorted by id.",
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/AdminAgent"
+            },
+            "title": "Agents",
+            "type": "array"
+          }
+        },
+        "required": [
+          "agents"
+        ],
+        "title": "AdminAgents",
+        "type": "object"
+      },
+      "AdminMcp": {
+        "additionalProperties": false,
+        "description": "``GET /api/admin/mcp`` (DN-e3.8): the MCP file as it reads now (``file``\nwith the home directory as ``~``; null when none is found) and whether it\ndiffers from what the console loaded at start.",
+        "properties": {
+          "differs_from_running": {
+            "title": "Differs From Running",
+            "type": "boolean"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
+          "servers": {
+            "items": {
+              "$ref": "#/components/schemas/AdminMcpServer"
+            },
+            "title": "Servers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "file",
+          "servers",
+          "differs_from_running"
+        ],
+        "title": "AdminMcp",
+        "type": "object"
+      },
+      "AdminMcpServer": {
+        "additionalProperties": false,
+        "description": "One MCP server through the allowlist (``ui.masking.mask_mcp_server``):\nnames and counts only, never an argument, env or header value; ``url`` is\n``scheme://host[:port]`` with any path shown as ``/…``. ``invalid`` alone\nwhen the entry is not a mapping.",
+        "properties": {
+          "args_count": {
+            "default": 0,
+            "title": "Args Count",
+            "type": "integer"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          },
+          "env_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Env Keys",
+            "type": "array"
+          },
+          "flags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Flags",
+            "type": "array"
+          },
+          "header_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Header Names",
+            "type": "array"
+          },
+          "invalid": {
+            "default": false,
+            "title": "Invalid",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "values_hidden": {
+            "default": 0,
+            "title": "Values Hidden",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "invalid",
+          "type",
+          "command",
+          "args_count",
+          "flags",
+          "values_hidden",
+          "env_keys",
+          "header_names",
+          "url"
+        ],
+        "title": "AdminMcpServer",
+        "type": "object"
+      },
+      "AdminSkill": {
+        "additionalProperties": false,
+        "description": "One discovered skill and where it was loaded from (as ``AdminAgent.origin``).",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "tags",
+          "origin"
+        ],
+        "title": "AdminSkill",
+        "type": "object"
+      },
+      "AdminSkills": {
+        "additionalProperties": false,
+        "description": "``GET /api/admin/skills``: the skills the console's agents can embed, sorted by id.",
+        "properties": {
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/AdminSkill"
+            },
+            "title": "Skills",
+            "type": "array"
+          }
+        },
+        "required": [
+          "skills"
+        ],
+        "title": "AdminSkills",
+        "type": "object"
+      },
+      "AdminSource": {
+        "additionalProperties": false,
+        "description": "One configured source. ``url`` is ``scheme://host[:port]/path`` (no\nuserinfo or query, DN-e3.10); ``stale`` past the 24 h sync TTL.",
+        "properties": {
+          "checked_out": {
+            "title": "Checked Out",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_remote_head": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Remote Head"
+          },
+          "last_sync": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "subdir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subdir"
+          },
+          "sync": {
+            "$ref": "#/components/schemas/AdminSyncStatus"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "url",
+          "ref",
+          "subdir",
+          "last_sync",
+          "last_remote_head",
+          "stale",
+          "checked_out",
+          "sync"
+        ],
+        "title": "AdminSource",
+        "type": "object"
+      },
+      "AdminSources": {
+        "additionalProperties": false,
+        "description": "``GET /api/admin/sources``. ``sync_enabled`` is false on the demo\n(``sync_disabled_reason`` says why); ``deadline_seconds`` bounds a whole sync.",
+        "properties": {
+          "deadline_seconds": {
+            "title": "Deadline Seconds",
+            "type": "number"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/AdminSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "sync_disabled_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sync Disabled Reason"
+          },
+          "sync_enabled": {
+            "title": "Sync Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sources",
+          "sync_enabled",
+          "sync_disabled_reason",
+          "deadline_seconds"
+        ],
+        "title": "AdminSources",
+        "type": "object"
+      },
+      "AdminSourcesSyncedEvent": {
+        "additionalProperties": false,
+        "description": "``admin.sources.synced``: a Sync now started (``running``) or ended.\n``agents_reloaded``: the console's agents were rebuilt in-process.",
+        "properties": {
+          "agents_reloaded": {
+            "title": "Agents Reloaded",
+            "type": "boolean"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "idle",
+              "running",
+              "ok",
+              "failed",
+              "timeout",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "name",
+          "state",
+          "message",
+          "agents_reloaded"
+        ],
+        "title": "AdminSourcesSyncedEvent",
+        "type": "object"
+      },
+      "AdminSyncStatus": {
+        "additionalProperties": false,
+        "description": "The last Sync now of one source in this console (in memory; the durable\n``last_sync``/``last_remote_head`` live in ``~/.open-maestro/sources.yaml``).\n``message`` is masked (DN-e3.10).",
+        "properties": {
+          "agents_reloaded": {
+            "default": false,
+            "title": "Agents Reloaded",
+            "type": "boolean"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "enum": [
+              "idle",
+              "running",
+              "ok",
+              "failed",
+              "timeout",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "job_id",
+          "started_at",
+          "finished_at",
+          "message",
+          "agents_reloaded"
+        ],
+        "title": "AdminSyncStatus",
+        "type": "object"
+      },
       "AgentInfo": {
         "additionalProperties": false,
         "description": "One agent of the console's tiered registry.",
@@ -4890,6 +5438,37 @@
         "title": "Summary",
         "type": "object"
       },
+      "SyncAccepted": {
+        "additionalProperties": false,
+        "description": "202 of ``POST /api/admin/sources/{kind}/{name}/sync``: the job runs in\nthe background; ``admin.sources.synced`` frames report it.",
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "state": {
+            "const": "running",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "name",
+          "state"
+        ],
+        "title": "SyncAccepted",
+        "type": "object"
+      },
       "Todo": {
         "additionalProperties": false,
         "description": "One todo from ``.open-maestro/todos.json`` (the domain ``TodoItem``,\nstrict). ``updated_at`` is the item's version: send it back as\n``If-Match: \"<updated_at>\"`` on PATCH and DELETE (DN-e2-9).",
@@ -5246,6 +5825,231 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/admin/agents": {
+      "get": {
+        "description": "Why: Admin › Agents shows which agents this console routes to and where\neach came from (MAE-293 AC1). What: ``{agents: [AdminAgent]}`` sorted by\nid, from the live ``ctx.registry`` (so a Sync now reload shows at once);\n503 without turn support. Test: tests/test_ui_admin_registry.py.",
+        "operationId": "admin_agents_api_admin_agents_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAgents"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Admin Agents"
+      }
+    },
+    "/api/admin/mcp": {
+      "get": {
+        "description": "Why: Admin › MCP names the MCP file and its servers without any secret\n(MAE-293 AC3, DN-e3.8). What: the file as it reads now (the console's\n``--mcp-config`` first, then the usual candidates), each server through\n``mask_mcp_config``, and ``differs_from_running`` when the file or its\ncontents differ from what the console loaded at start; never the raw file.\n503 without turn support. Test: tests/test_ui_admin_registry.py.",
+        "operationId": "admin_mcp_api_admin_mcp_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMcp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Admin Mcp"
+      }
+    },
+    "/api/admin/skills": {
+      "get": {
+        "description": "Why: Admin › Sources & skills lists the skills agents can embed (MAE-293\nAC2). What: ``{skills: [{id, name, tags, origin}]}`` sorted by id, as the\nloader found them (empty for an injected registry); 503 without turn\nsupport. Test: tests/test_ui_admin_registry.py.",
+        "operationId": "admin_skills_api_admin_skills_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSkills"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Admin Skills"
+      }
+    },
+    "/api/admin/sources": {
+      "get": {
+        "description": "Why: Admin › Sources lists ``~/.open-maestro/sources.yaml`` with each\nsource's last sync (MAE-293 AC2). What: ``AdminSources``; the URL masked to\n``scheme://host/path``; ``sync_enabled`` false on the demo; 503 without\nturn support. Test: tests/test_ui_admin_registry.py.",
+        "operationId": "admin_sources_api_admin_sources_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSources"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Admin Sources"
+      }
+    },
+    "/api/admin/sources/{kind}/{name}/sync": {
+      "post": {
+        "description": "Why: Sync now updates one source and makes its agents usable without a\nrestart (MAE-294). What: 202 ``{job_id, kind, name, state: \"running\"}``\nand the job runs in the background (``admin.sources.synced`` reports it);\n409 ``disabled_in_demo`` on the demo, 404 ``unknown_source``, 409\n``run_in_progress`` while a run holds the slot, 409 ``sync_in_progress``\nwhile another sync runs; 503 without turn support.\nTest: tests/test_ui_admin_sync.py.",
+        "operationId": "sync_now_api_admin_sources__kind___name__sync_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequest"
+                }
+              }
+            },
+            "description": "Invalid request."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Sync Now"
+      }
+    },
     "/api/agents": {
       "get": {
         "description": "Why: the Ask screen's agent picker (MAE-124).\nWhat: ``{agents: [{id, name, role}]}`` sorted by id; 503 without turn support.\nTest: GET /api/agents -> the console registry's agents.",
