@@ -8,6 +8,7 @@ import pytest
 
 from open_maestro.config.capabilities import (
     Capabilities,
+    CapabilityFileError,
     CapabilityRegistry,
     CodingStrength,
     CostLevel,
@@ -380,3 +381,97 @@ class TestLoadPrecedenceCharacterization:
         bad.write_text("models: [\n", encoding="utf-8")
         with pytest.raises(RuntimeError, match="capabilities.yaml"):
             CapabilityRegistry.load()
+
+
+_PROJECT = Path(".open-maestro") / "capabilities.yaml"
+
+
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+class TestProjectPathAndOverride:
+    """e3 S2 (DN-e3.3): admin readers name the project file; a candidate is
+    validated in memory as that file's contents."""
+
+    def test_project_path_replaces_the_cwd_file(self, tmp_path: Path) -> None:
+        _override(Path.cwd() / _PROJECT, 14.0)
+        other = _override(tmp_path / "other" / _PROJECT, 7.0)
+        assert _haiku_cost(CapabilityRegistry.load(project_path=other)) == 7.0
+
+    def test_project_override_replaces_the_file_contents(self) -> None:
+        project = _override(Path.cwd() / _PROJECT, 14.0)
+        candidate = {"models": {"claude-haiku": {"capabilities": {"relative_cost": 0.5}}}}
+        registry = CapabilityRegistry.load(project_path=project, project_override=candidate)
+        assert _haiku_cost(registry) == 0.5
+
+    def test_project_override_wins_over_home(self) -> None:
+        _override(Path.home() / _PROJECT, 13.0)
+        candidate = {"models": {"claude-haiku": {"capabilities": {"relative_cost": 0.5}}}}
+        assert _haiku_cost(CapabilityRegistry.load(project_override=candidate)) == 0.5
+
+    def test_invalid_override_names_the_project_file(self) -> None:
+        project = Path.cwd() / _PROJECT
+        candidate = {"models": {"claude-haiku": {"capabilities": {"tier": "galactic"}}}}
+        with pytest.raises(CapabilityFileError) as info:
+            CapabilityRegistry.load(project_path=project, project_override=candidate)
+        assert info.value.path == project
+        assert "galactic" in str(info.value)
+
+
+class TestLoadChecked:
+    """``load_checked`` never raises on a bad override file (critique #2)."""
+
+    def test_good_config_has_no_error(self) -> None:
+        _override(Path.cwd() / _PROJECT, 14.0)
+        registry, error = CapabilityRegistry.load_checked()
+        assert error is None
+        assert _haiku_cost(registry) == 14.0
+
+    def test_bad_yaml_gives_the_packaged_registry_and_the_file(self) -> None:
+        _override(Path.home() / _PROJECT, 13.0)
+        bad = _write(Path.cwd() / _PROJECT, "models:\n  x: [\n")
+        registry, error = CapabilityRegistry.load_checked()
+        assert error is not None
+        assert error.file == str(bad)
+        assert error.line == 3
+        assert error.message
+        packaged = CapabilityRegistry.load(default_path=None, project_path=Path("/nonexistent"))
+        assert registry.models.keys() == packaged.models.keys()
+        assert _haiku_cost(registry) != 13.0  # packaged only: the home file is not applied
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "models: 5\n",
+            "- a list\n",
+            "models:\n  claude-haiku: 3\n",
+            "models:\n  claude-haiku:\n    capabilities:\n      relative_cost: cheap\n",
+            "models:\n  claude-haiku:\n    capabilities: [1]\n",
+            "models:\n  new-model:\n    endpoint:\n      runtime: openai-sdk\n",
+        ],
+    )
+    def test_bad_shapes_name_the_file(self, text: str) -> None:
+        bad = _write(Path.cwd() / _PROJECT, text)
+        with pytest.raises(CapabilityFileError):
+            CapabilityRegistry.load()
+        registry, error = CapabilityRegistry.load_checked()
+        assert error is not None and error.file == str(bad)
+        assert "claude-haiku" in registry.models
+
+    def test_a_bad_home_file_is_named(self) -> None:
+        home_file = _write(Path.home() / _PROJECT, "models: [\n")
+        _, error = CapabilityRegistry.load_checked()
+        assert error is not None and error.file == str(home_file)
+
+    def test_the_message_is_redacted(self) -> None:
+        secret = "sk-ant-api03-" + "A" * 40
+        _write(
+            Path.cwd() / _PROJECT,
+            f"models:\n  claude-haiku:\n    capabilities:\n      tier: {secret}\n",
+        )
+        _, error = CapabilityRegistry.load_checked()
+        assert error is not None
+        assert secret not in error.message

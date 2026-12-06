@@ -499,22 +499,27 @@ class CapabilityRegistry:
         cls,
         default_path: str | Path | None = None,
         user_paths: list[str | Path] | None = None,
+        *,
+        project_path: str | Path | None = None,
+        project_override: dict[str, Any] | None = None,
     ) -> CapabilityRegistry:
         """Load the default registry and merge user overrides on top.
 
         User override locations (in order, later wins):
-        1. ``OPEN_MAESTRO_CAPABILITIES`` env var.
-        2. ``~/.open-maestro/capabilities.yaml``.
-        3. ``.open-maestro/capabilities.yaml`` in the current working directory.
+        1. ``user_paths``.
+        2. ``OPEN_MAESTRO_CAPABILITIES`` env var.
+        3. ``~/.open-maestro/capabilities.yaml``.
+        4. The project file: ``project_path``, else
+           ``.open-maestro/capabilities.yaml`` in the current working directory.
+
+        ``project_override`` replaces the project file's contents in memory (the
+        Admin editor validates a candidate this way before writing it, e3 S2).
+        Raises :class:`CapabilityFileError` naming the first file that does not
+        parse or does not build. Test: tests/test_capabilities.py.
         """
         if default_path is None:
-            default_path = Path(__file__).with_name("default_capabilities.yaml")
-
-        default_data = _load_yaml(default_path)
-        merged = _deep_merge_models(
-            default_data.get("models", {}),
-            {},
-        )
+            default_path = _PACKAGED_PATH
+        merged = _models_section(_load_yaml(default_path), Path(default_path))
 
         candidates: list[Path] = []
         if user_paths:
@@ -522,17 +527,54 @@ class CapabilityRegistry:
         if os.environ.get("OPEN_MAESTRO_CAPABILITIES"):
             candidates.append(Path(os.environ["OPEN_MAESTRO_CAPABILITIES"]))
         candidates.append(Path.home() / ".open-maestro" / "capabilities.yaml")
-        candidates.append(Path.cwd() / ".open-maestro" / "capabilities.yaml")
+        project = Path(project_path) if project_path is not None else project_capabilities_path()
 
         for candidate in candidates:
             if candidate.exists():
-                user_data = _load_yaml(candidate)
-                merged = _deep_merge_models(merged, user_data.get("models", {}))
+                merged = _merge_checked(merged, _load_yaml(candidate), candidate)
+        if project_override is not None:
+            merged = _merge_checked(merged, project_override, project)
+        elif project.exists():
+            merged = _merge_checked(merged, _load_yaml(project), project)
+        return cls._build(merged)
 
-        models = {
-            model_id: ModelCapability.from_dict(model_id, data) for model_id, data in merged.items()
-        }
-        return cls(models)
+    @classmethod
+    def load_checked(
+        cls,
+        default_path: str | Path | None = None,
+        user_paths: list[str | Path] | None = None,
+        *,
+        project_path: str | Path | None = None,
+        project_override: dict[str, Any] | None = None,
+    ) -> tuple[CapabilityRegistry, ConfigError | None]:
+        """Why: a hand-corrupted override file must not break Launch, Ask, the
+        header or routing (DN-e3.3, critique #2); ``load`` stays strict.
+        What: ``(load(...), None)``; when an override file is invalid, the
+        packaged-only registry (no home or project file) and a
+        :class:`ConfigError` naming the file, its line when known and a
+        redacted message. Test: tests/test_capabilities.py::TestLoadChecked.
+        """
+        try:
+            registry = cls.load(
+                default_path,
+                user_paths,
+                project_path=project_path,
+                project_override=project_override,
+            )
+        except CapabilityFileError as exc:
+            logger.warning("capability file %s is invalid; using the packaged catalogue", exc.path)
+            packaged = default_path or _PACKAGED_PATH
+            return cls._build(_models_section(_load_yaml(packaged), Path(packaged))), exc.error()
+        return registry, None
+
+    @classmethod
+    def _build(cls, merged: dict[str, Any]) -> CapabilityRegistry:
+        return cls(
+            {
+                model_id: ModelCapability.from_dict(model_id, data)
+                for model_id, data in merged.items()
+            }
+        )
 
     def list_models(self, runtime: str | None = None) -> list[ModelCapability]:
         """Return all models, optionally filtered to those supporting *runtime*."""
@@ -738,15 +780,91 @@ def _normalize_str_list(value: Any) -> list[str]:
     return [str(v) for v in value]
 
 
+_PACKAGED_PATH = Path(__file__).with_name("default_capabilities.yaml")
+#: Errors a malformed model entry raises from ``ModelCapability.from_dict``.
+_ENTRY_ERRORS = (ValueError, TypeError, KeyError, AttributeError)
+
+
+def project_capabilities_path(root: Path | None = None) -> Path:
+    """Why/What: the project override file of ``root`` (default: the current
+    working directory, which ``load`` reads when no ``project_path`` is given).
+    Test: project_capabilities_path(Path("/p")) == Path("/p/.open-maestro/capabilities.yaml")."""
+    return (root if root is not None else Path.cwd()) / ".open-maestro" / "capabilities.yaml"
+
+
+@dataclass(frozen=True)
+class ConfigError:
+    """Why: the Admin table and the pickers name a broken capability file
+    instead of failing (e3 S2, DN-e3.3).
+    What: the file, its 1-based line when the parser knows it, and a redacted
+    message. Test: tests/test_capabilities.py::TestLoadChecked.
+    """
+
+    file: str
+    message: str
+    line: int | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"file": self.file, "line": self.line, "message": self.message}
+
+
+class CapabilityFileError(RuntimeError):
+    """Why: a load failure must name the file at fault so callers can degrade
+    and say which file to fix. What: ``path``, ``line`` (or None) and
+    ``reason``; a ``RuntimeError`` as before. Test: TestLoadChecked."""
+
+    def __init__(self, path: str | Path, reason: str, line: int | None = None) -> None:
+        self.path = Path(path)
+        self.reason = reason
+        self.line = line
+        super().__init__(f"Failed to load capabilities from {self.path}: {reason}")
+
+    def error(self) -> ConfigError:
+        from open_maestro.events.redact import redact_text
+
+        return ConfigError(file=str(self.path), message=redact_text(self.reason), line=self.line)
+
+
 def _load_yaml(path: str | Path) -> dict[str, Any]:
     path = Path(path)
     if not path.exists():
         return {}
     try:
         with path.open("r", encoding="utf-8") as f:
-            return yaml.safe_load(f) or {}
+            data = yaml.safe_load(f)
+    except yaml.MarkedYAMLError as exc:
+        mark = exc.problem_mark or exc.context_mark
+        raise CapabilityFileError(path, str(exc), mark.line + 1 if mark else None) from exc
     except Exception as exc:
-        raise RuntimeError(f"Failed to load YAML from {path}: {exc}") from exc
+        raise CapabilityFileError(path, str(exc)) from exc
+    return data if data is not None else {}
+
+
+def _models_section(data: Any, path: Path) -> dict[str, Any]:
+    """What: ``data["models"]`` checked to be a mapping of mappings ({} when
+    absent); :class:`CapabilityFileError` otherwise."""
+    if not isinstance(data, dict):
+        raise CapabilityFileError(path, "the file must be a mapping with a 'models' key")
+    models = data.get("models") or {}
+    if not isinstance(models, dict):
+        raise CapabilityFileError(path, "'models' must be a mapping of model ids")
+    for model_id, entry in models.items():
+        if not isinstance(entry, dict):
+            raise CapabilityFileError(path, f"model {model_id!r} must be a mapping")
+    return models
+
+
+def _merge_checked(merged: dict[str, Any], data: Any, path: Path) -> dict[str, Any]:
+    """What: ``merged`` with ``path``'s models merged on top; every entry the
+    file touches must still build, else :class:`CapabilityFileError` names it."""
+    section = _models_section(data, path)
+    result = _deep_merge_models(merged, section)
+    for model_id in section:
+        try:
+            ModelCapability.from_dict(model_id, result[model_id])
+        except _ENTRY_ERRORS as exc:
+            raise CapabilityFileError(path, f"model {model_id!r}: {exc}") from exc
+    return result
 
 
 def _deep_merge_models(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
