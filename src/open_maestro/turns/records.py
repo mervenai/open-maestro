@@ -28,7 +28,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from types import TracebackType
-from typing import Any, Literal, TypeVar
+from typing import Any, Literal, TypeVar, get_args
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -37,7 +37,13 @@ from open_maestro.events.bus import EventBus
 from open_maestro.events.context import RUN_ID_KEY
 from open_maestro.events.redact import redact, redact_text
 from open_maestro.events.stream import ndjson_line
-from open_maestro.runtime.base import RUNTIME_INTERRUPTED
+from open_maestro.runtime.base import (
+    COST_BASES,
+    COST_BASIS_KEY,
+    RUNTIME_INTERRUPTED,
+    CostBasis,
+    cost_basis_of,
+)
 from open_maestro.runtime.stream_parse import summarize_tool_input
 from open_maestro.timeutil import utc_now
 from open_maestro.turns.critic_gates import (
@@ -67,6 +73,9 @@ _USAGE_EVENTS = frozenset({"runtime.completed", RUNTIME_INTERRUPTED})
 
 RUNS_DIRNAME = "runs"
 DEFAULT_KEEP = 200
+#: libyaml's safe loader when built in (about 6x faster on 10 KB records,
+#: e3 S4 critique M2), else the pure-Python one; both are ``safe_load``.
+_SAFE_LOADER: Any = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 PROMPT_MAX_BYTES = 2048
 RESULT_EXCERPT_CHARS = 500
 #: Sidecar lock file serialising ``RunRecordStore.amend`` across processes.
@@ -74,6 +83,37 @@ AMEND_LOCK_NAME = ".amend.lock"
 #: A ``maestro --review`` record holds no run lock; console-start recovery
 #: leaves it alone this long after it started (e2.1 S3 critique, HIGH 1).
 REVIEW_GRACE = timedelta(hours=1)
+
+#: A record's basis: its steps' single basis, ``mixed`` when they differ, and
+#: ``unknown`` for a record written before S4 or a run with no known basis.
+RecordCostBasis = Literal["reported", "estimated", "notional", "scripted", "mixed", "unknown"]
+UNKNOWN_BASIS = "unknown"
+MIXED_BASIS = "mixed"
+
+#: e3 S4 fields sent on every response but not *required* by the schema, so
+#: records, fixtures and SPA mocks written before S4 stay valid (plan §3.2).
+_S4_OPTIONAL = frozenset({"cost_basis", "attributed_from"})
+
+
+def _s4_optional(schema: dict[str, Any]) -> None:
+    """Why/What: ``json_schema_extra`` hook dropping ``_S4_OPTIONAL`` from a
+    schema's ``required`` list (``json_schema_serialization_defaults_required``
+    would list them). Test: tests/test_api_contract_e2.py (old fixtures validate)."""
+    if "required" in schema:
+        schema["required"] = [n for n in schema["required"] if n not in _S4_OPTIONAL]
+
+
+def record_cost_basis(bases: list[str | None]) -> str:
+    """Why/What: a record's ``cost_basis`` from its priced steps' bases: the
+    single value, ``mixed`` when they differ (an unknown step among known
+    ones counts as different), ``unknown`` when none is known.
+    Test: ["notional", "notional"] -> "notional"; ["notional", "estimated"]
+    -> "mixed"; ["scripted", None] -> "mixed"; [None] and [] -> "unknown".
+    """
+    distinct = {b or UNKNOWN_BASIS for b in bases}
+    if len(distinct) > 1:
+        return MIXED_BASIS
+    return distinct.pop() if distinct else UNKNOWN_BASIS
 
 
 class RunStatus(StrEnum):
@@ -153,6 +193,7 @@ class RunStep(BaseModel):
         extra="ignore",
         protected_namespaces=(),
         json_schema_serialization_defaults_required=True,
+        json_schema_extra=_s4_optional,
     )
 
     index: int
@@ -169,11 +210,20 @@ class RunStep(BaseModel):
     # MAE-225: the read-only agent's analysis call that handed off to the writer
     # (the next row); its spend counts in the record's totals.
     handoff: bool = False
+    # e3 S4 (MAE-295): how ``cost`` was obtained; null when the step has no
+    # cost or its runtime did not say (``cost_basis_of``).
+    cost_basis: CostBasis | None = None
 
     @field_validator("verdict", mode="before")
     @classmethod
     def _normalise_verdict(cls, value: Any) -> Verdict | None:
         return normalize_verdict(value)
+
+    @field_validator("cost_basis", mode="before")
+    @classmethod
+    def _known_basis(cls, value: Any) -> Any:
+        # A basis outside the vocabulary reads as unknown; it must not drop the row.
+        return value if value in COST_BASES else None
 
 
 def _now() -> datetime:
@@ -199,7 +249,9 @@ class RunRecord(BaseModel):
     """
 
     model_config = ConfigDict(
-        validate_assignment=True, json_schema_serialization_defaults_required=True
+        validate_assignment=True,
+        json_schema_serialization_defaults_required=True,
+        json_schema_extra=_s4_optional,
     )
 
     id: str
@@ -274,11 +326,24 @@ class RunRecord(BaseModel):
     answered_by: str | None = None
     answered_at: datetime | None = None
     answered_count: int = 0
+    # e3 S4 (DN-e3.6, MAE-295; additive): ``record_cost_basis`` of the steps
+    # (or of the single call); ``unknown`` on records written before it.
+    cost_basis: RecordCostBasis = UNKNOWN_BASIS
+    # The run a follow-up continues (Run detail or Inbox); its epic/milestone
+    # were copied from that run. Null for every other run.
+    attributed_from: str | None = None
 
     @field_validator("prompt")
     @classmethod
     def _cap_prompt(cls, value: str) -> str:
         return _truncate_bytes(redact_text(value, max_bytes=None))
+
+    @field_validator("cost_basis", mode="before")
+    @classmethod
+    def _known_record_basis(cls, value: Any) -> Any:
+        # As on steps: a basis outside the vocabulary (hand edit, a newer
+        # version's) reads as unknown; it must not drop the whole run.
+        return value if value in get_args(RecordCostBasis) else UNKNOWN_BASIS
 
     @field_validator("critic_verdict", mode="before")
     @classmethod
@@ -408,7 +473,7 @@ class RunRecordStore:
         with self._amend_lock():
             # ``prune`` takes the same lock, so a record read here is not
             # deleted before the write below.
-            record = self._load(path)
+            record = self.load(path)
             if record is None:
                 raise RunNotFound(run_id)
             if record.status not in TERMINAL_STATUSES:
@@ -457,7 +522,7 @@ class RunRecordStore:
         """Why/What: one step of ``recover_orphans`` (see there): the
         finalised record, or None when it is not an orphan.
         Test: tests/test_run_recovery.py."""
-        record = self._load(path)
+        record = self.load(path)
         if record is None or record.status in TERMINAL_STATUSES:
             return None
         if record.surface == "cli-review" and utc_now() - record.started < REVIEW_GRACE:
@@ -469,7 +534,7 @@ class RunRecordStore:
         if holder is not None and holder.run_id == record.id:
             return None
         # The run may have finished between the load and the holder check.
-        record = self._load(path)
+        record = self.load(path)
         if record is None or record.status in TERMINAL_STATUSES:
             return None
         usage = usage_from_events(path.with_suffix(".ndjson"))
@@ -491,12 +556,14 @@ class RunRecordStore:
     def get(self, run_id: str) -> RunRecord | None:
         """Why/What: load one record, or None when missing or unreadable.
         Test: get("missing") is None."""
-        return self._load(self.path(run_id))
+        return self.load(self.path(run_id))
 
     @staticmethod
-    def _load(path: Path) -> RunRecord | None:
+    def load(path: Path) -> RunRecord | None:
+        """Why/What: one record file, or None when missing or unreadable (logged).
+        Public for ``turns/usage_rollup.py``. Test: a file holding ``{{{`` -> None."""
         try:
-            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            data = yaml.load(path.read_text(encoding="utf-8"), Loader=_SAFE_LOADER) or {}
             return RunRecord.model_validate(data)
         except FileNotFoundError:
             return None
@@ -511,7 +578,7 @@ class RunRecordStore:
         """
         if not self.runs_dir.exists():
             return []
-        records = [r for p in self.runs_dir.glob("*.yaml") if (r := self._load(p)) is not None]
+        records = [r for p in self.runs_dir.glob("*.yaml") if (r := self.load(p)) is not None]
         records.sort(key=lambda r: (r.started, r.id), reverse=True)
         return records[: max(limit, 0)]
 
@@ -537,7 +604,7 @@ class RunRecordStore:
 
     def _unlink_outside(self, paths: list[Path], keep_ids: set[str], removed: list[Path]) -> None:
         for path in paths:
-            record = self._load(path)
+            record = self.load(path)
             if record is None or record.id in keep_ids:
                 continue
             for suffix in (".yaml", ".ndjson", ".md"):
@@ -592,6 +659,8 @@ class RunRecorder:
         # The turn's pins as opened (``for_turn``: the request's runtime/model).
         self._pin_runtime = record.runtime
         self._pin_model = record.model
+        # e3 S4: the single call's ``metadata["cost_basis"]`` (no steps).
+        self._call_basis: Any = None
 
     @classmethod
     def for_turn(
@@ -605,18 +674,25 @@ class RunRecorder:
         dry_run: bool = False,
     ) -> RunRecorder:
         """Why/What: the opening record for one ``TurnService.run`` call. Epic and
-        milestone come from ``state`` only for playbook prompts (as prompt history);
-        ``dry_run`` is the turn's effective dry-run/show-plan flag (DN-12).
-        Test: a free-form request yields epic_id None even with state context."""
+        milestone come from ``req.attribution`` for a follow-up (e3 S4, which
+        also sets ``attributed_from``), else from ``state`` only for playbook
+        prompts (as prompt history); ``dry_run`` is the turn's effective
+        dry-run/show-plan flag (DN-12).
+        Test: a free-form request yields epic_id None even with state context;
+        tests/test_run_records.py TestAttribution."""
         playbook = req.prompt_id is not None
+        source = req.attribution
         record = RunRecord(
             id=run_id,
             surface=req.surface,
             dry_run=dry_run,
             prompt=req.text,
             prompt_id=req.prompt_id,
-            epic_id=state.current_epic_id if playbook else None,
-            milestone_id=state.current_milestone_id if playbook else None,
+            epic_id=source.epic_id if source else state.current_epic_id if playbook else None,
+            milestone_id=(
+                source.milestone_id if source else state.current_milestone_id if playbook else None
+            ),
+            attributed_from=source.source_run_id if source else None,
             agent=req.agent_id,
             runtime=req.runtime,
             model=req.model,
@@ -718,6 +794,7 @@ class RunRecorder:
                 result_text = self._apply_outcome(self.outcome)
             self._apply_gates()
             self._apply_observed_usage()
+            self._apply_cost_basis()
             self.store.finalize(self.record, result_text)
         except Exception as write_exc:
             logger.warning("Failed to finalize run record %s: %s", self.record.id, write_exc)
@@ -748,6 +825,7 @@ class RunRecorder:
             if result.input_tokens is not None or result.output_tokens is not None:
                 rec.tokens = TokenUsage(input=result.input_tokens, output=result.output_tokens)
             rec.cost = result.cost_usd
+            self._call_basis = meta.get(COST_BASIS_KEY)
             rec.critic_verdict = meta.get("critic_verdict")
             rec.usage_partial = bool(meta.get("usage_partial"))
             rec.chained = bool(meta.get("chain") or meta.get("swarm"))
@@ -883,6 +961,31 @@ class RunRecorder:
         rec.cost = sum(costs) if costs else None
         rec.usage_partial = True
         self._apply_model_report({"steps": rows})
+
+    def _apply_cost_basis(self) -> None:
+        """Why: DN-e3.6 (MAE-295): every new record says how its spend was
+        obtained, per step, so rollups can split billed from notional spend.
+        What: fills each priced step's ``cost_basis``: a step row that says
+        its basis keeps it (an explicit null is "unknown": a chain step whose
+        critic pass ran on another basis); one that does not say gets
+        ``cost_basis_of`` its runtime. Then sets the record's ``cost_basis``
+        from the priced steps, or from the single call when there are no
+        steps (``record_cost_basis``).
+        Test: tests/test_run_records.py TestCostBasis.
+        """
+        rec = self.record
+        for step in rec.steps:
+            said = COST_BASIS_KEY in step.model_fields_set
+            step.cost_basis = cost_basis_of(
+                None if said else step.runtime, step.cost_basis, step.cost
+            )
+        if rec.steps:
+            bases = [s.cost_basis for s in rec.steps if s.cost is not None]
+        elif rec.cost is not None:
+            bases = [cost_basis_of(rec.runtime, self._call_basis, rec.cost)]
+        else:
+            bases = []
+        rec.cost_basis = record_cost_basis(bases)  # type: ignore[assignment]
 
     def _apply_model_report(self, meta: dict[str, Any]) -> None:
         """Why: MAE-217 (qa-003 D-13): a Haiku-pinned run spent 51% on Opus and

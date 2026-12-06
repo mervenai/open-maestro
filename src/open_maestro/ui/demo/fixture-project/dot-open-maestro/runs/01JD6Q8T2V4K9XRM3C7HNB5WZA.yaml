@@ -21,3 +21,4 @@ artifact_warning: null
 awaiting: 0
 error: null
 result_excerpt: 'Read and summarize the PRD/RFP: wrote docs/intake-synthesis.md.'
+cost_basis: scripted

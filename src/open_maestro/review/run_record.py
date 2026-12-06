@@ -19,9 +19,15 @@ from typing import Any
 from open_maestro.review.blueprint import DeepReviewResult
 from open_maestro.review.gate import sha
 from open_maestro.review.sampling import SAMPLES_KEY
-from open_maestro.runtime.base import MODEL_TURNS
+from open_maestro.runtime.base import COST_BASIS_KEY, MODEL_TURNS, cost_basis_of
 from open_maestro.turns.critic_gates import Verdict
-from open_maestro.turns.records import RunRecord, RunStatus, RunStep, TokenUsage
+from open_maestro.turns.records import (
+    RunRecord,
+    RunStatus,
+    RunStep,
+    TokenUsage,
+    record_cost_basis,
+)
 
 SURFACE = "cli-review"
 AGENT = "review"
@@ -143,6 +149,7 @@ def _step(index: int, persona: str, row: dict[str, Any], review: DeepReviewResul
         model=row.get("model"),
         tokens=tokens,
         cost=row.get("cost"),
+        cost_basis=cost_basis_of(row.get("runtime"), row.get(COST_BASIS_KEY), row.get("cost")),
         verdict=_RECORD_VERDICT.get(verdict[0]) if verdict else None,
         is_error=bool(row.get("is_error")) or persona in review.errors,
         models_seen=list(row.get("models_seen") or []),
@@ -203,6 +210,9 @@ def complete_record(record: RunRecord, review: DeepReviewResult, gate_passed: bo
     outs = _sum([s.tokens.output if s.tokens else None for s in steps])
     record.tokens = None if ins is None and outs is None else TokenUsage(input=ins, output=outs)
     record.cost = total_cost(review)
+    record.cost_basis = record_cost_basis(  # type: ignore[assignment]
+        [s.cost_basis for s in steps if s.cost is not None]
+    )
     record.usage_partial = usage_partial(review)
     record.critic_verdict = "PASS" if gate_passed else "BLOCK"
     if review.errors:

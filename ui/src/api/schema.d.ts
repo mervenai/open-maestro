@@ -1218,6 +1218,34 @@ export interface paths {
         patch: operations["patch_todo_api_todos__todo_id__patch"];
         trace?: never;
     };
+    "/api/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Usage
+         * @description Why: MAE-136 AC3 / MAE-296: spend per milestone (and per agent, model,
+         *     runtime) with how complete the numbers are.
+         *     What: the memoised rollup of ``.open-maestro/runs/`` grouped by
+         *     ``group_by`` (default milestone), counting runs started at or after
+         *     ``since`` (ISO-8601 date or datetime; naive is UTC; an offset is
+         *     ``Z`` or URL-encoded ``%2B05:00``, an unescaped ``+`` is tolerated). 422
+         *     ``invalid_group_by`` for another grouping, 422 ``invalid_usage_since``
+         *     for a ``since`` that is not an ISO date.
+         *     Test: tests/test_ui_usage.py.
+         */
+        get: operations["get_usage_api_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2994,6 +3022,8 @@ export interface components {
             answered_count: number;
             /** Artifact Warning */
             artifact_warning: string | null;
+            /** Attributed From */
+            attributed_from?: string | null;
             /**
              * Awaiting
              * @default 0
@@ -3006,6 +3036,12 @@ export interface components {
             chained: boolean;
             /** Cost */
             cost: number | null;
+            /**
+             * Cost Basis
+             * @default unknown
+             * @enum {string}
+             */
+            cost_basis?: "reported" | "estimated" | "notional" | "scripted" | "mixed" | "unknown";
             /** Critic Gates */
             critic_gates: components["schemas"]["CriticGate"][];
             /** Critic Verdict */
@@ -3149,6 +3185,8 @@ export interface components {
             answered_count: number;
             /** Artifact Warning */
             artifact_warning: string | null;
+            /** Attributed From */
+            attributed_from?: string | null;
             /**
              * Awaiting
              * @default 0
@@ -3161,6 +3199,12 @@ export interface components {
             chained: boolean;
             /** Cost */
             cost: number | null;
+            /**
+             * Cost Basis
+             * @default unknown
+             * @enum {string}
+             */
+            cost_basis?: "reported" | "estimated" | "notional" | "scripted" | "mixed" | "unknown";
             /** Critic Gates */
             critic_gates: components["schemas"]["CriticGate"][];
             /** Critic Verdict */
@@ -3273,6 +3317,8 @@ export interface components {
             agent: string | null;
             /** Cost */
             cost: number | null;
+            /** Cost Basis */
+            cost_basis?: ("reported" | "estimated" | "notional" | "scripted") | null;
             /**
              * Handoff
              * @default false
@@ -3566,6 +3612,116 @@ export interface components {
             planner_estimate: number | null;
             /** Steps */
             steps: components["schemas"]["PreviewStep"][];
+        };
+        /**
+         * UsageByBasis
+         * @description Cost (USD) of the counted steps by how it was obtained (DN-e3.6):
+         *     ``reported`` billed to a key or cloud account, ``estimated`` from registry
+         *     prices, ``notional`` claude-cli under a subscription login (not billed per
+         *     call), ``scripted`` fixture numbers, ``unknown`` not recorded (records
+         *     written before e3 S4).
+         */
+        UsageByBasis: {
+            /** Estimated */
+            estimated: number;
+            /** Notional */
+            notional: number;
+            /** Reported */
+            reported: number;
+            /** Scripted */
+            scripted: number;
+            /** Unknown */
+            unknown: number;
+        };
+        /**
+         * UsageCoverage
+         * @description What the rollup covers: ``runs`` counted (after ``since``), the
+         *     ``oldest``/``newest`` start among them, ``keep`` (records are pruned to the
+         *     newest 200), ``truncated`` (the store is at that limit, so older runs may
+         *     be gone), ``unattributed_runs`` (no epic or milestone) and the ``since``
+         *     filter (null = none). Times are ISO-8601 UTC with ``Z``.
+         */
+        UsageCoverage: {
+            /** Keep */
+            keep: number;
+            /** Newest */
+            newest: string | null;
+            /** Oldest */
+            oldest: string | null;
+            /** Runs */
+            runs: number;
+            /** Since */
+            since: string | null;
+            /** Truncated */
+            truncated: boolean;
+            /** Unattributed Runs */
+            unattributed_runs: number;
+        };
+        /**
+         * UsageGroup
+         * @description One group: ``key`` is namespaced (``ms:<epic>/<milestone>``,
+         *     ``epic:<epic>``, ``unattributed``, ``agent:<id>``, ``model:<id>``,
+         *     ``runtime:<id>``); ``label`` is what the UI shows (``default/design-blueprint``,
+         *     ``Unattributed``).
+         */
+        UsageGroup: {
+            by_basis: components["schemas"]["UsageByBasis"];
+            /** Cost */
+            cost: number | null;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Priced */
+            priced: number;
+            /** Runs */
+            runs: number;
+            /** Tokens In */
+            tokens_in: number;
+            /** Tokens Out */
+            tokens_out: number;
+            /** Unpriced */
+            unpriced: number;
+        };
+        /**
+         * UsageRollup
+         * @description ``GET /api/usage?group_by=&since=`` (e3 S4, MAE-296): groups newest
+         *     spend first with ``Unattributed`` last, totals, coverage, and the number of
+         *     unreadable record files skipped (``invalid_records``).
+         */
+        UsageRollup: {
+            coverage: components["schemas"]["UsageCoverage"];
+            /**
+             * Group By
+             * @enum {string}
+             */
+            group_by: "milestone" | "agent" | "model" | "runtime";
+            /** Groups */
+            groups: components["schemas"]["UsageGroup"][];
+            /** Invalid Records */
+            invalid_records: number;
+            totals: components["schemas"]["UsageTotals"];
+        };
+        /**
+         * UsageTotals
+         * @description Sums over steps (a record without steps is one step): ``runs`` distinct
+         *     runs contributing, tokens, ``cost`` (null when no step was priced), how
+         *     many steps were ``priced``/``unpriced`` and ``by_basis``.
+         */
+        UsageTotals: {
+            by_basis: components["schemas"]["UsageByBasis"];
+            /** Cost */
+            cost: number | null;
+            /** Priced */
+            priced: number;
+            /** Runs */
+            runs: number;
+            /** Tokens In */
+            tokens_in: number;
+            /** Tokens Out */
+            tokens_out: number;
+            /** Unpriced */
+            unpriced: number;
         };
     };
     responses: never;
@@ -5957,6 +6113,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TodoResult"];
+                };
+            };
+            /** @description Invalid request, or a value this route refuses (its own code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_usage_api_usage_get: {
+        parameters: {
+            query?: {
+                group_by?: string;
+                since?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageRollup"];
                 };
             };
             /** @description Invalid request, or a value this route refuses (its own code). */

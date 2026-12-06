@@ -91,6 +91,7 @@ from open_maestro.turns.records import (
 from open_maestro.turns.recovery import read_ndjson
 from open_maestro.turns.service import TurnService
 from open_maestro.ui.bootstrap import ConsoleContext
+from open_maestro.ui.run_attribution import attribution_of
 from open_maestro.ui.webio import WebIO
 
 logger = logging.getLogger(__name__)
@@ -416,6 +417,7 @@ class RunManager:
         # does not resume this run's session; an unpinned one runs its runtime.
         pinned = SCRIPTED_RUNTIME if self.ctx.demo else self.ctx.default_runtime
         common: dict[str, Any] = {"chain": False, "swarm": False, "surface": SURFACE}
+        common["attribution"] = attribution_of(source_id, record)  # e3 S4: the source's milestone
         if (
             record.session_id
             and record.runtime

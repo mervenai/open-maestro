@@ -1,0 +1,6 @@
+/* e3 S4 (MAE-296, OQ-e3-6): cost-basis amounts. Notional and scripted are not
+   billed spend, so they are set apart beyond their text label; tokens only. */
+.basis-list { display: inline; }
+.basis { white-space: nowrap; }
+.basis.is-notional, .basis.is-scripted { font-style: italic; color: var(--ink-2); }
+.basis.is-unknown { color: var(--ink-3); }

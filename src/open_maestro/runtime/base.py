@@ -12,7 +12,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
@@ -61,6 +61,38 @@ RUNTIME_INTERRUPTED = "runtime.interrupted"
 #: ``runtime.interrupted`` end, so concurrent calls (swarm workers) of one run
 #: stay apart in ``turns/usage_meter.py``.
 CALL_ID_KEY = "call_id"
+#: e3 S4 (DN-e3.6): ``AgentResult.metadata`` key (and chain step key) saying how
+#: the call's cost was obtained (``CostBasis``).
+COST_BASIS_KEY = "cost_basis"
+#: e3 S4 (DN-e3.6, MAE-295): how a step's cost was obtained. ``reported``: the
+#: runtime billed it to an API key or cloud account; ``notional``: claude-cli
+#: under a subscription login reports a cost nobody is billed per call;
+#: ``estimated``: tokens times registry prices (openai-sdk); ``scripted``:
+#: fixture numbers.
+CostBasis = Literal["reported", "estimated", "notional", "scripted"]
+COST_BASES: tuple[str, ...] = get_args(CostBasis)
+#: The basis a runtime's cost always has; claude-cli says its own per call
+#: (``AgentResult.metadata["cost_basis"]``, from the child's env and init frame).
+_RUNTIME_BASIS: dict[str, CostBasis] = {"scripted": "scripted", "openai-sdk": "estimated"}
+
+
+def cost_basis_of(runtime: str | None, reported: Any, cost: float | None) -> CostBasis | None:
+    """Why: DN-e3.6: rollups must not read notional subscription costs or
+    fixture numbers as billed spend.
+    What: the basis of one call or step: ``reported`` (the runtime's own
+    ``metadata["cost_basis"]``) when it is a known basis, else the fixed basis
+    of ``runtime`` (scripted, openai-sdk), else None; always None when the
+    call has no ``cost``.
+    Test: cost_basis_of("scripted", None, 0.1) == "scripted";
+    cost_basis_of("claude-cli", "notional", 0.1) == "notional";
+    cost_basis_of("claude-cli", None, 0.1) is None; cost_basis_of("openai-sdk", None, None) is None.
+    """
+    if cost is None:
+        return None
+    if reported in COST_BASES:
+        return reported  # type: ignore[no-any-return]
+    return _RUNTIME_BASIS.get(runtime or "")
+
 
 # MAE-217: True while a turn whose runtime/model the caller pinned is running.
 # A context variable rather than an ``AgentConfig`` field because a pinned turn

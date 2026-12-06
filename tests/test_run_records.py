@@ -886,3 +886,217 @@ class TestCriticGates:
         dumped = gate.model_dump(mode="json", exclude_unset=True)
         assert dumped == {**payload, "n": 1}
         assert gate.verdict == "WARN" and len(gate.findings) == 2
+
+
+# -- e3 S4 (MAE-295, DN-e3.6): per-step cost_basis and follow-up attribution ---
+
+
+def _finalize_single(
+    tmp_path: Path, *, runtime: str, cost: float | None, **meta: Any
+) -> dict[str, Any]:
+    """Finalize a single-call (no steps) record on ``runtime``; return the YAML."""
+    from open_maestro.turns.records import RunRecorder
+
+    store = RunRecordStore(tmp_path)
+    result = AgentResult(text="ok", cost_usd=cost, input_tokens=5, output_tokens=2, metadata=meta)
+    with RunRecorder(store, EventBus(), RunRecord(id="ONE1")) as recorder:
+        recorder.outcome = TurnOutcome(
+            run_id="ONE1", result=result, runtime=runtime, model="m", executed=True
+        )
+    return yaml.safe_load(store.path("ONE1").read_text(encoding="utf-8"))
+
+
+class TestCostBasis:
+    """MAE-295/AC2-AC3: every new step says how its cost was obtained."""
+
+    @pytest.mark.parametrize(
+        ("runtime", "meta", "expected"),
+        [
+            ("claude-cli", {"cost_basis": "notional"}, "notional"),
+            ("claude-cli", {"cost_basis": "reported"}, "reported"),
+            ("openai-sdk", {}, "estimated"),
+            ("scripted", {}, "scripted"),
+            # A runtime that does not say, and has no fixed basis.
+            ("kimi-cli", {}, "unknown"),
+            # A value outside the vocabulary is not trusted.
+            ("claude-cli", {"cost_basis": "free"}, "unknown"),
+        ],
+    )
+    def test_single_call_record_basis(
+        self, tmp_path: Path, runtime: str, meta: dict[str, Any], expected: str
+    ) -> None:
+        data = _finalize_single(tmp_path, runtime=runtime, cost=0.02, **meta)
+        assert data["cost_basis"] == expected
+        assert data["steps"] == []
+
+    def test_no_cost_is_unknown(self, tmp_path: Path) -> None:
+        data = _finalize_single(tmp_path, runtime="scripted", cost=None)
+        assert data["cost_basis"] == "unknown"
+
+    def test_chain_on_two_runtimes_is_mixed_per_step(self, tmp_path: Path) -> None:
+        """A claude-cli planner (login) and openai-sdk steps: each step keeps its basis."""
+        data = _finalize_chain(
+            tmp_path,
+            [
+                _step(1, "planner", "claude-cli", "claude-haiku", cost_basis="notional"),
+                _step(2, "research", "openai-sdk", "deepseek-flash"),
+                _step(3, "qa", "openai-sdk", "deepseek-flash", cost=None),
+            ],
+            runtime=None,
+            model=None,
+        )
+        assert [s["cost_basis"] for s in data["steps"]] == ["notional", "estimated", None]
+        assert data["cost_basis"] == "mixed"
+        assert data["mixed_runtimes"] is True
+
+    def test_uniform_chain_takes_the_single_basis(self, tmp_path: Path) -> None:
+        data = _finalize_chain(
+            tmp_path,
+            [_step(1, "research", "scripted", "m"), _step(2, "qa", "scripted", "m")],
+            runtime=None,
+            model=None,
+        )
+        assert [s["cost_basis"] for s in data["steps"]] == ["scripted", "scripted"]
+        assert data["cost_basis"] == "scripted"
+
+    def test_chain_step_copies_the_runtime_basis(self) -> None:
+        """The chain's step row carries the call's ``metadata["cost_basis"]``."""
+        from open_maestro.orchestrator.chain import call_usage
+
+        result = AgentResult(text="", cost_usd=0.1, metadata={"cost_basis": "notional"})
+        assert call_usage("m", result)["cost_basis"] == "notional"
+
+    def test_record_written_before_s4_reads_unknown(self, tmp_path: Path) -> None:
+        """MAE-295/AC3: old records load unchanged, basis unknown, milestone kept."""
+        store = RunRecordStore(tmp_path)
+        store.runs_dir.mkdir(parents=True)
+        legacy = {
+            "id": "OLD3",
+            "status": "completed",
+            "started": "2026-11-30T09:41:00Z",
+            "epic_id": "default",
+            "milestone_id": "design-blueprint",
+            "runtime": "claude-cli",
+            "cost": 0.3,
+            "steps": [{"index": 1, "agent": "qa", "runtime": "claude-cli", "cost": 0.3}],
+        }
+        store.path("OLD3").write_text(yaml.safe_dump(legacy), encoding="utf-8")
+        loaded = store.get("OLD3")
+        assert loaded is not None
+        assert loaded.cost_basis == "unknown" and loaded.attributed_from is None
+        assert loaded.steps[0].cost_basis is None
+        assert (loaded.epic_id, loaded.milestone_id) == ("default", "design-blueprint")
+
+    def test_record_cost_basis_rules(self) -> None:
+        from open_maestro.turns.records import cost_basis_of, record_cost_basis
+
+        assert record_cost_basis(["notional", "notional"]) == "notional"
+        assert record_cost_basis(["notional", "estimated"]) == "mixed"
+        assert record_cost_basis(["scripted", None]) == "mixed"
+        assert record_cost_basis([None]) == record_cost_basis([]) == "unknown"
+        assert cost_basis_of("openai-sdk", None, None) is None
+
+
+class TestAttribution:
+    """MAE-295/AC1: a follow-up's record carries its source's epic/milestone."""
+
+    def test_attribution_wins_over_state_and_names_the_source(self) -> None:
+        from open_maestro.turns.models import Attribution
+        from open_maestro.turns.records import RunRecorder
+
+        state = ConversationState(current_epic_id="other", current_milestone_id="elsewhere")
+        req = TurnRequest(
+            text="fix it",
+            attribution=Attribution("SRC1", "default", "design-blueprint"),
+        )
+        rec = RunRecorder.for_turn(Path("/nonexistent"), EventBus(), "R1", req, state).record
+        assert (rec.epic_id, rec.milestone_id, rec.attributed_from) == (
+            "default",
+            "design-blueprint",
+            "SRC1",
+        )
+        assert rec.prompt_id is None
+
+    def test_free_form_without_attribution_stays_unattributed(self) -> None:
+        from open_maestro.turns.records import RunRecorder
+
+        state = ConversationState(current_epic_id="default", current_milestone_id="m")
+        rec = RunRecorder.for_turn(
+            Path("/nonexistent"), EventBus(), "R2", TurnRequest(text="x"), state
+        ).record
+        assert (rec.epic_id, rec.milestone_id, rec.attributed_from) == (None, None, None)
+
+
+class TestCostBasisCoverage:
+    """Review follow-ups: every path that writes priced steps says their basis."""
+
+    def test_critic_on_another_basis_is_unknown(self) -> None:
+        """A chain step's cost includes its critic pass; mixed passes are not relabelled."""
+        from open_maestro.orchestrator.chain import step_basis
+
+        def result(own: float | None, critic: dict[str, Any] | None, **meta: Any) -> AgentResult:
+            if critic:
+                meta["critic_usage"] = critic
+            return AgentResult(text="", cost_usd=own, metadata=meta)
+
+        notional_critic = {"runtime": "claude-cli", "cost": 0.2, "cost_basis": "notional"}
+        assert step_basis("openai-sdk", result(0.1, notional_critic)) is None
+        assert step_basis("claude-cli", result(0.1, notional_critic, cost_basis="notional")) == (
+            "notional"
+        )
+        assert step_basis("openai-sdk", result(0.1, None)) == "estimated"
+        assert step_basis("openai-sdk", result(None, notional_critic)) == "notional"
+        scripted_critic = {"runtime": "scripted", "cost": 0.0}
+        assert step_basis("scripted", result(0.1, scripted_critic)) == "scripted"
+
+    def test_an_explicit_unknown_step_basis_is_not_relabelled(self, tmp_path: Path) -> None:
+        data = _finalize_chain(
+            tmp_path,
+            [
+                _step(1, "research", "openai-sdk", "m", cost_basis=None),
+                _step(2, "qa", "openai-sdk", "m"),
+            ],
+            runtime=None,
+            model=None,
+        )
+        assert [s["cost_basis"] for s in data["steps"]] == [None, "estimated"]
+        assert data["cost_basis"] == "mixed"
+
+    def test_a_bogus_step_basis_keeps_the_row(self, tmp_path: Path) -> None:
+        data = _finalize_chain(
+            tmp_path,
+            [_step(1, "research", "scripted", "m", cost_basis="free")],
+            runtime=None,
+            model=None,
+        )
+        assert len(data["steps"]) == 1 and data["steps"][0]["cost_basis"] is None
+
+    @pytest.mark.parametrize("basis", ["subscription", "", 3, None])
+    def test_a_bogus_record_basis_keeps_the_run(self, tmp_path: Path, basis: Any) -> None:
+        """Critique M3: an unknown record-level basis reads as unknown, like a
+        step's; the run stays in Runs, the rollup and prune."""
+        store = RunRecordStore(tmp_path)
+        store.runs_dir.mkdir(parents=True)
+        doc = {"id": "R1", "status": "completed", "cost": 0.1, "cost_basis": basis}
+        (store.runs_dir / "R1.yaml").write_text(yaml.safe_dump(doc), encoding="utf-8")
+        record = store.get("R1")
+        assert record is not None and record.cost_basis == "unknown"
+        assert [r.id for r in store.list_recent()] == ["R1"]
+
+    def test_review_record_steps_and_total_carry_the_basis(self) -> None:
+        """``maestro --review`` records are built by ``complete_record``, not the recorder."""
+        from open_maestro.review import run_record
+        from open_maestro.review.blueprint import DeepReviewResult, _add_persona_usage
+
+        class _Runtime:
+            runtime_name = "claude-cli"
+
+        review = DeepReviewResult(doc=Path("docs/x.md"))
+        out = AgentResult(text="", cost_usd=0.3, metadata={"cost_basis": "notional"})
+        _add_persona_usage(review, "blind-reader", _Runtime(), "claude-haiku", out)  # type: ignore[arg-type]
+        assert review.persona_usage["blind-reader"]["cost_basis"] == "notional"
+        review.persona_usage["fidelity"] = {"runtime": "scripted", "cost": 0.1, "is_error": False}
+        rec = RunRecord(id="REV1", surface="cli-review")
+        run_record.complete_record(rec, review, gate_passed=True)
+        assert [s.cost_basis for s in rec.steps] == ["notional", "scripted"]
+        assert rec.cost_basis == "mixed"

@@ -45,7 +45,10 @@ from open_maestro.ui.registry import ProjectRegistry, register_cwd_if_initialize
 TOKEN = "demo-token"
 PORT = 8798
 
-#: The preview's ten past runs (docs/prototypes/operator-console-preview.html, PAST), oldest first.
+#: The preview's ten past runs (docs/prototypes/operator-console-preview.html, PAST),
+#: plus (e3 S4, MAE-295) the UI follow-up of design-003 attributed to its
+#: milestone, oldest first.
+FOLLOW_UP_ID = "01JDYP8K2M4QX7RT5W9ZB3NC6D"
 PAST_IDS = [
     "01JD6Q8T2V4K9XRM3C7HNB5WZA",
     "01JD6RZ1M8E3QW5TJ0P4XGK2VB",
@@ -56,6 +59,7 @@ PAST_IDS = [
     "01JDQ2H6T1R4NZ8VC5M0XKB3WG",
     "01JDSX7P4C9WE2KG6Y1TN8QH5H",
     "01JDYN3V8F5ZA1QJ7T4WC2MR6J",
+    FOLLOW_UP_ID,
     "01JE1A9R6K2TX5HB8N3VD0QZ7K",
 ]
 BLUEPRINT = "docs/blueprint-claims-intake.md"
@@ -158,12 +162,18 @@ def test_fixture_plan_matches_the_preview(tmp_path: Path) -> None:
     assert "staging DB access" in blocker.description
 
 
-def test_fixture_runs_are_the_ten_past_runs_newest_first(tmp_path: Path) -> None:
+def test_fixture_runs_are_the_past_runs_newest_first(tmp_path: Path) -> None:
     records = RunRecordStore(demo.copy_fixture(tmp_path)).list_recent(limit=50)
     assert [r.id for r in records] == PAST_IDS[::-1]
     newest = records[0]
     assert (newest.prompt_id, newest.status.value) == ("design-004", "completed")
     assert [r.status.value for r in records].count("cancelled") == 1
+    # e3 S4: every seeded record is fixture spend; the follow-up names its source.
+    assert {r.cost_basis for r in records} == {"scripted"}
+    follow = next(r for r in records if r.id == FOLLOW_UP_ID)
+    assert follow.attributed_from == PAST_IDS[8]
+    assert (follow.epic_id, follow.milestone_id) == ("default", "design-blueprint")
+    assert [s.cost_basis for s in follow.steps] == ["scripted", "scripted"]
 
 
 def test_copy_fixture_rebases_history_to_now(tmp_path: Path) -> None:

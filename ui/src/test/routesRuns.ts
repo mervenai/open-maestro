@@ -43,6 +43,11 @@ export function baseRoutes(): MockRoutes {
     // --- e3-S3 --- agents, sources, skills, MCP (MAE-293/294); owner S3.
     // --- end e3-S3 ---
     // --- e3-S4 --- usage rollups (MAE-295/296); owner S4.
+    // The shared example (the demo's rollup), the bytes the backend contract test validates.
+    "GET /api/usage": {
+      status: 200,
+      body: structuredClone(Object.values(import.meta.glob<unknown>("../../../tests/fixtures/api/usage-milestone.json", { eager: true, import: "default" }))[0]),
+    },
     // --- end e3-S4 ---
   };
 }

@@ -49,6 +49,7 @@ from open_maestro.review.sampling import (
 )
 from open_maestro.review.staging import StagedReview, staged_review
 from open_maestro.runtime.base import (
+    COST_BASIS_KEY,
     MAX_TURNS_SUBTYPE,
     MODEL_TURNS,
     RESULT_SUBTYPE,
@@ -656,6 +657,8 @@ def _add_persona_usage(
         row["models_seen"] = sorted(set(row.get("models_seen") or []) | set(seen))
     if meta.get("off_pin_models"):
         row["off_pin_models"] = {**(row.get("off_pin_models") or {}), **meta["off_pin_models"]}
+    if meta.get(COST_BASIS_KEY):
+        row[COST_BASIS_KEY] = meta[COST_BASIS_KEY]  # e3 S4: the latest attempt's
 
 
 def _default_persona_kwargs(doc: Path, project_path: Path) -> dict[str, str]:

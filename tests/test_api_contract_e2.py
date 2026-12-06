@@ -430,7 +430,8 @@ REFUSAL_422 = {
 REFUSAL_422_S1 = frozenset({("patch", "/api/console/settings")})
 REFUSAL_422_S2: frozenset[tuple[str, str]] = frozenset()  # owner S2 (MAE-291/292)
 REFUSAL_422_S3: frozenset[tuple[str, str]] = frozenset()  # owner S3 (MAE-293/294)
-REFUSAL_422_S4: frozenset[tuple[str, str]] = frozenset()  # owner S4 (MAE-295/296)
+#: Owner S4 (MAE-295/296): invalid_group_by, invalid_usage_since.
+REFUSAL_422_S4 = frozenset({("get", "/api/usage")})
 REFUSAL_422 |= REFUSAL_422_S1 | REFUSAL_422_S2 | REFUSAL_422_S3 | REFUSAL_422_S4
 
 

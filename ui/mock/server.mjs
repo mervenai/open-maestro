@@ -510,6 +510,10 @@ async function route(req, res) {
   if (m === "POST" && /^\/api\/admin\/sources\/[^/]+\/[^/]+\/sync$/.test(p)) return json(res, 409, { error: "disabled_in_demo", detail: "Sync now is disabled in demo." });
   // --- end e3-S3 ---
   // --- e3-S4 --- usage rollups (MAE-295/296); owner S4.
+  // The shared example (the demo fixture's rollup); the mock does not roll up its own runs.
+  if (m === "GET" && p === "/api/usage") {
+    return json(res, 200, JSON.parse(readFileSync(join(UI_DIR, "..", "tests", "fixtures", "api", "usage-milestone.json"), "utf8")));
+  }
   // --- end e3-S4 ---
   return json(res, 404, { error: "not_found", path: p });
 }
