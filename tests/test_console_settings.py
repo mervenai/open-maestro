@@ -79,6 +79,30 @@ def test_an_unusable_file_is_ignored_at_start(tmp_path: Path, text: str) -> None
     assert initial_default(NO_FLAG, tmp_path) == (None, "none")
 
 
+@pytest.mark.parametrize(
+    ("saved", "args"),
+    [
+        ("fast", NO_FLAG),  # an alias: ambiguous
+        ("no-such-model", NO_FLAG),  # a typo
+        ("claude-haiku", argparse.Namespace(model=None, runtime="openai-sdk")),
+    ],
+)
+def test_a_value_the_patch_would_refuse_is_ignored_at_start(
+    tmp_path: Path, saved: str, args: argparse.Namespace
+) -> None:
+    """Why: a hand edit must not become a pin the PATCH would have refused."""
+    _write(tmp_path, f"default_model: {saved}\n")
+    assert initial_default(args, tmp_path) == (None, "none")
+
+
+def test_the_runtime_check_is_skipped_at_start_on_demo_and_scripted(tmp_path: Path) -> None:
+    _write(tmp_path, "default_model: claude-haiku\n")
+    scripted = argparse.Namespace(model=None, runtime="scripted")
+    demo = argparse.Namespace(model=None, runtime="openai-sdk", demo=True)
+    assert initial_default(scripted, tmp_path) == ("claude-haiku", "file")
+    assert initial_default(demo, tmp_path) == ("claude-haiku", "file")
+
+
 def test_an_unreadable_file_is_ignored_at_start(tmp_path: Path) -> None:
     settings_path(tmp_path).mkdir(parents=True)  # a directory: read fails
     assert initial_default(NO_FLAG, tmp_path) == (None, "none")

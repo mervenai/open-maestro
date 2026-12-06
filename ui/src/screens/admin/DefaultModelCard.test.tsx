@@ -93,6 +93,7 @@ describe("DefaultModelCard (e3 S1, MAE-290)", () => {
   it.each([
     ["run_in_progress", 409, "A run is active in this project"],
     ["drift", 409, "changed since this page read it"],
+    ["precondition_required", 428, "changed since this page read it"],
     ["use_model_id", 422, "Choose a model id from the catalogue"],
     ["unknown_pin", 422, "not in the catalogue"],
     ["model_not_on_runtime", 422, "cannot serve deepseek-flash"],
@@ -110,7 +111,7 @@ describe("DefaultModelCard (e3 S1, MAE-290)", () => {
     await user.selectOptions(c.getByLabelText("Model"), "deepseek-flash");
     await user.click(c.getByRole("button", { name: "Save" }));
     expect(await c.findByRole("alert")).toHaveTextContent(text);
-    if (code === "drift") {
+    if (code === "drift" || code === "precondition_required") {
       await waitFor(() => {
         expect(calls(spy, "GET /api/console/settings").length).toBeGreaterThan(gets);
       });

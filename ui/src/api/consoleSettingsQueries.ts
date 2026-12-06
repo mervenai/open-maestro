@@ -41,7 +41,7 @@ export function useConsoleSettings() {
  * here (an invalidated query refetches when it is next used, even with
  * `staleTime: Infinity`), with the project header.
  * What: `PATCH /api/console/settings` with `If-Match: "<etag>"`; on success the
- * settings cache takes the answer; on `drift` the settings are refetched.
+ * settings cache takes the answer; on `drift` or `precondition_required` the settings are refetched.
  * Test: DefaultModelCard.test (sent body and header, models refetched, drift).
  */
 export function useSaveDefaultModel() {
@@ -55,7 +55,8 @@ export function useSaveDefaultModel() {
       void qc.invalidateQueries({ queryKey: queryKeys.project });
     },
     onError: (err) => {
-      if (err instanceof ApiError && err.code === SETTINGS_ERRORS.DRIFT) void qc.invalidateQueries({ queryKey: consoleSettingsKeys.settings });
+      const stale = err instanceof ApiError && (err.code === SETTINGS_ERRORS.DRIFT || err.code === SETTINGS_ERRORS.PRECONDITION_REQUIRED);
+      if (stale) void qc.invalidateQueries({ queryKey: consoleSettingsKeys.settings });
     },
   });
 }

@@ -27,6 +27,7 @@ from open_maestro.config.capabilities import CapabilityRegistry
 from open_maestro.project_state import STATE_DIRNAME
 from open_maestro.runtime.factory import runtime_for_model
 from open_maestro.runtime.scripted import RUNTIME_NAME as SCRIPTED_RUNTIME
+from open_maestro.ui.contract import ECHO_MAX_CHARS
 from open_maestro.ui.safe_write import (
     UnconditionalWrite,
     WriteResult,
@@ -126,7 +127,9 @@ def initial_default(
     still use the project's saved default.
     What: ``(model, source)``: ``--model`` wins with ``cli``; else the saved
     ``console.yaml`` default with ``file``; else ``(None, "none")``. An
-    unreadable file is ignored with a warning (never fails start-up).
+    unreadable file, or a saved value the PATCH would refuse (an alias, a
+    typo, a model the console's ``--runtime`` cannot serve: a hand edit), is
+    ignored with a warning: it never fails start-up and never becomes a pin.
     Test: tests/test_console_settings.py (flag wins, file, none, restart twice).
     """
     model = getattr(args, "model", None)
@@ -137,7 +140,14 @@ def initial_default(
     except OSError:
         logger.warning("could not read %s; no saved default", CONSOLE_FILE_LABEL, exc_info=True)
         return None, SOURCE_NONE
-    return (saved, SOURCE_FILE) if saved else (None, SOURCE_NONE)
+    if saved is None:
+        return None, SOURCE_NONE
+    runtime = getattr(args, "runtime", None)
+    refused = validate_default(saved, runtime, demo=bool(getattr(args, "demo", False)))
+    if refused is not None:
+        logger.warning("%s: ignoring default_model (%s)", CONSOLE_FILE_LABEL, refused.code)
+        return None, SOURCE_NONE
+    return saved, SOURCE_FILE
 
 
 def current_source(cli_source: SettingsSource, model: str | None) -> SettingsSource:
@@ -188,19 +198,18 @@ def _not_an_id(registry: CapabilityRegistry, model: str) -> PinRefusal:
     """What: ``use_model_id`` when ``model`` resolves to a catalogue entry
     some other way (alias, per-runtime identifier, vendor shorthand), else
     ``unknown_pin``."""
-    shown = model[:100]
+    shown = {"model": model[:ECHO_MAX_CHARS]}  # echoed once, cut, never in ``detail``
     matches = {m.id for m in registry.models_for_alias(model)}
     matches |= {entry.id for entry in registry.list_models() if model in entry.identifiers.values()}
     if matches or runtime_for_model(model) is not None:
-        extra = {"model": shown}
         if len(matches) == 1:
-            extra["model_id"] = next(iter(matches))
+            shown["model_id"] = next(iter(matches))
         return PinRefusal(
             USE_MODEL_ID,
-            f"{shown!r} is an alias or a runtime identifier; choose a model id from the catalogue.",
-            extra,
+            "That is an alias or a runtime identifier; choose a model id from the catalogue.",
+            shown,
         )
-    return PinRefusal(UNKNOWN_PIN, f"Unknown model {shown!r}.", {"model": shown})
+    return PinRefusal(UNKNOWN_PIN, "Unknown model; choose one from the catalogue.", shown)
 
 
 def render_settings(current: bytes | None, model: str | None) -> bytes:
