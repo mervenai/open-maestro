@@ -485,6 +485,21 @@ async function route(req, res) {
   }
   // e3 Admin sentinel sections (S0, MAE-288; plan §3.2): each slice adds its routes in its own section.
   // --- e3-S1 --- console default model (MAE-290); owner S1.
+  if (p === "/api/console/settings") {
+    state.consoleSettings ??= { default_model: null, derived_runtime: null, source: "none", file: ".open-maestro/console.yaml", etag: "mock-0", file_default: null, file_state: "missing", stale: false };
+    const cs = state.consoleSettings;
+    if (m === "GET") return json(res, 200, cs);
+    if (m === "PATCH") {
+      const tag = String(req.headers["if-match"] ?? "").replaceAll('"', "");
+      if (!tag) return json(res, 428, { error: "precondition_required", detail: "Saving console.yaml needs If-Match." });
+      if (tag !== cs.etag) return json(res, 409, { error: "drift", detail: "console.yaml changed since it was read; reload and try again." });
+      const id = (await readBody(req))?.default_model ?? null;
+      const model = id ? MODELS.find((x) => x.id === id) : null;
+      if (id && !model) return json(res, 422, { error: "unknown_pin", detail: `Unknown model '${id}'.` });
+      state.consoleSettings = { ...cs, default_model: id, derived_runtime: model?.runtime ?? null, source: id ? "file" : "none", etag: `mock-${Number(cs.etag.slice(5)) + 1}`, file_default: id, file_state: "ok", stale: false };
+      return json(res, 200, state.consoleSettings);
+    }
+  }
   // --- end e3-S1 ---
   // --- e3-S2 --- Admin > Models (MAE-291/292); owner S2.
   // --- end e3-S2 ---

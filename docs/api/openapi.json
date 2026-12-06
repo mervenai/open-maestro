@@ -694,6 +694,126 @@
         "title": "ConsoleDefault",
         "type": "object"
       },
+      "ConsoleSettings": {
+        "additionalProperties": false,
+        "description": "``GET``/``PATCH /api/console/settings`` (DN-e3.1): the console's default\nmodel (a catalogue id that pins every step; null = the router chooses), the\nruntime that would serve it (derived, never written), where it came from\n(``cli`` = ``--model``, which wins and cannot be changed here; ``file`` =\n``console.yaml``; ``none``), the project-relative file and its sha256\n``etag`` (send it back as ``If-Match``; also the ``ETag`` header).\n``file_default`` is the file's ``default_model`` as start-up would accept\nit (null when absent or refused); ``stale`` is true when it differs from\n``default_model`` on a console not pinned by ``--model`` (the file was\nedited on disk; a save then needs ``confirm_overwrite``); ``file_state``\nis ``invalid`` when the file is not a YAML mapping (a save then needs\n``confirm_replace``).",
+        "properties": {
+          "default_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Model"
+          },
+          "derived_runtime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Derived Runtime"
+          },
+          "etag": {
+            "title": "Etag",
+            "type": "string"
+          },
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "file_default": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Default"
+          },
+          "file_state": {
+            "enum": [
+              "ok",
+              "invalid",
+              "missing"
+            ],
+            "title": "File State",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "cli",
+              "file",
+              "none"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "default_model",
+          "derived_runtime",
+          "source",
+          "file",
+          "etag",
+          "file_default",
+          "file_state",
+          "stale"
+        ],
+        "title": "ConsoleSettings",
+        "type": "object"
+      },
+      "ConsoleSettingsBody": {
+        "additionalProperties": false,
+        "description": "Why: Admin › Models saves the console's default model (MAE-290).\nWhat: ``default_model`` (a catalogue id, stripped, or null to clear;\nrequired), ``confirm_tracked`` (overwrite a committed ``console.yaml``),\n``confirm_overwrite`` (overwrite a file edited on disk, ``stale``) and\n``confirm_replace`` (replace a file that is not a YAML mapping).\nTest: {} -> 422; {\"default_model\": null} is valid; \" x \" -> \"x\".",
+        "properties": {
+          "confirm_overwrite": {
+            "default": false,
+            "title": "Confirm Overwrite",
+            "type": "boolean"
+          },
+          "confirm_replace": {
+            "default": false,
+            "title": "Confirm Replace",
+            "type": "boolean"
+          },
+          "confirm_tracked": {
+            "default": false,
+            "title": "Confirm Tracked",
+            "type": "boolean"
+          },
+          "default_model": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Model"
+          }
+        },
+        "required": [
+          "default_model"
+        ],
+        "title": "ConsoleSettingsBody",
+        "type": "object"
+      },
       "CostTier": {
         "additionalProperties": false,
         "description": "A model's capability tier and cost level, as the catalogue rates it (MAE-214).",
@@ -5479,6 +5599,128 @@
           }
         },
         "summary": "Post Rulings"
+      }
+    },
+    "/api/console/settings": {
+      "get": {
+        "description": "Why: Admin › Models shows the console's default model, where it came\nfrom, and whether ``console.yaml`` now says something else.\nWhat: ``ConsoleSettings`` for the running console plus the file's etag\n(body and ``ETag`` header); 422 ``not_a_file``/``too_large`` or 409\n``symlink_refused`` for an unreadable path (never a 500 or a hang); 503\nwithout turn support. A catalogue that cannot be loaded leaves\n``file_default`` null and ``stale`` false.\nTest: tests/test_ui_console_settings.py::test_get_reports_source_and_etag.",
+        "operationId": "get_settings_api_console_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Get Settings"
+      },
+      "patch": {
+        "description": "Why: MAE-290: set the console's default model without a restart or ``--model``.\nWhat: validates, writes ``console.yaml`` via ``safe_write`` and assigns\n``ctx.default_model`` (only that); 200 ``ConsoleSettings`` with the new\netag. Refusals: see the module docstring.\nTest: tests/test_ui_console_settings.py (one case per code).",
+        "operationId": "patch_settings_api_console_settings_patch",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleSettingsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Patch Settings Api Console Settings Patch"
+                }
+              }
+            },
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Patch Settings"
       }
     },
     "/api/events": {

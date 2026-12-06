@@ -58,7 +58,7 @@ import os
 import re
 import time
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -268,6 +268,7 @@ class RunManager:
         self._queued: ActiveRun | None = None
         self._awaiting_sources: OrderedDict[str, str] = OrderedDict()
         self._closing = False
+        self._gated = False  # a console-settings save is in flight (start_gate)
         # Fire-and-forget emissions (a sync ``cancel``), kept until done.
         self._background: set[asyncio.Task[None]] = set()
 
@@ -320,6 +321,17 @@ class RunManager:
                 return record.id
         return None
 
+    @contextlib.contextmanager
+    def start_gate(self) -> Iterator[None]:
+        """Why: e3 S1 #3: a run started mid-save would split its pin (OQ-e3-2).
+        What: while open, every start refuses with :class:`RunInProgress`.
+        Test: tests/test_ui_console_settings.py::test_a_launch_during_a_save_is_refused."""
+        self._gated = True
+        try:
+            yield
+        finally:
+            self._gated = False
+
     # -- commands --------------------------------------------------------------
 
     def start(
@@ -346,7 +358,7 @@ class RunManager:
     ) -> str:
         """Why/What: the single-flight check, then launch (``start``,
         ``start_follow_up``). Test: see start()."""
-        if self._closing:
+        if self._closing or self._gated:
             raise RunInProgress(None, {"pid": os.getpid(), "surface": SURFACE, "started": None})
         taken = self.holder()
         if taken is not None:

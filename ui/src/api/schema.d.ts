@@ -134,6 +134,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/console/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Settings
+         * @description Why: Admin › Models shows the console's default model, where it came
+         *     from, and whether ``console.yaml`` now says something else.
+         *     What: ``ConsoleSettings`` for the running console plus the file's etag
+         *     (body and ``ETag`` header); 422 ``not_a_file``/``too_large`` or 409
+         *     ``symlink_refused`` for an unreadable path (never a 500 or a hang); 503
+         *     without turn support. A catalogue that cannot be loaded leaves
+         *     ``file_default`` null and ``stale`` false.
+         *     Test: tests/test_ui_console_settings.py::test_get_reports_source_and_etag.
+         */
+        get: operations["get_settings_api_console_settings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Settings
+         * @description Why: MAE-290: set the console's default model without a restart or ``--model``.
+         *     What: validates, writes ``console.yaml`` via ``safe_write`` and assigns
+         *     ``ctx.default_model`` (only that); 200 ``ConsoleSettings`` with the new
+         *     etag. Refusals: see the module docstring.
+         *     Test: tests/test_ui_console_settings.py (one case per code).
+         */
+        patch: operations["patch_settings_api_console_settings_patch"];
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -1364,6 +1399,73 @@ export interface components {
             runtime: string | null;
             /** Swarm Supported */
             swarm_supported: boolean;
+        };
+        /**
+         * ConsoleSettings
+         * @description ``GET``/``PATCH /api/console/settings`` (DN-e3.1): the console's default
+         *     model (a catalogue id that pins every step; null = the router chooses), the
+         *     runtime that would serve it (derived, never written), where it came from
+         *     (``cli`` = ``--model``, which wins and cannot be changed here; ``file`` =
+         *     ``console.yaml``; ``none``), the project-relative file and its sha256
+         *     ``etag`` (send it back as ``If-Match``; also the ``ETag`` header).
+         *     ``file_default`` is the file's ``default_model`` as start-up would accept
+         *     it (null when absent or refused); ``stale`` is true when it differs from
+         *     ``default_model`` on a console not pinned by ``--model`` (the file was
+         *     edited on disk; a save then needs ``confirm_overwrite``); ``file_state``
+         *     is ``invalid`` when the file is not a YAML mapping (a save then needs
+         *     ``confirm_replace``).
+         */
+        ConsoleSettings: {
+            /** Default Model */
+            default_model: string | null;
+            /** Derived Runtime */
+            derived_runtime: string | null;
+            /** Etag */
+            etag: string;
+            /** File */
+            file: string;
+            /** File Default */
+            file_default: string | null;
+            /**
+             * File State
+             * @enum {string}
+             */
+            file_state: "ok" | "invalid" | "missing";
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "cli" | "file" | "none";
+            /** Stale */
+            stale: boolean;
+        };
+        /**
+         * ConsoleSettingsBody
+         * @description Why: Admin › Models saves the console's default model (MAE-290).
+         *     What: ``default_model`` (a catalogue id, stripped, or null to clear;
+         *     required), ``confirm_tracked`` (overwrite a committed ``console.yaml``),
+         *     ``confirm_overwrite`` (overwrite a file edited on disk, ``stale``) and
+         *     ``confirm_replace`` (replace a file that is not a YAML mapping).
+         *     Test: {} -> 422; {"default_model": null} is valid; " x " -> "x".
+         */
+        ConsoleSettingsBody: {
+            /**
+             * Confirm Overwrite
+             * @default false
+             */
+            confirm_overwrite?: boolean;
+            /**
+             * Confirm Replace
+             * @default false
+             */
+            confirm_replace?: boolean;
+            /**
+             * Confirm Tracked
+             * @default false
+             */
+            confirm_tracked?: boolean;
+            /** Default Model */
+            default_model: string | null;
         };
         /**
          * CostTier
@@ -3369,6 +3471,97 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunAccepted"];
+                };
+            };
+            /** @description Invalid request, or a value this route refuses (its own code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_settings_api_console_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleSettings"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    patch_settings_api_console_settings_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsoleSettingsBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleSettings"];
                 };
             };
             /** @description Invalid request, or a value this route refuses (its own code). */

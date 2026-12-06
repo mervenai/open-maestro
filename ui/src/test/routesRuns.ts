@@ -1,5 +1,10 @@
 import { fixtureMilestones, fixtureProject } from "./fixtures";
-import { fixtureAgents, fixtureModels, fixturePrompts, fixtureRuns } from "./fixturesRuns";
+import {
+  fixtureAgents,
+  fixtureModels,
+  fixturePrompts,
+  fixtureRuns,
+} from "./fixturesRuns";
 import type { MockRoutes } from "./render";
 
 /**
@@ -19,6 +24,19 @@ export function baseRoutes(): MockRoutes {
     "GET /api/agents": { status: 200, body: fixtureAgents },
     // e3 Admin sentinel sections (S0, MAE-288; plan §3.2): each slice adds its base routes in its own section.
     // --- e3-S1 --- console default model (MAE-290); owner S1.
+    "GET /api/console/settings": {
+      status: 200,
+      body: {
+        default_model: null,
+        derived_runtime: null,
+        source: "none",
+        file: ".open-maestro/console.yaml",
+        etag: "etag-0",
+        file_default: null,
+        file_state: "missing",
+        stale: false,
+      },
+    },
     // --- end e3-S1 ---
     // --- e3-S2 --- Admin > Models (MAE-291/292); owner S2.
     // --- end e3-S2 ---

@@ -423,6 +423,15 @@ REFUSAL_422 = {
     ("get", "/api/gates/report"),  # unknown_persona, doc_out_of_scope (e2 B2)
     ("get", "/api/reviews"),  # doc_out_of_scope (e2 B1.5)
 }
+# e3 slices each own one set (S0 plan §3.2 ownership), unioned once here, so
+# parallel slices never edit the same line.
+#: Owner S1 (MAE-290): unknown_pin, use_model_id, model_not_on_runtime,
+#: config_error, not_a_file, too_large (GET's not_a_file is under 4XX: no input).
+REFUSAL_422_S1 = frozenset({("patch", "/api/console/settings")})
+REFUSAL_422_S2: frozenset[tuple[str, str]] = frozenset()  # owner S2 (MAE-291/292)
+REFUSAL_422_S3: frozenset[tuple[str, str]] = frozenset()  # owner S3 (MAE-293/294)
+REFUSAL_422_S4: frozenset[tuple[str, str]] = frozenset()  # owner S4 (MAE-295/296)
+REFUSAL_422 |= REFUSAL_422_S1 | REFUSAL_422_S2 | REFUSAL_422_S3 | REFUSAL_422_S4
 
 
 def _schema_refs(schema: dict[str, Any]) -> set[str]:

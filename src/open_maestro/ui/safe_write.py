@@ -30,8 +30,13 @@ writes add ``<file>.bak.<utc>`` and keep the newest :data:`KEEP_BACKUPS`.
 Every refusal is a :class:`WriteRefusedError` subclass carrying a stable
 ``code`` and the ``http_status`` a route answers with (409 for ``drift``,
 ``tracked_by_git``, ``symlink_refused``, ``state_not_ignored`` and ``locked``;
-428 ``precondition_required``; 422 ``not_a_file``; 500 ``write_failed`` for an
-I/O error such as ``EACCES`` or ``ENOSPC``, the target left as it was).
+428 ``precondition_required``; 422 ``not_a_file`` and ``too_large``; 500
+``write_failed`` for an I/O error such as ``EACCES`` or ``ENOSPC``, the target
+left as it was).
+
+Reads (:func:`read_state_file`, the GET and start-up path) never follow a link,
+never block on a FIFO and never read more than :data:`STATE_FILE_MAX_BYTES`
+(``symlink_refused``, ``not_a_file``, ``too_large``).
 
 The locks are not re-entrant: a nested write of the same path from inside a
 write would wait for itself until ``lock_timeout``.
@@ -64,6 +69,7 @@ except ImportError:  # pragma: no cover - Windows
 logger = logging.getLogger(__name__)
 
 _O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_O_NONBLOCK = getattr(os, "O_NONBLOCK", 0)
 
 TRACKED_BY_GIT = "tracked_by_git"
 SYMLINK_REFUSED = "symlink_refused"
@@ -71,6 +77,9 @@ DRIFT = "drift"
 PRECONDITION_REQUIRED = "precondition_required"
 STATE_NOT_IGNORED = "state_not_ignored"
 NOT_A_FILE = "not_a_file"
+TOO_LARGE = "too_large"
+#: A console-edited state file is a few lines; a larger one is not read (e3 S1 critique #6).
+STATE_FILE_MAX_BYTES = 64 * 1024
 LOCKED = "locked"
 WRITE_FAILED = "write_failed"
 KEEP_BACKUPS = 5
@@ -170,7 +179,15 @@ class NotAFileError(WriteRefusedError):
 
     code = NOT_A_FILE
     http_status = 422
-    message = "{name} is not a regular file; not written."
+    message = "{name} is not a regular file; the console neither reads nor writes it."
+
+
+class FileTooLargeError(WriteRefusedError):
+    """The file is larger than :data:`STATE_FILE_MAX_BYTES`."""
+
+    code = TOO_LARGE
+    http_status = 422
+    message = "{name} is larger than a console state file can be; not read."
 
 
 class LockTimeoutError(WriteRefusedError):
@@ -205,14 +222,18 @@ def require_if_match(if_match: str | None, path: Path) -> str:
     return tag
 
 
-def read_state_file(path: Path) -> tuple[bytes | None, str]:
-    """Why: a GET hands the browser the tag it must send back with its PATCH.
-    What: ``(bytes or None when absent, etag)``. Test: absent -> (None, etag_of(None)).
+def read_state_file(
+    path: Path, *, max_bytes: int = STATE_FILE_MAX_BYTES
+) -> tuple[bytes | None, str]:
+    """Why: a GET hands the browser the tag it must send back with its PATCH,
+    and start-up reads the same file: neither may follow a link, hang on a
+    FIFO or read an unbounded file (e3 S1 critique #6).
+    What: ``(bytes or None when absent, etag)``; raises
+    :class:`SymlinkRefusedError`, :class:`NotAFileError` (a directory, FIFO...)
+    or :class:`FileTooLargeError` (over ``max_bytes``).
+    Test: absent -> (None, etag_of(None)); tests/test_safe_write.py::test_read_refuses_*.
     """
-    try:
-        data = path.read_bytes()
-    except FileNotFoundError:
-        data = None
+    data, _mode = _read_nofollow(path, max_bytes)
     return data, etag_of(data)
 
 
@@ -351,19 +372,24 @@ def _locked(path: Path, timeout: float) -> Iterator[None]:
         lock.release()
 
 
-def _read_nofollow(path: Path) -> tuple[bytes | None, int]:
+def _read_nofollow(path: Path, max_bytes: int | None = None) -> tuple[bytes | None, int]:
     """What: ``(path's bytes or None when absent, its mode)``, refusing a
-    symlink and anything but a regular file (:class:`NotAFileError`)."""
+    symlink, anything but a regular file (:class:`NotAFileError`; opened
+    non-blocking, so a FIFO is refused rather than waited on) and, with
+    ``max_bytes``, a larger file (:class:`FileTooLargeError`)."""
     try:
-        fd = _open_nofollow(path, os.O_RDONLY)
+        fd = _open_nofollow(path, os.O_RDONLY | _O_NONBLOCK)
     except FileNotFoundError:
         return None, NEW_FILE_MODE
     info = os.fstat(fd)
-    if not stat.S_ISREG(info.st_mode):
+    if not stat.S_ISREG(info.st_mode) or (max_bytes is not None and info.st_size > max_bytes):
         os.close(fd)
-        raise NotAFileError(path)
+        raise NotAFileError(path) if not stat.S_ISREG(info.st_mode) else FileTooLargeError(path)
     with os.fdopen(fd, "rb") as handle:
-        return handle.read(), info.st_mode & 0o7777
+        data = handle.read() if max_bytes is None else handle.read(max_bytes + 1)
+    if max_bytes is not None and len(data) > max_bytes:  # grew since fstat
+        raise FileTooLargeError(path)
+    return data, info.st_mode & 0o7777
 
 
 def _write_new(path: Path, data: bytes, mode: int) -> None:
@@ -494,7 +520,10 @@ __all__ = [
     "TRACKED_BY_GIT",
     "UNCONDITIONAL",
     "WRITE_FAILED",
+    "STATE_FILE_MAX_BYTES",
+    "TOO_LARGE",
     "DriftError",
+    "FileTooLargeError",
     "LockTimeoutError",
     "NotAFileError",
     "PreconditionRequiredError",

@@ -23,12 +23,15 @@ from open_maestro.ui.safe_write import (
     LOCKED,
     NOT_A_FILE,
     PRECONDITION_REQUIRED,
+    STATE_FILE_MAX_BYTES,
     STATE_NOT_IGNORED,
     SYMLINK_REFUSED,
+    TOO_LARGE,
     TRACKED_BY_GIT,
     UNCONDITIONAL,
     WRITE_FAILED,
     DriftError,
+    FileTooLargeError,
     LockTimeoutError,
     NotAFileError,
     PreconditionRequiredError,
@@ -564,3 +567,30 @@ def test_two_processes_with_one_tag_give_one_drift(state: Path) -> None:
     results = sorted(p.communicate(timeout=30)[0].strip() for p in procs)
     assert results == [DRIFT, "ok"]
     assert target.read_bytes() in {b"v: 1\n", b"v: 2\n"}
+
+
+def test_read_refuses_a_directory_a_fifo_and_a_link(state: Path, tmp_path: Path) -> None:
+    """e3 S1 critique #6: the GET/start-up read never follows a link, never
+    blocks on a FIFO (opened non-blocking) and refuses a directory."""
+    (state / "dir.yaml").mkdir(parents=True)
+    os.mkfifo(state / "fifo.yaml")
+    target = tmp_path / "elsewhere.yaml"
+    target.write_bytes(b"a: 1\n")
+    (state / "link.yaml").symlink_to(target)
+    for name in ("dir.yaml", "fifo.yaml"):
+        with pytest.raises(NotAFileError) as refused:
+            read_state_file(state / name)
+        assert (refused.value.code, refused.value.http_status) == (NOT_A_FILE, 422)
+    with pytest.raises(SymlinkRefusedError):
+        read_state_file(state / "link.yaml")
+
+
+def test_read_refuses_an_oversized_file(state: Path) -> None:
+    state.mkdir(parents=True)
+    target = state / "console.yaml"
+    target.write_bytes(b"#" * STATE_FILE_MAX_BYTES)
+    assert read_state_file(target)[0] == b"#" * STATE_FILE_MAX_BYTES
+    target.write_bytes(b"#" * (STATE_FILE_MAX_BYTES + 1))
+    with pytest.raises(FileTooLargeError) as refused:
+        read_state_file(target)
+    assert (refused.value.code, refused.value.http_status) == (TOO_LARGE, 422)
