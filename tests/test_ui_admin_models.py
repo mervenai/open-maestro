@@ -129,7 +129,7 @@ async def test_unpinned_dry_run_launch_degrades(project: Path, routable: None) -
         assert resp.status_code == 202, resp.text
         record = await wait_run_done(client, app, resp.json()["run_id"])
     assert record["status"] != "aborted", record
-    assert record["runtime"] == "claude-cli"
+    assert record["runtime"] == "claude-cli", (record.get("error"), record.get("notices"))
     assert bad.is_file()
     notice = f"capability file {REL} is invalid"
     assert sum(notice in n for n in record["notices"]) == 1

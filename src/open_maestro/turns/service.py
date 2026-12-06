@@ -611,7 +611,7 @@ class TurnService:
         if hasattr(runtime, "_event_bus"):
             runtime._event_bus = self.bus
 
-        if not runtime.is_available() and not (req.dry_run or req.show_plan):
+        if not runtime.is_available() and not dry_run:
             return await self._abort(rid, f"Runtime '{runtime.runtime_name}' is not available")
 
         router = (
