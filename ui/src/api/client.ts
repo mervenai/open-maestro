@@ -52,6 +52,41 @@ export function errorDetail(err: unknown): string {
   return err instanceof Error ? err.message : "Unexpected error";
 }
 
+/** MAE-179: the header carrying the per-session secret (`ui/auth.py` `SESSION_HEADER`). */
+export const SESSION_HEADER = "X-Maestro-Session";
+/**
+ * `sessionStorage` key of that secret: origin-scoped (so per console port,
+ * never readable by another 127.0.0.1 service) and per tab; it survives a
+ * reload, unlike module memory, and dies with the tab, unlike `localStorage`.
+ */
+export const SESSION_SECRET_KEY = "maestro.sessionSecret";
+/** Used only when `sessionStorage` is unavailable (blocked site data). */
+let memorySecret: string | null = null;
+
+/**
+ * Why: the session cookie alone no longer authorises (MAE-179): every
+ * `/api/*` call must prove it comes from this console's own page.
+ * What: the secret `POST /api/auth` returned to this tab (or a sibling tab,
+ * see `auth.ts`), or null.
+ * Test: `client.test.ts` "sends the session secret".
+ */
+export function sessionSecret(): string | null {
+  try {
+    return window.sessionStorage.getItem(SESSION_SECRET_KEY) ?? memorySecret;
+  } catch {
+    return memorySecret;
+  }
+}
+
+/** What: stores the secret for this tab (see `SESSION_SECRET_KEY`). Test: as `sessionSecret`. */
+export function setSessionSecret(secret: string): void {
+  try {
+    window.sessionStorage.setItem(SESSION_SECRET_KEY, secret);
+  } catch {
+    memorySecret = secret;
+  }
+}
+
 type UnauthorizedHandler = () => void;
 let onUnauthorized: UnauthorizedHandler = () => undefined;
 
@@ -77,7 +112,8 @@ async function readJson(res: Response): Promise<unknown> {
 
 /**
  * Why: typed fetch wrapper so screens never touch `Response`.
- * What: sends same-origin credentials, encodes a JSON body, adds any extra
+ * What: sends same-origin credentials and the session secret header (when
+ * this tab has one, MAE-179), encodes a JSON body, adds any extra
  * `headers` (e.g. `If-Match`), returns the parsed JSON (or `undefined` for
  * 204), throws `ApiError` for non-2xx and calls the unauthorized handler on
  * 401 unless `onUnauthorized: false` (MAE-274: the token exchange, whose 401
@@ -91,6 +127,8 @@ export async function apiFetch<T>(
   init: { method?: string; json?: unknown; signal?: AbortSignal; headers?: Record<string, string>; onUnauthorized?: false } = {},
 ): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json", ...init.headers };
+  const secret = sessionSecret();
+  if (secret) headers[SESSION_HEADER] = secret;
   const req: RequestInit = {
     method: init.method ?? "GET",
     credentials: "same-origin",

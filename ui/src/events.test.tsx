@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { createQueryClient, queryKeys } from "./api/queries";
 import { runKeys } from "./api/runQueries";
 import { gateKeys } from "./api/gateQueries";
-import { EVENTS_URL, invalidationsFor, RETRY_BASE_MS, SUBSCRIBED_EVENTS, useEventStream } from "./events";
+import { SESSION_HEADER, setSessionSecret } from "./api/client";
+import { EVENTS_TICKET_URL, EVENTS_URL, invalidationsFor, RECONNECT_MS, RETRY_BASE_MS, SUBSCRIBED_EVENTS, useEventStream } from "./events";
 import { LOG_CAP, useConsoleStore } from "./state/store";
 import { FakeEventSource } from "./test/fakeEventSource";
 import { record } from "./test/fixturesRuns";
@@ -16,7 +17,9 @@ function Probe() {
   return null;
 }
 
-function mount() {
+/** Mounts the hook and waits for its first stream (opened after the ticket request, MAE-179). */
+async function mount() {
+  const fetchSpy = vi.isMockFunction(globalThis.fetch) ? (globalThis.fetch as ReturnType<typeof mockFetch>) : mockFetch({});
   const client = createQueryClient();
   const invalidate = vi.spyOn(client, "invalidateQueries");
   const view = render(
@@ -24,7 +27,8 @@ function mount() {
       <Probe />
     </QueryClientProvider>,
   );
-  return { view, client, invalidate, es: FakeEventSource.latest() };
+  const es = await vi.waitFor(() => FakeEventSource.latest());
+  return { view, client, invalidate, es, fetchSpy };
 }
 
 const RUN = "01JE1C4M7P2QX8RT5VW9YZ3B6D";
@@ -35,7 +39,7 @@ describe("useEventStream", () => {
     // TanStack joins an invalidation onto a first fetch still in flight, so the
     // record read before the run ended would stay on screen for good.
     FakeEventSource.install();
-    const { client: qc, es } = mount();
+    const { client: qc, es } = await mount();
     let release: (v: string) => void = () => undefined;
     const fetcher = vi.fn(({ signal }: { signal: AbortSignal }) =>
       fetcher.mock.calls.length > 1
@@ -77,47 +81,52 @@ describe("useEventStream", () => {
     }
   });
 
-  it("opens one stream on /api/events and listens for the named events", () => {
+  it("spends a ticket, then opens one stream on /api/events and listens for the named events", async () => {
     FakeEventSource.install();
-    const { es } = mount();
+    setSessionSecret("tab-secret");
+    const { es, fetchSpy } = await mount();
     expect(FakeEventSource.instances).toHaveLength(1);
-    expect(es.url).toBe(EVENTS_URL);
+    expect(es.url).toBe(`${EVENTS_URL}?ticket=tk`);
+    const [url, init] = fetchSpy.mock.calls[0] ?? [];
+    expect(`${init?.method ?? "GET"} ${url as string}`).toBe(`POST ${EVENTS_TICKET_URL}`);
+    expect(new Headers(init?.headers).get(SESSION_HEADER)).toBe("tab-secret");
     for (const name of ["tool.call", "tool.result", "runtime.text", "chain.critic_gate", "run.started", "run.completed", "interaction.requested", "interaction.resolved", "awaiting.updated", "milestone.updated", "notice", "blocker.added", "blocker.resolved", "reset"]) {
       expect(SUBSCRIBED_EVENTS).toContain(name);
       expect(es.listeners.has(name)).toBe(true);
     }
   });
 
-  it("marks a refused stream unavailable, then reopens it with backoff from the last seq", () => {
+  it("marks a refused stream unavailable, then reopens it with backoff, a new ticket and the last seq", async () => {
     vi.useFakeTimers();
     try {
       FakeEventSource.install();
-      const { es } = mount();
+      const { es, fetchSpy } = await mount();
       expect(useConsoleStore.getState().streamStatus).toBe("connecting");
       act(() => {
-        es.open();
         es.emit("tool.call", { seq: 41, run_id: RUN, event: "tool.call", tool_name: "Read" });
         es.fail(FakeEventSource.CLOSED);
       });
+      expect(es.close).toHaveBeenCalled();
       expect(useConsoleStore.getState().streamStatus).toBe("unavailable");
       expect(FakeEventSource.instances).toHaveLength(1);
-      act(() => {
-        vi.advanceTimersByTime(RETRY_BASE_MS - 1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(RETRY_BASE_MS - 1);
       });
       expect(FakeEventSource.instances).toHaveLength(1);
-      act(() => {
-        vi.advanceTimersByTime(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
       });
       expect(FakeEventSource.instances).toHaveLength(2);
-      expect(FakeEventSource.latest().url).toBe(`${EVENTS_URL}?since=41`);
+      expect(FakeEventSource.latest().url).toBe(`${EVENTS_URL}?since=41&ticket=tk`);
+      expect(fetchSpy.mock.calls.filter(([u]) => u === EVENTS_TICKET_URL)).toHaveLength(2);
       // A second refusal doubles the delay.
-      act(() => {
+      await act(async () => {
         FakeEventSource.latest().fail(FakeEventSource.CLOSED);
-        vi.advanceTimersByTime(RETRY_BASE_MS * 2 - 1);
+        await vi.advanceTimersByTimeAsync(RETRY_BASE_MS * 2 - 1);
       });
       expect(FakeEventSource.instances).toHaveLength(2);
-      act(() => {
-        vi.advanceTimersByTime(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
       });
       expect(FakeEventSource.instances).toHaveLength(3);
     } finally {
@@ -125,9 +134,37 @@ describe("useEventStream", () => {
     }
   });
 
-  it("reduces run.started and tool.call (brief's flat frame) into the store", () => {
+  it("backs off when the ticket request fails, and a 401 on it expires the session (MAE-179)", async () => {
+    vi.useFakeTimers();
+    try {
+      FakeEventSource.install();
+      const routes = { "POST /api/events/ticket": { status: 503, body: { error: "console_unavailable" } } };
+      const fetchSpy = mockFetch(routes);
+      render(
+        <QueryClientProvider client={createQueryClient()}>
+          <Probe />
+        </QueryClientProvider>,
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(FakeEventSource.instances).toHaveLength(0);
+      expect(useConsoleStore.getState().streamStatus).toBe("unavailable");
+      routes["POST /api/events/ticket"] = { status: 401, body: { error: "session_mismatch" } };
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(RETRY_BASE_MS);
+      });
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(FakeEventSource.instances).toHaveLength(0);
+      expect(useConsoleStore.getState().sessionExpired).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reduces run.started and tool.call (brief's flat frame) into the store", async () => {
     FakeEventSource.install();
-    const { es } = mount();
+    const { es } = await mount();
     act(() => {
       es.open();
       es.emit("run.started", { seq: 7, run_id: RUN, ts: "2026-11-30T10:00:00Z", event: "run.started", prompt_id: "design-001", agent: "research" }, "7");
@@ -149,18 +186,18 @@ describe("useEventStream", () => {
     expect(s.runs[RUN]?.usage).toEqual({ tokensIn: 8420, tokensOut: 0, cost: null, partial: true });
   });
 
-  it("accepts the design's wrapped frame {type, payload} too", () => {
+  it("accepts the design's wrapped frame {type, payload} too", async () => {
     FakeEventSource.install();
-    const { es } = mount();
+    const { es } = await mount();
     act(() => {
       es.emit("runtime.text", { seq: 3, type: "runtime.text", run_id: RUN, ts: "2026-11-30T10:00:05Z", payload: { delta: "Drafting DTOs…" } });
     });
     expect(useConsoleStore.getState().runs[RUN]?.lines[0]).toMatchObject({ kind: "text", msg: "Drafting DTOs…" });
   });
 
-  it("de-duplicates a replayed seq and caps each run's buffer", () => {
+  it("de-duplicates a replayed seq and caps each run's buffer", async () => {
     FakeEventSource.install();
-    const { es } = mount();
+    const { es } = await mount();
     act(() => {
       const frame = { seq: 1, run_id: RUN, ts: "2026-11-30T10:00:00Z", event: "tool.call", tool_name: "Read" };
       es.emit("tool.call", frame);
@@ -178,7 +215,7 @@ describe("useEventStream", () => {
 
   it("run.completed clears the active run, records the status and invalidates run, milestone and Inbox queries", async () => {
     FakeEventSource.install();
-    const { es, invalidate } = mount();
+    const { es, invalidate } = await mount();
     act(() => {
       es.emit("run.started", { seq: 1, run_id: RUN, event: "run.started", prompt_id: "design-001" });
     });
@@ -197,9 +234,9 @@ describe("useEventStream", () => {
     });
   });
 
-  it("interaction.requested adds a pending card and invalidates interactions; resolved removes it", () => {
+  it("interaction.requested adds a pending card and invalidates interactions; resolved removes it", async () => {
     FakeEventSource.install();
-    const { es, invalidate } = mount();
+    const { es, invalidate } = await mount();
     act(() => {
       es.emit("interaction.requested", { seq: 4, run_id: RUN, event: "interaction.requested", id: "ia-1", key: "escalation", kind: "confirm", prompt: "Escalate to claude-opus-5-5?" });
     });
@@ -213,27 +250,38 @@ describe("useEventStream", () => {
     expect(useConsoleStore.getState().interactions).toEqual([]);
   });
 
-  it("refetches runs and the Inbox after a reconnect, not on the first open", () => {
-    FakeEventSource.install();
-    const { es, invalidate } = mount();
-    act(() => {
-      es.open();
-    });
-    expect(invalidate).not.toHaveBeenCalled();
-    act(() => {
-      es.fail(FakeEventSource.CONNECTING);
-    });
-    expect(useConsoleStore.getState().streamStatus).toBe("connecting");
-    act(() => {
-      es.open();
-    });
-    expect(invalidatedKeys(invalidate)).toEqual(expect.arrayContaining([runKeys.runs, runKeys.awaiting, runKeys.interactions]));
-    expect(FakeEventSource.instances).toHaveLength(1);
+  it("reopens a dropped stream with a fresh ticket (never the browser's replay) and refetches, not on the first open", async () => {
+    vi.useFakeTimers();
+    try {
+      FakeEventSource.install();
+      const { es, invalidate } = await mount();
+      act(() => {
+        es.open();
+        es.emit("tool.call", { seq: 7, run_id: RUN, event: "tool.call", tool_name: "Read" });
+      });
+      expect(invalidate).not.toHaveBeenCalled();
+      act(() => {
+        es.fail(FakeEventSource.CONNECTING); // the browser would retry with the spent ticket
+      });
+      expect(es.close).toHaveBeenCalled();
+      expect(useConsoleStore.getState().streamStatus).toBe("connecting");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(RECONNECT_MS);
+      });
+      expect(FakeEventSource.instances).toHaveLength(2);
+      expect(FakeEventSource.latest().url).toBe(`${EVENTS_URL}?since=7&ticket=tk`);
+      act(() => {
+        FakeEventSource.latest().open();
+      });
+      expect(invalidatedKeys(invalidate)).toEqual(expect.arrayContaining([runKeys.runs, runKeys.awaiting, runKeys.interactions]));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it("tolerates unknown and malformed frames", () => {
+  it("tolerates unknown and malformed frames", async () => {
     FakeEventSource.install();
-    const { es, invalidate } = mount();
+    const { es, invalidate } = await mount();
     act(() => {
       es.emit("message", { seq: 9, run_id: RUN, event: "brand.new_event", detail: "x" });
       es.listeners.get("tool.call")?.forEach((fn) => {
@@ -246,9 +294,9 @@ describe("useEventStream", () => {
     expect(invalidate).not.toHaveBeenCalled();
   });
 
-  it("closes the stream on unmount", () => {
+  it("closes the stream on unmount", async () => {
     FakeEventSource.install();
-    const { es, view } = mount();
+    const { es, view } = await mount();
     view.unmount();
     expect(es.close).toHaveBeenCalled();
   });

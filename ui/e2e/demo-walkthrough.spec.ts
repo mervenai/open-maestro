@@ -287,7 +287,9 @@ test.describe("demo walkthrough (design §9)", () => {
     await expect(blueprint.getByText("· not verified")).toHaveCount(2);
     await expect(blueprint.getByTestId("criteria-unverified")).toHaveText("2 of 3 exit criteria not verified");
     const notes = await page.evaluate(async () => {
-      const plan = (await (await fetch("/api/milestones")).json()) as { epics: { milestones: { id: string; notes: string }[] }[] };
+      // MAE-179: the SPA's own secret (ui/src/api/client.ts SESSION_SECRET_KEY).
+      const secret = window.sessionStorage.getItem("maestro.sessionSecret") ?? "";
+      const plan = (await (await fetch("/api/milestones", { headers: { "X-Maestro-Session": secret } })).json()) as { epics: { milestones: { id: string; notes: string }[] }[] };
       return plan.epics[0]?.milestones.find((m) => m.id === "design-blueprint")?.notes ?? "";
     });
     expect(notes).toContain("completed with 2 of 3 exit criteria unverified");

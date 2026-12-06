@@ -5,7 +5,7 @@
  * the URL's userinfo and query) appear nowhere in the DOM or the API bodies,
  * and Sync now is disabled with its reason (the API refuses it too).
  */
-import { expect, test } from "./fixtures";
+import { sharedSessionHeaders, expect, test } from "./fixtures";
 
 const DEMO_SECRET = "demo-secret-not-real";
 
@@ -31,7 +31,7 @@ test("Admin › MCP shows names with values hidden and no demo secret anywhere (
   expect(await page.content()).not.toContain(DEMO_SECRET);
 
   for (const path of ["agents", "sources", "skills", "mcp"]) {
-    const res = await page.request.get(`/api/admin/${path}`);
+    const res = await page.request.get(`/api/admin/${path}`, { headers: sharedSessionHeaders() });
     expect(res.status(), path).toBe(200);
     expect(await res.text(), path).not.toContain(DEMO_SECRET);
   }
@@ -46,11 +46,11 @@ test("Admin › Sources & skills: Sync now is disabled in demo, with the reason,
   await expect(page.getByRole("table", { name: "Skills" })).toBeVisible();
   expect(await page.content()).not.toContain(DEMO_SECRET);
 
-  const listed = (await (await page.request.get("/api/admin/sources")).json()) as { sources: { kind: string; name: string }[] };
+  const listed = (await (await page.request.get("/api/admin/sources", { headers: sharedSessionHeaders() })).json()) as { sources: { kind: string; name: string }[] };
   const first = listed.sources[0];
   expect(first).toBeDefined();
   const res = await page.request.post(`/api/admin/sources/${first?.kind ?? "skills"}/${first?.name ?? "x"}/sync`, {
-    headers: { Origin: baseURL ?? "" },
+    headers: { Origin: baseURL ?? "", ...sharedSessionHeaders() },
   });
   expect(res.status()).toBe(409);
   expect(((await res.json()) as { error: string }).error).toBe("disabled_in_demo");
