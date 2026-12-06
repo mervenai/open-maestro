@@ -37,6 +37,7 @@ pytest.importorskip("sse_starlette")
 
 from ui_console_support import PORT, TOKEN, console_context, init_project  # noqa: E402
 
+from open_maestro.mcp.config import SERVERS_NOT_AN_OBJECT  # noqa: E402
 from open_maestro.runtime import availability  # noqa: E402
 from open_maestro.runtime import quota as quota_mod  # noqa: E402
 from open_maestro.ui.app import close_console, create_app  # noqa: E402
@@ -380,3 +381,4 @@ async def test_a_malformed_mcp_file_keeps_the_mcp_view_up(project: Path) -> None
         await close_console(application)
     assert resp.status_code == 200, resp.text
     assert resp.json()["servers"] == []
+    assert resp.json()["config_error"]["message"] == SERVERS_NOT_AN_OBJECT

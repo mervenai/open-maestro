@@ -1419,9 +1419,12 @@ export interface components {
          * AdminMcp
          * @description ``GET /api/admin/mcp`` (DN-e3.8): the MCP file as it reads now (``file``
          *     with the home directory as ``~``; null when none is found) and whether it
-         *     differs from what the console loaded at start.
+         *     differs from what the console loaded at start. ``config_error`` (e3 S6)
+         *     says why that file gives no servers (it does not parse or is not a mapping);
+         *     a lower-priority file is then not used.
          */
         AdminMcp: {
+            config_error: components["schemas"]["CapabilityConfigError"] | null;
             /** Differs From Running */
             differs_from_running: boolean;
             /** File */
@@ -1615,8 +1618,11 @@ export interface components {
          * AdminSources
          * @description ``GET /api/admin/sources``. ``sync_enabled`` is false on the demo
          *     (``sync_disabled_reason`` says why); ``deadline_seconds`` bounds a whole sync.
+         *     ``config_error`` (e3 S6) names ``sources.yaml`` when it could not be loaded
+         *     or some entries were skipped (they stay in the file as written).
          */
         AdminSources: {
+            config_error: components["schemas"]["CapabilityConfigError"] | null;
             /** Deadline Seconds */
             deadline_seconds: number;
             /** Sources */
