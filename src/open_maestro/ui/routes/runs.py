@@ -26,6 +26,7 @@ from fastapi.responses import JSONResponse
 
 from open_maestro.config.capabilities import (
     CapabilityRegistry,
+    ConfigError,
     TaskProfiler,
     project_capabilities_path,
 )
@@ -158,6 +159,21 @@ class _Shape:
     agent: str | None
 
 
+def config_error_response(error: ConfigError, remedy: str) -> JSONResponse:
+    """Why: a model pin cannot be resolved against an invalid capability file
+    (e3 S2, DN-e3.3); launches and follow-ups refuse it the same way.
+    What: 422 ``config_error`` naming the file and ``remedy``.
+    Test: tests/test_ui_admin_models.py::test_pinned_launch_is_refused_with_config_error.
+    """
+    return error_response(
+        422,
+        CONFIG_ERROR,
+        f"Capability file {error.file} is invalid, so a pinned model "
+        f"cannot be resolved; fix it in Admin > Models or {remedy}.",
+        file=error.file,
+    )
+
+
 def _shape(body: RunBody, ctx: ConsoleContext, root: Path) -> _Shape | JSONResponse:
     """Why: the launch and its preview must resolve a body the same way (X-2).
     What: a 422 ``unknown_pin``, 404 ``unknown_prompt`` or 422 ``unknown_agent``
@@ -177,13 +193,7 @@ def _shape(body: RunBody, ctx: ConsoleContext, root: Path) -> _Shape | JSONRespo
         )[1]
         if config_error is not None:
             remedy = "launch without a model" if body.model else "clear the console default model"
-            return error_response(
-                422,
-                CONFIG_ERROR,
-                f"Capability file {config_error.file} is invalid, so a pinned model "
-                f"cannot be resolved; fix it in Admin > Models or {remedy}.",
-                file=config_error.file,
-            )
+            return config_error_response(config_error, remedy)
     refused = unknown_pin(body.runtime, body.model)
     if refused is not None:
         return refused

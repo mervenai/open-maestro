@@ -50,7 +50,12 @@ from open_maestro.ui.contract import (
     QuotaCleared,
 )
 from open_maestro.ui.masking import mask_api_key_env, mask_text, mask_url
-from open_maestro.ui.safe_write import WriteRefusedError, is_tracked_by_git, read_state_file
+from open_maestro.ui.safe_write import (
+    WriteRefusedError,
+    etag_of,
+    is_tracked_by_git,
+    read_state_file,
+)
 
 router = APIRouter(prefix="/api")
 
@@ -64,8 +69,17 @@ def _quota_scope() -> str:
 
 
 def _project_file(path: Path) -> tuple[dict[str, Any], Any]:
-    """What: ``(AdminProjectFile, parsed contents or None)``; the bytes are never served."""
-    data, etag = read_state_file(path)
+    """What: ``(AdminProjectFile, parsed contents or None)``; the bytes are never served.
+    A path that exists but cannot be read (a directory, no permission, a link:
+    critique M1) is ``exists`` with the empty-file etag; ``config_error``
+    already names it, so the table still answers 200.
+    Test: tests/test_ui_admin_models.py::test_unreadable_file_still_lists_the_table.
+    """
+    try:
+        data, etag = read_state_file(path)
+    except (OSError, WriteRefusedError):
+        view = {"path": str(path), "exists": True, "etag": etag_of(b""), "has_comments": False}
+        return {**view, "tracked": False}, None
     text = data.decode("utf-8", errors="replace") if data is not None else None
     try:
         parsed = yaml.safe_load(text) if text else None
@@ -110,6 +124,23 @@ class _Probes:
         return False, mask_text("; ".join(f"{rt}: {reason}" for rt, reason in reasons))
 
 
+#: The credential an openai-sdk model without its own endpoint needs (QA F-7).
+OPENAI_KEY_ENV = "OPENAI_API_KEY"
+
+
+def _api_key_env(model: ModelCapability) -> dict[str, Any] | None:
+    """Why: QA F-7: openai-* rows showed "—" while their reason named
+    ``OPENAI_API_KEY``. What: the masked variable a row needs (its endpoint's,
+    else ``OPENAI_API_KEY`` for a cloud openai-sdk model), None for local or
+    CLI models. Test: tests/test_ui_admin_models.py::test_endpoint_is_masked."""
+    if model.endpoint is not None:
+        return mask_api_key_env(model.endpoint.api_key_env)
+    cloud = model.provider.lower() not in ("ollama", "local")
+    return (
+        mask_api_key_env(OPENAI_KEY_ENV) if cloud and model.supports_runtime("openai-sdk") else None
+    )
+
+
 def _row(model: ModelCapability, probes: _Probes, file_data: Any) -> dict[str, Any]:
     caps = model.capabilities
     available, reason = probes.availability(model)
@@ -133,6 +164,7 @@ def _row(model: ModelCapability, probes: _Probes, file_data: Any) -> dict[str, A
         "tokens_per_second": probes.latency.tokens_per_second(latency_key) if latency_key else None,
         "latency_key": latency_key,
         "overridden_fields": overridden_fields(file_data, model.id),
+        "api_key_env": _api_key_env(model),
         "endpoint": None
         if endpoint is None
         else {
@@ -230,6 +262,4 @@ def clear_quota() -> dict[str, Any]:
     restarting the console. What: empties this process's exhausted-model set
     and returns the keys it held (sorted). Test: tests/test_ui_admin_models.py.
     """
-    cleared = sorted(quota_mod.exhausted())
-    quota_mod.clear()
-    return {"cleared": cleared}
+    return {"cleared": sorted(quota_mod.clear())}

@@ -223,14 +223,6 @@ async def _serve(args: argparse.Namespace, project_root: Path) -> int:
     from open_maestro.ui.bootstrap import NoAgentsError, build_console_context
     from open_maestro.ui.registry import register_cwd_if_initialized
 
-    if Path.cwd().resolve() != project_root.resolve():
-        # e3 S2 (critique #4): routing reads the cwd's capabilities.yaml; Admin the root's.
-        logger.warning(
-            "working directory %s is not the project root %s; routing reads the "
-            "working directory's .open-maestro/capabilities.yaml",
-            Path.cwd(),
-            project_root,
-        )
     host = args.ui_host or DEFAULT_HOST
     token = os.environ.pop(TOKEN_ENV, None) or secrets.token_urlsafe(32)
     # Source sync and memory set-up block, so they run before serving (DN-7).

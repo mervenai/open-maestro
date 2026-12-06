@@ -335,6 +335,16 @@
         "additionalProperties": false,
         "description": "One catalogue model for Admin > Models (MAE-291). ``relative_cost`` is the\nrouter's primary sort key (\"Routing order\"); prices are editable only where\n``prices_editable`` (openai-sdk rows); ``overridden_fields`` are the\ncapability keys the project file sets; ``tokens_per_second`` comes from\n``latency.yaml`` under ``latency_key`` (the id first, then an identifier).",
         "properties": {
+          "api_key_env": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminApiKeyEnv"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "available": {
             "title": "Available",
             "type": "boolean"
@@ -467,6 +477,7 @@
           "tokens_per_second",
           "latency_key",
           "overridden_fields",
+          "api_key_env",
           "endpoint"
         ],
         "title": "AdminModelRow",
@@ -1570,7 +1581,7 @@
       },
       "CapabilityPatchBody": {
         "additionalProperties": false,
-        "description": "Why/What: ``PATCH /api/admin/capabilities/{model_id}``: only the keys sent\nchange; ``confirm_tracked`` overwrites a committed file. Unknown keys -> 422.\nTest: {\"identifiers\": {}} -> 422.",
+        "description": "Why/What: ``PATCH /api/admin/capabilities/{model_id}``: only the keys sent\nchange; ``confirm_tracked`` overwrites a committed file. Unknown keys -> 422;\nstrict types (critique L6): ``true`` or ``\"1e3\"`` for a number is 422, not 1.0.\nTest: {\"identifiers\": {}} -> 422; {\"relative_cost\": true} -> 422.",
         "properties": {
           "confirm_tracked": {
             "default": false,
@@ -3801,6 +3812,16 @@
         "additionalProperties": false,
         "description": "``GET /api/project``: the served project's identity, lock and trust note.",
         "properties": {
+          "config_error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapabilityConfigError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "critic_mode": {
             "enum": [
               "off",
@@ -3857,7 +3878,8 @@
           "lock",
           "demo",
           "data_handling",
-          "critic_mode"
+          "critic_mode",
+          "config_error"
         ],
         "title": "ProjectInfo",
         "type": "object"
@@ -8632,7 +8654,7 @@
     },
     "/api/project": {
       "get": {
-        "description": "Why: the shell header and the Initialize prompt need the project identity.\nWhat: ``{name, path, registry_id, initialized, version, lock, demo}`` for the\nserved project; ``registry_id`` is its id in the project registry (MAE-119);\n``demo`` is true under ``--ui --demo`` (MAE-130: Demo banner), and then\n``name`` is the fixture's display name. ``data_handling`` (MAE-207) is\n``{runtime_kind: local|paid, providers}`` for the header trust note; a\nserver without turn support runs nothing, so it reads local.\n``critic_mode`` (e2 B1.4) is ``off|advisory|blocking`` from\n``MAESTRO_CRITIC_GATE`` and the console's ``--critic-blocking`` (the\nenvironment's ``MAESTRO_CRITIC_BLOCKING`` without a console).\nTest: empty project -> initialized False, lock None, demo False, no files created.",
+        "description": "Why: the shell header and the Initialize prompt need the project identity.\nWhat: ``{name, path, registry_id, initialized, version, lock, demo}`` for the\nserved project; ``registry_id`` is its id in the project registry (MAE-119);\n``demo`` is true under ``--ui --demo`` (MAE-130: Demo banner), and then\n``name`` is the fixture's display name. ``data_handling`` (MAE-207) is\n``{runtime_kind: local|paid, providers}`` for the header trust note; a\nserver without turn support runs nothing, so it reads local.\n``critic_mode`` (e2 B1.4) is ``off|advisory|blocking`` from\n``MAESTRO_CRITIC_GATE`` and the console's ``--critic-blocking`` (the\nenvironment's ``MAESTRO_CRITIC_BLOCKING`` without a console).\n``config_error`` (e3 S2, QA F-1): as on ``GET /api/models``, the invalid\ncapability file ``{file, line, message}``, else null.\nTest: empty project -> initialized False, lock None, demo False, no files created.",
         "operationId": "project_api_project_get",
         "responses": {
           "200": {
@@ -9577,7 +9599,7 @@
     },
     "/api/runs/{run_id}/follow-up": {
       "post": {
-        "description": "Why: MAE-213: ask a finished run to save or fix its output from Run detail.\nWhat: 202 ``{run_id, seeded}``; 404 ``unknown_run`` (missing, unreadable\nor invalid id); 409 ``run_in_progress`` while any run holds the slot or\nthe source has not ended; 422 for a blank ``text``; 503 without a console.\nTest: tests/test_ui_followup.py.",
+        "description": "Why: MAE-213: ask a finished run to save or fix its output from Run detail.\nWhat: 202 ``{run_id, seeded}``; 404 ``unknown_run`` (missing, unreadable\nor invalid id); 409 ``run_in_progress`` while any run holds the slot or\nthe source has not ended; 422 for a blank ``text``; 422 ``config_error``\nwhen the follow-up pins a model and a capability file is invalid (e3 S2);\n503 without a console.\nTest: tests/test_ui_followup.py.",
         "operationId": "follow_up_api_runs__run_id__follow_up_post",
         "parameters": [
           {
@@ -9615,11 +9637,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequest"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Follow Up Api Runs  Run Id  Follow Up Post"
                 }
               }
             },
-            "description": "Invalid request."
+            "description": "Invalid request, or a value this route refuses (its own code)."
           },
           "4XX": {
             "content": {

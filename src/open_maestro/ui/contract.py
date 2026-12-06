@@ -304,6 +304,8 @@ class ProjectInfo(_Contract):
     #: ``blocking`` under ``--critic-blocking``, else ``advisory``. Read-only:
     #: no per-run toggle in the console.
     critic_mode: CriticModeSetting
+    #: e3 S2 (QA F-1): an invalid capability file, as on ``GET /api/models``.
+    config_error: CapabilityConfigError | None = None
 
 
 class InitSuggestion(_Contract):
@@ -1275,6 +1277,9 @@ class AdminModelRow(_Contract):
     tokens_per_second: float | None
     latency_key: str | None
     overridden_fields: list[str]
+    #: The variable the row needs (its endpoint's, else ``OPENAI_API_KEY`` for
+    #: a cloud openai-sdk model), masked; None for CLI and local models (QA F-7).
+    api_key_env: AdminApiKeyEnv | None = None
     endpoint: AdminEndpoint | None
 
 
@@ -1309,10 +1314,11 @@ class AdminModels(_Contract):
 
 class CapabilityPatchBody(BaseModel):
     """Why/What: ``PATCH /api/admin/capabilities/{model_id}``: only the keys sent
-    change; ``confirm_tracked`` overwrites a committed file. Unknown keys -> 422.
-    Test: {"identifiers": {}} -> 422."""
+    change; ``confirm_tracked`` overwrites a committed file. Unknown keys -> 422;
+    strict types (critique L6): ``true`` or ``"1e3"`` for a number is 422, not 1.0.
+    Test: {"identifiers": {}} -> 422; {"relative_cost": true} -> 422."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
 
     relative_cost: float | None = None
     tier: str | None = None

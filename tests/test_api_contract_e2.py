@@ -420,7 +420,6 @@ REFUSAL_422 = {
     ("post", "/api/interactions/{interaction_id}"),  # invalid_value
     ("post", "/api/runs/{run_id}/critic-gates/{n}/decision"),  # invalid_decision (e2 B1.3)
     ("get", "/api/gates"),  # doc_out_of_scope (e2 B1.3)
-    ("patch", "/api/admin/capabilities/{model_id}"),  # invalid_capability etc. (e3 S2)
     ("get", "/api/gates/report"),  # unknown_persona, doc_out_of_scope (e2 B2)
     ("get", "/api/reviews"),  # doc_out_of_scope (e2 B1.5)
 }
@@ -429,7 +428,11 @@ REFUSAL_422 = {
 #: Owner S1 (MAE-290): unknown_pin, use_model_id, model_not_on_runtime,
 #: config_error, not_a_file, too_large (GET's not_a_file is under 4XX: no input).
 REFUSAL_422_S1 = frozenset({("patch", "/api/console/settings")})
-REFUSAL_422_S2: frozenset[tuple[str, str]] = frozenset()  # owner S2 (MAE-291/292)
+#: Owner S2 (MAE-291/292): invalid_capability, field_not_editable, config_error;
+#: config_error on a model-pinned follow-up.
+REFUSAL_422_S2 = frozenset(
+    {("patch", "/api/admin/capabilities/{model_id}"), ("post", "/api/runs/{run_id}/follow-up")}
+)
 REFUSAL_422_S3: frozenset[tuple[str, str]] = frozenset()  # owner S3 (MAE-293/294)
 #: Owner S4 (MAE-295/296): invalid_group_by, invalid_usage_since.
 REFUSAL_422_S4 = frozenset({("get", "/api/usage")})

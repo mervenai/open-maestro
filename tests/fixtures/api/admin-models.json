@@ -25,6 +25,7 @@
       "tokens_per_second": null,
       "latency_key": null,
       "overridden_fields": [],
+      "api_key_env": null,
       "endpoint": null
     },
     {
@@ -52,6 +53,7 @@
       "tokens_per_second": null,
       "latency_key": null,
       "overridden_fields": [],
+      "api_key_env": null,
       "endpoint": null
     },
     {
@@ -79,6 +81,7 @@
       "tokens_per_second": null,
       "latency_key": null,
       "overridden_fields": [],
+      "api_key_env": null,
       "endpoint": null
     },
     {
@@ -106,6 +109,7 @@
       "tokens_per_second": null,
       "latency_key": null,
       "overridden_fields": [],
+      "api_key_env": null,
       "endpoint": null
     },
     {
@@ -135,6 +139,7 @@
       "overridden_fields": [
         "relative_cost"
       ],
+      "api_key_env": null,
       "endpoint": null
     },
     {
@@ -162,6 +167,7 @@
       "tokens_per_second": 41.0,
       "latency_key": "claude-sonnet-5-5",
       "overridden_fields": [],
+      "api_key_env": null,
       "endpoint": null
     },
     {
@@ -189,6 +195,7 @@
       "tokens_per_second": null,
       "latency_key": null,
       "overridden_fields": [],
+      "api_key_env": null,
       "endpoint": null
     },
     {
@@ -216,6 +223,10 @@
       "tokens_per_second": null,
       "latency_key": null,
       "overridden_fields": [],
+      "api_key_env": {
+        "name": "DEEPSEEK_API_KEY",
+        "set": false
+      },
       "endpoint": {
         "runtime": "openai-sdk",
         "base_url": "https://api.deepseek.com/v1",
@@ -250,6 +261,10 @@
       "tokens_per_second": null,
       "latency_key": null,
       "overridden_fields": [],
+      "api_key_env": {
+        "name": "OPENAI_API_KEY",
+        "set": false
+      },
       "endpoint": null
     },
     {
@@ -277,6 +292,10 @@
       "tokens_per_second": null,
       "latency_key": null,
       "overridden_fields": [],
+      "api_key_env": {
+        "name": "OPENAI_API_KEY",
+        "set": false
+      },
       "endpoint": null
     },
     {
@@ -304,6 +323,10 @@
       "tokens_per_second": null,
       "latency_key": null,
       "overridden_fields": [],
+      "api_key_env": {
+        "name": "OPENAI_API_KEY",
+        "set": false
+      },
       "endpoint": null
     },
     {
@@ -331,6 +354,10 @@
       "tokens_per_second": null,
       "latency_key": null,
       "overridden_fields": [],
+      "api_key_env": {
+        "name": "DASHSCOPE_API_KEY",
+        "set": false
+      },
       "endpoint": {
         "runtime": "openai-sdk",
         "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
@@ -365,6 +392,10 @@
       "tokens_per_second": null,
       "latency_key": null,
       "overridden_fields": [],
+      "api_key_env": {
+        "name": "DASHSCOPE_API_KEY",
+        "set": false
+      },
       "endpoint": {
         "runtime": "openai-sdk",
         "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
@@ -399,6 +430,10 @@
       "tokens_per_second": null,
       "latency_key": null,
       "overridden_fields": [],
+      "api_key_env": {
+        "name": "DASHSCOPE_API_KEY",
+        "set": false
+      },
       "endpoint": {
         "runtime": "openai-sdk",
         "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
@@ -433,6 +468,7 @@
       "tokens_per_second": null,
       "latency_key": null,
       "overridden_fields": [],
+      "api_key_env": null,
       "endpoint": null
     },
     {
@@ -460,6 +496,7 @@
       "tokens_per_second": null,
       "latency_key": null,
       "overridden_fields": [],
+      "api_key_env": null,
       "endpoint": null
     },
     {
@@ -487,6 +524,7 @@
       "tokens_per_second": null,
       "latency_key": null,
       "overridden_fields": [],
+      "api_key_env": null,
       "endpoint": null
     },
     {
@@ -514,6 +552,7 @@
       "tokens_per_second": null,
       "latency_key": null,
       "overridden_fields": [],
+      "api_key_env": null,
       "endpoint": null
     },
     {
@@ -541,6 +580,7 @@
       "tokens_per_second": null,
       "latency_key": null,
       "overridden_fields": [],
+      "api_key_env": null,
       "endpoint": null
     },
     {
@@ -568,6 +608,7 @@
       "tokens_per_second": null,
       "latency_key": null,
       "overridden_fields": [],
+      "api_key_env": null,
       "endpoint": null
     },
     {
@@ -595,6 +636,7 @@
       "tokens_per_second": null,
       "latency_key": null,
       "overridden_fields": [],
+      "api_key_env": null,
       "endpoint": null
     }
   ],

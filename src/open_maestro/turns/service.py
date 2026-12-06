@@ -333,6 +333,15 @@ class TurnService:
         s = self.settings
         return req.dry_run or req.show_plan or s.dry_run or s.show_plan
 
+    async def _config_notice(self, notice: str | None) -> None:
+        """Why: e3 S2 (DN-e3.3): a turn routed or pinned while a capability file
+        is invalid says so once on its record (QA F-5, critique L7).
+        What: emits ``notice`` as a warning ``notice`` event; nothing when None.
+        Test: tests/test_ui_admin_models.py::test_unpinned_dry_run_launch_degrades.
+        """
+        if notice is not None:
+            await self.bus.emit("notice", {"level": "warning", "message": notice})
+
     async def _abort(self, rid: str, *messages: str) -> TurnOutcome:
         """Why/What: early stop before ``pm.handle``: notify each line as an
         error and return an error outcome. Test: error == first message."""
@@ -446,15 +455,13 @@ class TurnService:
             # backend (or failed there). Unknown pins fall through to the
             # router unchanged.
             turn_runtime = runtime_for_model(turn_model)
-        if turn_runtime is not None:
-            return turn_runtime, turn_model
         config_error = CapabilityRegistry.load_checked(
             project_path=project_capabilities_path(self.project_root)
         )[1]
-        if config_error is not None:
-            await self.bus.emit(
-                "notice", {"level": "warning", "message": config_error_notice(config_error)}
-            )
+        notice = config_error_notice(config_error) if config_error is not None else None
+        if turn_runtime is not None:
+            await self._config_notice(notice)
+            return turn_runtime, turn_model
         max_cost_level = CostLevel(s.max_cost_level) if s.max_cost_level else None
         try:
             selected_runtime, selected_model = select_runtime_for_task(
@@ -473,9 +480,11 @@ class TurnService:
         except RuntimeError as exc:
             if not req.prefer_local:
                 hint = _NO_LOCAL_HINT if s.prefer_local else _NO_BACKEND_HINT
-                if config_error is not None:
-                    hint = config_error_notice(config_error)
-                return await self._abort(rid, f"Error: {exc}", hint)
+                # Both causes, the file first, and the notice only once (F-5, L7).
+                return await self._abort(
+                    rid, f"Error: {exc}", f"{notice} {hint}" if notice else hint
+                )
+            await self._config_notice(notice)
             # Ask permission before escalating to a frontier (cloud) model.
             try:
                 frontier_runtime, frontier_model = select_runtime_for_task(
@@ -507,6 +516,8 @@ class TurnService:
             if turn_model is None:
                 turn_model = selected_model
             await self.io.notify("info", f"Escalating to {selected_runtime}/{turn_model}.")
+        else:
+            await self._config_notice(notice)
         return selected_runtime, selected_model if turn_model is None else turn_model
 
     async def _run(self, req: TurnRequest, state: ConversationState, rid: str) -> TurnOutcome:

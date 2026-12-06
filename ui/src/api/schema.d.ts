@@ -843,6 +843,8 @@ export interface paths {
          *     ``critic_mode`` (e2 B1.4) is ``off|advisory|blocking`` from
          *     ``MAESTRO_CRITIC_GATE`` and the console's ``--critic-blocking`` (the
          *     environment's ``MAESTRO_CRITIC_BLOCKING`` without a console).
+         *     ``config_error`` (e3 S2, QA F-1): as on ``GET /api/models``, the invalid
+         *     capability file ``{file, line, message}``, else null.
          *     Test: empty project -> initialized False, lock None, demo False, no files created.
          */
         get: operations["project_api_project_get"];
@@ -1201,7 +1203,9 @@ export interface paths {
          * @description Why: MAE-213: ask a finished run to save or fix its output from Run detail.
          *     What: 202 ``{run_id, seeded}``; 404 ``unknown_run`` (missing, unreadable
          *     or invalid id); 409 ``run_in_progress`` while any run holds the slot or
-         *     the source has not ended; 422 for a blank ``text``; 503 without a console.
+         *     the source has not ended; 422 for a blank ``text``; 422 ``config_error``
+         *     when the follow-up pins a model and a capability file is invalid (e3 S2);
+         *     503 without a console.
          *     Test: tests/test_ui_followup.py.
          */
         post: operations["follow_up_api_runs__run_id__follow_up_post"];
@@ -1472,6 +1476,7 @@ export interface components {
          *     ``latency.yaml`` under ``latency_key`` (the id first, then an identifier).
          */
         AdminModelRow: {
+            api_key_env: components["schemas"]["AdminApiKeyEnv"] | null;
             /** Available */
             available: boolean;
             /** Cost Level */
@@ -1960,8 +1965,9 @@ export interface components {
         /**
          * CapabilityPatchBody
          * @description Why/What: ``PATCH /api/admin/capabilities/{model_id}``: only the keys sent
-         *     change; ``confirm_tracked`` overwrites a committed file. Unknown keys -> 422.
-         *     Test: {"identifiers": {}} -> 422.
+         *     change; ``confirm_tracked`` overwrites a committed file. Unknown keys -> 422;
+         *     strict types (critique L6): ``true`` or ``"1e3"`` for a number is 422, not 1.0.
+         *     Test: {"identifiers": {}} -> 422; {"relative_cost": true} -> 422.
          */
         CapabilityPatchBody: {
             /**
@@ -2937,6 +2943,7 @@ export interface components {
          * @description ``GET /api/project``: the served project's identity, lock and trust note.
          */
         ProjectInfo: {
+            config_error: components["schemas"]["CapabilityConfigError"] | null;
             /**
              * Critic Mode
              * @enum {string}
@@ -6266,13 +6273,13 @@ export interface operations {
                     "application/json": components["schemas"]["FollowUpAccepted"];
                 };
             };
-            /** @description Invalid request. */
+            /** @description Invalid request, or a value this route refuses (its own code). */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvalidRequest"];
+                    "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
                 };
             };
             /** @description Refused: ``{error, detail, ...}``. */

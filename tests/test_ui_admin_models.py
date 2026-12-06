@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import subprocess
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,8 @@ DEMO = (
     "      relative_cost: 2.0\n"
 )
 HAIKU_ID = "claude-haiku-4-5-20251001"
+#: How a project file is named to the browser and the run record (critique L2).
+REL = ".open-maestro/capabilities.yaml"
 PLANTED_KEY = "sk-ant-api03-" + "Q" * 40
 
 
@@ -91,8 +94,9 @@ async def test_models_answers_with_config_error(project: Path) -> None:
         resp = await client.get("/api/models")
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert body["config_error"]["file"] == str(bad)
+    assert bad.is_file() and body["config_error"]["file"] == REL
     assert body["config_error"]["line"] == 3
+    assert str(bad.parent) not in resp.text  # no absolute path (L2)
     assert any(m["id"] == "claude-haiku" for m in body["models"])
 
 
@@ -109,6 +113,13 @@ async def test_project_answers_with_a_pin(project: Path, pin: str | None) -> Non
     async with console_client(project, ctx) as (client, _):
         resp = await client.get("/api/project")
     assert resp.status_code == 200, resp.text
+    assert resp.json()["config_error"]["file"] == REL  # QA F-1: same shape as /api/models
+    assert resp.json()["config_error"]["line"] == 3
+
+
+async def test_project_has_no_config_error_when_valid(project: Path) -> None:
+    async with console_client(project, _unpinned(project)) as (client, _):
+        assert (await client.get("/api/project")).json()["config_error"] is None
 
 
 async def test_unpinned_dry_run_launch_degrades(project: Path, routable: None) -> None:
@@ -119,24 +130,27 @@ async def test_unpinned_dry_run_launch_degrades(project: Path, routable: None) -
         record = await wait_run_done(client, app, resp.json()["run_id"])
     assert record["status"] != "aborted", record
     assert record["runtime"] == "claude-cli"
-    notices = " ".join(record["notices"])
-    assert f"capability file {bad} is invalid" in notices
+    assert bad.is_file()
+    notice = f"capability file {REL} is invalid"
+    assert sum(notice in n for n in record["notices"]) == 1
     assert "backend" not in (record.get("error") or "")
 
 
-async def test_unpinned_abort_names_the_file_not_the_backend(
+async def test_unpinned_abort_names_the_file_and_the_backend(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With no backend at all the abort still names the invalid file."""
-    bad = _corrupt(project)
+    """With no backend at all the abort names the invalid file first and the
+    missing backend too (critique L7b), and the notice is recorded once (F-5)."""
+    _corrupt(project)
     monkeypatch.setattr(factory, "list_runtimes", lambda: {})
     async with console_client(project, _unpinned(project)) as (client, app):
         resp = await client.post("/api/runs", json={"text": "summarize the readme", "chain": False})
         assert resp.status_code == 202, resp.text
         record = await wait_run_done(client, app, resp.json()["run_id"])
-    events = await client_events(project, record)
-    assert f"capability file {bad} is invalid" in events
-    assert "Check that a backend is installed" not in events
+    notice = f"capability file {REL} is invalid"
+    hints = [n for n in record["notices"] if notice in n]
+    assert len(hints) == 1, record["notices"]
+    assert hints[0].index(notice) < hints[0].index("Check that a backend is installed")
 
 
 async def client_events(project: Path, record: dict[str, Any]) -> str:
@@ -171,7 +185,7 @@ async def test_pinned_launch_is_refused_with_config_error(
         preview = await client.post("/api/runs/preview", json=body)
     assert resp.status_code == 422, resp.text
     assert resp.json()["error"] == "config_error"
-    assert resp.json()["file"] == str(bad)
+    assert bad.is_file() and resp.json()["file"] == REL
     assert remedy in resp.json()["detail"]
     assert preview.status_code == 422 and preview.json()["error"] == "config_error"
 
@@ -254,9 +268,15 @@ async def test_endpoint_is_masked(project: Path, monkeypatch: pytest.MonkeyPatch
         f"      api_key_env: {PLANTED_KEY}\n",
     )
     monkeypatch.setenv("DASHSCOPE_API_KEY", PLANTED_KEY)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     async with console_client(project) as (client, _):
         resp = await client.get("/api/admin/models")
     rows = _rows(resp.json())
+    # QA F-7: a cloud openai-sdk row names the variable its reason names.
+    assert rows["openai-gpt4o-mini"]["api_key_env"] == {"name": "OPENAI_API_KEY", "set": False}
+    assert rows["qwen-plus"]["api_key_env"] == {"name": "DASHSCOPE_API_KEY", "set": True}
+    assert rows["claude-haiku"]["api_key_env"] is None
+    assert rows["ollama-llama3-3"]["api_key_env"] is None
     assert rows["deepseek-flash"]["endpoint"] == {
         "runtime": "openai-sdk",
         "base_url": "https://api.example.com/v1",
@@ -356,6 +376,9 @@ async def test_patch_writes_and_the_catalogue_follows(project: Path) -> None:
         ("claude-haiku", {"relative_cost": -1}, None, 422, "invalid_capability"),
         ("claude-haiku", {"identifiers": {"claude-cli": "x"}}, None, 422, "invalid_request"),
         ("claude-haiku", {}, None, 422, "invalid_capability"),
+        # Critique L6: no coercion of a bool or a numeric string.
+        ("claude-haiku", {"relative_cost": True}, None, 422, "invalid_request"),
+        ("claude-haiku", {"relative_cost": "1e3"}, None, 422, "invalid_request"),
     ],
 )
 async def test_patch_refusals_leave_the_file_byte_identical(
@@ -423,6 +446,97 @@ async def test_patch_on_a_corrupt_file_is_config_error(project: Path) -> None:
             json={"relative_cost": 0.9},
             headers={"If-Match": listed["project_file"]["etag"]},
         )
-    assert listed["config_error"]["file"] == str(path)
+    assert listed["config_error"]["file"] == REL
     assert (resp.status_code, resp.json()["error"]) == (422, "config_error")
     assert path.read_text() == BAD_YAML
+
+
+# --- critique / QA follow-ups (2026-12-07) -------------------------------------
+
+
+@pytest.mark.parametrize("kind", ["directory", "unreadable"])
+async def test_unreadable_file_still_lists_the_table(project: Path, kind: str) -> None:
+    """Critique M1: a directory or a chmod 0 file at the project path answered
+    500; the table must answer 200 with ``config_error`` naming the file."""
+    path = project / ".open-maestro" / "capabilities.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if kind == "directory":
+        path.mkdir()
+    else:
+        path.write_text(DEMO, encoding="utf-8")
+        path.chmod(0)
+    try:
+        async with console_client(project) as (client, _):
+            resp = await client.get("/api/admin/models")
+    finally:
+        if kind == "unreadable":
+            path.chmod(0o600)
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["config_error"]["file"] == REL
+    assert body["project_file"]["exists"] is True and body["project_file"]["tracked"] is False
+    assert "claude-haiku" in _rows(body)
+
+
+async def test_default_model_patch_on_a_corrupt_file_is_config_error(project: Path) -> None:
+    """Critique M5: S1's default-model PATCH validates against the console's
+    project catalogue through ``load_checked``: a corrupt project file is
+    422 ``config_error`` naming it, never a 500, and nothing is written."""
+    _corrupt(project)
+    ctx = _unpinned(project)
+    async with console_client(project, ctx) as (client, _):
+        got = await client.get("/api/console/settings")
+        resp = await client.patch(
+            "/api/console/settings",
+            json={"default_model": "claude-haiku"},
+            headers={"If-Match": got.json()["etag"]},
+        )
+    assert got.status_code == 200, got.text
+    assert resp.status_code == 422, resp.text
+    assert (resp.json()["error"], resp.json()["file"]) == ("config_error", REL)
+    assert ctx.default_model is None
+    assert not (project / ".open-maestro" / "console.yaml").exists()
+
+
+@pytest.mark.parametrize(
+    ("fields", "default_model", "refused"),
+    [
+        ({"runtime": "claude-cli", "model": "claude-haiku", "session_id": "s-1"}, None, True),
+        ({}, "claude-haiku", True),  # seeded on the console default
+        ({}, None, False),  # unpinned: routes on the packaged catalogue
+    ],
+)
+async def test_pinned_follow_up_is_refused_with_config_error(
+    project: Path, fields: dict[str, Any], default_model: str | None, refused: bool
+) -> None:
+    """Critique L7a: a follow-up pinned to its run's model or the console
+    default goes through the same 422 gate as ``POST /api/runs``."""
+    from open_maestro.turns.records import RunRecord, RunRecordStore, RunStatus
+
+    record = RunRecord(
+        id="SRC-1",
+        started=datetime(2026, 12, 7, tzinfo=UTC),
+        status=RunStatus.COMPLETED,
+        surface="ui",
+        **fields,
+    )
+    RunRecordStore(project).finalize(record, "done")
+    _corrupt(project)
+    ctx = _unpinned(project, default_model=default_model)
+    async with console_client(project, ctx) as (client, app):
+        resp = await client.post("/api/runs/SRC-1/follow-up", json={"text": "Again."})
+        if resp.status_code == 202:
+            await wait_run_done(client, app, resp.json()["run_id"])
+    if refused:
+        assert resp.status_code == 422, resp.text
+        assert (resp.json()["error"], resp.json()["file"]) == ("config_error", REL)
+    else:
+        assert resp.status_code == 202, resp.text
+
+
+def test_quota_clear_returns_what_it_cleared_atomically() -> None:
+    """Critique L3: clear() snapshots and empties under one lock."""
+    quota_mod.mark_exhausted("a")
+    quota_mod.mark_exhausted("b")
+    assert quota_mod.clear() == {"a", "b"}
+    assert quota_mod.clear() == set() and quota_mod.exhausted() == set()
