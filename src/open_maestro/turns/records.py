@@ -28,7 +28,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from types import TracebackType
-from typing import Any, Literal, TypeVar
+from typing import Any, Literal, TypeVar, get_args
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -73,6 +73,9 @@ _USAGE_EVENTS = frozenset({"runtime.completed", RUNTIME_INTERRUPTED})
 
 RUNS_DIRNAME = "runs"
 DEFAULT_KEEP = 200
+#: libyaml's safe loader when built in (about 6x faster on 10 KB records,
+#: e3 S4 critique M2), else the pure-Python one; both are ``safe_load``.
+_SAFE_LOADER: Any = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 PROMPT_MAX_BYTES = 2048
 RESULT_EXCERPT_CHARS = 500
 #: Sidecar lock file serialising ``RunRecordStore.amend`` across processes.
@@ -335,6 +338,13 @@ class RunRecord(BaseModel):
     def _cap_prompt(cls, value: str) -> str:
         return _truncate_bytes(redact_text(value, max_bytes=None))
 
+    @field_validator("cost_basis", mode="before")
+    @classmethod
+    def _known_record_basis(cls, value: Any) -> Any:
+        # As on steps: a basis outside the vocabulary (hand edit, a newer
+        # version's) reads as unknown; it must not drop the whole run.
+        return value if value in get_args(RecordCostBasis) else UNKNOWN_BASIS
+
     @field_validator("critic_verdict", mode="before")
     @classmethod
     def _normalise_verdict(cls, value: Any) -> Verdict | None:
@@ -463,7 +473,7 @@ class RunRecordStore:
         with self._amend_lock():
             # ``prune`` takes the same lock, so a record read here is not
             # deleted before the write below.
-            record = self._load(path)
+            record = self.load(path)
             if record is None:
                 raise RunNotFound(run_id)
             if record.status not in TERMINAL_STATUSES:
@@ -512,7 +522,7 @@ class RunRecordStore:
         """Why/What: one step of ``recover_orphans`` (see there): the
         finalised record, or None when it is not an orphan.
         Test: tests/test_run_recovery.py."""
-        record = self._load(path)
+        record = self.load(path)
         if record is None or record.status in TERMINAL_STATUSES:
             return None
         if record.surface == "cli-review" and utc_now() - record.started < REVIEW_GRACE:
@@ -524,7 +534,7 @@ class RunRecordStore:
         if holder is not None and holder.run_id == record.id:
             return None
         # The run may have finished between the load and the holder check.
-        record = self._load(path)
+        record = self.load(path)
         if record is None or record.status in TERMINAL_STATUSES:
             return None
         usage = usage_from_events(path.with_suffix(".ndjson"))
@@ -546,12 +556,14 @@ class RunRecordStore:
     def get(self, run_id: str) -> RunRecord | None:
         """Why/What: load one record, or None when missing or unreadable.
         Test: get("missing") is None."""
-        return self._load(self.path(run_id))
+        return self.load(self.path(run_id))
 
     @staticmethod
-    def _load(path: Path) -> RunRecord | None:
+    def load(path: Path) -> RunRecord | None:
+        """Why/What: one record file, or None when missing or unreadable (logged).
+        Public for ``turns/usage_rollup.py``. Test: a file holding ``{{{`` -> None."""
         try:
-            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            data = yaml.load(path.read_text(encoding="utf-8"), Loader=_SAFE_LOADER) or {}
             return RunRecord.model_validate(data)
         except FileNotFoundError:
             return None
@@ -566,7 +578,7 @@ class RunRecordStore:
         """
         if not self.runs_dir.exists():
             return []
-        records = [r for p in self.runs_dir.glob("*.yaml") if (r := self._load(p)) is not None]
+        records = [r for p in self.runs_dir.glob("*.yaml") if (r := self.load(p)) is not None]
         records.sort(key=lambda r: (r.started, r.id), reverse=True)
         return records[: max(limit, 0)]
 
@@ -592,7 +604,7 @@ class RunRecordStore:
 
     def _unlink_outside(self, paths: list[Path], keep_ids: set[str], removed: list[Path]) -> None:
         for path in paths:
-            record = self._load(path)
+            record = self.load(path)
             if record is None or record.id in keep_ids:
                 continue
             for suffix in (".yaml", ".ndjson", ".md"):

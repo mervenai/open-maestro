@@ -7,13 +7,17 @@ records on disk are counted: they are pruned to the newest ``DEFAULT_KEEP``,
 so every rollup states its coverage (runs, oldest and newest start, the
 retention limit) rather than claiming all-time totals.
 
-Results are memoised on the state of ``runs/*.yaml`` (each file's name,
-``st_mtime_ns`` and ``st_size``), so a finished run or a record rewritten at
-the same size within one second is seen by the next call.
+Each file is parsed once per ``(name, st_mtime_ns, st_size)`` and kept as its
+summed rows, so a miss re-reads only changed files and switching ``group_by``
+is in-memory grouping. Results are memoised on the same state of
+``runs/*.yaml``, so a finished run or a record rewritten at the same size
+within one second is seen by the next call; concurrent misses for one key
+share a single compute.
 """
 
 from __future__ import annotations
 
+import math
 import threading
 from collections import OrderedDict
 from collections.abc import Iterator
@@ -56,6 +60,16 @@ class _Unit:
     basis: str
 
 
+@dataclass(frozen=True)
+class _Parsed:
+    """One readable record, reduced to what a rollup needs."""
+
+    run_id: str
+    started: datetime
+    milestone: tuple[str, str]
+    units: tuple[_Unit, ...]
+
+
 @dataclass
 class _Sums:
     """Why/What: running sums of one group (or the totals). Test: via ``rollup``."""
@@ -72,7 +86,9 @@ class _Sums:
         self.run_ids.add(run_id)
         self.tokens_in += unit.tokens_in or 0
         self.tokens_out += unit.tokens_out or 0
-        if unit.cost is None:
+        # A hostile or corrupt record (``.nan``, ``.inf``, a negative cost)
+        # must not blank or shrink its group: it counts as unpriced.
+        if unit.cost is None or not math.isfinite(unit.cost) or unit.cost < 0:
             self.unpriced += 1
             return
         self.priced += 1
@@ -138,9 +154,9 @@ def milestone_group(record: RunRecord) -> tuple[str, str]:
     return UNATTRIBUTED_KEY, UNATTRIBUTED_LABEL
 
 
-def _group(group_by: str, record: RunRecord, unit: _Unit) -> tuple[str, str]:
+def _group(group_by: str, parsed: _Parsed, unit: _Unit) -> tuple[str, str]:
     if group_by == "milestone":
-        return milestone_group(record)
+        return parsed.milestone
     value = getattr(unit, group_by)
     label = value or NONE_LABEL
     return f"{group_by}:{label}", label
@@ -160,33 +176,41 @@ def _signature(runs_dir: Path) -> tuple[tuple[str, int, int], ...]:
     return tuple(sorted(entries))
 
 
-def _compute(runs_dir: Path, group_by: str, since: datetime | None) -> dict[str, Any]:
-    """Why/What: one pass over the records (each loaded, summed, dropped);
-    unreadable files are counted in ``invalid_records``, never raised.
-    Test: tests/test_usage_rollup.py."""
+def _parse(path: Path) -> _Parsed | None:
+    """Why/What: one file's record reduced to its rows, or None when
+    unreadable. Test: tests/test_usage_rollup.py (invalid records)."""
+    record = RunRecordStore.load(path)
+    if record is None:
+        return None
+    return _Parsed(record.id, record.started, milestone_group(record), tuple(_units(record)))
+
+
+def _compute(
+    records: list[_Parsed | None], group_by: str, since: datetime | None
+) -> dict[str, Any]:
+    """Why/What: one pass over the parsed records (None = unreadable, counted
+    in ``invalid_records``, never raised). Test: tests/test_usage_rollup.py."""
     groups: dict[str, tuple[str, _Sums]] = {}
     totals = _Sums()
     kept = invalid = unattributed = 0
     oldest: datetime | None = None
     newest: datetime | None = None
-    paths = sorted(runs_dir.glob("*.yaml")) if runs_dir.is_dir() else []
-    for path in paths:
-        record = RunRecordStore._load(path)
-        if record is None:
+    for parsed in records:
+        if parsed is None:
             invalid += 1
             continue
         kept += 1
-        if since is not None and record.started < since:
+        if since is not None and parsed.started < since:
             continue
-        oldest = record.started if oldest is None else min(oldest, record.started)
-        newest = record.started if newest is None else max(newest, record.started)
-        if milestone_group(record)[0] == UNATTRIBUTED_KEY:
+        oldest = parsed.started if oldest is None else min(oldest, parsed.started)
+        newest = parsed.started if newest is None else max(newest, parsed.started)
+        if parsed.milestone[0] == UNATTRIBUTED_KEY:
             unattributed += 1
-        totals.run_ids.add(record.id)
-        for unit in _units(record):
-            key, label = _group(group_by, record, unit)
-            groups.setdefault(key, (label, _Sums()))[1].add(record.id, unit)
-            totals.add(record.id, unit)
+        totals.run_ids.add(parsed.run_id)
+        for unit in parsed.units:
+            key, label = _group(group_by, parsed, unit)
+            groups.setdefault(key, (label, _Sums()))[1].add(parsed.run_id, unit)
+            totals.add(parsed.run_id, unit)
     rows = [{"key": k, "label": label, **s.as_dict()} for k, (label, s) in groups.items()]
     rows.sort(key=lambda r: (r["key"] == UNATTRIBUTED_KEY, -(r["cost"] or 0.0), r["label"]))
     return {
@@ -198,8 +222,10 @@ def _compute(runs_dir: Path, group_by: str, since: datetime | None) -> dict[str,
             "oldest": iso_z(oldest) if oldest else None,
             "newest": iso_z(newest) if newest else None,
             "since": iso_z(since) if since else None,
+            # ``RunRecordStore.prune`` is only ever called with this default.
             "keep": DEFAULT_KEEP,
-            # At the retention limit, older runs may already have been pruned.
+            # A heuristic, stated as "may" in the UI: prune leaves no trace, so
+            # at the retention limit older runs may already have been pruned.
             "truncated": kept >= DEFAULT_KEEP,
             "unattributed_runs": unattributed,
         },
@@ -209,20 +235,56 @@ def _compute(runs_dir: Path, group_by: str, since: datetime | None) -> dict[str,
 
 class UsageRollups:
     """Why: the Dashboard and Admin › Usage poll the same rollup after every
-    run; re-parsing up to 200 records per request is wasted work.
+    run; re-parsing up to 200 records per request is wasted work (critique
+    M2: 200 x 10 KB records took ~1.4 s per cold ``group_by``).
     What: ``rollup(runs_dir, group_by, since)`` memoised on the runs dir's
     ``_signature`` (any write, add or delete changes it), ``group_by`` and
-    ``since``; the newest ``MEMO_SIZE`` results are kept.
-    Test: tests/test_usage_rollup.py (memo hit; invalidated by a same-size
-    rewrite within one second).
+    ``since`` (newest ``MEMO_SIZE`` kept); each file's parse is kept per
+    ``(st_mtime_ns, st_size)``; concurrent misses on one key compute once.
+    Test: tests/test_usage_rollup.py (memo hit; same-size rewrite; only a
+    changed file is re-parsed; two threads on a cold key compute once).
     """
 
     def __init__(self, size: int = MEMO_SIZE) -> None:
         self._size = size
         self._memo: OrderedDict[tuple[Any, ...], dict[str, Any]] = OrderedDict()
+        self._files: dict[Path, tuple[tuple[int, int], _Parsed | None]] = {}
+        self._inflight: dict[tuple[Any, ...], threading.Lock] = {}
         # Sync routes run in the threadpool: two requests may race the memo.
         self._lock = threading.Lock()
         self.computed = 0
+        self.parsed = 0
+
+    def _hit(self, key: tuple[Any, ...]) -> dict[str, Any] | None:
+        with self._lock:
+            hit = self._memo.get(key)
+            if hit is not None:
+                self._memo.move_to_end(key)
+            return hit
+
+    def _records(
+        self, runs_dir: Path, signature: tuple[tuple[str, int, int], ...]
+    ) -> list[_Parsed | None]:
+        """Why/What: every file's parse, from the per-file memo when its
+        ``(st_mtime_ns, st_size)`` is unchanged; entries for files no longer
+        in ``runs_dir`` are dropped. Test: see the class."""
+        out: list[_Parsed | None] = []
+        fresh: dict[Path, tuple[tuple[int, int], _Parsed | None]] = {}
+        for name, mtime_ns, size in signature:
+            path = runs_dir / name
+            stamp = (mtime_ns, size)
+            with self._lock:
+                cached = self._files.get(path)
+            if cached is None or cached[0] != stamp:
+                cached = (stamp, _parse(path))
+                self.parsed += 1
+            fresh[path] = cached
+            out.append(cached[1])
+        with self._lock:
+            for path in [p for p in self._files if p.parent == runs_dir]:
+                del self._files[path]
+            self._files.update(fresh)
+        return out
 
     def rollup(
         self, runs_dir: Path, group_by: str, since: datetime | None = None
@@ -232,18 +294,24 @@ class UsageRollups:
         Test: see the class."""
         if group_by not in GROUP_BYS:
             raise ValueError(f"group_by must be one of {GROUP_BYS}")
-        key = (str(runs_dir), _signature(runs_dir), group_by, since)
+        signature = _signature(runs_dir)
+        key = (str(runs_dir), signature, group_by, since)
+        hit = self._hit(key)
+        if hit is not None:
+            return hit
         with self._lock:
-            hit = self._memo.get(key)
+            flight = self._inflight.setdefault(key, threading.Lock())
+        with flight:  # single-flight: a second caller waits, then hits
+            hit = self._hit(key)
             if hit is not None:
-                self._memo.move_to_end(key)
                 return hit
-        result = _compute(runs_dir, group_by, since)
-        with self._lock:
-            self.computed += 1
-            self._memo[key] = result
-            while len(self._memo) > self._size:
-                self._memo.popitem(last=False)
+            result = _compute(self._records(runs_dir, signature), group_by, since)
+            with self._lock:
+                self.computed += 1
+                self._memo[key] = result
+                while len(self._memo) > self._size:
+                    self._memo.popitem(last=False)
+                self._inflight.pop(key, None)
         return result
 
 

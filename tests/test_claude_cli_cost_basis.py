@@ -90,12 +90,27 @@ def test_captured_frames_say_what_the_mapping_assumes() -> None:
         ({"CLAUDE_CODE_USE_VERTEX": "true"}, LOGIN, "reported"),
         ({"CLAUDE_CODE_USE_FOUNDRY": "1"}, LOGIN, "reported"),
         ({"CLAUDE_CODE_USE_BEDROCK": "0"}, LOGIN, "notional"),
+        # Only 1/true/yes/on turn a provider on (critique LOW 6).
+        ({"CLAUDE_CODE_USE_BEDROCK": "no"}, LOGIN, "notional"),
+        ({"CLAUDE_CODE_USE_BEDROCK": "off"}, LOGIN, "notional"),
+        ({"CLAUDE_CODE_USE_VERTEX": "maybe"}, LOGIN, "notional"),
+        ({"CLAUDE_CODE_USE_BEDROCK": " Yes "}, LOGIN, "reported"),
+        ({"CLAUDE_CODE_USE_FOUNDRY": "ON"}, LOGIN, "reported"),
     ],
 )
 def test_cost_basis_from_env_and_init_frame(
     env: dict[str, str], init: Path | None, expected: str
 ) -> None:
     assert claude_cost_basis(env, _stream(init)) == expected
+
+
+def test_project_settings_make_a_login_unknown_not_notional() -> None:
+    """LOW 7: the project's own settings ``env`` may pick a billed provider we cannot see."""
+    assert claude_cost_basis({}, _stream(LOGIN), project_settings=True) is None
+    # What the env or frame proves billed stays reported.
+    keyed = {"ANTHROPIC_API_KEY": "sk-x"}
+    assert claude_cost_basis(keyed, _stream(LOGIN), project_settings=True) == "reported"
+    assert claude_cost_basis({}, _stream(API_KEY), project_settings=True) == "reported"
 
 
 def _fake_claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, init: Path) -> None:
@@ -134,3 +149,19 @@ async def test_init_frame_naming_a_key_is_reported_end_to_end(
     _fake_claude(tmp_path, clean_env, API_KEY)
     result = await ClaudeCLIRuntime().run("hi", AgentConfig(model="claude-haiku"))
     assert result.metadata[COST_BASIS_KEY] == "reported"
+
+
+async def test_project_settings_opt_in_is_unknown_end_to_end(
+    tmp_path: Path, clean_env: pytest.MonkeyPatch
+) -> None:
+    """``settings_sources: [project]`` reaches the basis through the call's scope."""
+    _fake_claude(tmp_path, clean_env, LOGIN)
+    project = tmp_path / "proj"
+    (project / ".open-maestro").mkdir(parents=True)
+    (project / ".open-maestro" / "config.yaml").write_text(
+        "settings_sources: [project]\n", encoding="utf-8"
+    )
+    config = AgentConfig(model="claude-haiku", cwd=str(project))
+    result = await ClaudeCLIRuntime().run("hi", config)
+    assert result.cost_usd == pytest.approx(0.0123)
+    assert result.metadata[COST_BASIS_KEY] is None

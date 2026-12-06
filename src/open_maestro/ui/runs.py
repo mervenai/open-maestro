@@ -78,7 +78,7 @@ from open_maestro.runtime.stream_parse import TOOL_CALL
 from open_maestro.timeutil import utc_now
 from open_maestro.turns.context import new_run_id
 from open_maestro.turns.lock import RunLock
-from open_maestro.turns.models import Attribution, ConversationState, TurnOutcome, TurnRequest
+from open_maestro.turns.models import ConversationState, TurnOutcome, TurnRequest
 from open_maestro.turns.prompting import _handoff_excerpt, expected_artifact
 from open_maestro.turns.records import (
     TERMINAL_STATUSES,
@@ -91,6 +91,7 @@ from open_maestro.turns.records import (
 from open_maestro.turns.recovery import read_ndjson
 from open_maestro.turns.service import TurnService
 from open_maestro.ui.bootstrap import ConsoleContext
+from open_maestro.ui.run_attribution import attribution_of
 from open_maestro.ui.webio import WebIO
 
 logger = logging.getLogger(__name__)
@@ -386,23 +387,6 @@ class RunManager:
         )
         return self._queued.run_id
 
-    def attribution_for(self, source_id: str | None) -> Attribution | None:
-        """Why: DN-e3.6 (MAE-295): a follow-up's spend counts under its
-        source's epic and milestone, from Run detail and from the Inbox.
-        What: the source record's ``Attribution``; None when there is no
-        source id (a REPL-sourced batch) or no readable record for it.
-        Test: tests/test_ui_followup.py, tests/test_ui_awaiting.py (attribution).
-        """
-        if not source_id:
-            return None
-        try:
-            record = self.records.get(source_id)
-        except ValueError:
-            return None
-        if record is None:
-            return None
-        return Attribution(source_id, record.epic_id, record.milestone_id)
-
     def start_follow_up(self, source_id: str, text: str) -> tuple[str, bool]:
         """Why: MAE-213: ask a finished run to save or fix its output from
         Run detail, without a free-form Ask naming ``.open-maestro/runs/``.
@@ -432,13 +416,8 @@ class RunManager:
         # OQ-e2.1-5: a console pinned to another runtime (demo: the script)
         # does not resume this run's session; an unpinned one runs its runtime.
         pinned = SCRIPTED_RUNTIME if self.ctx.demo else self.ctx.default_runtime
-        common: dict[str, Any] = {
-            "chain": False,
-            "swarm": False,
-            "surface": SURFACE,
-            # e3 S4: either path counts under the source's epic/milestone.
-            "attribution": Attribution(source_id, record.epic_id, record.milestone_id),
-        }
+        common: dict[str, Any] = {"chain": False, "swarm": False, "surface": SURFACE}
+        common["attribution"] = attribution_of(source_id, record)  # e3 S4: the source's milestone
         if (
             record.session_id
             and record.runtime

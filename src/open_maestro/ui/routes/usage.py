@@ -36,7 +36,8 @@ def get_usage(
     runtime) with how complete the numbers are.
     What: the memoised rollup of ``.open-maestro/runs/`` grouped by
     ``group_by`` (default milestone), counting runs started at or after
-    ``since`` (ISO-8601 date or datetime; naive is UTC). 422
+    ``since`` (ISO-8601 date or datetime; naive is UTC; an offset is
+    ``Z`` or URL-encoded ``%2B05:00``, an unescaped ``+`` is tolerated). 422
     ``invalid_group_by`` for another grouping, 422 ``invalid_usage_since``
     for a ``since`` that is not an ISO date.
     Test: tests/test_ui_usage.py.
@@ -47,7 +48,9 @@ def get_usage(
         )
     start = None
     if since is not None:
-        start = parse_stored(since, "utc")
+        # An unescaped ``+05:00`` arrives as `` 05:00`` (``+`` decodes to a
+        # space); send ``%2B05:00`` or ``Z``, but read the space as ``+`` too.
+        start = parse_stored(since.replace(" ", "+"), "utc")
         if start is None:
             return error_response(
                 422, INVALID_USAGE_SINCE, "'since' must be an ISO-8601 date or date-time."

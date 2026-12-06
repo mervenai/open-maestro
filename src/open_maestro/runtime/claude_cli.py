@@ -154,6 +154,9 @@ BILLED_PROVIDER_ENV = (
 #: reports it (tests/fixtures/stream/claude-init-login.ndjson); a key source
 #: names where the key came from (``ANTHROPIC_API_KEY``, ``apiKeyHelper``, ...).
 LOGIN_KEY_SOURCE = "none"
+#: Values Claude Code reads as "on" for ``BILLED_PROVIDER_ENV``; ``no``,
+#: ``off`` and anything else leave the provider off.
+FLAG_ON = frozenset({"1", "true", "yes", "on"})
 
 
 def _init_key_source(stream: str) -> str | None:
@@ -173,23 +176,28 @@ def _init_key_source(stream: str) -> str | None:
     return None
 
 
-def claude_cost_basis(env: Mapping[str, str], stream: str) -> str:
+def claude_cost_basis(
+    env: Mapping[str, str], stream: str, *, project_settings: bool = False
+) -> str | None:
     """Why: DN-e3.6 (MAE-295, OQ-e3-6): under a subscription login claude-cli
     still reports ``total_cost_usd``; summed as spend it overstates the bill.
     What: ``reported`` when the env the child actually got (``env``) holds an
-    API key or auth token, or selects Bedrock, Vertex or Foundry, or when the
-    init frame's ``apiKeySource`` names a key source; else ``notional``.
+    API key or auth token, or sets Bedrock, Vertex or Foundry on (``FLAG_ON``),
+    or when the init frame's ``apiKeySource`` names a key source; else
+    ``notional``, or None (unknown) when the project's own Claude Code
+    settings load (``project_settings``): their ``env`` can select a billed
+    provider this env does not show. A key in ``env`` wins over a frame that
+    says ``none``: an auth token's frame says ``none`` too (OQ-e3-6).
     Test: tests/test_claude_cli_cost_basis.py.
     """
     if any(env.get(name, "").strip() for name in BILLED_KEY_ENV):
         return "reported"
-    off = ("", "0", "false")
-    if any(env.get(name, "").strip().lower() not in off for name in BILLED_PROVIDER_ENV):
+    if any(env.get(name, "").strip().lower() in FLAG_ON for name in BILLED_PROVIDER_ENV):
         return "reported"
     source = _init_key_source(stream)
     if source is not None and source != LOGIN_KEY_SOURCE:
         return "reported"
-    return "notional"
+    return None if project_settings else "notional"
 
 
 def _with_model_report(
@@ -198,6 +206,7 @@ def _with_model_report(
     requested_model: str | None,
     resumed_from: str | None = None,
     child_env: Mapping[str, str] | None = None,
+    project_settings: bool = False,
 ) -> AgentResult:
     """Why: MAE-217: the record must name every model the turn spent on;
     MAE-226: a resumed call reports the session's cumulative cost.
@@ -211,14 +220,17 @@ def _with_model_report(
     haiku -> metadata["off_pin_models"] == {"claude-sonnet-5-5": cost};
     tests/test_session_cost.py for resumed calls. e3 S4: also sets
     ``metadata["cost_basis"]`` (``claude_cost_basis`` of ``child_env``, the
-    env the child ran with; None = it inherited ``os.environ``).
+    env the child ran with; None = it inherited ``os.environ``;
+    ``project_settings``: the project's own settings loaded).
     """
     stream = printer.get_buffer()
     usage = per_call_report(result, stream, resumed_from=resumed_from)
     result.metadata.update(off_pin_report(usage, requested_model))
     result.metadata[CALL_ID_KEY] = printer.call_id
     env = os.environ if child_env is None else child_env
-    result.metadata[COST_BASIS_KEY] = claude_cost_basis(env, stream)
+    result.metadata[COST_BASIS_KEY] = claude_cost_basis(
+        env, stream, project_settings=project_settings
+    )
     return result
 
 
@@ -618,7 +630,9 @@ class ClaudeCLIRuntime(AgentRuntime):
             await asyncio.to_thread(warn_if_claude_predates_pin)
         # MAE-241: the add-dir CLAUDE.md switch; None inherits the parent
         # environment unchanged (an unpinned planner call).
-        extra_env = {**pin_env, **self._settings_scope(config).env()}
+        scope = self._settings_scope(config)
+        extra_env = {**pin_env, **scope.env()}
+        project = "project" in scope.sources  # e3 S4: cost basis unknown
         env = {**os.environ, **extra_env} if extra_env else None
 
         start = time.monotonic()
@@ -664,7 +678,9 @@ class ClaudeCLIRuntime(AgentRuntime):
                 )
                 if not fork:  # a fork spends on its own session, not the parent's
                     _forget_session_cost(resume_session)
-                return _with_model_report(timed_out, stdout_printer, requested_model, child_env=env)
+                return _with_model_report(
+                    timed_out, stdout_printer, requested_model, None, env, project
+                )
             except BaseException:
                 # A reader task or process.wait() failed (stream error,
                 # cancellation, ...). Kill the child and let the pumps drain
@@ -716,7 +732,7 @@ class ClaudeCLIRuntime(AgentRuntime):
                 parsed = self._parse_stream_output(stdout, duration_ms=duration_ms)
                 if parsed.is_error or parsed.text:
                     return _with_model_report(
-                        parsed, stdout_printer, requested_model, resume_session, env
+                        parsed, stdout_printer, requested_model, resume_session, env, project
                     )
             logger.error("Claude CLI failed (rc=%s): %s", process.returncode, stderr)
             return AgentResult(
@@ -727,7 +743,9 @@ class ClaudeCLIRuntime(AgentRuntime):
             )
 
         parsed = self._parse_stream_output(stdout, duration_ms=duration_ms)
-        return _with_model_report(parsed, stdout_printer, requested_model, resume_session, env)
+        return _with_model_report(
+            parsed, stdout_printer, requested_model, resume_session, env, project
+        )
 
     @staticmethod
     def _result_from_dict(data: dict[str, Any], *, duration_ms: int | None = None) -> AgentResult:

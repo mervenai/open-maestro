@@ -72,6 +72,7 @@ from open_maestro.turns.records import (
     RunStep,
     TokenUsage,
 )
+from open_maestro.turns.usage_rollup import GroupBy
 from open_maestro.ui.consoles import LiveServer
 from open_maestro.ui.registry import ProjectEntry, ProjectSummary
 
@@ -1426,7 +1427,7 @@ class UsageRollup(_Contract):
     spend first with ``Unattributed`` last, totals, coverage, and the number of
     unreadable record files skipped (``invalid_records``)."""
 
-    group_by: Literal["milestone", "agent", "model", "runtime"]
+    group_by: GroupBy  # one source with the route: ``turns/usage_rollup.py``
     groups: list[UsageGroup]
     totals: UsageTotals
     coverage: UsageCoverage

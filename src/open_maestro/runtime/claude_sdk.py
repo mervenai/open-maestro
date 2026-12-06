@@ -388,7 +388,8 @@ class ClaudeSDKRuntime(AgentRuntime):
         result.metadata.update(sdk_model_report(events, final, self._model_for(config), how))
         # e3 S4 (DN-e3.6): the SDK's child runs claude with this env on top of ours.
         child_env = {**os.environ, **(getattr(options, "env", None) or {})}
-        result.metadata[COST_BASIS_KEY] = claude_cost_basis(child_env, "")
+        project = "project" in (getattr(options, "setting_sources", None) or [])
+        result.metadata[COST_BASIS_KEY] = claude_cost_basis(child_env, "", project_settings=project)
         return _flag_session_not_found(result, resume_session)
 
     @staticmethod

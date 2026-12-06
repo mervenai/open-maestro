@@ -37,6 +37,7 @@ from open_maestro.ui.contract import (
     RunAccepted,
 )
 from open_maestro.ui.routes.runs import console_unavailable, in_progress_response
+from open_maestro.ui.run_attribution import attribution_for
 from open_maestro.ui.runs import Answering, RunInProgress, RunManager
 
 router = APIRouter(prefix="/api")
@@ -151,7 +152,7 @@ async def post_rulings(body: RulingsBody, request: Request) -> dict[str, str] | 
         chain=False,
         swarm=False,
         surface="ui",
-        attribution=manager.attribution_for(source),
+        attribution=attribution_for(manager.records, source),
     )
     # e2.1 S3: the manager restores this batch if the follow-up is dropped
     # (MAE-194) and amends its source when it starts (DN-e2.1-5).

@@ -455,6 +455,26 @@ async def test_seeded_follow_up_inherits_the_source_milestone(
     assert resumed == []
 
 
+async def test_follow_up_of_a_follow_up_keeps_the_milestone(
+    console_project: Path, resumed: list[str]
+) -> None:
+    """Why: critique LOW 13: attribution is transitive, a second follow-up
+    still counts under the playbook run's milestone.
+    What: design-001, a follow-up of it, then a follow-up of that follow-up
+    -> the last carries the milestone and names the first follow-up as its
+    source. Test: this test."""
+    async with console_client(console_project) as (client, app):
+        source = (await client.post("/api/runs", json=DESIGN_LAUNCH)).json()["run_id"]
+        first = await wait_run_done(client, app, source)
+        resp = await client.post(f"/api/runs/{source}/follow-up", json={"text": "Save it."})
+        middle = await wait_run_done(client, app, resp.json()["run_id"])
+        resp = await client.post(f"/api/runs/{middle['id']}/follow-up", json={"text": "Again."})
+        assert resp.status_code == 202
+        last = await wait_run_done(client, app, resp.json()["run_id"])
+    assert (last["epic_id"], last["milestone_id"]) == (first["epic_id"], first["milestone_id"])
+    assert last["attributed_from"] == middle["id"]
+
+
 async def test_follow_up_of_an_unattributed_run_stays_unattributed(
     console_project: Path, resumed: list[str]
 ) -> None:

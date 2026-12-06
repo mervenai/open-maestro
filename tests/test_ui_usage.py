@@ -144,3 +144,33 @@ async def test_a_new_record_shows_up_on_the_next_call(
     label = "default/design-blueprint"
     assert after[label]["runs"] == before[label]["runs"] + 1
     assert after[label]["cost"] == pytest.approx(before[label]["cost"] + 0.01)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "since=2026-12-01T05:00:00%2B05:00",  # URL-encoded offset (documented form)
+        "since=2026-12-01T05:00:00+05:00",  # unescaped: ``+`` arrives as a space
+        "since=2026-12-01T00:00:00Z",
+    ],
+)
+async def test_since_with_an_offset(client: httpx.AsyncClient, query: str) -> None:
+    """Critique LOW 14: ``+05:00`` works encoded or not, and is echoed in UTC."""
+    resp = await client.get(f"/api/usage?{query}")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["coverage"]["since"] == "2026-12-01T00:00:00Z"
+
+
+async def test_a_corrupt_record_is_counted_not_a_500(client: httpx.AsyncClient, root: Path) -> None:
+    """Critique LOW 13: one unreadable file (and a hostile cost) at the route level."""
+    before = (await client.get("/api/usage")).json()
+    runs = RunRecordStore(root).runs_dir
+    (runs / "zzz-corrupt.yaml").write_text("{{{\n", encoding="utf-8")
+    (runs / "zzz-list.yaml").write_text("- a\n- b\n", encoding="utf-8")
+    resp = await client.get("/api/usage")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    UsageRollup.model_validate(body)
+    assert body["invalid_records"] == 2
+    assert body["groups"] == before["groups"]
+    assert body["coverage"]["runs"] == before["coverage"]["runs"]

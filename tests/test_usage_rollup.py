@@ -7,15 +7,19 @@ its own ``UsageRollups`` memo so no state leaks between tests.
 from __future__ import annotations
 
 import os
+import threading
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
+from open_maestro.turns import usage_rollup
 from open_maestro.turns.records import DEFAULT_KEEP, RunRecord, RunRecordStore, RunStatus
 from open_maestro.turns.usage_rollup import (
     BASIS_KEYS,
+    GROUP_BYS,
     UNATTRIBUTED_KEY,
     UsageRollups,
     milestone_group,
@@ -237,3 +241,82 @@ def test_a_step_that_never_ran_is_neither_priced_nor_unpriced(tmp_path: Path) ->
     )
     (group,) = UsageRollups().rollup(_runs_dir(tmp_path), "milestone")["groups"]
     assert (group["priced"], group["unpriced"]) == (1, 0)
+
+
+@pytest.mark.parametrize("bad", [".nan", ".inf", "-.inf", "-1.0"])
+def test_a_non_finite_or_negative_cost_counts_as_unpriced(tmp_path: Path, bad: str) -> None:
+    """Critique M1: one hostile record must not blank or shrink its milestone."""
+    _write(tmp_path, "OK", 0, epic_id="e", milestone_id="m", cost=0.25, cost_basis="notional")
+    _write(tmp_path, "BAD", 1, epic_id="e", milestone_id="m", cost=0.5, cost_basis="notional")
+    path = _runs_dir(tmp_path) / "BAD.yaml"
+    path.write_text(path.read_text(encoding="utf-8").replace("cost: 0.5", f"cost: {bad}"))
+    result = UsageRollups().rollup(_runs_dir(tmp_path), "milestone")
+    (group,) = result["groups"]
+    assert group["runs"] == 2
+    assert (group["cost"], group["priced"], group["unpriced"]) == (0.25, 1, 1)
+    assert group["by_basis"]["notional"] == 0.25
+    assert result["totals"]["cost"] == 0.25
+    UsageRollup.model_validate(result)
+
+
+def test_only_a_changed_file_is_reparsed_and_group_by_switching_is_free(mixed: Path) -> None:
+    """Critique M2: the per-file parse is kept per (name, mtime_ns, size)."""
+    memo = UsageRollups()
+    memo.rollup(_runs_dir(mixed), "milestone")
+    assert memo.parsed == 3
+    for group_by in GROUP_BYS:
+        memo.rollup(_runs_dir(mixed), group_by)
+    assert (memo.parsed, memo.computed) == (3, 4)
+    _write(mixed, "C1", 30, epic_id="alpha", milestone_id="design", cost=0.1)
+    after = memo.rollup(_runs_dir(mixed), "milestone")
+    assert memo.parsed == 4  # only C1
+    assert _by_key(after)["ms:alpha/design"]["runs"] == 2
+    (_runs_dir(mixed) / "C1.yaml").unlink()
+    assert _by_key(memo.rollup(_runs_dir(mixed), "milestone"))["ms:alpha/design"]["runs"] == 1
+    assert memo.parsed == 4
+
+
+def test_concurrent_misses_on_one_key_compute_once(
+    mixed: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Critique M2: the Dashboard and the Usage tab (or a StrictMode double
+    fetch) asking at once share one compute."""
+    entered = threading.Event()
+    release = threading.Event()
+    real = usage_rollup._compute
+
+    def slow(*args: Any) -> dict[str, Any]:
+        entered.set()
+        assert release.wait(5)
+        return real(*args)
+
+    signed = threading.Semaphore(0)
+    real_signature = usage_rollup._signature
+
+    def signature(runs_dir: Path) -> Any:
+        signed.release()
+        return real_signature(runs_dir)
+
+    monkeypatch.setattr(usage_rollup, "_compute", slow)
+    monkeypatch.setattr(usage_rollup, "_signature", signature)
+    memo = UsageRollups()
+    results: list[dict[str, Any]] = []
+    threads = [
+        threading.Thread(target=lambda: results.append(memo.rollup(_runs_dir(mixed), "milestone")))
+        for _ in range(2)
+    ]
+    threads[0].start()
+    assert entered.wait(5)
+    threads[1].start()
+    assert signed.acquire(timeout=5) and signed.acquire(timeout=5)  # both inside rollup
+    time.sleep(0.05)  # let the second reach the flight lock (or, without it, _compute)
+    release.set()
+    for t in threads:
+        t.join(5)
+    assert memo.computed == 1
+    assert len(results) == 2 and results[0] is results[1]
+
+
+def test_group_by_has_one_source_of_truth() -> None:
+    """Critique LOW 12: the contract's Literal is the rollup's ``GroupBy``."""
+    assert get_args(UsageRollup.model_fields["group_by"].annotation) == GROUP_BYS

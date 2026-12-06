@@ -1071,6 +1071,18 @@ class TestCostBasisCoverage:
         )
         assert len(data["steps"]) == 1 and data["steps"][0]["cost_basis"] is None
 
+    @pytest.mark.parametrize("basis", ["subscription", "", 3, None])
+    def test_a_bogus_record_basis_keeps_the_run(self, tmp_path: Path, basis: Any) -> None:
+        """Critique M3: an unknown record-level basis reads as unknown, like a
+        step's; the run stays in Runs, the rollup and prune."""
+        store = RunRecordStore(tmp_path)
+        store.runs_dir.mkdir(parents=True)
+        doc = {"id": "R1", "status": "completed", "cost": 0.1, "cost_basis": basis}
+        (store.runs_dir / "R1.yaml").write_text(yaml.safe_dump(doc), encoding="utf-8")
+        record = store.get("R1")
+        assert record is not None and record.cost_basis == "unknown"
+        assert [r.id for r in store.list_recent()] == ["R1"]
+
     def test_review_record_steps_and_total_carry_the_basis(self) -> None:
         """``maestro --review`` records are built by ``complete_record``, not the recorder."""
         from open_maestro.review import run_record
