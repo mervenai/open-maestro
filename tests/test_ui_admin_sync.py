@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import subprocess
+import threading
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -29,23 +30,38 @@ from open_maestro.agents.definition import AgentDefinition
 from open_maestro.agents.loader import AgentLoader
 from open_maestro.agents.registry import AgentRegistry
 from open_maestro.sources.config import SourceRegistry
+from open_maestro.sources.sync import GitSource
+from open_maestro.ui import source_sync
 from open_maestro.ui.bootstrap import ConsoleContext
 from open_maestro.ui.source_sync import (
     DEADLINE_ENV,
+    MSG_OK_RELOADED,
     MSG_OK_UNCHANGED,
+    MSG_SWAP_TIMEOUT,
+    MSG_WAITING,
     SYNC_EVENT,
     SourceSyncer,
+    SyncStatus,
     deadline_from_env,
 )
 
-SECRET = "tok-" + "Q7w8E9r0T1y2U3i4"
 NEWBIE = "---\nid: newbie\nname: Newbie\nrole: analyst\n---\n\nNew agent from the source.\n"
 FAKE_GIT = """#!/bin/sh
-# No network: fails like an unreachable https remote, echoing the URL (and its token).
-echo "fatal: unable to access 'https://{secret}@127.0.0.1:9/x.git/': Failed to connect" >&2
+# No network: fails like an unreachable https remote, echoing the URL it was given.
+for a in "$@"; do case "$a" in *://*) url="$a" ;; esac; done
+echo "fatal: unable to access '$url/': Failed to connect to 127.0.0.1 port 9" >&2
 exit 128
 """
 HANGING_GIT = "#!/bin/sh\nsleep 300 &\nsleep 300\n"
+# A clone that leaves a half-made checkout and a grandchild, then hangs.
+CLONE_HANGING_GIT = """#!/bin/sh
+for last in "$@"; do :; done
+mkdir -p "$last"
+sleep 300 &
+echo $! > "$GIT_PIDS"
+sleep 300
+"""
+TOKEN, QUERY_TOKEN = "SECRET-TOKEN-XYZ", "QUERY-TOKEN-ABC"
 
 
 def _run(*args: str, cwd: Path | None = None) -> None:
@@ -234,13 +250,29 @@ async def test_timeout_leaves_the_registry_unchanged(
     assert SourceRegistry.load().get("slow", "agents").last_sync is None  # type: ignore[union-attr]
 
 
+@pytest.mark.parametrize("checked_out", [False, True], ids=["first-clone", "existing-checkout"])
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"https://user:{TOKEN}@127.0.0.1:9/repo.git?token={QUERY_TOKEN}",
+        f"https://{TOKEN}@127.0.0.1:9/repo.git?private_token={QUERY_TOKEN}",
+    ],
+    ids=["user-token-query", "token-private-token"],
+)
 async def test_a_failing_sync_never_shows_the_credentials(
-    project: Path, monkeypatch: pytest.MonkeyPatch
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    url: str,
+    checked_out: bool,
 ) -> None:
-    """MAE-294 AC4: the URL's token reaches neither REST nor SSE."""
-    url = f"https://{SECRET}@127.0.0.1:9/x.git"
+    """MAE-294 AC4, critique #3/#6: neither the userinfo token nor the query
+    token reaches REST, SSE or the log, on a first clone or an existing checkout."""
+    caplog.set_level(logging.DEBUG)
     _write_sources([{"name": "priv", "kind": "agents", "url": url, "ref": "main"}])
-    _fake_git(project.parent, monkeypatch, FAKE_GIT.format(secret=SECRET))
+    if checked_out:
+        (Path.home() / ".open-maestro" / "sources" / "agents-priv" / ".git").mkdir(parents=True)
+    _fake_git(project.parent, monkeypatch, FAKE_GIT)
     async with console_client(project, _reloading_ctx(project)) as (client, app):
         assert (await client.post("/api/admin/sources/agents/priv/sync")).status_code == 202
         await app.state.source_sync.wait()
@@ -248,16 +280,145 @@ async def test_a_failing_sync_never_shows_the_credentials(
         frames = app.state.feed.replay(0)
     status = json.loads(rest)["sources"][0]["sync"]
     assert status["state"] == "failed"
-    assert "https://127.0.0.1:9/x.git" in status["message"]
+    assert "https://127.0.0.1:9/repo.git" in status["message"]
+    assert str(Path.home()) not in status["message"]
     sse = json.dumps([f for f in frames if f.get("event") == SYNC_EVENT])
     assert '"failed"' in sse
-    assert SECRET not in rest and SECRET not in sse
+    assert "Sync of agents source 'priv' failed" in caplog.text
+    for secret in (TOKEN, QUERY_TOKEN):
+        assert secret not in rest and secret not in sse and secret not in caplog.text
 
 
-async def test_the_swap_waits_for_the_active_run(project: Path) -> None:
-    """Why: a run must never see the registry change under it (DN-e3.7 race).
-    What: with a run active, the new registry is assigned only after the run
-    ends, and in the same loop step as the idle check."""
+async def test_cancelling_the_job_kills_the_running_git(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Critique #7: a job cancelled through ``SourceSyncer`` (console shutdown)
+    while git hangs reads ``cancelled``; the process group and the half-clone
+    are gone within the grace."""
+    pids = project.parent / "git.pids"
+    monkeypatch.setenv("GIT_PIDS", str(pids))
+    _write_sources([{"name": "hang", "kind": "agents", "url": "https://h/x.git", "ref": "main"}])
+    _fake_git(project.parent, monkeypatch, CLONE_HANGING_GIT)
+    checkout = Path.home() / ".open-maestro" / "sources" / "agents-hang"
+
+    class IdleRuns:
+        active_run_id = None
+
+    syncer = SourceSyncer(console_context(project), IdleRuns(), deadline=30.0, grace=0.3)  # type: ignore[arg-type]
+    status = syncer.start("agents", "hang")
+    for _ in range(100):
+        if pids.exists() and pids.read_text().strip() and checkout.exists():
+            break
+        await asyncio.sleep(0.05)
+    grandchild = int(pids.read_text())
+    assert syncer._task is not None
+    syncer._task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await syncer._task
+    assert status.state == "cancelled"
+    for _ in range(26):  # grace (0.3 s) + 1 s, in 0.05 s steps
+        if not _alive(grandchild) and not checkout.exists():
+            break
+        await asyncio.sleep(0.05)
+    assert not _alive(grandchild) and not checkout.exists()
+
+
+async def test_a_cli_change_during_the_sync_is_kept(
+    project: Path, bare_source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Critique #4: a source added on the CLI while the job runs survives the
+    job's save, and the job still records its own ``last_sync``."""
+    real_sync = source_sync.sync_source
+
+    def with_cli_add(*args: Any, **kwargs: Any) -> Any:
+        registry = SourceRegistry.load()
+        registry.add(GitSource(name="other", kind="skills", url="https://h/other.git"))
+        registry.save()
+        return real_sync(*args, **kwargs)
+
+    monkeypatch.setattr(source_sync, "sync_source", with_cli_add)
+    async with console_client(project, _reloading_ctx(project)) as (client, app):
+        assert (await client.post("/api/admin/sources/agents/team/sync")).status_code == 202
+        await app.state.source_sync.wait()
+    saved = SourceRegistry.load()
+    assert saved.get("other", "skills") is not None
+    assert saved.get("team", "agents").last_sync is not None  # type: ignore[union-attr]
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+async def test_an_unreachable_remote_on_an_existing_checkout_is_failed(
+    project: Path, bare_source: Path
+) -> None:
+    """Critique #2 (HIGH): with a checkout present, a failed remote check is a
+    failed Sync now: ``last_sync`` and ``stale`` stay as they were."""
+    async with console_client(project, _reloading_ctx(project)) as (client, app):
+        assert (await client.post("/api/admin/sources/agents/team/sync")).status_code == 202
+        await app.state.source_sync.wait()
+        before = (await client.get("/api/admin/sources")).json()["sources"][0]
+        assert before["sync"]["state"] == "ok" and before["checked_out"] is True
+        registry = SourceRegistry.load()
+        registry.get("team", "agents").url = "https://127.0.0.1:9/repo.git"  # type: ignore[union-attr]
+        registry.save()
+        assert (await client.post("/api/admin/sources/agents/team/sync")).status_code == 202
+        await app.state.source_sync.wait()
+        after = (await client.get("/api/admin/sources")).json()["sources"][0]
+    assert after["sync"]["state"] == "failed", after["sync"]
+    assert after["sync"]["message"].startswith("Sync failed: ")
+    assert (after["last_sync"], after["stale"]) == (before["last_sync"], before["stale"])
+    assert after["last_remote_head"] == before["last_remote_head"]
+
+
+async def test_the_swap_waits_for_the_real_run(
+    project: Path, bare_source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Critique #5 with the real ``RunManager``: a run launched while git works
+    keeps the old registry; the job reads the waiting message, and the swap
+    happens only once the run has ended."""
+    script = write_script(project, [slow_turn("ask", seconds=1.5)])
+    monkeypatch.setenv("OPEN_MAESTRO_SCRIPT", str(script))
+    monkeypatch.delenv("OPEN_MAESTRO_SCRIPT_FAST", raising=False)
+    gate = threading.Event()
+    real_sync = source_sync.sync_source
+
+    def gated(*args: Any, **kwargs: Any) -> Any:
+        gate.wait(10)
+        return real_sync(*args, **kwargs)
+
+    monkeypatch.setattr(source_sync, "sync_source", gated)
+    ctx = _reloading_ctx(project)
+    async with console_client(project, ctx) as (client, app):
+        old, seen = ctx.registry, _captured(app)
+        assert (await client.post("/api/admin/sources/agents/team/sync")).status_code == 202
+        run = await client.post("/api/runs", json={"text": "x", "runtime": "scripted"})
+        assert run.status_code == 202
+        gate.set()
+        for _ in range(100):
+            status = app.state.source_sync.status("agents", "team")
+            if status.message == MSG_WAITING:
+                break
+            await asyncio.sleep(0.05)
+        assert (status.state, status.message) == ("running", MSG_WAITING)
+        assert app.state.runs.active_run_id == run.json()["run_id"] and ctx.registry is old
+        await app.state.source_sync.wait()
+        assert app.state.runs.active_run_id is None
+        record = (await client.get(f"/api/runs/{run.json()['run_id']}")).json()
+    assert record["status"] == "completed"
+    assert ctx.registry is not old and status.state == "ok" and status.agents_reloaded
+    assert [p["message"] for p in seen] == ["Syncing.", MSG_WAITING, MSG_OK_RELOADED]
+
+
+async def test_a_queued_follow_up_keeps_the_swap_waiting(project: Path) -> None:
+    """Why: ``_drive`` launches a queued follow-up as its source run ends; the
+    swap must not fall between the two. What: the first idle wake-up finds a
+    new active run, so the registry is assigned only after the second."""
+    wakes: list[str | None] = ["r2", None]
     ended = asyncio.Event()
 
     class Runs:
@@ -265,19 +426,39 @@ async def test_the_swap_waits_for_the_active_run(project: Path) -> None:
 
         async def wait_idle(self, timeout: float | None = None) -> None:
             await ended.wait()
-            self.active_run_id = None
+            self.active_run_id = wakes.pop(0)
 
     ctx = console_context(project)
     old = ctx.registry
     fresh = AgentRegistry({"n": AgentDefinition(id="n", name="N", role="r")})
-    syncer = SourceSyncer(ctx, Runs())  # type: ignore[arg-type]
-    status = SimpleNamespace(state="running", agents_reloaded=False, message=None)
-    swap = asyncio.create_task(syncer._swap(fresh, status))  # type: ignore[arg-type]
+    runs = Runs()
+    status = SyncStatus("running")
+    swap = asyncio.create_task(SourceSyncer(ctx, runs)._swap(fresh, status, "agents", "t"))  # type: ignore[arg-type]
     await asyncio.sleep(0.05)
-    assert ctx.registry is old and status.state == "running"
+    assert ctx.registry is old and status.message == MSG_WAITING
     ended.set()
     await swap
-    assert ctx.registry is fresh and status.state == "ok" and status.agents_reloaded is True
+    assert wakes == [] and ctx.registry is fresh and status.state == "ok"
+
+
+async def test_the_swap_wait_is_bounded(project: Path) -> None:
+    """Critique #5: a run that never ends does not hold the job forever; it
+    ends ``timeout`` and the registry is not replaced."""
+
+    class BusyRuns:
+        active_run_id = "r1"
+
+        async def wait_idle(self, timeout: float | None = None) -> None:
+            await asyncio.wait_for(asyncio.Event().wait(), timeout)
+
+    ctx = console_context(project)
+    old = ctx.registry
+    fresh = AgentRegistry({"n": AgentDefinition(id="n", name="N", role="r")})
+    syncer = SourceSyncer(ctx, BusyRuns(), swap_timeout=0.2)  # type: ignore[arg-type]
+    status = SyncStatus("running")
+    await asyncio.wait_for(syncer._swap(fresh, status, "agents", "t"), 3)
+    assert (status.state, status.agents_reloaded) == ("timeout", False)
+    assert status.message == MSG_SWAP_TIMEOUT.format(timeout=0.2) and ctx.registry is old
 
 
 async def test_a_shutdown_while_waiting_to_swap_reads_cancelled(

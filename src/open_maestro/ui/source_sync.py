@@ -9,15 +9,18 @@ runs one Sync now at a time:
   :class:`~open_maestro.sources.sync.SyncControl`: a single monotonic deadline
   (:data:`DEFAULT_DEADLINE_SECONDS`, or ``OPEN_MAESTRO_SYNC_DEADLINE_SECONDS``)
   shared by every git call, process-group kill and cleanup on expiry;
-- on success ``~/.open-maestro/sources.yaml`` is saved atomically (it already
-  holds ``last_sync``/``last_remote_head``; the last result of each Sync now is
-  kept in memory here) and the agents registry is rebuilt in the worker;
+- on success this source's ``last_sync``/``last_remote_head`` are written into
+  a fresh read of ``~/.open-maestro/sources.yaml`` (so a CLI change made during
+  the sync is kept), saved atomically, and the agents registry is rebuilt in the
+  worker; the last result of each Sync now is kept in memory here;
 - the rebuilt registry replaces ``ctx.registry`` on the event loop only when
-  this console has no active run: the check and the assignment run with no
-  ``await`` between them, and a launch validates its agent and starts its
-  ``TurnService`` (``ui/runs.py`` builds it from ``ctx.registry``) in one
-  synchronous step, so a run sees either the old registry or the new one,
-  never a swap mid-launch;
+  this console has no active run. The guard is ``RunManager._active``: a launch
+  sets it synchronously (``_launch``) and ``_drive`` clears it and launches a
+  queued follow-up in one step, while :meth:`SourceSyncer._swap` checks
+  ``active_run_id`` and assigns with no ``await`` between, so a swap never
+  falls between a launch and the end of its run. While a run is active the job
+  reads "Synced; waiting for the active run to finish."; after
+  :data:`DEFAULT_SWAP_TIMEOUT_SECONDS` it ends ``timeout`` without a reload;
 - ``admin.sources.synced`` is emitted when the job starts and when it ends;
   every message passes :func:`open_maestro.ui.masking.mask_text`;
 - when the console stops mid-sync, asyncio cancels the job task, which sets
@@ -31,9 +34,11 @@ import argparse
 import asyncio
 import logging
 import os
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from open_maestro.agents.registry import AgentRegistry
@@ -55,6 +60,8 @@ SYNC_EVENT = "admin.sources.synced"
 #: One overall bound for a whole sync, all git calls together (DN-e3.7).
 DEFAULT_DEADLINE_SECONDS = 60.0
 DEADLINE_ENV = "OPEN_MAESTRO_SYNC_DEADLINE_SECONDS"
+#: How long a synced job waits for the active run before giving up the reload.
+DEFAULT_SWAP_TIMEOUT_SECONDS = 15 * 60.0
 
 # The fixed message vocabulary (DN-e3.10); only a git error adds masked detail.
 MSG_RUNNING = "Syncing."
@@ -64,6 +71,11 @@ MSG_TIMEOUT = "Stopped at the {deadline:g} s deadline; git was stopped and parti
 MSG_CANCELLED = "Cancelled; git was stopped and partial files removed."
 MSG_GONE = "The source is no longer configured."
 MSG_FAILED = "Sync failed: {detail}"
+MSG_WAITING = "Synced; waiting for the active run to finish."
+MSG_SWAP_TIMEOUT = (
+    "Synced, but the active run did not finish within {timeout:g} s, so agents were not "
+    "reloaded; press Sync now again when it ends."
+)
 
 
 def make_reload_agents(args: argparse.Namespace, injected: AgentRegistry | None) -> ReloadAgents:
@@ -103,6 +115,13 @@ def deadline_from_env() -> float:
     return DEFAULT_DEADLINE_SECONDS
 
 
+def _detail(exc: Exception) -> str:
+    """Why: a git error carries the URL (token included) and the HOME path
+    (critique #3, #9). What: the text with HOME as ``~``, through ``mask_text``.
+    Test: test_a_failing_sync_never_shows_the_credentials (REST, SSE and log)."""
+    return mask_text(str(exc).replace(str(Path.home()), "~"))
+
+
 class _SourceGoneError(Exception):
     """Why/What: the source was removed from ``sources.yaml`` between the
     request and the job. Test: maps to ``failed`` with MSG_GONE."""
@@ -134,6 +153,7 @@ class SourceSyncer:
     runs: RunManager
     deadline: float = field(default_factory=deadline_from_env)
     grace: float = TERM_GRACE_SECONDS
+    swap_timeout: float = DEFAULT_SWAP_TIMEOUT_SECONDS
     _status: dict[tuple[str, str], SyncStatus] = field(default_factory=dict)
     _task: asyncio.Task[None] | None = None
 
@@ -198,32 +218,53 @@ class SourceSyncer:
         except _SourceGoneError:
             status.state, status.message = "failed", MSG_GONE
         except Exception as exc:
-            logger.info("Sync of %s source %r failed", kind, name, exc_info=True)
-            status.state, status.message = "failed", MSG_FAILED.format(detail=mask_text(str(exc)))
+            detail = _detail(exc)
+            logger.info("Sync of %s source %r failed: %s", kind, name, detail)
+            status.state, status.message = "failed", MSG_FAILED.format(detail=detail)
         else:
-            await self._swap(fresh, status)
+            await self._swap(fresh, status, kind, name)
 
     def _work(self, kind: str, name: str, control: SyncControl) -> AgentRegistry | None:
-        """What (worker thread): sync the source under ``control``, save the
-        registry file atomically, then rebuild the agents (None when the
-        console has no reload callable). Raises :class:`_SourceGoneError` for a
-        source removed since the request. Test: tests/test_ui_admin_sync.py."""
-        registry = SourceRegistry.load()
-        source = registry.get(name, kind)
+        """What (worker thread): sync the source under ``control``; then, in a
+        fresh read of the registry file (a CLI change made meanwhile is kept,
+        critique #4), set only this source's sync fields and save atomically;
+        then rebuild the agents (None when the console has no reload callable).
+        Raises :class:`_SourceGoneError` for a source removed since the request.
+        Test: tests/test_ui_admin_sync.py."""
+        source = SourceRegistry.load().get(name, kind)
         if source is None:
             raise _SourceGoneError(name)
         sync_source(source, force=True, control=control)
-        registry.save()
+        latest = SourceRegistry.load()
+        saved = latest.get(name, kind)
+        if saved is None:
+            raise _SourceGoneError(name)
+        if saved.url == source.url:  # a re-pointed source keeps its own record
+            saved.last_sync, saved.last_remote_head = source.last_sync, source.last_remote_head
+        latest.save()
         return self.ctx.reload_agents() if self.ctx.reload_agents is not None else None
 
-    async def _swap(self, fresh: AgentRegistry | None, status: SyncStatus) -> None:
-        """Why: a run must never see its registry swapped mid-launch (DN-e3.7).
-        What: waits until this console has no active run, then assigns
-        ``ctx.registry`` with no ``await`` between that check and the
+    async def _swap(
+        self, fresh: AgentRegistry | None, status: SyncStatus, kind: str, name: str
+    ) -> None:
+        """Why: a run must never see its registry swapped mid-launch (DN-e3.7),
+        and the operator must see what the job waits for (critique #5).
+        What: while this console has a run, emits :data:`MSG_WAITING` and waits
+        up to ``swap_timeout`` (then ``timeout``, no reload); else assigns
+        ``ctx.registry`` with no ``await`` between the idle check and the
         assignment; an injected registry (same object back) is a no-op.
-        Test: tests/test_ui_admin_sync.py::test_the_swap_waits_for_the_active_run."""
-        while self.runs.active_run_id is not None:
-            await self.runs.wait_idle()
+        Test: tests/test_ui_admin_sync.py::test_the_swap_waits_for_the_real_run."""
+        if self.runs.active_run_id is not None:
+            status.message = MSG_WAITING
+            await self._emit(kind, name, status)
+        end = time.monotonic() + self.swap_timeout
+        try:
+            while self.runs.active_run_id is not None:
+                await self.runs.wait_idle(timeout=max(0.0, end - time.monotonic()))
+        except TimeoutError:
+            status.state = "timeout"
+            status.message = MSG_SWAP_TIMEOUT.format(timeout=self.swap_timeout)
+            return
         reloaded = fresh is not None and fresh is not self.ctx.registry
         if reloaded and fresh is not None:
             self.ctx.registry = fresh
