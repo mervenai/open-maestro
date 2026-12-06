@@ -54,8 +54,8 @@ from open_maestro.runtime.factory import (
 )
 from open_maestro.search.vector_client import VectorSearchClient
 from open_maestro.session.store import SessionStore
-from open_maestro.sources.config import SourceRegistry, default_source_name
-from open_maestro.sources.sync import GitSource, sync_source
+from open_maestro.sources.config import SourceRegistry, default_source_name, sync_registry
+from open_maestro.sources.sync import GitSource
 from open_maestro.turns.context import bound_run_id, new_run_id
 from open_maestro.turns.critic_gates import (
     CRITIC_BLOCKING_ENV,
@@ -874,28 +874,16 @@ async def main_async() -> int:
         or args.list_sources
     )
 
-    if args.add_agent_source:
-        source_registry.add(
-            GitSource(
-                name=default_source_name(args.add_agent_source, "agents"),
-                url=args.add_agent_source,
-                kind="agents",
-            )
-        )
-        source_registry.save()
-        print(f"Added agent source: {args.add_agent_source}")
-        return 0
-
-    if args.add_skill_source:
-        source_registry.add(
-            GitSource(
-                name=default_source_name(args.add_skill_source, "skills"),
-                url=args.add_skill_source,
-                kind="skills",
-            )
-        )
-        source_registry.save()
-        print(f"Added skill source: {args.add_skill_source}")
+    if add_url := args.add_agent_source or args.add_skill_source:
+        kind = "agents" if args.add_agent_source else "skills"
+        try:
+            source = GitSource(name=default_source_name(add_url, kind), url=add_url, kind=kind)
+            source_registry.add(source)
+            source_registry.save()
+        except ValueError as exc:  # a name that is not one segment; an unreadable file
+            print(f"Cannot add {kind[:-1]} source: {exc}", file=sys.stderr)
+            return 1
+        print(f"Added {kind[:-1]} source: {add_url}")
         return 0
 
     if args.remove_agent_source:
@@ -934,15 +922,11 @@ async def main_async() -> int:
 
     # Sync configured Git sources unless skipped.
     if not args.skip_sync:
-        for source in source_registry.sources:
-            try:
-                sync_source(source, force=args.sync_sources)
-            except Exception as exc:
-                print(
-                    f"Warning: failed to sync source '{source.name}': {exc}",
-                    file=sys.stderr,
-                )
-        source_registry.save()
+        sync_registry(
+            source_registry,
+            force=args.sync_sources,
+            warn=lambda msg: print(f"Warning: {msg}", file=sys.stderr),
+        )
 
     session_base_dirs = [args.session_dir] if args.session_dir else None
     session_store = SessionStore(base_dirs=session_base_dirs)

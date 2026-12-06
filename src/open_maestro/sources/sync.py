@@ -26,6 +26,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -122,11 +123,16 @@ class GitSource:
         """Why: ``checkout_path`` is ``sources/<kind>-<name>``; a name such as
         ``team/../../../x`` resolved outside ``~/.open-maestro/sources``, and a
         sync removes a directory without ``.git`` there (scan V4-02).
-        What: ``name`` and ``kind`` must each be one path segment.
+        What: ``name`` and ``kind`` must each match :data:`_SEGMENT_RE` (an
+        allowlist, critique #6), and ``subdir`` must be relative with no ``..``
+        part (critique #8, scan V4-08).
         Test: tests/test_sources.py::test_a_source_name_or_kind_that_is_not_one_segment_is_refused.
         """
         _check_segment("name", self.name)
         _check_segment("kind", self.kind)
+        sub = Path(self.subdir) if isinstance(self.subdir, str) else None
+        if sub is None or sub.is_absolute() or ".." in sub.parts or "\x00" in self.subdir:
+            raise ValueError("source subdir must be a relative path inside the checkout")
 
     @property
     def checkout_path(self) -> Path:
@@ -159,32 +165,44 @@ def sources_dir() -> Path:
     return Path.home() / ".open-maestro" / "sources"
 
 
+#: A source name or kind: one plain path segment (critique #6: an allowlist).
+_SEGMENT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
+
 def _check_segment(field_name: str, value: object) -> None:
-    """What: raises ``ValueError`` unless ``value`` is a non-empty string that
-    is one path segment (no ``/``, ``\\`` or NUL; not ``.`` or ``..``). The
-    value is not echoed (it is logged when ``sources.yaml`` is loaded)."""
-    if (
-        not isinstance(value, str)
-        or value in ("", ".", "..")
-        or any(ch in value for ch in ("/", "\\", "\x00"))
-    ):
-        raise ValueError(f"source {field_name} must be one path segment (no '/', '..' or NUL)")
+    """What: raises ``ValueError`` unless ``value`` is a string matching
+    :data:`_SEGMENT_RE` (so never ``.``, ``..``, a separator, NUL, a control
+    character or a leading ``-``). The value is not echoed (it is logged when
+    ``sources.yaml`` is loaded)."""
+    if not isinstance(value, str) or not _SEGMENT_RE.fullmatch(value):
+        raise ValueError(
+            f"source {field_name} must be one path segment: 1-64 letters, digits, "
+            "'.', '_' or '-', starting with a letter or digit"
+        )
 
 
 def _inside_sources(path: Path) -> Path:
     """Why: defence in depth for the one call that removes a directory (V4-02).
-    What: ``path`` when its normalised parent is :func:`sources_dir`, else
-    ``ValueError``. Test: test_sync_never_removes_outside_the_sources_dir."""
-    if Path(os.path.normpath(path)).parent != Path(os.path.normpath(sources_dir())):
+    What: ``path`` when its parent, resolved with ``realpath``, is the resolved
+    :func:`sources_dir` (``is_relative_to``, critique #6), else ``ValueError``.
+    A link at ``path`` itself is not followed (it is unlinked, never entered).
+    Test: test_sync_never_removes_outside_the_sources_dir."""
+    root = Path(os.path.realpath(sources_dir()))
+    real = Path(os.path.realpath(path.parent)) / path.name
+    if real == root or not real.is_relative_to(root) or real.parent != root:
         raise ValueError("source checkout path is outside ~/.open-maestro/sources")
     return path
 
 
 def _is_checkout(path: Path) -> bool:
     """Why: a directory without ``.git`` (a crash mid-clone) is not a checkout,
-    and git run in it would use an enclosing repository (critique #1).
-    What: True when ``path/.git`` is a directory. Test: TestCheckoutGuard."""
-    return (path / ".git").is_dir()
+    and git run in it would use an enclosing repository (critique #1); a link
+    would point git (``remote set-url``, ``reset --hard``) at its target
+    (critique #6).
+    What: True when ``path`` is not a symlink and ``path/.git`` is a real
+    directory. Test: TestCheckoutGuard, test_a_symlinked_checkout_is_not_a_checkout."""
+    git_dir = path / ".git"
+    return not path.is_symlink() and not git_dir.is_symlink() and git_dir.is_dir()
 
 
 def _remove(path: Path) -> None:

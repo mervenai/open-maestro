@@ -37,8 +37,7 @@ from open_maestro.events.bus import EventBus
 from open_maestro.memory import MemoryClient, create_memory_client
 from open_maestro.search.vector_client import VectorSearchClient
 from open_maestro.session.store import SessionStore
-from open_maestro.sources.config import SourceRegistry
-from open_maestro.sources.sync import sync_source
+from open_maestro.sources.config import SourceRegistry, sync_registry
 from open_maestro.turns.critic_gates import critic_blocking_from_env
 from open_maestro.turns.lock import RunLock
 from open_maestro.turns.models import TurnSettings
@@ -90,18 +89,6 @@ class ConsoleContext:
     mcp_config_path: Path | None = None
 
 
-def _sync_sources(registry: SourceRegistry, *, force: bool) -> None:
-    """Why: same source refresh as the REPL, but logged instead of printed.
-    What: syncs every source (failures logged), then saves the registry.
-    Test: a failing source logs a warning and the others still sync."""
-    for source in registry.sources:
-        try:
-            sync_source(source, force=force)
-        except Exception as exc:
-            logger.warning("failed to sync source '%s': %s", source.name, exc)
-    registry.save()
-
-
 def load_agent_registry(args: argparse.Namespace) -> AgentRegistry:
     """Why: the console routes turns through the same tiered agents as the REPL.
     What: source sync unless ``--skip-sync``, then project, user and bundled
@@ -112,7 +99,9 @@ def load_agent_registry(args: argparse.Namespace) -> AgentRegistry:
 
     sources = SourceRegistry.load()
     if not getattr(args, "skip_sync", False):
-        _sync_sources(sources, force=bool(getattr(args, "sync_sources", False)))
+        sync_registry(
+            sources, force=bool(getattr(args, "sync_sources", False)), warn=logger.warning
+        )
     project_dir, user_dir, bundled_dir = _resolve_agent_tiers(getattr(args, "agents_dir", None))
     return AgentLoader.load_tiered_dirs(
         project_dir,
