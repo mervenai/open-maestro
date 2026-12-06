@@ -100,7 +100,7 @@ Merge order: S0 → (S1, S2, S3, S4 in any order) → S6. S5 any time. Traceabil
 - **Out of scope.** Any admin route body; data on the tabs.
 - **API & contract.** Empty routers only; no schema change (drift check stays green).
 - **Tests.** `tests/test_ui_masking.py` (new: token-only userinfo, `user:pass@`, `?private_token=`, unparsable URL, `api_key_env` holding `sk-…`, `--auth hunter2`, http server headers, non-dict server); `tests/test_safe_write.py` (new: `.gitignore` created first, tracked file → refused, `.bak` kept + timestamped backups capped at 5, symlink refused, mode preserved, two threads → one `drift`); `tests/test_models_yaml_ignored.py` (new); `tests/test_demo_mode.py` (both files copied); Vitest `AdminLayout.test.tsx`; Playwright `layout.spec.ts`, demo walkthrough unchanged.
-- **Observable QA artifact.** "Demo: sidebar Admin opens `/admin/models`; typed `/admin/usage` opens Usage; `grep -rn 'load_model_config\|from_file' src` prints nothing; `grep -rn 'models.yaml' docs/DEPLOY.md docs/ui-operator-console-design-2026-11-26.md src` lists only the warning text and `security/shell_match.py:60`."
+- **Observable QA artifact.** "Demo: sidebar Admin opens `/admin/models`; typed `/admin/usage` opens Usage; `grep -rn 'load_model_config\|from_file' src` prints nothing; `grep -rn '\(^\|[^_]\)models\.yaml' docs/DEPLOY.md docs/ui-operator-console-design-2026-11-26.md src` (the pattern skips `default_models.yaml`) lists only the ignored-file warning in `config/models.py` and `security/shell_match.py:60`."
 - **Exit.** X-8; S1–S4 branch from S0's merge commit.
 
 ### S1 Console default model (MAE-290)
