@@ -326,7 +326,7 @@ def edit_capability(
         parsed = yaml.safe_load(text or "") or {}
     except yaml.YAMLError as exc:
         raise CapabilityEditError(
-            CONFIG_ERROR, 422, f"Capability file {path} is invalid; fix it by hand first."
+            CONFIG_ERROR, 422, f"Capability file {path.name} is invalid; fix it by hand first."
         ) from exc
     candidate = _candidate(parsed, model_id, clean)
     try:

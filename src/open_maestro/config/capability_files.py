@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,11 +51,17 @@ class ConfigError:
 class CapabilityFileError(RuntimeError):
     """Why: a load failure must name the file at fault so callers can degrade
     and say which file to fix. What: ``path``, ``line`` (or None) and
-    ``reason``; a ``RuntimeError`` as before. Test: TestLoadChecked."""
+    ``reason`` (the local log and CLI text, which may quote the bad value);
+    ``served`` is the reason without file values that :meth:`error` serves
+    (V4-01; defaults to ``reason``). A ``RuntimeError`` as before.
+    Test: TestLoadChecked."""
 
-    def __init__(self, path: str | Path, reason: str, line: int | None = None) -> None:
+    def __init__(
+        self, path: str | Path, reason: str, line: int | None = None, *, served: str | None = None
+    ) -> None:
         self.path = Path(path)
         self.reason = reason
+        self.served = reason if served is None else served
         self.line = line
         super().__init__(f"Failed to load capabilities from {self.path}: {reason}")
 
@@ -62,11 +69,11 @@ class CapabilityFileError(RuntimeError):
         """What: the :class:`ConfigError` to serve: ``file`` shown relative to
         ``root`` (the project) or as ``~/...`` (critique L2; the absolute path
         stays in the log only), the reason redacted."""
-        from open_maestro.events.redact import redact_text
+        from open_maestro.ui.masking import mask_text
 
         return ConfigError(
             file=display_path(self.path, root or Path.cwd()),
-            message=redact_text(self.reason),
+            message=mask_text(self.served),  # DN-e3.10: redact_text + url_text (V4-01)
             line=self.line,
         )
 
@@ -82,6 +89,30 @@ def display_path(path: Path, root: Path) -> str:
             if candidate.is_relative_to(anchor):
                 return prefix + str(candidate.relative_to(anchor))
     return str(path)
+
+
+#: A quoted literal in an exception message: the value a file held (V4-01).
+_QUOTED_RE = re.compile(r"'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"")
+#: A ``KeyError`` that names a field the code reads (snake_case), shown as is.
+_FIELD_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+
+
+def entry_problem(exc: BaseException) -> str:
+    """Why: ``Invalid Tier value: '<value>'`` and ``could not convert string to
+    float: '<value>'`` quote whatever the file held, which may be a pasted key
+    (e3 S6 scan V4-01, MAE-298 AC1).
+    What: the message with every quoted literal replaced by ``[REDACTED]``; a
+    ``KeyError`` reads ``missing '<field>'`` when the key is a snake_case
+    field name, else ``missing [REDACTED]``.
+    Test: tests/test_capabilities.py::test_entry_errors_never_quote_the_value.
+    """
+    from open_maestro.events.redact import REDACTED
+
+    if isinstance(exc, KeyError) and exc.args:
+        key = exc.args[0]
+        shown = repr(key) if isinstance(key, str) and _FIELD_RE.match(key) else REDACTED
+        return f"missing {shown}"
+    return _QUOTED_RE.sub(REDACTED, str(exc))
 
 
 #: ``(path, mtime_ns)`` already logged as invalid: ``load_checked`` runs per
@@ -210,7 +241,8 @@ def merge_checked(
         try:
             caps = build(model_id, result[model_id]).capabilities
         except _ENTRY_ERRORS as exc:
-            raise CapabilityFileError(path, f"model {model_id!r}: {exc}") from exc
+            served = f"model {model_id!r}: {entry_problem(exc)}"
+            raise CapabilityFileError(path, f"model {model_id!r}: {exc}", served=served) from exc
         for name in _NUMBERS:
             value = getattr(caps, name)
             if value is not None and not (math.isfinite(value) and value >= 0):

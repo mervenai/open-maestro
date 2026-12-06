@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -506,3 +507,48 @@ class TestLoadChecked:
         _, error = CapabilityRegistry.load_checked()
         assert error is not None
         assert secret not in error.message
+
+
+# --- e3 S6 (MAE-298, scan V4-01): a served config error never quotes a file value --------
+
+
+@pytest.mark.parametrize(
+    ("entry", "kept"),
+    [
+        ("capabilities:\n      tier: zqPLANT-tier-1", "Invalid Tier value: [REDACTED]"),
+        ("capabilities:\n      relative_cost: zqPLANT-cost-2", "float: [REDACTED]"),
+        (
+            "capabilities:\n      cost_level: https://zqPLANT-user-3@h.invalid/x?t=zqPLANT-query-4",
+            "Invalid CostLevel value: [REDACTED]",
+        ),
+    ],
+    ids=["tier", "relative-cost", "url"],
+)
+def test_entry_errors_never_quote_the_value(tmp_path: Path, entry: str, kept: str) -> None:
+    path = tmp_path / "capabilities.yaml"
+    path.write_text(f"models:\n  claude-haiku:\n    {entry}\n", encoding="utf-8")
+    _registry, error = CapabilityRegistry.load_checked(project_path=path)
+    assert error is not None
+    assert error.message.startswith("model 'claude-haiku': ")
+    assert kept in error.message
+    assert "zqPLANT" not in json.dumps(error.as_dict())
+    with pytest.raises(CapabilityFileError, match="zqPLANT"):  # the local log keeps it
+        CapabilityRegistry.load(project_path=path)
+
+
+def test_entry_problem_names_a_missing_field_only() -> None:
+    from open_maestro.config.capability_files import entry_problem
+
+    assert entry_problem(KeyError("api_key_env")) == "missing 'api_key_env'"
+    assert entry_problem(KeyError("sk-test-zqPLANT")) == "missing [REDACTED]"
+    assert entry_problem(ValueError("bad 'a' and \"b\"")) == "bad [REDACTED] and [REDACTED]"
+
+
+def test_a_url_in_a_yaml_error_is_masked(tmp_path: Path) -> None:
+    """A parser message never carries values, but whatever reaches ``message``
+    goes through ``mask_text`` (DN-e3.10)."""
+    served = CapabilityFileError(
+        tmp_path / "c.yaml", "x https://zqPLANT-u@h.invalid/p?k=zqPLANT-q"
+    ).error(tmp_path)
+    assert "zqPLANT" not in served.message
+    assert "https://h.invalid/p" in served.message
