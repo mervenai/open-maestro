@@ -239,11 +239,13 @@ class AuthState:
             return None
         if not self.is_session(session):
             return 401, ErrorCode.UNAUTHORIZED
+        # Any ticket presented to the stream is spent here, whatever else the
+        # request carries, so none outlives its first use.
+        ticket_ok = path == EVENTS_PATH and self.redeem_ticket(ticket, session)
         if self.secret_matches(session, secret):
             return None
-        if secret is None and path == EVENTS_PATH and method.upper() == "GET":
-            if self.redeem_ticket(ticket, session):
-                return None
+        if ticket_ok and secret is None and method.upper() == "GET":
+            return None
         return 401, ErrorCode.SESSION_MISMATCH
 
 

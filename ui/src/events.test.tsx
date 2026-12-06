@@ -5,7 +5,7 @@ import { createQueryClient, queryKeys } from "./api/queries";
 import { runKeys } from "./api/runQueries";
 import { gateKeys } from "./api/gateQueries";
 import { SESSION_HEADER, setSessionSecret } from "./api/client";
-import { EVENTS_TICKET_URL, EVENTS_URL, invalidationsFor, RECONNECT_MS, RETRY_BASE_MS, SUBSCRIBED_EVENTS, useEventStream } from "./events";
+import { EVENTS_TICKET_URL, EVENTS_URL, invalidationsFor, RECONNECT_MS, RETRY_BASE_MS, RETRY_MAX_MS, STABLE_MS, SUBSCRIBED_EVENTS, useEventStream } from "./events";
 import { LOG_CAP, useConsoleStore } from "./state/store";
 import { FakeEventSource } from "./test/fakeEventSource";
 import { record } from "./test/fixturesRuns";
@@ -157,9 +157,60 @@ describe("useEventStream", () => {
       expect(fetchSpy).toHaveBeenCalledTimes(2);
       expect(FakeEventSource.instances).toHaveLength(0);
       expect(useConsoleStore.getState().sessionExpired).toBe(true);
+      // The session is gone: no more ticket requests.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(RETRY_MAX_MS * 3);
+      });
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("a stream that drops right after opening backs off instead of reconnecting every second", async () => {
+    vi.useFakeTimers();
+    try {
+      FakeEventSource.install();
+      const { es } = await mount();
+      act(() => {
+        es.open();
+        es.fail(FakeEventSource.CONNECTING);
+      });
+      expect(useConsoleStore.getState().streamStatus).toBe("unavailable");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(RECONNECT_MS);
+      });
+      expect(FakeEventSource.instances).toHaveLength(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(RETRY_BASE_MS - RECONNECT_MS);
+      });
+      expect(FakeEventSource.instances).toHaveLength(2);
+      act(() => {
+        FakeEventSource.latest().open();
+        FakeEventSource.latest().fail(FakeEventSource.CONNECTING);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(RETRY_BASE_MS * 2 - 1);
+      });
+      expect(FakeEventSource.instances).toHaveLength(2); // the delay doubled
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("opens nothing when unmounted while the ticket request is in flight", async () => {
+    FakeEventSource.install();
+    let answer: (r: Response) => void = () => undefined;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))));
+    const view = render(
+      <QueryClientProvider client={createQueryClient()}>
+        <Probe />
+      </QueryClientProvider>,
+    );
+    view.unmount();
+    answer(new Response(JSON.stringify({ ticket: "late", expires_in: 30 }), { status: 200 }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(FakeEventSource.instances).toHaveLength(0);
   });
 
   it("reduces run.started and tool.call (brief's flat frame) into the store", async () => {
@@ -260,7 +311,8 @@ describe("useEventStream", () => {
         es.emit("tool.call", { seq: 7, run_id: RUN, event: "tool.call", tool_name: "Read" });
       });
       expect(invalidate).not.toHaveBeenCalled();
-      act(() => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(STABLE_MS);
         es.fail(FakeEventSource.CONNECTING); // the browser would retry with the spent ticket
       });
       expect(es.close).toHaveBeenCalled();

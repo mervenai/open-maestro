@@ -252,8 +252,8 @@ async def test_a_ticket_is_bound_to_its_session_and_needs_the_secret(tmp_path: P
         ticket = await _ticket(a)
         assert (await b.get(f"/api/events?ticket={ticket}")).status_code == 401
         # The cookie alone cannot mint one, nor can a wrong secret.
-        a_cookie_only = await b.post("/api/events/ticket")
-        assert a_cookie_only.json()["error"] == "session_mismatch"
+        other_cookie_only = await b.post("/api/events/ticket")
+        assert other_cookie_only.json()["error"] == "session_mismatch"
         wrong = await a.post("/api/events/ticket", headers={SESSION_HEADER: "wrong"})
         assert wrong.status_code == 401
 
@@ -264,7 +264,30 @@ async def test_a_ticket_only_opens_the_event_stream(
     owner, replay, _ = pair
     ticket = await _ticket(owner)
     assert (await replay.get(f"/api/project?ticket={ticket}")).status_code == 401
-    assert (await replay.post(f"/api/events?ticket={ticket}")).status_code in (401, 405)
+    refused = await replay.post(f"/api/events?ticket={ticket}")
+    assert refused.status_code == 401 and refused.json()["error"] == "session_mismatch"
+    # A POST spends it too: no ticket outlives its first presentation.
+    assert (await replay.get(f"/api/events?ticket={ticket}")).status_code == 401
+    head = await _ticket(owner)
+    assert (await replay.head(f"/api/events?ticket={head}")).status_code == 401
+
+
+async def test_a_ticket_sent_beside_the_secret_is_spent_too(
+    pair: tuple[httpx.AsyncClient, httpx.AsyncClient, str],
+) -> None:
+    owner, replay, _ = pair
+    ticket = await _ticket(owner)
+    assert (await owner.get(f"/api/events?ticket={ticket}")).status_code == 503  # via the secret
+    assert (await replay.get(f"/api/events?ticket={ticket}")).status_code == 401
+
+
+@pytest.mark.parametrize("method", ["HEAD", "OPTIONS"])
+@pytest.mark.parametrize("path", ["/api/project", "/api/console/settings", "/api/events"])
+async def test_methods_outside_the_document_are_refused_too(
+    pair: tuple[httpx.AsyncClient, httpx.AsyncClient, str], method: str, path: str
+) -> None:
+    _, replay, _ = pair
+    assert (await replay.request(method, path)).status_code == 401
 
 
 def test_ticket_store_is_bounded_and_prunes_expired() -> None:

@@ -1,6 +1,6 @@
 import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { apiFetch } from "./api/client";
+import { ApiError, apiFetch } from "./api/client";
 import { gateKeys } from "./api/gateQueries";
 import { queryKeys } from "./api/queries";
 import type { components } from "./api/schema";
@@ -91,6 +91,8 @@ const E3_S4_EVENTS: readonly string[] = [
 export const EVENTS_TICKET_URL = "/api/events/ticket";
 /** Delay before reopening a stream that was open and dropped (with a fresh ticket). */
 export const RECONNECT_MS = 1_000;
+/** A stream that drops sooner than this after opening counts as a failure (backoff), not a drop. */
+export const STABLE_MS = 5_000;
 type EventTicket = components["schemas"]["EventTicket"];
 const E3_S7_EVENTS: readonly string[] = [
 ];
@@ -186,11 +188,12 @@ export const RETRY_MAX_MS = 30_000;
  * fetch of that run's record, which would otherwise absorb the refetch and
  * keep the "running" record). On an open after the first (a reconnect) it refetches
  * runs, awaiting-input, interactions, project and milestones. A stream that
- * was open and dropped is reopened after `RECONNECT_MS` ("connecting"); one
- * that never opened (a refusal, a proxy 502 during a restart, a failed ticket
- * request) is marked "unavailable" and reopened with backoff (5 s doubling to
- * 30 s). A 401 on the ticket expires the session (`apiFetch`). No-op where
- * EventSource does not exist.
+ * was open for `STABLE_MS` and dropped is reopened after `RECONNECT_MS`
+ * ("connecting"); one that never opened or dropped sooner (a refusal, a proxy
+ * 502 during a restart, a server closing at once, a failed ticket request) is
+ * marked "unavailable" and reopened with backoff (5 s doubling to 30 s). A
+ * 401 on the ticket expires the session (`apiFetch`) and stops the stream for
+ * good. No-op where EventSource does not exist.
  * Test: `events.test.tsx` with a fake EventSource and fake timers.
  */
 export function useEventStream(): void {
@@ -230,20 +233,20 @@ export function useEventStream(): void {
     const open = (url: string) => {
       const es = new EventSource(url, { withCredentials: true });
       source = es;
-      let wasOpen = false;
+      let openedAt: number | null = null;
       es.onopen = () => {
-        wasOpen = true;
+        openedAt = Date.now();
         opens += 1;
-        failures = 0;
         useConsoleStore.getState().setStreamStatus("open");
         if (opens > 1) invalidate(queryClient, LIVE_QUERIES);
       };
       es.onerror = () => {
         es.close(); // a browser retry would replay the spent ticket (MAE-179)
-        if (!wasOpen) {
+        if (openedAt === null || Date.now() - openedAt < STABLE_MS) {
           retry();
           return;
         }
+        failures = 0;
         useConsoleStore.getState().setStreamStatus("connecting");
         retryTimer = window.setTimeout(connect, RECONNECT_MS);
       };
@@ -257,7 +260,14 @@ export function useEventStream(): void {
         (url) => {
           if (!stopped) open(url);
         },
-        retry,
+        (err: unknown) => {
+          if (err instanceof ApiError && err.status === 401) {
+            stopped = true; // the session is gone (Session expired is showing)
+            useConsoleStore.getState().setStreamStatus("unavailable");
+            return;
+          }
+          retry();
+        },
       );
     }
 
