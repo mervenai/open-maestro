@@ -312,3 +312,41 @@ async def test_a_valid_mcp_file_has_no_config_error(project: Path) -> None:
     async with console_client(project) as (client, _app):
         body = (await client.get("/api/admin/mcp")).json()
     assert body["config_error"] is None and [s["name"] for s in body["servers"]] == ["fetch"]
+
+
+@pytest.mark.parametrize(
+    "name", ["team%2F..%2F..%2F..%2Fvictim", "%2E%2E", "team%5C..%5Cvictim", "team"]
+)
+async def test_sync_now_of_a_traversing_source_removes_nothing(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """Critique #6: route-level V4-02. A traversing entry in ``sources.yaml`` is
+    skipped at load and kept in the file; Sync now of it (any encoding) is 404 or
+    405, and of the valid neighbour it never touches the victim directory."""
+    import os
+
+    bin_dir = tmp_path / "fakebin"
+    bin_dir.mkdir()
+    (bin_dir / "git").write_text("#!/bin/sh\necho 'fatal: offline' >&2\nexit 128\n")
+    (bin_dir / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    home = Path.home()
+    (home / ".open-maestro" / "sources" / "agents-team" / ".git").mkdir(parents=True)
+    victim = home / "victim"
+    victim.mkdir()
+    (victim / "keep.txt").write_text("precious")
+    path = _write_sources(
+        [
+            {"name": "team/../../../victim", "kind": "agents", "url": "https://h.invalid/x.git"},
+            {"name": "team", "kind": "agents", "url": "https://h.invalid/team.git"},
+        ]
+    )
+    async with console_client(project) as (client, app):
+        resp = await client.post(f"/api/admin/sources/agents/{name}/sync")
+        if name == "team":
+            assert resp.status_code == 202, resp.text
+            await app.state.source_sync.wait()
+        else:
+            assert resp.status_code in (404, 405), resp.text
+    assert (victim / "keep.txt").read_text() == "precious"
+    assert "team/../../../victim" in path.read_text(encoding="utf-8")
