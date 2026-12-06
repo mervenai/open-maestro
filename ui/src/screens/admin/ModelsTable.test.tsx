@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { usePatchCapability } from "../../api/adminModelsQueries";
 import { runKeys } from "../../api/runQueries";
 import { mockFetch, renderApp, sentBodies } from "../../test/render";
@@ -32,6 +32,78 @@ async function table() {
 }
 
 describe("Admin › Models table (e3 S2, MAE-291/292)", () => {
+  // jsdom has no layout: the sheet's scrollIntoView (critique M4) is a spy here.
+  const scrolled = vi.fn();
+  beforeEach(() => {
+    scrolled.mockClear();
+    Element.prototype.scrollIntoView = scrolled;
+  });
+
+  it("collapses runtimes into the Model cell and tier with cost level (QA F-3)", async () => {
+    mockFetch(baseRoutes());
+    renderApp("/admin/models");
+    const t = await table();
+    expect(t.getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
+      "Model",
+      "Tier / cost",
+      "Routing order",
+      "Price in / out per M",
+      "Availability",
+      "Quota",
+      "Speed",
+      "API key",
+      "",
+    ]);
+    const haiku = t.getByText("claude-haiku").closest("tr") as HTMLElement;
+    const [model, tierCost] = within(haiku).getAllByRole("cell");
+    expect(model).toHaveTextContent(/claude-cli: claude-haiku-4-5/);
+    expect(tierCost).toHaveTextContent("fastlow");
+    const deepseek = t.getByText("deepseek-flash").closest("tr") as HTMLElement;
+    expect(deepseek.querySelector(".is-unavailable")).not.toBeNull();
+    expect(haiku.querySelector(".is-unavailable")).toBeNull();
+  });
+
+  it("Edit scrolls the sheet into view and focuses its heading (critique M4)", async () => {
+    mockFetch(baseRoutes());
+    const user = userEvent.setup();
+    renderApp("/admin/models");
+    await table();
+
+    await user.click(screen.getByRole("button", { name: "Edit claude-haiku" }));
+    const sheet = screen.getByRole("region", { name: "Edit claude-haiku" });
+    const heading = within(sheet).getByRole("heading", { name: /Edit/ });
+    expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
+    expect(document.activeElement).toBe(heading);
+
+    await user.click(screen.getByRole("button", { name: "Edit deepseek-flash" }));
+    const next = screen.getByRole("region", { name: "Edit deepseek-flash" });
+    expect(document.activeElement).toBe(within(next).getByRole("heading", { name: /Edit/ }));
+    expect(scrolled).toHaveBeenCalledTimes(2);
+  });
+
+  it("a file the payload marks tracked asks to confirm before the first Save (critique L9)", async () => {
+    const routes = baseRoutes();
+    const trackedFile = example("admin-models") as { project_file: { tracked: boolean } };
+    trackedFile.project_file.tracked = true;
+    routes[ADMIN] = { status: 200, body: trackedFile };
+    routes[PATCH_HAIKU] = { status: 200, body: example("admin-capability-result") };
+    const spy = mockFetch(routes);
+    const user = userEvent.setup();
+    renderApp("/admin/models");
+    await table();
+
+    await user.click(screen.getByRole("button", { name: "Edit claude-haiku" }));
+    const sheet = screen.getByRole("region", { name: "Edit claude-haiku" });
+    await user.selectOptions(within(sheet).getByLabelText("Tier"), "premium");
+    const save = within(sheet).getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    await user.click(within(sheet).getByLabelText(/Overwrite the committed file/));
+    await user.click(save);
+    await waitFor(() => {
+      expect(sentBodies(spy, PATCH_HAIKU)).toEqual([{ tier: "premium", confirm_tracked: true }]);
+    });
+  });
+
   it("shows availability, quota, speed and the API key pill, fetched once", async () => {
     const spy = mockFetch(baseRoutes());
     renderApp("/admin/models");
@@ -43,6 +115,10 @@ describe("Admin › Models table (e3 S2, MAE-291/292)", () => {
     expect(within(deepseek).getByText("exhausted")).toBeInTheDocument();
     expect(within(deepseek).getByText("DEEPSEEK_API_KEY")).toBeInTheDocument();
     expect(within(deepseek).getByText("unset")).toBeInTheDocument();
+    // QA F-7: an openai row without an endpoint names OPENAI_API_KEY, not "—".
+    const gpt = t.getByText("openai-gpt4o-mini").closest("tr") as HTMLElement;
+    expect(within(gpt).getByText("OPENAI_API_KEY")).toBeInTheDocument();
+    expect(within(gpt).getByText("unset")).toBeInTheDocument();
     const haiku = t.getByText("claude-haiku").closest("tr") as HTMLElement;
     expect(within(haiku).getByText("82.4 tok/s")).toBeInTheDocument();
     expect(within(haiku).getByText("runtime-reported")).toBeInTheDocument();
@@ -167,7 +243,7 @@ describe("Admin › Models table (e3 S2, MAE-291/292)", () => {
     const sheet = screen.getByRole("region", { name: "Edit claude-haiku" });
     await user.selectOptions(within(sheet).getByLabelText("Tier"), "premium");
     await user.click(within(sheet).getByRole("button", { name: "Save" }));
-    expect(await within(sheet).findByRole("alert")).toHaveTextContent(/changed since it was read/);
+    expect(await within(sheet).findByRole("alert")).toHaveTextContent("The file changed; the table was reloaded. Your edits are kept: Save again.");
     await waitFor(() => {
       expect(gets(spy, ADMIN)).toBe(2);
     });

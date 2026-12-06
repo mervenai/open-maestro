@@ -8,6 +8,7 @@ import { type Column, DataTable } from "../../ds/DataTable";
 import { MonoText } from "../../ds/MonoText";
 import { StatusBadge } from "../../ds/StatusBadge";
 import { CapabilityEditSheet } from "./CapabilityEditSheet";
+import "./ModelsTable.css";
 
 const price = (v: number | null | undefined) => (v == null ? "—" : `$${v}`);
 
@@ -18,18 +19,23 @@ function columns(onEdit: (id: string) => void): Column<AdminModelRow>[] {
       key: "model",
       header: "Model",
       cell: (r) => (
-        <>
+        <div className="cell-wrap cell-wrap--model">
           <b>{r.name}</b> <CodeChip>{r.id}</CodeChip> <span className="muted small">{r.provider}</span>
-        </>
+          {!r.available && <span className="is-unavailable" hidden />}
+          <div className="muted small">{r.runtimes.map((rt) => `${rt.runtime}: ${rt.identifier}`).join(", ")}</div>
+        </div>
       ),
     },
     {
-      key: "runtimes",
-      header: "Runtimes",
-      cell: (r) => r.runtimes.map((rt) => `${rt.runtime}: ${rt.identifier}`).join(", "),
+      key: "tier",
+      header: "Tier / cost",
+      cell: (r) => (
+        <>
+          {r.tier}
+          <div className="muted small">{r.cost_level}</div>
+        </>
+      ),
     },
-    { key: "tier", header: "Tier", cell: (r) => r.tier },
-    { key: "cost", header: "Cost level", cell: (r) => r.cost_level },
     {
       key: "order",
       header: "Routing order",
@@ -61,9 +67,9 @@ function columns(onEdit: (id: string) => void): Column<AdminModelRow>[] {
         r.available ? (
           <StatusBadge status="completed" label="available" />
         ) : (
-          <>
+          <div className="cell-wrap">
             <StatusBadge status="failed" label="unavailable" /> <span className="small muted">{r.unavailable_reason}</span>
-          </>
+          </div>
         ),
     },
     {
@@ -89,10 +95,10 @@ function columns(onEdit: (id: string) => void): Column<AdminModelRow>[] {
       key: "key",
       header: "API key",
       cell: (r) =>
-        r.endpoint ? (
+        r.api_key_env ? (
           <>
-            <MonoText>{r.endpoint.api_key_env.name}</MonoText>{" "}
-            <StatusBadge status={r.endpoint.api_key_env.set ? "completed" : "cancelled"} label={r.endpoint.api_key_env.set ? "set" : "unset"} />
+            <MonoText>{r.api_key_env.name}</MonoText>{" "}
+            <StatusBadge status={r.api_key_env.set ? "completed" : "cancelled"} label={r.api_key_env.set ? "set" : "unset"} />
           </>
         ) : (
           <span className="muted small">—</span>
@@ -171,7 +177,9 @@ export function ModelsTable() {
           </span>
         )}
       </div>
-      <DataTable caption="Model catalogue" columns={columns(setEditing)} rows={data.rows} rowKey={(r) => r.id} isCurrent={(r) => r.id === editing} />
+      <div className="models-table">
+        <DataTable caption="Model catalogue" columns={columns(setEditing)} rows={data.rows} rowKey={(r) => r.id} isCurrent={(r) => r.id === editing} />
+      </div>
       <section aria-label="Other measurements" style={{ marginTop: 16 }}>
         <h3 className="small">Other measurements</h3>
         <p className="muted small">{data.latency_note}</p>
@@ -193,6 +201,7 @@ export function ModelsTable() {
           row={row}
           etag={data.project_file.etag}
           hasComments={data.project_file.has_comments}
+          tracked={data.project_file.tracked}
           onClose={() => {
             setEditing(null);
           }}

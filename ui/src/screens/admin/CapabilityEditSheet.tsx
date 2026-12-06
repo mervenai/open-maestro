@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type AdminModelRow, type CapabilityPatch, usePatchCapability } from "../../api/adminModelsQueries";
 import { ApiError, errorDetail } from "../../api/client";
 import { Button } from "../../ds/Button";
@@ -8,6 +8,8 @@ import { CodeChip } from "../../ds/CodeChip";
 const TIERS = ["fast", "standard", "premium", "reasoning"] as const;
 const COST_LEVELS = ["low", "medium", "high"] as const;
 const TRACKED_BY_GIT = "tracked_by_git";
+const DRIFT = "drift";
+const DRIFT_TEXT = "The file changed; the table was reloaded. Your edits are kept: Save again.";
 
 type Field = "relative_cost" | "tier" | "cost_level" | "price_input_per_million" | "price_output_per_million";
 type Draft = Record<Field, string>;
@@ -63,27 +65,38 @@ function patchOf(row: AdminModelRow, draft: Draft, touched: ReadonlySet<Field>):
  * original stays in `capabilities.yaml.bak`), Save → PATCH with the file's
  * etag as `If-Match`, sending only the fields the operator changed. A 409
  * `tracked_by_git` offers "Overwrite the committed file" and resends with
- * `confirm_tracked`; other refusals show inline; a blank or negative number
- * keeps Save disabled.
- * Test: `ModelsTable.test.tsx` (edit flow, read-only prices, comments warning, tracked, invalid number).
+ * `confirm_tracked` (offered before the first Save when the payload already
+ * says the file is tracked); a 409 `drift` says the table was reloaded and the
+ * edits are kept; other refusals show inline; a blank or negative number keeps
+ * Save disabled. On open the card scrolls into view and its heading takes
+ * focus (critique M4), so the click on Edit has a visible, announced result.
+ * Test: `ModelsTable.test.tsx` (edit flow, focus, read-only prices, comments warning, tracked, drift, invalid number).
  */
 export function CapabilityEditSheet({
   row,
   etag,
   hasComments,
+  tracked: trackedFile = false,
   onClose,
 }: {
   row: AdminModelRow;
   etag: string;
   hasComments: boolean;
+  tracked?: boolean;
   onClose: () => void;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.scrollIntoView({ block: "nearest" });
+    heading.current?.focus();
+  }, [row.id]);
   const [draft, setDraft] = useState<Draft>(() => draftOf(row));
   const [touched, setTouched] = useState<ReadonlySet<Field>>(() => new Set());
   const [confirmTracked, setConfirmTracked] = useState(false);
   const patch = usePatchCapability();
   const { patch: changes, invalid } = patchOf(row, draft, touched);
-  const tracked = patch.error instanceof ApiError && patch.error.code === TRACKED_BY_GIT;
+  const refusal = patch.error instanceof ApiError ? patch.error.code : null;
+  const tracked = trackedFile || refusal === TRACKED_BY_GIT;
   const set = (key: Field) => (e: { target: { value: string } }) => {
     setDraft((d) => ({ ...d, [key]: e.target.value }));
     setTouched((t) => new Set(t).add(key));
@@ -106,7 +119,7 @@ export function CapabilityEditSheet({
   return (
     <section className="card" aria-label={`Edit ${row.id}`} style={{ marginTop: 16 }}>
       <div className="card-title">
-        <h2>
+        <h2 ref={heading} tabIndex={-1}>
           Edit <CodeChip>{row.id}</CodeChip>
         </h2>
         <span className="muted small">writes the project .open-maestro/capabilities.yaml only</span>
@@ -203,7 +216,7 @@ export function CapabilityEditSheet({
       )}
       {patch.isError && (
         <p className="err-line" role="alert" style={{ marginTop: 12 }}>
-          {errorDetail(patch.error)}
+          {refusal === DRIFT ? DRIFT_TEXT : errorDetail(patch.error)}
         </p>
       )}
       {patch.isSuccess && (

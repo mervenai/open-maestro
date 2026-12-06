@@ -45,9 +45,28 @@ test("Admin models: table, a price edit written with comments kept, and the back
   expect(text).toContain("  openai-gpt4o-mini:\n    capabilities:\n");
   expect(text).toContain(`price_input_per_million: ${next}`);
   expect(text).toContain("# Same value as the packaged default");
-  expect(text).toMatch(/claude-haiku:\n {4}capabilities:\n[\s\S]*relative_cost: 2\.0\n/);
+  // Anchored to the claude-haiku block: only lines indented under it, never the next model's.
+  expect(text).toMatch(/\n {2}claude-haiku:\n(?: {4}.*\n)*? {6}relative_cost: 2\.0\n/);
   const bak = `${file}.bak`;
   expect(existsSync(bak), `${bak} keeps the original`).toBe(true);
   expect(readFileSync(bak, "utf8")).toContain("# Same value as the packaged default");
+  expect(errors).toEqual([]);
+});
+
+test("Admin models: Quota cell within 1440px viewport (QA F-3)", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/admin/models");
+  const table = page.getByRole("table", { name: "Model catalogue" });
+  await expect(table.getByText("claude-haiku", { exact: true })).toBeVisible();
+  const headers = await table.getByRole("columnheader").allTextContents();
+  const firstRow = table.locator("tbody tr").first();
+  for (const name of ["Quota", "API key"]) {
+    const box = await firstRow.locator("td").nth(headers.indexOf(name)).boundingBox();
+    expect(box, `${name} cell is rendered`).not.toBeNull();
+    if (!box) continue;
+    expect(box.x, `${name} cell left edge`).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, `${name} cell right edge within 1440px`).toBeLessThanOrEqual(1440);
+  }
   expect(errors).toEqual([]);
 });
