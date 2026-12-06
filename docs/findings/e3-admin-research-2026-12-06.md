@@ -1,6 +1,6 @@
 # e3 Admin (MAE-136): pre-plan research
 
-Date: 2026-12-06 · Base: `main` @ `ff2c232` (v4.3.0) · Read-only survey; no tests or servers run.
+Date: 2026-12-06 · Base: `main` @ `ff2c232` (v4.3.0) · Read-only survey; no tests or servers run. · **Corrected 2026-12-06 (plan v0.2.0, critique #17, #18):** three line numbers fixed (`quota.py:31`, `bootstrap.py:178`, `claude_cli.py:531`); the `from_file` "callers" a grep finds under `tests/` are `spec_from_file_location` false positives (`tests/test_check_wheel.py:21`, `tests/test_api_contract_e2.py:59`); there are no test callers either.
 Scope: design doc §6 (Admin row, line 122), §7.3 (line 146-150), roadmap row Phase 3 (line 286), D-5 (line 316); story MAE-136 and the security carry-overs.
 
 MAE-136 AC (CSV): (1) Admin screens show model **availability, quota and latency**; (2) a **pinned model** is used by the **next run**; (3) completed-run cost **broken down per milestone**. Roadmap exit: "operator changes the default model; per-milestone spend visible". Main risk: safe YAML editing.
@@ -28,7 +28,7 @@ MAE-136 AC (CSV): (1) Admin screens show model **availability, quota and latency
 | `capabilities.yaml` | `$OPEN_MAESTRO_CAPABILITIES`, then `~/.open-maestro/capabilities.yaml`, then `./.open-maestro/capabilities.yaml` (`capabilities.py:519-531`) | same | deep merge, **later wins (project > home)**; `aliases`/`identifiers` replaced, `capabilities` merged per field (`_deep_merge_models` `capabilities.py:752-779`) | none |
 | `capabilities.yaml` → `routing.fallback_order` | **home only** `runtime/quota.py:79-96` | `load_fallback_order` | n/a | none |
 | `latency.yaml` | `~/.open-maestro/latency.yaml` only (`runtime/latency.py:40-52`) | `LatencyCache.load` | n/a | none |
-| quota | none (memory) | `runtime/quota.py:24-28` `_exhausted: set[str]` | n/a | process lifetime |
+| quota | none (memory) | `runtime/quota.py:31` `_exhausted: set[str]` | n/a | process lifetime |
 
 Dataclasses: `ModelCapability` (`capabilities.py:213-243`), `Capabilities` (`:81-118`), `ModelEndpoint` (`:187-211`, carries `api_key_env`, an env var *name*), `CapabilityRegistry` (`:478-560`). `_load_yaml` raises `RuntimeError` on a parse error (`capabilities.py:741-749`).
 
@@ -88,7 +88,7 @@ SPA use: `useModels` (Launch `screens/Launch.tsx:70`, Ask `screens/Ask.tsx:35`, 
 
 ## D. MCP
 
-9. `load_mcp_config` (`mcp/config.py:47-76`): first of `$OPEN_MAESTRO_MCP_CONFIG`, `./.open-maestro/mcp.json|yaml`, `~/.open-maestro/mcp.json|yaml`, `./.mcp.json|yaml` (`:28-44`). It returns `{mcpServers:{name:{command,args,env,…}}}`. **Loaded once** into `TurnSettings.mcp_servers` at console start (`ui/bootstrap.py:180`). claude-cli gets a temp file via `_write_mcp_config` (`runtime/claude_cli.py:516-536`, `NamedTemporaryFile(delete=False)`: never deleted) plus `--mcp-config` (`:440-443`). Sealed or read-only steps use `--strict-mcp-config` (`:432,438`). claude-sdk passes `mcp_servers` (`claude_sdk.py:242-251`). openai-sdk connects over stdio via `MCPClient` (`mcp/client.py`, `openai_sdk.py:534-539`). **No health or status probe exists.** `MCPClient.__aenter__` could list tools but spawns the server. `env` values may hold secrets and must be masked.
+9. `load_mcp_config` (`mcp/config.py:47-76`): first of `$OPEN_MAESTRO_MCP_CONFIG`, `./.open-maestro/mcp.json|yaml`, `~/.open-maestro/mcp.json|yaml`, `./.mcp.json|yaml` (`:28-44`). It returns `{mcpServers:{name:{command,args,env,…}}}`. **Loaded once** into `TurnSettings.mcp_servers` at console start (`ui/bootstrap.py:178`). claude-cli gets a temp file via `_write_mcp_config` (`runtime/claude_cli.py:516-536`, `NamedTemporaryFile(delete=False)`: never deleted) plus `--mcp-config` (`:440-443`). Sealed or read-only steps use `--strict-mcp-config` (`:432,438`). claude-sdk passes `mcp_servers` (`claude_sdk.py:242-251`). openai-sdk connects over stdio via `MCPClient` (`mcp/client.py`, `openai_sdk.py:534-539`). **No health or status probe exists.** `MCPClient.__aenter__` could list tools but spawns the server. `env` values may hold secrets and must be masked.
 
 ## E. Usage rollups
 
@@ -105,7 +105,7 @@ SPA use: `useModels` (Launch `screens/Launch.tsx:70`, Ask `screens/Ask.tsx:35`, 
 
 12. `~/.open-maestro/projects.yaml` = `{projects:[{id, name, path, last_opened, pinned}]}`. It is written atomically by `ui/registry.py:191-205` (corrupt file moved to `.bak` `:164-189`) and by `register_cwd_if_initialized` (`:208`). `~/.open-maestro/ui-servers.yaml` = `{servers:[{pid, port, path, started}]}`, mode 0600, written by `ui/launch.py:92-125` (`record_server`). `ui/consoles.py:50-69` (`live_servers`) reads it and **prunes dead pids** but trusts any live pid (MAE-172 open). The picker opens a project by reusing a live entry or spawning `maestro --ui --no-browser --ui-port 0` with `cwd=<path>`, token in `OPEN_MAESTRO_UI_TOKEN` (`consoles.py:100-147`, `routes/projects.py:78-...`).
 - `Path.cwd()` today: **94 occurrences, 92 in code** (design said 80). Top files: `interactive.py` 25, `orchestrator/pm.py` 22, `cli.py` 15, `chain.py` 7, `swarm.py` 7, `mcp/config.py` 4, then 1 each in `config/models.py`, `config/capabilities.py`, `agents/loader.py`, `session/store.py`, `todos/store.py`, `runtime/{tools,scripted,kimi_acp}.py`, `ui/launch.py:212`, `ui/registry.py:213`, `ui/demo`, `milestones/server.py`, `dashboard_server/store.py`.
-- Other blockers: the `EventBus` singleton via `__new__` (`events/bus.py:33-39`); the quota set as a module global (`quota.py:28`); project-scoped capabilities and MCP resolved from cwd at call time; `ConsoleContext` is per-process. There is **no `--project`/`--cwd` flag** (grep `cli.py`: none); the project root = `Path.cwd().resolve()` (`ui/launch.py:212`).
+- Other blockers: the `EventBus` singleton via `__new__` (`events/bus.py:33-39`); the quota set as a module global (`quota.py:31`); project-scoped capabilities and MCP resolved from cwd at call time; `ConsoleContext` is per-process. There is **no `--project`/`--cwd` flag** (grep `cli.py`: none); the project root = `Path.cwd().resolve()` (`ui/launch.py:212`).
 
 ## G. Security / secrets surface
 
@@ -155,7 +155,7 @@ SPA use: `useModels` (Launch `screens/Launch.tsx:70`, Ask `screens/Ask.tsx:35`, 
 10. **Per-milestone spend undercounts.** Records are pruned to 200 on every finalize (`records.py:364`). Ask, free-form and follow-up runs have `milestone_id: null`. A follow-up of a playbook run is not attributed to its milestone. Without a ledger, the "per-milestone" totals are "last 200 runs, playbook only".
 11. **Cost semantics are mixed.** Claude costs are runtime-reported (notional under a subscription, unflagged). openai-sdk costs are estimates from registry prices. kimi has none (`cost: null`, `usage_partial`). Totals must show "n of m priced", as the Dashboard does with `priced` (`Dashboard.tsx:232`).
 12. **Availability probes cost up to 2 s or more per request** (`availability.py:36-60`). An Admin page that polls `/api/models` will stall. Cache with a short TTL.
-13. **MCP temp files leak** (`claude_cli.py:529`, `delete=False`), and the MCP config is a startup snapshot (`bootstrap.py:180`). A "view" must say it shows the file, not what the running console uses, or it must reload both.
+13. **MCP temp files leak** (`claude_cli.py:531`, `delete=False`), and the MCP config is a startup snapshot (`bootstrap.py:178`). A "view" must say it shows the file, not what the running console uses, or it must reload both.
 14. **`config.yaml` is shared with a secret.** The supabase writer resets the whole file when it cannot parse it (`supabase_publisher.py:62-67`). Do not co-locate Admin settings there.
 15. **The design doc's 80 cwd sites is now 92**, plus several module or process globals. Hub mode remains an investigation, not a slice.
 
