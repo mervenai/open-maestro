@@ -4,13 +4,28 @@ A *source* is a Git URL that is cloned into a local cache directory.  Open
 Maestro checks the remote HEAD on each run (unless ``--skip-sync`` is used) and
 fast-forwards the local clone when it is behind.  Sync metadata is persisted so
 we can avoid hammering the remote on every invocation.
+
+A sync started from the console (Admin › Sources, e3 S3 MAE-294, DN-e3.7)
+passes a :class:`SyncControl`: every git call of that sync shares one overall
+monotonic deadline and a cancel flag, runs in its own process group, and is
+killed as a group (SIGTERM, then SIGKILL after a grace) when either trips; a
+half-made first clone and any ``*.lock`` left under ``.git`` are removed, so
+the next sync starts clean. Without a control (CLI, REPL start-up) git runs
+as before.
 """
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import os
 import shutil
+import signal
 import subprocess
+import threading
+import time
+from collections.abc import Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,6 +40,52 @@ DEFAULT_SYNC_TTL_SECONDS = 24 * 60 * 60
 FALLBACK_BRANCH = "main"
 # Git config key in the checkout recording the branch resolved at clone time.
 _RESOLVED_REF_KEY = "open-maestro.resolvedRef"
+#: Seconds between SIGTERM and SIGKILL for a git process group (DN-e3.7).
+TERM_GRACE_SECONDS = 5.0
+_POLL_SECONDS = 0.1
+
+
+class SyncAborted(BaseException):  # noqa: N818 - named for what happened
+    """Why: a deadline or cancel must end the whole sync, but several helpers
+    below swallow ``Exception`` (an unreachable remote is not fatal), so this
+    derives from ``BaseException`` as ``asyncio.CancelledError`` does.
+    What: ``reason`` is ``"timeout"`` or ``"cancelled"``.
+    Test: tests/test_sources.py::TestBoundedSync.
+    """
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(f"sync {reason}")
+
+
+@dataclass
+class SyncControl:
+    """Why: one bound for a whole sync, not per git call (critique #6).
+    What: a ``time.monotonic()`` deadline, a cancel flag checked before and
+    while each git call runs, and the TERM-to-KILL grace.
+    Test: SyncControl.after(0).check() raises SyncAborted("timeout").
+    """
+
+    deadline: float
+    cancel: threading.Event = field(default_factory=threading.Event)
+    grace: float = TERM_GRACE_SECONDS
+
+    @classmethod
+    def after(cls, seconds: float, *, grace: float = TERM_GRACE_SECONDS) -> SyncControl:
+        """What: a control whose deadline is ``seconds`` from now."""
+        return cls(time.monotonic() + seconds, grace=grace)
+
+    def check(self) -> None:
+        """What: raises :class:`SyncAborted` once cancelled or past the deadline."""
+        if self.cancel.is_set():
+            raise SyncAborted("cancelled")
+        if time.monotonic() >= self.deadline:
+            raise SyncAborted("timeout")
+
+
+# The control of the sync running in this context (set by ``sync_source``),
+# so the helpers below need no extra parameter.
+_CONTROL: ContextVar[SyncControl | None] = ContextVar("sync_control", default=None)
 
 
 @dataclass
@@ -72,18 +133,101 @@ def _run_git(
     """Run a git subprocess command."""
     cmd = ["git", *args]
     logger.debug("Running git command: %s", " ".join(cmd))
-    result = subprocess.run(
-        cmd,
-        cwd=cwd,
-        capture_output=capture,
-        text=True,
-        check=False,
-    )
+    control = _CONTROL.get()
+    if control is not None:
+        result = _run_bounded(cmd, cwd, control)
+    else:
+        result = subprocess.run(cmd, cwd=cwd, capture_output=capture, text=True, check=False)
     if check and result.returncode != 0:
         raise RuntimeError(
             f"git {' '.join(args)} failed: {result.stderr.strip() or result.stdout.strip()}"
         )
     return result
+
+
+def _run_bounded(
+    cmd: list[str], cwd: Path | None, control: SyncControl
+) -> subprocess.CompletedProcess[str]:
+    """Why: ``subprocess.run(timeout=)`` kills only the direct child, leaving
+    helpers (``git-remote-https``) alive and lock files behind (DN-e3.7).
+    What: refuses to start once ``control`` has tripped; runs ``cmd`` in a new
+    session (its own process group) and polls the deadline and cancel flag;
+    on either, kills the group (:func:`_kill_group`) and raises :class:`SyncAborted`.
+    Test: tests/test_sources.py::TestBoundedSync (fake git with a grandchild).
+    """
+    control.check()
+    proc = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    while True:
+        wait = min(_POLL_SECONDS, max(0.0, control.deadline - time.monotonic()))
+        try:
+            out, err = proc.communicate(timeout=wait)
+            return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+        except subprocess.TimeoutExpired:
+            try:
+                control.check()
+            except SyncAborted:
+                _kill_group(proc, control.grace)
+                raise
+
+
+def _kill_group(proc: subprocess.Popen[str], grace: float) -> None:
+    """What: SIGTERM to ``proc``'s process group, up to ``grace`` seconds for
+    it to empty, then SIGKILL; reaps ``proc`` and drains its pipes.
+    Test: a grandchild ignoring SIGTERM is dead after the grace."""
+    end = time.monotonic() + grace
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, sig)
+        while sig == signal.SIGTERM and time.monotonic() < end and _group_alive(proc):
+            time.sleep(0.05)
+        if not _group_alive(proc):
+            break
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        proc.communicate(timeout=1.0)
+
+
+def _group_alive(proc: subprocess.Popen[str]) -> bool:
+    """What: True while any process of ``proc``'s group exists (``proc`` reaped first)."""
+    proc.poll()
+    try:
+        os.killpg(proc.pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+@contextlib.contextmanager
+def _bounded(control: SyncControl | None, path: Path) -> Iterator[None]:
+    """Why: a killed clone leaves a directory the next sync would treat as a
+    checkout, and a killed fetch leaves ``index.lock``/``shallow.lock`` (DN-e3.7).
+    What: makes ``control`` visible to :func:`_run_git` for the block; when it
+    aborts, removes a first-clone directory, else every ``*.lock`` under ``.git``.
+    Test: tests/test_sources.py::TestBoundedSync."""
+    if control is None:
+        yield
+        return
+    first_clone = not path.exists()
+    token = _CONTROL.set(control)
+    try:
+        yield
+    except SyncAborted:
+        if first_clone:
+            shutil.rmtree(path, ignore_errors=True)
+        for lock in (path / ".git").rglob("*.lock") if path.exists() else ():
+            with contextlib.suppress(OSError):
+                lock.unlink()
+        raise
+    finally:
+        _CONTROL.reset(token)
 
 
 def _get_remote_head(url: str, ref: str = "HEAD", local_path: Path | None = None) -> str | None:
@@ -199,12 +343,22 @@ def sync_source(
     *,
     force: bool = False,
     ttl_seconds: int = DEFAULT_SYNC_TTL_SECONDS,
+    control: SyncControl | None = None,
 ) -> GitSource:
     """Clone or update *source* and return an updated source record.
 
     If the local clone is missing, clone it.  If ``force`` is True or the
-    source is stale, check the remote HEAD and fast-forward if needed.
+    source is stale, check the remote HEAD and fast-forward if needed. With a
+    ``control`` (Sync now, MAE-294) every git call shares its deadline and
+    cancel flag, and :class:`SyncAborted` is raised when either trips (the
+    record is then left unchanged).
     """
+    with _bounded(control, source.checkout_path):
+        return _sync(source, force=force, ttl_seconds=ttl_seconds)
+
+
+def _sync(source: GitSource, *, force: bool, ttl_seconds: int) -> GitSource:
+    """What: the body of :func:`sync_source` (clone, or check and fast-forward)."""
     path = source.checkout_path
 
     if not path.exists():
