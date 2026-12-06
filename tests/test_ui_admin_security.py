@@ -31,6 +31,7 @@ from typing import Any
 
 import httpx
 import pytest
+from console_session import sign_in
 
 pytest.importorskip("fastapi")
 pytest.importorskip("sse_starlette")
@@ -119,7 +120,7 @@ def _client(app: Any) -> httpx.AsyncClient:
 @contextlib.asynccontextmanager
 async def _authed(app: Any) -> AsyncIterator[httpx.AsyncClient]:
     async with _client(app) as client:
-        assert (await client.post("/api/auth", json={"token": TOKEN})).status_code == 204
+        await sign_in(client, TOKEN)
         yield client
 
 
