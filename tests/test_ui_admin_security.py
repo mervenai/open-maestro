@@ -123,14 +123,31 @@ async def _authed(app: Any) -> AsyncIterator[httpx.AsyncClient]:
         yield client
 
 
+def _route_table(routes: Any, prefix: str = "") -> Iterator[tuple[str, set[str]]]:
+    """What: ``(path, methods)`` for every route the app serves, descending into
+    included routers (FastAPI 0.165 keeps them as ``_IncludedRouter``); a route
+    without methods (a websocket, a mount) reads ``{"OTHER"}``."""
+    for route in routes:
+        inner = getattr(route, "original_router", None)
+        if inner is not None:
+            yield from _route_table(inner.routes, prefix + route.include_context.prefix)
+        else:
+            methods = set(getattr(route, "methods", None) or {"OTHER"}) - {"HEAD"}
+            yield prefix + str(getattr(route, "path", "")), methods
+
+
 def test_inventory_matches_the_app(project: Path) -> None:
-    """Why: a new e3-area route without a row here would escape every test below."""
+    """Why: a new e3-area route without a row here would escape every test below.
+    What: reads the router table (``app.routes``), so a route hidden from
+    OpenAPI (``include_in_schema=False``) or the bare prefix itself is pinned
+    too (critique #11)."""
     app = create_app(project, token="t", port=PORT, static_dir=project)
+    prefixes = ("/api/admin", "/api/console", "/api/usage")
     found = {
-        (method.upper(), path)
-        for path, item in app.openapi()["paths"].items()
-        if path.startswith(("/api/admin/", "/api/console/", "/api/usage"))
-        for method in item
+        (method, path)
+        for path, methods in _route_table(app.routes)
+        if any(path == p or path.startswith(p + "/") for p in prefixes)
+        for method in methods
     }
     assert found == E3_TEMPLATES
     assert len(E3_ROUTES) == len(E3_TEMPLATES) == 11
@@ -188,6 +205,36 @@ async def test_a_body_over_64_kib_is_413(app: Any, method: str, path: str, body:
             method, path, content=b" " * (MAX_BODY_BYTES + 1), headers=headers
         )
     assert (over.status_code, over.json()["error"]) == (413, "payload_too_large")
+
+
+@pytest.mark.parametrize(("method", "path", "body"), MUTATIONS, ids=MUTATION_IDS)
+async def test_a_chunked_body_without_a_length_is_413(
+    app: Any, method: str, path: str, body: Any
+) -> None:
+    """The guard refuses a body it cannot size up front (no Content-Length)."""
+
+    async def chunks() -> AsyncIterator[bytes]:
+        yield b"{}"
+
+    headers = {"Origin": BASE, "Content-Type": "application/json", "If-Match": '"x"'}
+    async with _authed(app) as client:
+        resp = await client.request(method, path, content=chunks(), headers=headers)
+    assert "content-length" not in {k.lower() for k in resp.request.headers}
+    assert (resp.status_code, resp.json()["error"]) == (413, "payload_too_large")
+
+
+@pytest.mark.parametrize(("method", "path", "body"), MUTATIONS, ids=MUTATION_IDS)
+async def test_a_mutation_without_origin_reaches_the_route_until_mae_179(
+    app: Any, method: str, path: str, body: Any
+) -> None:
+    """Scan V4-13 (Medium, carried CS-01): with a valid cookie and no ``Origin``
+    the guard lets a mutation through (``ui/auth.py``: Origin is checked only
+    when present), which is how a cookie replayed by another local process
+    reaches the e3 writers. Pinned so MAE-179 flips this test to 401/403."""
+    headers = {"If-Match": '"x"'}
+    async with _authed(app) as client:
+        resp = await client.request(method, path, json=body, headers=headers)
+    assert resp.status_code not in (401, 403, 413), resp.text
 
 
 # --- (6) path ids are registry keys, never file paths -------------------------------

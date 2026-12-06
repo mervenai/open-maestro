@@ -11,8 +11,12 @@ non-dict server), the project ``capabilities.yaml`` (a key pasted into
 ``user@host:repo``), ``console.yaml``, ``config.yaml``
 (``dashboard.project_token``) and the environment (``ANTHROPIC_API_KEY``,
 ``OPENAI_API_KEY``, ``MAESTRO_DASHBOARD_API_KEY``, ``TRACKER_TOKEN``,
-``OPEN_MAESTRO_UI_TOKEN``). A second and third variant replace the capability
-file with a corrupt one whose parse error echoes a planted value.
+``OPEN_MAESTRO_UI_TOKEN``), an agent description (a token URL and a key) and a
+run record (prompt, error, excerpt). A second and third variant replace the
+capability file with a corrupt one whose parse error echoes a planted value.
+Positive controls assert each sentinel is in its raw file and each planted
+file was read by its route (critique #12b); one test reads the live
+``GET /api/events`` stream on a real socket (critique #12a).
 
 Every e3 GET, ``GET /api/models``, ``GET /api/project``, every refusal of every
 e3 mutation (422/409/428/404), a failing Sync now of each planted source, its
@@ -74,6 +78,9 @@ ENV_UI_TOKEN = "zqPLANT-uitoken-91"
 CORRUPT_VALUE = "zqPLANT-corrupt-value-92"
 CORRUPT_URL_USER = "zqPLANT-corrupt-urluser-93"
 CORRUPT_URL_QUERY = "zqPLANT-corrupt-urlquery-94"
+AGENT_DESC_USER = "zqPLANT-agentdesc-user-95"
+AGENT_DESC_KEY = "sk-ant-api03-zqPLANT-agentdesc-96"
+RECORD_SECRET = "zqPLANT-record-97"
 
 SENTINELS = {
     "MCP_ENV": MCP_ENV,
@@ -102,6 +109,28 @@ SENTINELS = {
     "CORRUPT_VALUE": CORRUPT_VALUE,
     "CORRUPT_URL_USER": CORRUPT_URL_USER,
     "CORRUPT_URL_QUERY": CORRUPT_URL_QUERY,
+    "AGENT_DESC_USER": AGENT_DESC_USER,
+    "AGENT_DESC_KEY": AGENT_DESC_KEY,
+    "RECORD_SECRET": RECORD_SECRET,
+}
+#: Sentinels planted in each file (the positive control: the planting worked).
+PLANTED_IN = {
+    "mcp.json": [
+        "MCP_ENV",
+        "MCP_APIKEY_ARG",
+        "MCP_AUTH_ARG",
+        "MCP_AUTH_EQ",
+        "MCP_URL_USER",
+        "MCP_URL_QUERY",
+        "MCP_URL_PATH",
+        "MCP_HEADER",
+        "MCP_COMMAND",
+        "MCP_NONDICT",
+    ],
+    "console.yaml": ["CONSOLE_SECRET"],
+    "config.yaml": ["DASH_PROJECT_TOKEN"],
+    "sources.yaml": ["SRC_USER", "SRC_QUERY", "SRC_SCP_USER"],
+    "record": ["RECORD_SECRET"],
 }
 
 #: A git that fails like an unreachable remote and echoes every argument.
@@ -211,6 +240,7 @@ def plant(root: Path, monkeypatch: pytest.MonkeyPatch, capabilities: str) -> dic
     config.write_text(yaml.safe_dump(data), encoding="utf-8")
     files["sources.yaml"].parent.mkdir(parents=True, exist_ok=True)
     files["sources.yaml"].write_text(yaml.safe_dump({"sources": SOURCES}), encoding="utf-8")
+    files["record"] = _plant_record(root)
     for name, value in {
         "ANTHROPIC_API_KEY": ENV_ANTHROPIC,
         "OPENAI_API_KEY": ENV_OPENAI,
@@ -227,10 +257,46 @@ def plant(root: Path, monkeypatch: pytest.MonkeyPatch, capabilities: str) -> dic
     return files
 
 
+def _plant_record(root: Path) -> Path:
+    """What: one completed run record holding a secret in its prompt, error and
+    excerpt (records are untrusted input to ``/api/usage``, scan V4-11)."""
+    from datetime import UTC, datetime
+
+    from open_maestro.turns.records import RunRecord, RunRecordStore, RunStatus
+
+    store = RunRecordStore(root)
+    store._write(
+        RunRecord(
+            id="run-planted",
+            status=RunStatus.COMPLETED,
+            started=datetime(2026, 12, 7, tzinfo=UTC),
+            prompt=f"deploy with {RECORD_SECRET}",
+            error=f"fatal: https://{RECORD_SECRET}@h.invalid/x",
+            result_excerpt=RECORD_SECRET,
+            agent="analyst",
+            cost=0.25,
+        )
+    )
+    return next(store.runs_dir.glob("*run-planted*"))
+
+
 def _ctx(root: Path) -> Any:
+    """What: the console context with the planted MCP file and one agent whose
+    description holds a token URL and a key."""
+    from open_maestro.agents.definition import AgentDefinition
+    from open_maestro.agents.registry import AgentRegistry
+
     path = root / ".open-maestro" / "mcp.json"
     ctx = console_context(root, mcp_servers=load_mcp_config(path))
     ctx.mcp_config_path = path
+    planted = AgentDefinition(
+        id="planted",
+        name="Planted",
+        role="qa",
+        description=f"Clones https://ci:{AGENT_DESC_USER}@git.example.invalid/x.git "
+        f"with ANTHROPIC_API_KEY={AGENT_DESC_KEY}",
+    )
+    ctx.registry = AgentRegistry({**{a.id: a for a in ctx.registry.list()}, "planted": planted})
     return ctx
 
 
@@ -329,6 +395,19 @@ async def test_no_planted_secret_reaches_any_e3_response_frame_or_log(
         assert models["config_error"]["file"] == ".open-maestro/capabilities.yaml"
         assert models["config_error"]["message"]  # names the problem, not the value
 
+    # Positive controls: every planted file was planted and read by its route.
+    for label, names in PLANTED_IN.items():
+        raw = files[label].read_text(encoding="utf-8")
+        assert all(SENTINELS[n] in raw for n in names), label
+    mcp_names = {s["name"] for s in by_url["/api/admin/mcp?"].json()["servers"]}
+    assert mcp_names == {"tracker", "remote", "broken"}
+    assert {s["name"] for s in by_url["/api/admin/sources?"].json()["sources"]} == {"priv", "scp"}
+    assert "planted" in {a["id"] for a in by_url["/api/admin/agents?"].json()["agents"]}
+    assert by_url["/api/usage?"].json()["coverage"]["runs"] >= 1
+    if variant == "valid":
+        rows = by_url["/api/admin/models?"].json()["rows"]
+        assert "deepseek-flash" in {row["id"] for row in rows}
+
     texts = [_dump(r) for r in responses] + [json.dumps(f) for f in frames] + [caplog.text]
     found = {(n, t.split("\n", 1)[0]) for t in texts for n, v in SENTINELS.items() if v in t}
     leaks = sorted(found)
@@ -352,3 +431,69 @@ async def test_every_e3_get_is_covered(tmp_path: Path) -> None:
     } | {"/api/console/settings"}
     covered = {url.split("?", 1)[0] for url in E3_GETS}
     assert paths <= covered, paths - covered
+
+
+async def test_a_failing_sync_on_the_live_event_stream_carries_no_secret(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Critique #12a: the sweep reads frames from ``feed.replay``; this reads
+    the live ``GET /api/events`` stream on a real socket (ASGITransport buffers
+    whole responses) while two planted sources fail to sync."""
+    import asyncio
+    import contextlib
+
+    import uvicorn
+    from sse_starlette.sse import AppStatus
+    from ui_console_support import TOKEN, free_port_socket, parse_sse, wait_for
+
+    from open_maestro.ui.app import close_console, create_app
+
+    root = tmp_path / "proj"
+    root.mkdir()
+    plant(root, monkeypatch, CAPABILITIES)
+    AppStatus.should_exit = False
+    sock = free_port_socket()
+    port = sock.getsockname()[1]
+    app = create_app(root, token=TOKEN, port=port, console=_ctx(root))
+
+    class _Server(uvicorn.Server):
+        @contextlib.contextmanager
+        def capture_signals(self):  # type: ignore[no-untyped-def]
+            yield
+
+    server = _Server(uvicorn.Config(app, log_level="warning", lifespan="on"))
+    task = asyncio.create_task(server.serve(sockets=[sock]))
+    await wait_for(lambda: server.started)
+    base = f"http://127.0.0.1:{port}"
+    raw = ""
+    try:
+        async with httpx.AsyncClient(base_url=base) as client:
+            assert (await client.post("/api/auth", json={"token": TOKEN})).status_code == 204
+            async with client.stream("GET", "/api/events", params={"since": 0}) as stream:
+                for kind, name in (("agents", "priv"), ("skills", "scp")):
+                    started = await client.post(
+                        f"/api/admin/sources/{kind}/{name}/sync", headers={"Origin": base}
+                    )
+                    assert started.status_code == 202, started.text
+                    await app.state.source_sync.wait()
+
+                async def read() -> None:
+                    nonlocal raw
+                    async for chunk in stream.aiter_text():
+                        raw += chunk
+                        if raw.count('"state":"failed"') + raw.count('"state": "failed"') >= 2:
+                            return
+
+                await asyncio.wait_for(read(), 10)
+    finally:
+        server.should_exit = True
+        await asyncio.wait_for(task, 10)
+        await close_console(app)
+        sock.close()
+        AppStatus.should_exit = False
+
+    frames = [f for f in parse_sse(raw) if f.get("event") == SYNC_EVENT]
+    states = [json.loads(f["data"])["state"] for f in frames]
+    assert states.count("failed") == 2, states
+    leaks = sorted(n for n, v in SENTINELS.items() if v in raw)
+    assert leaks == [], leaks
