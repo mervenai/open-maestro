@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 from unittest import mock
 
 import pytest
@@ -127,3 +128,73 @@ def test_endpointless_cloud_model_not_available_with_other_provider_key(
         with mock.patch.object(availability, "_sdk_package_available", return_value=True):
             with mock.patch.dict("os.environ", {"DEEPSEEK_API_KEY": "ds-test"}, clear=True):
                 assert availability.is_model_available("openai-sdk", model) is False
+
+
+# --- e3 S2 (MAE-291, DN-e3.5): availability_reason -------------------------
+
+
+@pytest.mark.parametrize(
+    ("model_id", "env", "ollama", "reason"),
+    [
+        ("openai-gpt4o-mini", {}, set(), "no OpenAI credentials"),
+        ("openai-gpt4o-mini", {"OPENAI_API_KEY": "k"}, set(), None),
+        ("deepseek-flash", {"OPENAI_API_KEY": "k"}, set(), "DEEPSEEK_API_KEY is not set"),
+        ("deepseek-flash", {"DEEPSEEK_API_KEY": "k"}, set(), None),
+        ("ollama-llama3-3", {}, set(), "no OpenAI credentials, cloud endpoint or local server"),
+        ("ollama-llama3-3", {"OPENAI_API_KEY": "k"}, set(), "Ollama is not running"),
+        ("ollama-llama3-3", {"OPENAI_API_KEY": "k"}, {"qwen3"}, "llama3.3 is not pulled"),
+        ("ollama-llama3-3", {}, {"llama3.3"}, None),
+    ],
+)
+def test_availability_reason_names_the_gap(
+    registry: CapabilityRegistry,
+    model_id: str,
+    env: dict[str, str],
+    ollama: set[str],
+    reason: str | None,
+) -> None:
+    """Why: Admin > Models says why a model is unavailable (MAE-291 AC1).
+    What: the reason agrees with is_model_available and names the gap."""
+    model = registry.models[model_id]
+    with (
+        mock.patch.object(availability, "_sdk_package_available", return_value=True),
+        mock.patch.object(availability, "_ollama_models", return_value=ollama),
+        mock.patch.dict("os.environ", env, clear=True),
+    ):
+        got = availability.availability_reason("openai-sdk", model)
+        assert (got is None) == availability.is_model_available("openai-sdk", model)
+    if reason is None:
+        assert got is None
+    else:
+        assert got is not None and reason in got
+
+
+def test_availability_reason_for_cli_and_unknown_runtimes(registry: CapabilityRegistry) -> None:
+    model = registry.models["claude-haiku"]
+    with mock.patch("shutil.which", return_value=None):
+        assert availability.availability_reason("claude-cli", model) == (
+            "the claude CLI is not on PATH"
+        )
+    with mock.patch("shutil.which", return_value="/bin/claude"):
+        assert availability.availability_reason("claude-cli", model) is None
+    assert "unknown runtime" in (availability.availability_reason("nope", model) or "")
+
+
+def test_one_ollama_fetch_per_request(registry: CapabilityRegistry) -> None:
+    """Why: every local row used to probe Ollama (2 s each) (DN-e3.5, critique #14).
+    What: a shared memoised fetcher makes the whole table one call."""
+    calls: list[int] = []
+
+    def fetch() -> set[str]:
+        calls.append(1)
+        return {"llama3.3"}
+
+    once = functools.cache(fetch)
+    local = [m for m in registry.list_models("openai-sdk") if m.provider in ("ollama", "local")]
+    with (
+        mock.patch.object(availability, "_sdk_package_available", return_value=True),
+        mock.patch.dict("os.environ", {}, clear=True),
+    ):
+        reasons = [availability.availability_reason("openai-sdk", m, once) for m in local]
+    assert len(local) >= 4 and len(calls) == 1
+    assert reasons[0] is None or "not pulled" in reasons[0]
