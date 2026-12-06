@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 
 pytest.importorskip("fastapi")
 pytest.importorskip("sse_starlette")
@@ -25,7 +24,6 @@ from ui_console_support import (  # noqa: E402
     console_context,
     init_project,
     wait_run_done,
-    write_script,
 )
 
 from open_maestro.config.capabilities import CapabilityRegistry  # noqa: E402
@@ -177,13 +175,6 @@ def _seed(root: Path, text: str = DEMO) -> Path:
     return path
 
 
-def _seed_latency(measurements: dict[str, float]) -> None:
-    path = Path.home() / ".open-maestro" / "latency.yaml"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    data = {"measurements": {k: {"tokens_per_second": v} for k, v in measurements.items()}}
-    path.write_text(yaml.safe_dump(data), encoding="utf-8")
-
-
 def _rows(body: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {row["id"]: row for row in body["rows"]}
 
@@ -215,16 +206,20 @@ async def test_table_lists_every_model_without_the_raw_file(project: Path) -> No
 
 
 async def test_latency_joins_by_id_then_identifier(project: Path) -> None:
-    _seed_latency({"claude-haiku": 80.0, "claude-sonnet-5-5": 40.0, "unknown": 12.5})
+    """Uses the committed QA seed (X-3): id key, identifier key, unmatched key."""
+    seed = Path(__file__).parent / "fixtures" / "e3-qa" / "home" / "latency.yaml"
+    target = Path.home() / ".open-maestro" / "latency.yaml"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(seed.read_text(encoding="utf-8"), encoding="utf-8")
     async with console_client(project) as (client, _):
         body = (await client.get("/api/admin/models")).json()
     rows = _rows(body)
     assert (rows["claude-haiku"]["tokens_per_second"], rows["claude-haiku"]["latency_key"]) == (
-        80.0,
+        82.4,
         "claude-haiku",
     )
     assert rows["claude-sonnet"]["latency_key"] == "claude-sonnet-5-5"
-    assert rows["claude-sonnet"]["tokens_per_second"] == 40.0
+    assert rows["claude-sonnet"]["tokens_per_second"] == 41.0
     assert rows["claude-opus-5-5"]["tokens_per_second"] is None
     assert body["other_latency"] == [{"key": "unknown", "tokens_per_second": 12.5}]
     assert "router reads the model id key" in body["latency_note"]
@@ -280,17 +275,7 @@ async def test_quota_state_and_clear(project: Path) -> None:
     assert quota_mod.exhausted() == set()
 
 
-QUOTA_TURN: dict[str, Any] = {
-    "id": "ask",
-    "result": {
-        "text": "Your credit balance is too low.",
-        "is_error": True,
-        "metadata": {
-            "quota_exhausted": "balance or quota exhausted",
-            "quota_exhausted_model": "claude-haiku",
-        },
-    },
-}
+QA_SEEDS = Path(__file__).parent / "fixtures" / "e3-qa"
 
 
 async def test_step0_a_scripted_quota_error_marks_the_model(
@@ -298,8 +283,9 @@ async def test_step0_a_scripted_quota_error_marks_the_model(
 ) -> None:
     """S2 step 0: a scripted turn with ``is_error`` and ``quota_exhausted``
     metadata reaches ``quota.mark_exhausted`` (``orchestrator/pm.py:503``), so
-    the X-3 "Clear quota" clause can run on a scratch scripted console."""
-    monkeypatch.setenv("OPEN_MAESTRO_SCRIPT", str(write_script(project, [QUOTA_TURN])))
+    the X-3 "Clear quota" clause can run on a scratch scripted console with the
+    committed QA script ``tests/fixtures/e3-qa/e3-quota.yaml``."""
+    monkeypatch.setenv("OPEN_MAESTRO_SCRIPT", str(QA_SEEDS / "e3-quota.yaml"))
     monkeypatch.setenv("OPEN_MAESTRO_SCRIPT_FAST", "1")
     async with console_client(project) as (client, app):
         resp = await client.post("/api/runs", json={"text": "hi", "chain": False})

@@ -1,0 +1,12 @@
+# e3 QA script (S2 step 0, X-3): OPEN_MAESTRO_SCRIPT for a scratch scripted
+# console. Every turn answers with a quota-shaped error whose metadata names
+# claude-haiku, which reaches quota.mark_exhausted (orchestrator/pm.py), so
+# Admin > Models shows claude-haiku "exhausted" until "Clear quota".
+turns:
+  - id: ask
+    result:
+      text: "Your credit balance is too low to access the API."
+      is_error: true
+      metadata:
+        quota_exhausted: "balance or quota exhausted"
+        quota_exhausted_model: claude-haiku

@@ -1,0 +1,11 @@
+# e3 QA seed (S2, X-3): copy to $HOME/.open-maestro/latency.yaml on a scratch
+# console. claude-haiku is keyed by catalogue id (what the router reads),
+# claude-sonnet-5-5 by its claude-cli identifier (what the writer records),
+# and "unknown" (scripted calls) matches no model: Other measurements.
+measurements:
+  claude-haiku:
+    tokens_per_second: 82.4
+  claude-sonnet-5-5:
+    tokens_per_second: 41.0
+  unknown:
+    tokens_per_second: 12.5
