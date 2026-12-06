@@ -18,7 +18,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from open_maestro.agents.definition import AgentDefinition
-from open_maestro.agents.registry import _agent_is_read_only
+from open_maestro.agents.registry import agent_is_read_only
 from open_maestro.mcp.config import resolve_mcp_config
 from open_maestro.sources.config import SourceRegistry
 from open_maestro.sources.sync import GitSource
@@ -77,7 +77,7 @@ def _agent_row(agent: AgentDefinition) -> dict[str, Any]:
         "model_note": MODEL_NOTE,
         "skills": list(agent.skills),
         "tools": list(agent.tools),
-        "read_only": _agent_is_read_only(agent),
+        "read_only": agent_is_read_only(agent),
     }
 
 
@@ -107,7 +107,7 @@ def _source_row(source: GitSource, status: SyncStatus) -> dict[str, Any]:
         "last_sync": iso_z(source.last_sync) if source.last_sync else None,
         "last_remote_head": source.last_remote_head,
         "stale": source.is_stale(),
-        "checked_out": source.checkout_path.exists(),
+        "checked_out": source.checked_out,
         "sync": vars(status),
     }
 

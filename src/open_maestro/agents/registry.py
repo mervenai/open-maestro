@@ -468,8 +468,11 @@ def _agent_can_code(agent: AgentDefinition) -> bool:
     return caps.coding_strength.value in {"medium", "high"}
 
 
-def _agent_is_read_only(agent: AgentDefinition) -> bool:
+def agent_is_read_only(agent: AgentDefinition) -> bool:
     """Return True if the agent is restricted from mutating files."""
     if agent.role.lower() in _READ_ONLY_ROLES:
         return True
     return not _agent_can_mutate(agent)
+
+
+_agent_is_read_only = agent_is_read_only  # the name older callers import

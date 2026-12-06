@@ -456,14 +456,15 @@ class TestBoundedSync:
         assert 0.9 <= elapsed < 3.0  # deadline + the TERM grace, then KILL
         assert not _alive(_grandchild(tmp_path))
 
+    @pytest.mark.parametrize("age", [3600.0, 1.0])  # critique #8: a 1 s old foreign lock too
     def test_update_timeout_removes_its_lock_files_and_keeps_the_checkout(
-        self, tmp_path: Path, fake_git: Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path, fake_git: Path, monkeypatch: pytest.MonkeyPatch, age: float
     ) -> None:
         source = GitSource(name="locked", kind="agents", url="https://h/x.git", ref="main")
         (source.checkout_path / ".git" / "refs").mkdir(parents=True)
         foreign = source.checkout_path / ".git" / "refs" / "main.lock"
         foreign.write_text("")
-        os.utime(foreign, (time.time() - 3600, time.time() - 3600))  # another process's, older
+        os.utime(foreign, (time.time() - age, time.time() - age))  # another process's
         monkeypatch.setenv("FAKE_GIT_HANG", "fetch")  # the fake fetch writes .git/shallow.lock
         with pytest.raises(SyncAborted):
             sync_source(source, force=True, control=SyncControl.after(1.0, grace=0.5))
@@ -517,6 +518,65 @@ class TestBoundedSync:
         updated = sync_source(source, control=SyncControl.after(30.0))
         assert (updated.content_path / "frontend.md").exists()
         assert updated.last_sync is not None
+
+
+class TestCheckoutGuard:
+    """Critique #1 (CRITICAL): a checkout dir without ``.git`` (a half-clone
+    left by a crash) is not a checkout. git run there would walk up to an
+    enclosing work tree (a ``git init ~`` dotfiles HOME) and ``reset --hard`` it."""
+
+    @staticmethod
+    def _dotfiles_home() -> tuple[Path, dict[str, str]]:
+        home = Path.home()
+        _git(home, "init", "-q")
+        (home / ".zshrc").write_text("x\n")
+        _git(home, "add", ".zshrc")
+        _git(home, "-c", "user.email=t@e", "-c", "user.name=T", "commit", "-qm", "i")
+        (home / ".zshrc").write_text("x\ndirty\n")
+        _git(home, "remote", "add", "origin", "https://example.invalid/x.git")
+        return home, _home_state(home)
+
+    @pytest.mark.parametrize("bounded", [False, True], ids=["cli", "sync-now"])
+    def test_a_dir_without_git_is_recloned_and_the_enclosing_repo_is_untouched(
+        self, tmp_git_repo: Path, bounded: bool
+    ) -> None:
+        home, before = self._dotfiles_home()
+        source = GitSource(name="x", kind="agents", url=str(tmp_git_repo), ref="main")
+        source.checkout_path.mkdir(parents=True)  # empty: no .git
+        control = SyncControl.after(30.0) if bounded else None
+        updated = sync_source(source, force=True, control=control)
+        assert _home_state(home) == before
+        assert (home / ".zshrc").read_text() == "x\ndirty\n"
+        assert (source.checkout_path / ".git").is_dir()
+        assert (updated.checkout_path / "agents" / "frontend.md").exists()
+        assert updated.last_remote_head
+
+    def test_an_aborted_reclone_removes_the_dir_without_git(
+        self, tmp_path: Path, fake_git: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("FAKE_GIT_HANG", "clone")
+        source = GitSource(name="half", kind="agents", url="https://h/x.git", ref="main")
+        (source.checkout_path / "agents").mkdir(parents=True)  # a half-clone from a crash
+        with pytest.raises(SyncAborted):
+            sync_source(source, force=True, control=SyncControl.after(0.5, grace=0.2))
+        assert not source.checkout_path.exists()
+        assert "remote" not in fake_git.read_text().split()  # nothing ran inside it
+
+
+def _home_state(home: Path) -> dict[str, str]:
+    """What: HOME repo's remote, HEAD, index and tracked-file status (porcelain)."""
+
+    def out(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(home), *args], capture_output=True, text=True, check=True
+        ).stdout
+
+    return {
+        "remote": out("remote", "get-url", "origin"),
+        "head": out("rev-parse", "HEAD"),
+        "index": out("ls-files", "--stage"),
+        "status": out("status", "--porcelain", "--untracked-files=no"),
+    }
 
 
 def test_registry_save_is_atomic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

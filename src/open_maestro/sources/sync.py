@@ -9,9 +9,16 @@ A sync started from the console (Admin › Sources, e3 S3 MAE-294, DN-e3.7)
 passes a :class:`SyncControl`: every git call of that sync shares one overall
 monotonic deadline and a cancel flag, runs in its own process group, and is
 killed as a group (SIGTERM, then SIGKILL after a grace) when either trips; a
-half-made first clone and any ``*.lock`` left under ``.git`` are removed, so
-the next sync starts clean. Without a control (CLI, REPL start-up) git runs
-as before.
+half-made first clone and any ``*.lock`` it left under ``.git`` are removed,
+so the next sync starts clean, and a failed remote check fails the sync.
+Without a control (CLI, REPL start-up) git runs unbounded and an unreachable
+remote is not fatal when a checkout exists.
+
+Every git call, bounded or not, is confined to the sources directory: a
+directory with no ``.git`` is never a checkout (it is removed and cloned
+fresh), and ``GIT_CEILING_DIRECTORIES`` stops git's repository discovery at
+the call's directory, so it can never reach an enclosing work tree such as a
+``git init ~`` HOME (e3 S3 critique #1). Logged URLs and git errors are masked.
 """
 
 from __future__ import annotations
@@ -31,6 +38,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from open_maestro.ui.masking import mask_text, mask_url
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_SYNC_TTL_SECONDS = 24 * 60 * 60
@@ -44,8 +53,11 @@ _RESOLVED_REF_KEY = "open-maestro.resolvedRef"
 TERM_GRACE_SECONDS = 5.0
 _POLL_SECONDS = 0.1
 _NO_AUTO_MAINTENANCE = ("-c", "gc.auto=0", "-c", "maintenance.auto=false")
-# Slack for filesystems with coarse mtimes when telling this sync's locks apart.
-_MTIME_SLACK_SECONDS = 2.0
+# Inherited repository-selecting variables (e.g. set when run from a git hook)
+# would point every call, clone included, at another repository.
+_REPO_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY")
+# A bounded sync never waits on a credential prompt (critique #11).
+_NO_PROMPT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
 
 
 class SyncAborted(BaseException):  # noqa: N818 - named for what happened
@@ -72,8 +84,6 @@ class SyncControl:
     deadline: float
     cancel: threading.Event = field(default_factory=threading.Event)
     grace: float = TERM_GRACE_SECONDS
-    # Wall-clock start: only lock files at least this new are this sync's to remove.
-    started: float = field(default_factory=time.time)
 
     @classmethod
     def after(cls, seconds: float, *, grace: float = TERM_GRACE_SECONDS) -> SyncControl:
@@ -111,7 +121,12 @@ class GitSource:
     @property
     def checkout_path(self) -> Path:
         """Return the local cache path for this source."""
-        return (Path.home() / ".open-maestro" / "sources" / f"{self.kind}-{self.name}").expanduser()
+        return sources_dir() / f"{self.kind}-{self.name}"
+
+    @property
+    def checked_out(self) -> bool:
+        """What: True only when the checkout has its own ``.git`` directory."""
+        return _is_checkout(self.checkout_path)
 
     @property
     def content_path(self) -> Path:
@@ -129,20 +144,62 @@ class GitSource:
         return age > ttl_seconds
 
 
+def sources_dir() -> Path:
+    """What: ``~/.open-maestro/sources``, where every checkout lives."""
+    return Path.home() / ".open-maestro" / "sources"
+
+
+def _is_checkout(path: Path) -> bool:
+    """Why: a directory without ``.git`` (a crash mid-clone) is not a checkout,
+    and git run in it would use an enclosing repository (critique #1).
+    What: True when ``path/.git`` is a directory. Test: TestCheckoutGuard."""
+    return (path / ".git").is_dir()
+
+
+def _remove(path: Path) -> None:
+    """What: removes ``path`` (a link or file itself, never its target)."""
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    else:
+        shutil.rmtree(path, ignore_errors=True)
+
+
+def _git_env(cwd: Path, bounded: bool) -> dict[str, str]:
+    """Why: git searches parent directories for a repository; from a checkout
+    with no ``.git`` that reaches HOME's or the project's (critique #1, #10).
+    What: the environment minus :data:`_REPO_ENV`, with
+    ``GIT_CEILING_DIRECTORIES`` at ``cwd``'s parent (so only ``cwd`` itself is
+    tried) and, when ``bounded``, no credential prompt.
+    Test: TestCheckoutGuard (HOME is a git repo and stays untouched)."""
+    env = {k: v for k, v in os.environ.items() if k not in _REPO_ENV}
+    env["GIT_CEILING_DIRECTORIES"] = os.path.dirname(os.path.realpath(cwd))
+    return {**env, **_NO_PROMPT_ENV} if bounded else env
+
+
 def _run_git(
     *args: str,
     cwd: Path | None = None,
     check: bool = True,
     capture: bool = True,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a git subprocess command."""
+    """Run a git subprocess command.
+
+    ``cwd`` is a checkout; calls that need none (``clone``, ``ls-remote``) run
+    in :func:`sources_dir`, never the console's cwd (critique #10).
+    """
     cmd = ["git", *args]
-    logger.debug("Running git command: %s", " ".join(cmd))
+    logger.debug("Running git command: %s", mask_text(" ".join(cmd)))
+    if cwd is None:
+        cwd = sources_dir()
+        cwd.mkdir(parents=True, exist_ok=True)
     control = _CONTROL.get()
+    env = _git_env(cwd, bounded=control is not None)
     if control is not None:
-        result = _run_bounded(cmd, cwd, control)
+        result = _run_bounded(cmd, cwd, control, env)
     else:
-        result = subprocess.run(cmd, cwd=cwd, capture_output=capture, text=True, check=False)
+        result = subprocess.run(
+            cmd, cwd=cwd, env=env, capture_output=capture, text=True, check=False
+        )
     if check and result.returncode != 0:
         raise RuntimeError(
             f"git {' '.join(args)} failed: {result.stderr.strip() or result.stdout.strip()}"
@@ -151,7 +208,7 @@ def _run_git(
 
 
 def _run_bounded(
-    cmd: list[str], cwd: Path | None, control: SyncControl
+    cmd: list[str], cwd: Path, control: SyncControl, env: dict[str, str]
 ) -> subprocess.CompletedProcess[str]:
     """Why: ``subprocess.run(timeout=)`` kills only the direct child, leaving
     helpers (``git-remote-https``) alive and lock files behind (DN-e3.7).
@@ -166,6 +223,7 @@ def _run_bounded(
     with subprocess.Popen(
         cmd,
         cwd=cwd,
+        env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -212,45 +270,64 @@ def _group_alive(proc: subprocess.Popen[str]) -> bool:
     return True
 
 
+def _locks(path: Path) -> set[tuple[Path, int, int]]:
+    """What: each ``*.lock`` under ``path/.git`` with its inode and mtime (ns)."""
+    found: set[tuple[Path, int, int]] = set()
+    for lock in (path / ".git").rglob("*.lock") if _is_checkout(path) else ():
+        with contextlib.suppress(OSError):
+            st = lock.stat()
+            found.add((lock, st.st_ino, st.st_mtime_ns))
+    return found
+
+
 @contextlib.contextmanager
 def _bounded(control: SyncControl | None, path: Path) -> Iterator[None]:
     """Why: a killed clone leaves a directory the next sync would treat as a
     checkout, and a killed fetch leaves ``index.lock``/``shallow.lock`` (DN-e3.7).
     What: makes ``control`` visible to :func:`_run_git` for the block; when it
-    aborts, removes a first-clone directory, else each ``*.lock`` under
-    ``.git`` written since the sync started (an older lock is another
-    process's, e.g. a CLI sync of the same checkout, and is left alone).
-    Test: tests/test_sources.py::TestBoundedSync."""
+    aborts, removes the directory if it was no checkout at the start (a first
+    clone or a re-clone), else each ``*.lock`` under ``.git`` that was not
+    there at the start (an existing one is another process's, e.g. a CLI sync
+    of the same checkout, and is left alone, however new: critique #8).
+    Test: tests/test_sources.py::TestBoundedSync, TestCheckoutGuard."""
     if control is None:
         yield
         return
-    first_clone = not path.exists()
+    first_clone = not _is_checkout(path)
+    before = set() if first_clone else _locks(path)
     token = _CONTROL.set(control)
     try:
         yield
     except SyncAborted:
         if first_clone:
-            shutil.rmtree(path, ignore_errors=True)
-        for lock in (path / ".git").rglob("*.lock") if path.exists() else ():
+            _remove(path)
+        for lock, _ino, _mtime in _locks(path) - before:
             with contextlib.suppress(OSError):
-                if lock.stat().st_mtime >= control.started - _MTIME_SLACK_SECONDS:
-                    lock.unlink()
+                lock.unlink()
         raise
     finally:
         _CONTROL.reset(token)
 
 
 def _get_remote_head(url: str, ref: str = "HEAD", local_path: Path | None = None) -> str | None:
-    """Return the remote commit hash for *ref* via ``git ls-remote``."""
+    """Return the remote commit hash for *ref* via ``git ls-remote``.
+
+    Under a :class:`SyncControl` (Sync now) a failed check or an unknown ref
+    raises ``RuntimeError``, so the job reads ``failed`` and ``last_sync`` is
+    not moved (critique #2); otherwise it returns None and logs.
+    """
+    strict = _CONTROL.get() is not None
     try:
         # "--" ends options: a url/ref like "--upload-pack=cmd" must not
         # become a git option (CWE-88, impl-005 scan 2026-11-30).
         result = _run_git("ls-remote", "--", url, ref)
         lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
-        if not lines:
-            return None
-        return lines[0].split()[0]
+        if not lines and strict:
+            raise RuntimeError(f"git ls-remote: the remote has no {ref!r}")
+        return lines[0].split()[0] if lines else None
     except Exception as exc:
+        if strict:
+            raise
         err = str(exc).lower()
         offline_keywords = (
             "could not resolve host",
@@ -262,14 +339,15 @@ def _get_remote_head(url: str, ref: str = "HEAD", local_path: Path | None = None
             "timeout",
         )
         appears_offline = any(kw in err for kw in offline_keywords)
+        shown = mask_url(url)
         if local_path is not None and local_path.exists():
             # A local clone is available, so an unreachable remote is not fatal.
             if appears_offline:
-                logger.info("Remote unreachable for %s; using local clone", url)
+                logger.info("Remote unreachable for %s; using local clone", shown)
             else:
-                logger.info("Could not check remote HEAD for %s; leaving local clone", url)
+                logger.info("Could not check remote HEAD for %s; leaving local clone", shown)
         else:
-            logger.warning("Failed to get remote HEAD for %s: %s", url, exc)
+            logger.warning("Failed to get remote HEAD for %s: %s", shown, mask_text(str(exc)))
         return None
 
 
@@ -279,7 +357,7 @@ def _get_local_head(path: Path) -> str | None:
         result = _run_git("rev-parse", "HEAD", cwd=path)
         return result.stdout.strip()
     except Exception as exc:
-        logger.warning("Failed to get local HEAD for %s: %s", path, exc)
+        logger.warning("Failed to get local HEAD for %s: %s", path, mask_text(str(exc)))
         return None
 
 
@@ -298,14 +376,19 @@ def resolve_remote_default_branch(url: str) -> str:
         result = _run_git("ls-remote", "--symref", "--", url, "HEAD")
     except Exception as exc:
         logger.warning(
-            "Could not resolve default branch for %s (%s); using %s", url, exc, FALLBACK_BRANCH
+            "Could not resolve default branch for %s (%s); using %s",
+            mask_url(url),
+            mask_text(str(exc)),
+            FALLBACK_BRANCH,
         )
         return FALLBACK_BRANCH
     for line in result.stdout.splitlines():
         target, _, name = line.partition("\t")
         if name.strip() == "HEAD" and target.startswith("ref: refs/heads/"):
             return target.removeprefix("ref: refs/heads/").strip()
-    logger.warning("Remote %s advertises no default branch; using %s", url, FALLBACK_BRANCH)
+    logger.warning(
+        "Remote %s advertises no default branch; using %s", mask_url(url), FALLBACK_BRANCH
+    )
     return FALLBACK_BRANCH
 
 
@@ -371,8 +454,13 @@ def _sync(source: GitSource, *, force: bool, ttl_seconds: int) -> GitSource:
     """What: the body of :func:`sync_source` (clone, or check and fast-forward)."""
     path = source.checkout_path
 
-    if not path.exists():
-        logger.info("Cloning %s source '%s' from %s", source.kind, source.name, source.url)
+    if not _is_checkout(path):
+        if path.exists() or path.is_symlink():
+            logger.warning("%s has no .git, so it is not a checkout; cloning afresh", path)
+            _remove(path)
+        logger.info(
+            "Cloning %s source '%s' from %s", source.kind, source.name, mask_url(source.url)
+        )
         ref = source.ref or resolve_remote_default_branch(source.url)
         _clone(source.url, path, ref)
         if not source.ref:
@@ -391,7 +479,7 @@ def _sync(source: GitSource, *, force: bool, ttl_seconds: int) -> GitSource:
     try:
         _run_git("remote", "set-url", "origin", source.url, cwd=path)
     except Exception as exc:
-        logger.warning("Could not update remote URL for '%s': %s", source.name, exc)
+        logger.warning("Could not update remote URL for '%s': %s", source.name, mask_text(str(exc)))
 
     ref = _tracked_ref(source, path)
     remote_head = _get_remote_head(source.url, ref, path)
