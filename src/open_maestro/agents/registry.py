@@ -4,24 +4,35 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from open_maestro.agents.definition import AgentDefinition
 
+if TYPE_CHECKING:
+    from open_maestro.skills.registry import Skill
+
 
 class AgentRegistry:
-    """Load and query vendor-neutral agent definitions."""
+    """Load and query vendor-neutral agent definitions.
+
+    ``skills`` lists the skills the loader discovered for these agents (with
+    their origin, Admin › Sources & skills, MAE-293); empty when built in code.
+    """
 
     def __init__(self, agents: dict[str, AgentDefinition] | None = None):
         self._agents: dict[str, AgentDefinition] = agents or {}
+        self.skills: list[Skill] = []
 
     @classmethod
-    def from_directory(cls, directory: str | Path) -> AgentRegistry:
-        """Load all ``.md`` agent definitions from a directory tree."""
+    def from_directory(cls, directory: str | Path, origin: str = "") -> AgentRegistry:
+        """Load all ``.md`` agent definitions from a directory tree, each tagged
+        with ``origin`` and its path relative to ``directory`` (MAE-293)."""
         directory = Path(directory)
         agents: dict[str, AgentDefinition] = {}
         for path in directory.rglob("*.md"):
             try:
                 agent = AgentDefinition.from_markdown(path)
+                agent.origin, agent.path = origin, path.relative_to(directory).as_posix()
                 agents[agent.id] = agent
             except Exception as exc:
                 raise RuntimeError(f"Failed to load agent from {path}: {exc}") from exc

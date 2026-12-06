@@ -16,7 +16,12 @@ from typing import Any
 
 import yaml
 
-from open_maestro.agents.definition import AgentDefinition
+from open_maestro.agents.definition import (
+    ORIGIN_BUNDLED,
+    ORIGIN_HOME,
+    ORIGIN_PROJECT,
+    AgentDefinition,
+)
 
 
 @dataclass
@@ -27,6 +32,8 @@ class Skill:
     name: str
     tags: list[str]
     content: str
+    # MAE-293: the tier or ``source:<name>`` it was loaded from ("" in code).
+    origin: str = ""
 
     @property
     def entry(self) -> str:
@@ -71,11 +78,12 @@ class SkillRegistry:
         cls,
         directory: str | Path,
         exclude: list[str] | None = None,
+        origin: str = "",
     ) -> SkillRegistry:
         """Load all ``.md`` skill definitions from a directory tree.
 
         Paths matching any glob in *exclude* (interpreted relative to
-        *directory*) are skipped.
+        *directory*) are skipped. Each skill is tagged with ``origin``.
         """
         directory = Path(directory)
         excludes = exclude or []
@@ -86,6 +94,7 @@ class SkillRegistry:
                 continue
             try:
                 skill = Skill.from_markdown(path)
+                skill.origin = origin
                 skills[skill.id] = skill
             except Exception as exc:
                 raise RuntimeError(f"Failed to load skill from {path}: {exc}") from exc
@@ -100,9 +109,14 @@ class SkillRegistry:
     ) -> SkillRegistry:
         """Load skills from the three tiers with project > user > bundled precedence."""
         registry: SkillRegistry = cls()
-        for directory in (bundled_dir, user_dir, project_dir):
+        tiers = (
+            (bundled_dir, ORIGIN_BUNDLED),
+            (user_dir, ORIGIN_HOME),
+            (project_dir, ORIGIN_PROJECT),
+        )
+        for directory, origin in tiers:
             if directory is not None and directory.exists():
-                tier = cls.from_directory(directory)
+                tier = cls.from_directory(directory, origin=origin)
                 merged = dict(registry._skills)
                 merged.update(tier._skills)
                 registry = cls(merged)
