@@ -696,7 +696,7 @@
       },
       "ConsoleSettings": {
         "additionalProperties": false,
-        "description": "``GET``/``PATCH /api/console/settings`` (DN-e3.1): the console's default\nmodel (a catalogue id that pins every step; null = the router chooses), the\nruntime that would serve it (derived, never written), where it came from\n(``cli`` = ``--model``, which wins and cannot be changed here; ``file`` =\n``console.yaml``; ``none``), the project-relative file and its sha256\n``etag`` (send it back as ``If-Match``; also the ``ETag`` header).",
+        "description": "``GET``/``PATCH /api/console/settings`` (DN-e3.1): the console's default\nmodel (a catalogue id that pins every step; null = the router chooses), the\nruntime that would serve it (derived, never written), where it came from\n(``cli`` = ``--model``, which wins and cannot be changed here; ``file`` =\n``console.yaml``; ``none``), the project-relative file and its sha256\n``etag`` (send it back as ``If-Match``; also the ``ETag`` header).\n``file_default`` is the file's ``default_model`` as start-up would accept\nit (null when absent or refused); ``stale`` is true when it differs from\n``default_model`` on a console not pinned by ``--model`` (the file was\nedited on disk; a save then needs ``confirm_overwrite``); ``file_state``\nis ``invalid`` when the file is not a YAML mapping (a save then needs\n``confirm_replace``).",
         "properties": {
           "default_model": {
             "anyOf": [
@@ -728,6 +728,26 @@
             "title": "File",
             "type": "string"
           },
+          "file_default": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Default"
+          },
+          "file_state": {
+            "enum": [
+              "ok",
+              "invalid",
+              "missing"
+            ],
+            "title": "File State",
+            "type": "string"
+          },
           "source": {
             "enum": [
               "cli",
@@ -736,6 +756,10 @@
             ],
             "title": "Source",
             "type": "string"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
           }
         },
         "required": [
@@ -743,15 +767,28 @@
           "derived_runtime",
           "source",
           "file",
-          "etag"
+          "etag",
+          "file_default",
+          "file_state",
+          "stale"
         ],
         "title": "ConsoleSettings",
         "type": "object"
       },
       "ConsoleSettingsBody": {
         "additionalProperties": false,
-        "description": "Why: Admin › Models saves the console's default model (MAE-290).\nWhat: ``default_model`` (a catalogue id, or null to clear; required) and\n``confirm_tracked`` (overwrite a committed ``console.yaml``).\nTest: {} -> 422; {\"default_model\": null} is valid.",
+        "description": "Why: Admin › Models saves the console's default model (MAE-290).\nWhat: ``default_model`` (a catalogue id, stripped, or null to clear;\nrequired), ``confirm_tracked`` (overwrite a committed ``console.yaml``),\n``confirm_overwrite`` (overwrite a file edited on disk, ``stale``) and\n``confirm_replace`` (replace a file that is not a YAML mapping).\nTest: {} -> 422; {\"default_model\": null} is valid; \" x \" -> \"x\".",
         "properties": {
+          "confirm_overwrite": {
+            "default": false,
+            "title": "Confirm Overwrite",
+            "type": "boolean"
+          },
+          "confirm_replace": {
+            "default": false,
+            "title": "Confirm Replace",
+            "type": "boolean"
+          },
           "confirm_tracked": {
             "default": false,
             "title": "Confirm Tracked",
@@ -5566,7 +5603,7 @@
     },
     "/api/console/settings": {
       "get": {
-        "description": "Why: Admin › Models shows the console's default model and where it came from.\nWhat: ``ConsoleSettings`` for the running console (``default_model`` is\nwhat the next run uses, which is the file's value unless ``--model`` won)\nand the file's etag (body and ``ETag`` header); 503 without turn support.\nTest: tests/test_ui_console_settings.py::test_get_reports_source_and_etag.",
+        "description": "Why: Admin › Models shows the console's default model, where it came\nfrom, and whether ``console.yaml`` now says something else.\nWhat: ``ConsoleSettings`` for the running console plus the file's etag\n(body and ``ETag`` header); 422 ``not_a_file``/``too_large`` or 409\n``symlink_refused`` for an unreadable path (never a 500 or a hang); 503\nwithout turn support. A catalogue that cannot be loaded leaves\n``file_default`` null and ``stale`` false.\nTest: tests/test_ui_console_settings.py::test_get_reports_source_and_etag.",
         "operationId": "get_settings_api_console_settings_get",
         "responses": {
           "200": {

@@ -143,10 +143,13 @@ export interface paths {
         };
         /**
          * Get Settings
-         * @description Why: Admin › Models shows the console's default model and where it came from.
-         *     What: ``ConsoleSettings`` for the running console (``default_model`` is
-         *     what the next run uses, which is the file's value unless ``--model`` won)
-         *     and the file's etag (body and ``ETag`` header); 503 without turn support.
+         * @description Why: Admin › Models shows the console's default model, where it came
+         *     from, and whether ``console.yaml`` now says something else.
+         *     What: ``ConsoleSettings`` for the running console plus the file's etag
+         *     (body and ``ETag`` header); 422 ``not_a_file``/``too_large`` or 409
+         *     ``symlink_refused`` for an unreadable path (never a 500 or a hang); 503
+         *     without turn support. A catalogue that cannot be loaded leaves
+         *     ``file_default`` null and ``stale`` false.
          *     Test: tests/test_ui_console_settings.py::test_get_reports_source_and_etag.
          */
         get: operations["get_settings_api_console_settings_get"];
@@ -1405,6 +1408,12 @@ export interface components {
          *     (``cli`` = ``--model``, which wins and cannot be changed here; ``file`` =
          *     ``console.yaml``; ``none``), the project-relative file and its sha256
          *     ``etag`` (send it back as ``If-Match``; also the ``ETag`` header).
+         *     ``file_default`` is the file's ``default_model`` as start-up would accept
+         *     it (null when absent or refused); ``stale`` is true when it differs from
+         *     ``default_model`` on a console not pinned by ``--model`` (the file was
+         *     edited on disk; a save then needs ``confirm_overwrite``); ``file_state``
+         *     is ``invalid`` when the file is not a YAML mapping (a save then needs
+         *     ``confirm_replace``).
          */
         ConsoleSettings: {
             /** Default Model */
@@ -1415,20 +1424,41 @@ export interface components {
             etag: string;
             /** File */
             file: string;
+            /** File Default */
+            file_default: string | null;
+            /**
+             * File State
+             * @enum {string}
+             */
+            file_state: "ok" | "invalid" | "missing";
             /**
              * Source
              * @enum {string}
              */
             source: "cli" | "file" | "none";
+            /** Stale */
+            stale: boolean;
         };
         /**
          * ConsoleSettingsBody
          * @description Why: Admin › Models saves the console's default model (MAE-290).
-         *     What: ``default_model`` (a catalogue id, or null to clear; required) and
-         *     ``confirm_tracked`` (overwrite a committed ``console.yaml``).
-         *     Test: {} -> 422; {"default_model": null} is valid.
+         *     What: ``default_model`` (a catalogue id, stripped, or null to clear;
+         *     required), ``confirm_tracked`` (overwrite a committed ``console.yaml``),
+         *     ``confirm_overwrite`` (overwrite a file edited on disk, ``stale``) and
+         *     ``confirm_replace`` (replace a file that is not a YAML mapping).
+         *     Test: {} -> 422; {"default_model": null} is valid; " x " -> "x".
          */
         ConsoleSettingsBody: {
+            /**
+             * Confirm Overwrite
+             * @default false
+             */
+            confirm_overwrite?: boolean;
+            /**
+             * Confirm Replace
+             * @default false
+             */
+            confirm_replace?: boolean;
             /**
              * Confirm Tracked
              * @default false

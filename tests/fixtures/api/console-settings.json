@@ -3,5 +3,8 @@
   "derived_runtime": "claude-cli",
   "source": "file",
   "file": ".open-maestro/console.yaml",
-  "etag": "3f1c6b0f0d7a9a7e4f2c1b8e5d6a3c9f0b1e2d3c4a5b6f7e8d9c0a1b2c3d4e5f"
+  "etag": "3f1c6b0f0d7a9a7e4f2c1b8e5d6a3c9f0b1e2d3c4a5b6f7e8d9c0a1b2c3d4e5f",
+  "file_default": "claude-haiku",
+  "file_state": "ok",
+  "stale": false
 }

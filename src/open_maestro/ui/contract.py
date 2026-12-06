@@ -1166,26 +1166,39 @@ class ConsoleSettings(_Contract):
     runtime that would serve it (derived, never written), where it came from
     (``cli`` = ``--model``, which wins and cannot be changed here; ``file`` =
     ``console.yaml``; ``none``), the project-relative file and its sha256
-    ``etag`` (send it back as ``If-Match``; also the ``ETag`` header)."""
+    ``etag`` (send it back as ``If-Match``; also the ``ETag`` header).
+    ``file_default`` is the file's ``default_model`` as start-up would accept
+    it (null when absent or refused); ``stale`` is true when it differs from
+    ``default_model`` on a console not pinned by ``--model`` (the file was
+    edited on disk; a save then needs ``confirm_overwrite``); ``file_state``
+    is ``invalid`` when the file is not a YAML mapping (a save then needs
+    ``confirm_replace``)."""
 
     default_model: str | None
     derived_runtime: str | None
     source: Literal["cli", "file", "none"]
     file: str
     etag: str
+    file_default: str | None
+    file_state: Literal["ok", "invalid", "missing"]
+    stale: bool
 
 
 class ConsoleSettingsBody(BaseModel):
     """Why: Admin › Models saves the console's default model (MAE-290).
-    What: ``default_model`` (a catalogue id, or null to clear; required) and
-    ``confirm_tracked`` (overwrite a committed ``console.yaml``).
-    Test: {} -> 422; {"default_model": null} is valid.
+    What: ``default_model`` (a catalogue id, stripped, or null to clear;
+    required), ``confirm_tracked`` (overwrite a committed ``console.yaml``),
+    ``confirm_overwrite`` (overwrite a file edited on disk, ``stale``) and
+    ``confirm_replace`` (replace a file that is not a YAML mapping).
+    Test: {} -> 422; {"default_model": null} is valid; " x " -> "x".
     """
 
-    model_config = ConfigDict(extra="forbid", protected_namespaces=())
+    model_config = ConfigDict(extra="forbid", protected_namespaces=(), str_strip_whitespace=True)
 
     default_model: str | None = Field(..., min_length=1, max_length=PIN_MAX_CHARS)
     confirm_tracked: bool = False
+    confirm_overwrite: bool = False
+    confirm_replace: bool = False
 
 
 _E3_S1_EXAMPLES: dict[str, type[BaseModel]] = {
