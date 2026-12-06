@@ -134,6 +134,53 @@ describe("Admin › Models table (e3 S2, MAE-291/292)", () => {
     });
   });
 
+  it("a blank routing order is not sent as 0", async () => {
+    const spy = mockFetch(baseRoutes());
+    const user = userEvent.setup();
+    renderApp("/admin/models");
+    await table();
+
+    await user.click(screen.getByRole("button", { name: "Edit claude-haiku" }));
+    const sheet = screen.getByRole("region", { name: "Edit claude-haiku" });
+    await user.clear(within(sheet).getByLabelText(/Routing order/));
+    expect(within(sheet).getByTestId("cap-invalid")).toHaveTextContent("Routing order must be a number of 0 or more.");
+    expect(within(sheet).getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(sentBodies(spy, PATCH_HAIKU)).toEqual([]);
+  });
+
+  it("after a drift the reloaded values are not sent back over another writer's change", async () => {
+    const routes = baseRoutes();
+    routes[PATCH_HAIKU] = { status: 409, body: { error: "drift", detail: "capabilities.yaml changed since it was read; reload and try again." } };
+    const spy = mockFetch(routes);
+    const user = userEvent.setup();
+    renderApp("/admin/models");
+    await table();
+
+    const moved = example("admin-models") as { rows: (Row & { relative_cost: number })[]; project_file: { etag: string } };
+    const haikuRow = moved.rows.find((r) => r.id === "claude-haiku");
+    if (!haikuRow) throw new Error("fixture has no claude-haiku row");
+    haikuRow.relative_cost = 5;
+    moved.project_file.etag = "f".repeat(64);
+    routes[ADMIN] = { status: 200, body: moved };
+
+    await user.click(screen.getByRole("button", { name: "Edit claude-haiku" }));
+    const sheet = screen.getByRole("region", { name: "Edit claude-haiku" });
+    await user.selectOptions(within(sheet).getByLabelText("Tier"), "premium");
+    await user.click(within(sheet).getByRole("button", { name: "Save" }));
+    expect(await within(sheet).findByRole("alert")).toHaveTextContent(/changed since it was read/);
+    await waitFor(() => {
+      expect(gets(spy, ADMIN)).toBe(2);
+    });
+
+    routes[PATCH_HAIKU] = { status: 200, body: example("admin-capability-result") };
+    await user.click(within(sheet).getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(sentBodies(spy, PATCH_HAIKU)).toEqual([{ tier: "premium" }, { tier: "premium" }]);
+    });
+    const last = spy.mock.calls.filter(([, init]) => init?.method === "PATCH").at(-1);
+    expect((last?.[1]?.headers as Record<string, string>)["If-Match"]).toBe(`"${"f".repeat(64)}"`);
+  });
+
   it("shows the config_error banner naming the file", async () => {
     const routes = baseRoutes();
     const broken = example("admin-models") as Record<string, unknown>;

@@ -9,7 +9,9 @@ const TIERS = ["fast", "standard", "premium", "reasoning"] as const;
 const COST_LEVELS = ["low", "medium", "high"] as const;
 const TRACKED_BY_GIT = "tracked_by_git";
 
-type Draft = Record<"relative_cost" | "tier" | "cost_level" | "price_input_per_million" | "price_output_per_million", string>;
+type Field = "relative_cost" | "tier" | "cost_level" | "price_input_per_million" | "price_output_per_million";
+type Draft = Record<Field, string>;
+const PRICES = ["price_input_per_million", "price_output_per_million"] as const;
 
 function draftOf(row: AdminModelRow): Draft {
   return {
@@ -21,17 +23,35 @@ function draftOf(row: AdminModelRow): Draft {
   };
 }
 
-/** What: the PATCH body: only the fields that differ from the row (a cleared price is null). */
-function patchOf(row: AdminModelRow, draft: Draft): CapabilityPatch {
+/** What: a non-negative finite number, else null ("" is not a number). */
+function numberOf(text: string): number | null {
+  const n = text.trim() === "" ? NaN : Number(text);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+/**
+ * What: the PATCH body: only the fields the operator touched that differ from
+ * the row (a field another writer changed meanwhile is never sent back), a
+ * cleared price as null; `invalid` names a touched number that is not one.
+ */
+function patchOf(row: AdminModelRow, draft: Draft, touched: ReadonlySet<Field>): { patch: CapabilityPatch; invalid: string | null } {
   const before = draftOf(row);
   const patch: CapabilityPatch = {};
-  if (draft.relative_cost !== before.relative_cost) patch.relative_cost = Number(draft.relative_cost);
-  if (draft.tier !== before.tier) patch.tier = draft.tier;
-  if (draft.cost_level !== before.cost_level) patch.cost_level = draft.cost_level;
-  for (const key of ["price_input_per_million", "price_output_per_million"] as const) {
-    if (row.prices_editable && draft[key] !== before[key]) patch[key] = draft[key].trim() === "" ? null : Number(draft[key]);
+  const edited = (key: Field) => touched.has(key) && draft[key] !== before[key];
+  if (edited("relative_cost")) {
+    const n = numberOf(draft.relative_cost);
+    if (n === null) return { patch, invalid: "Routing order must be a number of 0 or more." };
+    patch.relative_cost = n;
   }
-  return patch;
+  if (edited("tier")) patch.tier = draft.tier;
+  if (edited("cost_level")) patch.cost_level = draft.cost_level;
+  for (const key of PRICES) {
+    if (!row.prices_editable || !edited(key)) continue;
+    const n = draft[key].trim() === "" ? null : numberOf(draft[key]);
+    if (n === null && draft[key].trim() !== "") return { patch, invalid: "A price must be a number of 0 or more, or empty." };
+    patch[key] = n;
+  }
+  return { patch, invalid: null };
 }
 
 /**
@@ -41,9 +61,11 @@ function patchOf(row: AdminModelRow, draft: Draft): CapabilityPatch {
  * where the runtime reports its own cost), a warning when the file has
  * comments (kept when the edit can be made in place, else removed; the
  * original stays in `capabilities.yaml.bak`), Save → PATCH with the file's
- * etag as `If-Match`. A 409 `tracked_by_git` offers "Overwrite the committed
- * file" and resends with `confirm_tracked`; other refusals show inline.
- * Test: `ModelsTable.test.tsx` (edit flow, read-only prices, comments warning, tracked).
+ * etag as `If-Match`, sending only the fields the operator changed. A 409
+ * `tracked_by_git` offers "Overwrite the committed file" and resends with
+ * `confirm_tracked`; other refusals show inline; a blank or negative number
+ * keeps Save disabled.
+ * Test: `ModelsTable.test.tsx` (edit flow, read-only prices, comments warning, tracked, invalid number).
  */
 export function CapabilityEditSheet({
   row,
@@ -57,17 +79,28 @@ export function CapabilityEditSheet({
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(row));
+  const [touched, setTouched] = useState<ReadonlySet<Field>>(() => new Set());
   const [confirmTracked, setConfirmTracked] = useState(false);
   const patch = usePatchCapability();
-  const changes = patchOf(row, draft);
+  const { patch: changes, invalid } = patchOf(row, draft, touched);
   const tracked = patch.error instanceof ApiError && patch.error.code === TRACKED_BY_GIT;
-  const set = (key: keyof Draft) => (e: { target: { value: string } }) => {
+  const set = (key: Field) => (e: { target: { value: string } }) => {
     setDraft((d) => ({ ...d, [key]: e.target.value }));
+    setTouched((t) => new Set(t).add(key));
+    if (patch.isSuccess) patch.reset();
   };
 
   const save = () => {
     const body = confirmTracked ? { ...changes, confirm_tracked: true } : changes;
-    patch.mutate({ id: row.id, etag, patch: body });
+    patch.mutate(
+      { id: row.id, etag, patch: body },
+      {
+        onSuccess: () => {
+          setConfirmTracked(false);
+          setTouched(new Set());
+        },
+      },
+    );
   };
 
   return (
@@ -163,6 +196,11 @@ export function CapabilityEditSheet({
           Overwrite the committed file (it is tracked by git)
         </label>
       )}
+      {invalid && (
+        <p className="err-line" data-testid="cap-invalid" style={{ marginTop: 12 }}>
+          {invalid}
+        </p>
+      )}
       {patch.isError && (
         <p className="err-line" role="alert" style={{ marginTop: 12 }}>
           {errorDetail(patch.error)}
@@ -175,7 +213,11 @@ export function CapabilityEditSheet({
         </p>
       )}
       <div className="row" style={{ marginTop: 12 }}>
-        <Button variant="primary" onClick={save} disabled={patch.isPending || Object.keys(changes).length === 0 || (tracked && !confirmTracked)}>
+        <Button
+          variant="primary"
+          onClick={save}
+          disabled={patch.isPending || invalid !== null || Object.keys(changes).length === 0 || (tracked && !confirmTracked)}
+        >
           {patch.isPending ? "Saving…" : "Save"}
         </Button>
         <Button variant="ghost" onClick={onClose}>
