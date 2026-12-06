@@ -6,8 +6,15 @@
  * design-001 run (attributed by the playbook), the Inbox rulings that answer
  * it and a follow-up from its Run detail (both attributed from their source)
  * each raise the design-blueprint row;
- * the Dashboard shows the same per-milestone spend. A console of its own: the
- * spec launches runs, so it needs pristine demo state.
+ * the Dashboard shows the same per-milestone spend; and a run finishing while
+ * the Dashboard or Admin › Usage is open updates it in place, with no reload
+ * (MAE-296/AC5, critique M5). A console of its own: the spec launches runs,
+ * so it needs pristine demo state.
+ *
+ * Completion is read from `GET /api/runs/{id}` (QA F-1): right after
+ * `waitForURL(<follow-up>)` the page can still show the source run's
+ * "Status: completed", so a status-badge wait can pass before the follow-up's
+ * record is final.
  */
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { collectErrors, OwnConsole, RUN_URL, sessionCookie } from "./fixtures";
@@ -62,6 +69,28 @@ test.describe("Admin usage: per-milestone spend with coverage (X-6)", () => {
     return (await response.json()) as Rollup;
   }
 
+  /** Why/What: waits until the run's record is final (QA F-1); returns it. Test: this spec. */
+  async function waitCompleted(id: string): Promise<Record<string, unknown>> {
+    let record: Record<string, unknown> = {};
+    await expect
+      .poll(
+        async () => {
+          record = (await (await page.request.get(`${origin}/api/runs/${id}`)).json()) as Record<string, unknown>;
+          return record.status;
+        },
+        { timeout: 30_000 },
+      )
+      .toBe("completed");
+    return record;
+  }
+
+  /** Why/What: starts a follow-up of `source` over the API, so the open screen is not navigated. Test: this spec. */
+  async function followUpByApi(source: string, text: string): Promise<string> {
+    const response = await page.request.post(`${origin}/api/runs/${source}/follow-up`, { data: { text } });
+    expect(response.status()).toBe(202);
+    return ((await response.json()) as { run_id: string }).run_id;
+  }
+
   function designRow(table: Locator): Locator {
     return table.getByRole("row").filter({ has: page.getByRole("cell", { name: DESIGN, exact: true }) });
   }
@@ -110,8 +139,8 @@ test.describe("Admin usage: per-milestone spend with coverage (X-6)", () => {
     await page.getByRole("button", { name: "Send as next turn" }).click();
     await page.waitForURL((u) => RUN_URL.test(u.pathname) && !u.pathname.endsWith(designRun));
     const rulingsId = page.url().split("/").pop() ?? "";
-    await expect(page.getByRole("status", { name: "Status: completed" })).toBeVisible({ timeout: 30_000 });
-    const rulings = (await (await page.request.get(`${origin}/api/runs/${rulingsId}`)).json()) as Record<string, unknown>;
+    const rulings = await waitCompleted(rulingsId);
+    await expect(page.getByRole("status", { name: "Status: completed" })).toBeVisible();
     expect(rulings).toMatchObject({ milestone_id: "design-blueprint", attributed_from: designRun });
 
     // The Run detail path: a follow-up from design-001 (MAE-295/AC1).
@@ -123,16 +152,15 @@ test.describe("Admin usage: per-milestone spend with coverage (X-6)", () => {
     const followId = ((await (await posted).json()) as { run_id: string }).run_id;
     await box.getByRole("status", { name: "Follow-up started" }).getByRole("link").click();
     await page.waitForURL((u) => u.pathname.endsWith(followId));
-    await expect(page.getByRole("status", { name: "Status: completed" })).toBeVisible({ timeout: 30_000 });
-
-    const record = (await (await page.request.get(`${origin}/api/runs/${followId}`)).json()) as Record<string, unknown>;
+    const record = await waitCompleted(followId);
+    await expect(page.getByRole("status", { name: "Status: completed" })).toBeVisible();
     expect(record).toMatchObject({ epic_id: "default", milestone_id: "design-blueprint", attributed_from: designRun, cost_basis: "scripted" });
 
     const afterFollow = (await rollup()).groups.find((g) => g.label === DESIGN);
     expect(afterFollow?.runs).toBe(before.runs + 3);
     expect(afterFollow?.cost ?? 0).toBeGreaterThan(afterRun?.cost ?? 0);
 
-    // The screen follows (run.completed refreshes the rollup).
+    // A fresh load shows the settled rollup; the live, no-reload refresh is the last test.
     await page.goto(`${origin}/admin/usage`);
     const table = page.getByRole("region", { name: "Usage" }).getByRole("table", { name: "Spend by milestone" });
     await expect(designRow(table).getByRole("cell").nth(1)).toHaveText(String(before.runs + 3));
@@ -150,6 +178,37 @@ test.describe("Admin usage: per-milestone spend with coverage (X-6)", () => {
     await expect(design).toContainText("scripted");
     await expect(usage.getByLabel("Usage coverage")).toContainText("Over the last 14 runs since");
     console.log(`[admin-usage] Dashboard: ${(await list.innerText()).replace(/\s+/g, " ")}`);
+    expect(errors).toEqual([]);
+  });
+
+  test("a run finishing while the Dashboard or Usage is open updates it in place, without a reload (MAE-296/AC5)", async () => {
+    // On the Dashboard since the previous test; no page.goto from here on.
+    const design = page.getByRole("region", { name: "Usage" }).getByRole("list", { name: "Spend per milestone" }).getByRole("listitem").filter({ hasText: "Design Blueprint" });
+    await expect(design).toContainText(`${before.runs + 3} runs`);
+    // A marker on this document: a reload or a page.goto would drop it.
+    await page.evaluate(() => {
+      document.documentElement.dataset.liveMarker = "1";
+    });
+
+    const dashRun = await followUpByApi(designRun, "One more line for the Dashboard.");
+    await waitCompleted(dashRun);
+    await expect(design).toContainText(`${before.runs + 4} runs`);
+    await expect(page.getByLabel("Usage coverage")).toContainText("Over the last 15 runs since");
+
+    // Client-side to Admin › Usage (a link, not a reload), then another run finishes there.
+    await page.getByRole("link", { name: "All usage" }).click();
+    const region = page.getByRole("region", { name: "Usage" });
+    const table = region.getByRole("table", { name: "Spend by milestone" });
+    await expect(designRow(table).getByRole("cell").nth(1)).toHaveText(String(before.runs + 4));
+    const usageRun = await followUpByApi(designRun, "And one for Admin usage.");
+    await waitCompleted(usageRun);
+    await expect(designRow(table).getByRole("cell").nth(1)).toHaveText(String(before.runs + 5));
+    await expect(region.getByRole("note", { name: "Coverage" })).toContainText("Over the last 16 runs since");
+    const api = (await rollup()).groups.find((g) => g.label === DESIGN);
+    await expect(designRow(table).getByRole("cell").nth(4)).toHaveText(`$${(api?.cost ?? 0).toFixed(2)}`);
+    // Same document throughout: the updates came from run.completed, not a reload.
+    expect(await page.evaluate(() => document.documentElement.dataset.liveMarker)).toBe("1");
+    console.log(`[admin-usage] live, no reload: ${(await designRow(table).innerText()).replace(/\s+/g, " ")}`);
     expect(errors).toEqual([]);
   });
 });

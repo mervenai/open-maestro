@@ -1,7 +1,8 @@
 import { Link } from "react-router";
 import { useAwaitingInput, useRuns } from "../api/runQueries";
 import type { Epic, MilestonePlan } from "../api/types";
-import { useUsage } from "../api/usageQueries";
+import { basesOf, useUsage } from "../api/usageQueries";
+import { BasisBreakdown } from "../components/BasisBreakdown";
 import { LogStream } from "../components/LogStream";
 import { buttonClass } from "../ds/buttonClass";
 import { Icon } from "../ds/Icon";
@@ -21,10 +22,9 @@ import {
 } from "../lib/milestones";
 import { elapsedSeconds, fmtClock, fmtCost, fmtInt, fmtWhen } from "../lib/format";
 import { shownUsage, verdictStatus } from "../lib/runs";
-import { coverageText } from "../lib/usage";
+import { COVERAGE_NOTE, coverageText, USAGE_ERROR, USAGE_LOADING } from "../lib/usage";
 import { useNow } from "../lib/useNow";
 import { selectInboxBadge, useConsoleStore } from "../state/store";
-import { BasisBreakdown } from "./admin/Usage";
 import { MilestonesBoundary } from "./MilestonesBoundary";
 
 /** Why/What: the five KPI tiles, all derived from `/api/milestones` (+ live store). Test: Dashboard.test KPI case. */
@@ -246,7 +246,11 @@ function Usage({ epic }: { epic: Epic | null }) {
           All usage
         </Link>
       </div>
-      {usage.isError || !data || data.coverage.runs === 0 ? (
+      {usage.isError ? (
+        <p className="ink-2 small">{USAGE_ERROR}</p>
+      ) : !data ? (
+        <p className="ink-2 small">{USAGE_LOADING}</p>
+      ) : data.coverage.runs === 0 ? (
         <p className="ink-2 small">No run records yet. Spend per milestone appears here once turns run.</p>
       ) : (
         <>
@@ -271,10 +275,12 @@ function Usage({ epic }: { epic: Epic | null }) {
           <dl className="kv section-gap">
             <dt>All runs</dt>
             <dd className="tabular">
-              {fmtCost(data.totals.cost)} · {fmtInt(data.totals.tokens_in + data.totals.tokens_out)} tokens
+              {/* OQ-e3-6: the headline says its basis too ("$2.13 scripted"); a mix leads with the sum. */}
+              {basesOf(data.totals.by_basis).length > 1 && `${fmtCost(data.totals.cost)}: `}
+              <BasisBreakdown byBasis={data.totals.by_basis} /> · {fmtInt(data.totals.tokens_in + data.totals.tokens_out)} tokens
             </dd>
           </dl>
-          <p className="small muted section-gap" aria-label="Usage coverage">
+          <p className="small muted section-gap" aria-label="Usage coverage" title={COVERAGE_NOTE}>
             {coverageText(data.coverage, data.invalid_records)}
           </p>
         </>

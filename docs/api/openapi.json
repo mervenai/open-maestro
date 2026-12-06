@@ -9326,7 +9326,7 @@
     },
     "/api/usage": {
       "get": {
-        "description": "Why: MAE-136 AC3 / MAE-296: spend per milestone (and per agent, model,\nruntime) with how complete the numbers are.\nWhat: the memoised rollup of ``.open-maestro/runs/`` grouped by\n``group_by`` (default milestone), counting runs started at or after\n``since`` (ISO-8601 date or datetime; naive is UTC). 422\n``invalid_group_by`` for another grouping, 422 ``invalid_usage_since``\nfor a ``since`` that is not an ISO date.\nTest: tests/test_ui_usage.py.",
+        "description": "Why: MAE-136 AC3 / MAE-296: spend per milestone (and per agent, model,\nruntime) with how complete the numbers are.\nWhat: the memoised rollup of ``.open-maestro/runs/`` grouped by\n``group_by`` (default milestone), counting runs started at or after\n``since`` (ISO-8601 date or datetime; naive is UTC; an offset is\n``Z`` or URL-encoded ``%2B05:00``, an unescaped ``+`` is tolerated). 422\n``invalid_group_by`` for another grouping, 422 ``invalid_usage_since``\nfor a ``since`` that is not an ISO date.\nTest: tests/test_ui_usage.py.",
         "operationId": "get_usage_api_usage_get",
         "parameters": [
           {

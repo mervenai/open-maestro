@@ -1231,7 +1231,8 @@ export interface paths {
          *     runtime) with how complete the numbers are.
          *     What: the memoised rollup of ``.open-maestro/runs/`` grouped by
          *     ``group_by`` (default milestone), counting runs started at or after
-         *     ``since`` (ISO-8601 date or datetime; naive is UTC). 422
+         *     ``since`` (ISO-8601 date or datetime; naive is UTC; an offset is
+         *     ``Z`` or URL-encoded ``%2B05:00``, an unescaped ``+`` is tolerated). 422
          *     ``invalid_group_by`` for another grouping, 422 ``invalid_usage_since``
          *     for a ``since`` that is not an ISO date.
          *     Test: tests/test_ui_usage.py.

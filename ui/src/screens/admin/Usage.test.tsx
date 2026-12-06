@@ -57,6 +57,19 @@ describe("Admin › Usage (e3 S4, MAE-296/AC3)", () => {
     const legend = within(region).getByRole("list", { name: "Cost basis legend" });
     expect(legend).toHaveTextContent("notional (login): a subscription login's list-price figure, not billed per call");
     expect(spy.mock.calls.some(([u]) => u === "/api/usage?group_by=milestone")).toBe(true);
+    // Not a demo console (fixtureProject.demo is false): no fixture-data hint.
+    expect(legend).not.toHaveTextContent("demo fixture data");
+    // QA note c: the coverage line says how an in-flight run counts.
+    expect(within(region).getByRole("note", { name: "Coverage" })).toHaveAttribute("title", expect.stringContaining("in progress counts as a run with an unpriced step"));
+  });
+
+  it("on a demo console the legend says the rows are fixture data (QA note b)", async () => {
+    const routes = baseRoutes();
+    routes["GET /api/project"] = { status: 200, body: { ...(routes["GET /api/project"]?.body as object), demo: true } };
+    mockFetch(routes);
+    renderApp("/admin/usage");
+    const legend = await screen.findByRole("list", { name: "Cost basis legend" });
+    expect(await within(legend).findByText(/^demo fixture data: /)).toBeInTheDocument();
   });
 
   it("re-queries by the selected grouping and marks notional spend", async () => {
@@ -77,7 +90,7 @@ describe("Admin › Usage (e3 S4, MAE-296/AC3)", () => {
     expect(row).toHaveTextContent("$0.05 estimated · $0.20 notional (login)");
     const coverage = within(region).getByRole("note", { name: "Coverage" });
     expect(coverage).toHaveTextContent("Over the last 200 runs since");
-    expect(coverage).toHaveTextContent("Only the newest 200 run records are kept; older runs are not counted.");
+    expect(coverage).toHaveTextContent("Only the newest 200 run records are kept; older runs may not be counted.");
     expect(coverage).toHaveTextContent("1 unreadable record skipped.");
   });
 

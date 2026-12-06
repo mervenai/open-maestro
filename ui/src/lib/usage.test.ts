@@ -21,7 +21,7 @@ describe("coverageText (e3 S4, DN-e3.6)", () => {
 
   it("adds the retention note and skipped records; one run is singular", () => {
     const text = coverageText({ ...COVERAGE, runs: 1, unattributed_runs: 0, truncated: true }, 2);
-    expect(text).toMatch(/^Over the last 1 run since \d{4}-\d{2}-\d{2}\. Only the newest 200 run records are kept; older runs are not counted\. 2 unreadable records skipped\.$/);
+    expect(text).toMatch(/^Over the last 1 run since \d{4}-\d{2}-\d{2}\. Only the newest 200 run records are kept; older runs may not be counted\. 2 unreadable records skipped\.$/);
   });
 
   it("says when nothing is counted", () => {

@@ -1,37 +1,14 @@
 import { useState } from "react";
-import {
-  basesOf,
-  COST_BASES,
-  COST_BASIS_LABELS,
-  USAGE_GROUP_BYS,
-  useUsage,
-  type UsageByBasis,
-  type UsageGroup,
-  type UsageGroupBy,
-} from "../../api/usageQueries";
+import { useProject } from "../../api/queries";
+import { COST_BASES, COST_BASIS_LABELS, USAGE_GROUP_BYS, useUsage, type UsageGroup, type UsageGroupBy } from "../../api/usageQueries";
+import { BasisBreakdown } from "../../components/BasisBreakdown";
 import { DataTable, type Column } from "../../ds/DataTable";
 import { MonoText } from "../../ds/MonoText";
 import { fmtCost, fmtInt } from "../../lib/format";
-import { BASIS_SHORT, coverageText } from "../../lib/usage";
+import { COVERAGE_NOTE, coverageText, DEMO_BASIS_NOTE, USAGE_ERROR, USAGE_LOADING } from "../../lib/usage";
 import { AdminEmpty, AdminTab } from "./AdminLayout";
 
 const GROUP_LABELS: Record<UsageGroupBy, string> = { milestone: "Milestone", agent: "Agent", model: "Model", runtime: "Runtime" };
-
-/** Why/What: one group's spend split by basis ("$0.73 scripted"), notional and scripted named. Test: Usage.test. */
-export function BasisBreakdown({ byBasis }: { byBasis: UsageByBasis }) {
-  const parts = basesOf(byBasis);
-  if (parts.length === 0) return <span className="muted">—</span>;
-  return (
-    <span className="basis-list">
-      {parts.map(({ basis, cost }, i) => (
-        <span key={basis} className={`basis is-${basis}`} title={COST_BASIS_LABELS[basis]}>
-          {i > 0 && " · "}
-          {fmtCost(cost)} {BASIS_SHORT[basis]}
-        </span>
-      ))}
-    </span>
-  );
-}
 
 const COLUMNS: Column<UsageGroup>[] = [
   { key: "label", header: "Group", cell: (g) => <span className={g.key === "unattributed" ? "muted" : undefined}>{g.label}</span> },
@@ -55,6 +32,7 @@ const COLUMNS: Column<UsageGroup>[] = [
 export function Usage() {
   const [groupBy, setGroupBy] = useState<UsageGroupBy>("milestone");
   const usage = useUsage(groupBy);
+  const demo = useProject().data?.demo === true;
   const data = usage.data;
   return (
     <AdminTab title="Usage">
@@ -76,12 +54,12 @@ export function Usage() {
         </label>
       </div>
       {usage.isError ? (
-        <AdminEmpty>Usage could not be loaded.</AdminEmpty>
+        <AdminEmpty>{USAGE_ERROR}</AdminEmpty>
       ) : !data ? (
-        <AdminEmpty>Loading usage…</AdminEmpty>
+        <AdminEmpty>{USAGE_LOADING}</AdminEmpty>
       ) : (
         <>
-          <p className="small ink-2" role="note" aria-label="Coverage">
+          <p className="small ink-2" role="note" aria-label="Coverage" title={COVERAGE_NOTE}>
             {coverageText(data.coverage, data.invalid_records)}
           </p>
           <DataTable
@@ -101,6 +79,7 @@ export function Usage() {
             {COST_BASES.map((b) => (
               <li key={b}>{COST_BASIS_LABELS[b]}</li>
             ))}
+            {demo && <li>{DEMO_BASIS_NOTE}</li>}
           </ul>
           <p className="small muted">
             Summed per step from <MonoText>.open-maestro/runs/</MonoText>. Display only; no budget is enforced.

@@ -31,7 +31,10 @@ describe("unreadable milestone plan", () => {
     const banner = await screen.findByRole("alert", { name: "Milestone plan unreadable" });
     expect(within(banner).getByText(DETAIL, { exact: false })).toBeInTheDocument();
     expect(within(banner).getByRole("button", { name: "Restore last good plan" })).toBeEnabled();
-    expect(screen.queryByText(/^Loading/)).not.toBeInTheDocument();
+    // Not stuck: every loading state (the plan, and the Dashboard's usage card) clears.
+    await waitFor(() => {
+      expect(screen.queryByText(/^Loading/)).not.toBeInTheDocument();
+    });
   });
 
   it("Restore posts /api/milestones/restore and the banner goes away", async () => {
