@@ -100,14 +100,8 @@ class ModelResolver:
     ):
         self._config = config or {}
         if registry is None:
-            try:
-                registry = CapabilityRegistry.load()
-            except Exception as exc:
-                logger.warning(
-                    "Failed to load capability registry; falling back to hardcoded aliases: %s",
-                    exc,
-                )
-                registry = CapabilityRegistry({})
+            # e3 S2: an invalid override file degrades to the packaged catalogue.
+            registry, _ = CapabilityRegistry.load_checked()
         self._registry = registry
         self._fallback = _FALLBACK_ALIASES
 

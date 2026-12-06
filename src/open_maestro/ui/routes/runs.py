@@ -171,21 +171,22 @@ def _shape(body: RunBody, ctx: ConsoleContext, root: Path) -> _Shape | JSONRespo
     pin would resolve against the packaged catalogue, not the configured one.
     Test: tests/test_ui_runs_preview.py, tests/test_ui_admin_models.py.
     """
-    refused = unknown_pin(body.runtime, body.model)
-    if refused is not None:
-        return refused
     if body.model or ctx.default_model:
         config_error = CapabilityRegistry.load_checked(
             project_path=project_capabilities_path(root)
         )[1]
         if config_error is not None:
+            remedy = "launch without a model" if body.model else "clear the console default model"
             return error_response(
                 422,
                 CONFIG_ERROR,
                 f"Capability file {config_error.file} is invalid, so a pinned model "
-                "cannot be resolved; fix it in Admin > Models or launch without a pin.",
+                f"cannot be resolved; fix it in Admin > Models or {remedy}.",
                 file=config_error.file,
             )
+    refused = unknown_pin(body.runtime, body.model)
+    if refused is not None:
+        return refused
     pins: dict[str, str | None] = {
         "agent_id": body.agent_id or ctx.default_agent,
         "model": body.model or ctx.default_model,

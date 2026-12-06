@@ -250,3 +250,41 @@ def test_helpers() -> None:
     assert not has_comments("a: 'x#y'\n") and not has_comments(None)
     text, patched = render(None, "m", {"tier": "fast"}, {"models": {"m": {"capabilities": {}}}})
     assert not patched and text.startswith("models:")
+
+
+# --- review findings (anchors, CRLF, float form) ----------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # The edited model owns the anchor.
+        "models:\n  claude-haiku:\n    capabilities: &shared\n      tier: fast\n"
+        "  claude-sonnet:\n    capabilities: *shared\n",
+        # The edited model reaches it through an alias.
+        "models:\n  claude-sonnet:\n    capabilities: &shared\n      tier: fast\n"
+        "  claude-haiku:\n    capabilities: *shared\n",
+    ],
+)
+def test_a_shared_anchor_is_not_edited_for_its_other_users(tmp_path: Path, text: str) -> None:
+    path = _seed(tmp_path, "# c\n" + text)
+    _edit(tmp_path, "claude-haiku", tier="premium")
+    data = yaml.safe_load(path.read_text())
+    assert data["models"]["claude-haiku"]["capabilities"]["tier"] == "premium"
+    assert data["models"]["claude-sonnet"]["capabilities"]["tier"] == "fast"
+
+
+def test_crlf_files_keep_crlf(tmp_path: Path) -> None:
+    path = _seed(tmp_path)
+    path.write_bytes(DEMO.replace("\n", "\r\n").encode())
+    result = _edit(tmp_path, "claude-haiku", tier="standard")
+    data = path.read_bytes()
+    assert result.comments_preserved
+    assert b"tier: standard\r\n" in data and b"\n" not in data.replace(b"\r\n", b"")
+
+
+def test_tiny_prices_are_patched_in_place(tmp_path: Path) -> None:
+    path = _seed(tmp_path)
+    result = _edit(tmp_path, "deepseek-flash", price_input_per_million=1e-07)
+    assert result.comments_preserved and "# Same value" in path.read_text()
+    assert _caps(tmp_path, "deepseek-flash").price_input_per_million == 1e-07

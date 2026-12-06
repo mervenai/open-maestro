@@ -26,7 +26,6 @@ first ``capabilities.yaml.bak`` keeps the original either way.
 from __future__ import annotations
 
 import copy
-import json
 import math
 import re
 from dataclasses import dataclass
@@ -172,31 +171,40 @@ def validate_changes(model: ModelCapability, changes: dict[str, Any]) -> dict[st
 
 
 def _candidate(data: Any, model_id: str, changes: dict[str, Any]) -> dict[str, Any]:
-    """What: a deep copy of the parsed file with ``changes`` set under
-    ``models.<id>.capabilities`` (creating the mappings it needs)."""
+    """What: a copy of the parsed file with ``changes`` set under
+    ``models.<id>.capabilities`` (creating the mappings it needs). The path is
+    copied level by level, so a mapping the file shares through a YAML alias
+    keeps its value for its other users."""
     candidate = copy.deepcopy(data) if isinstance(data, dict) else {}
-    models = candidate.setdefault("models", {})
-    if not isinstance(models, dict):
-        models = candidate["models"] = {}
-    entry = models.setdefault(model_id, {})
-    if not isinstance(entry, dict):
-        entry = models[model_id] = {}
+    models = candidate.get("models")
+    models = candidate["models"] = dict(models) if isinstance(models, dict) else {}
+    entry = models.get(model_id)
+    entry = models[model_id] = dict(entry) if isinstance(entry, dict) else {}
     caps = entry.get("capabilities")
-    if not isinstance(caps, dict):
-        caps = entry["capabilities"] = {}
-    caps.update(changes)
+    entry["capabilities"] = {**(caps if isinstance(caps, dict) else {}), **changes}
     return candidate
 
 
 def _scalar(value: Any) -> str:
-    """What: ``value`` as a YAML scalar (numbers and null via JSON, enums plain)."""
-    return value if isinstance(value, str) else json.dumps(value)
+    """What: ``value`` as a YAML scalar: enums plain, null, and numbers in
+    YAML's own float form (``1e-07`` would read back as a string)."""
+    if isinstance(value, str):
+        return value
+    if value is None:
+        return "null"
+    return yaml.safe_dump(value, default_flow_style=True).splitlines()[0]
 
 
 def _child(node: yaml.Node | None, key: str) -> yaml.Node | None:
     if not isinstance(node, yaml.MappingNode):
         return None
     return next((v for k, v in node.value if getattr(k, "value", None) == key), None)
+
+
+def _aliased(text: str, node: yaml.Node) -> bool:
+    """What: True when ``node`` was reached through an alias (``*name``): its
+    marks then point at the anchored node, so the text there is not this key's."""
+    return text[node.start_mark.index : node.start_mark.index + 1] == "&"
 
 
 def _last_end(node: yaml.Node) -> int:
@@ -218,6 +226,8 @@ def _patch_one(text: str, path: list[str], value: Any) -> str | None:
     depth = 0
     while depth < len(path) and (child := _child(node, path[depth])) is not None:
         node, depth = child, depth + 1
+        if getattr(node, "anchor", None) or _aliased(text, node):
+            return None  # a shared node: an in-place edit would change every user of it
     if depth == len(path):
         if not isinstance(node, yaml.ScalarNode):
             return None
@@ -229,9 +239,10 @@ def _patch_one(text: str, path: list[str], value: Any) -> str | None:
     keys = path[depth:]
     lines = [" " * (column + _INDENT * i) + f"{key}:" for i, key in enumerate(keys)]
     lines[-1] += f" {_scalar(value)}"
-    end = text.find("\n", _last_end(node))
+    newline = "\r\n" if "\r\n" in text else "\n"
+    end = text.find(newline, _last_end(node))
     end = len(text) if end < 0 else end
-    return text[:end] + "\n" + "\n".join(lines) + text[end:]
+    return text[:end] + newline + newline.join(lines) + text[end:]
 
 
 def _patch_text(text: str, model_id: str, changes: dict[str, Any]) -> str | None:
@@ -249,7 +260,7 @@ def _patch_text(text: str, model_id: str, changes: dict[str, Any]) -> str | None
         patched = _patch_one(patched, ["models", model_id, "capabilities", field], value)
         if patched is None:
             return None
-    return patched if patched.endswith("\n") else patched + "\n"
+    return patched if patched.endswith("\n") else patched + ("\r\n" if "\r\n" in text else "\n")
 
 
 def render(
@@ -298,7 +309,13 @@ def edit_capability(
     if etag != expected:
         raise DriftError(path)
     text = current.decode("utf-8") if current is not None else None
-    candidate = _candidate(yaml.safe_load(text or "") or {}, model_id, clean)
+    try:
+        parsed = yaml.safe_load(text or "") or {}
+    except yaml.YAMLError as exc:
+        raise CapabilityEditError(
+            CONFIG_ERROR, 422, f"Capability file {path} is invalid; fix it by hand first."
+        ) from exc
+    candidate = _candidate(parsed, model_id, clean)
     try:
         CapabilityRegistry.load(project_path=path, project_override=candidate)
     except CapabilityFileError as exc:

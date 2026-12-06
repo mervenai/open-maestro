@@ -354,11 +354,8 @@ class OpenAISDKRuntime(AgentRuntime):
         if self._client is not None:
             return self._client
         if self._registry is None:
-            try:
-                self._registry = CapabilityRegistry.load()
-            except Exception as exc:
-                logger.debug("Capability registry unavailable: %s", exc)
-                self._registry = CapabilityRegistry({})
+            # e3 S2: an invalid override file degrades to the packaged catalogue.
+            self._registry, _ = CapabilityRegistry.load_checked()
         entry = self._registry.model_for_identifier(self.runtime_name, resolved_model)
         endpoint = entry.endpoint if entry is not None else None
         if endpoint is None or endpoint.runtime != self.runtime_name:

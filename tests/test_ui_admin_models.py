@@ -149,20 +149,40 @@ async def client_events(project: Path, record: dict[str, Any]) -> str:
     return "\n".join(parts)
 
 
-@pytest.mark.parametrize("where", ["body", "console"])
-async def test_pinned_launch_is_refused_with_config_error(project: Path, where: str) -> None:
+@pytest.mark.parametrize(
+    ("where", "model", "remedy"),
+    [
+        ("body", "claude-haiku", "launch without a model"),
+        # A model only the broken file defines is config_error, not unknown_pin.
+        ("body", "my-local-model", "launch without a model"),
+        ("console", "claude-haiku", "clear the console default model"),
+    ],
+)
+async def test_pinned_launch_is_refused_with_config_error(
+    project: Path, where: str, model: str, remedy: str
+) -> None:
     bad = _corrupt(project)
-    ctx = _unpinned(project, default_model="claude-haiku" if where == "console" else None)
+    ctx = _unpinned(project, default_model=model if where == "console" else None)
     body: dict[str, Any] = {"text": "hi"}
     if where == "body":
-        body["model"] = "claude-haiku"
+        body["model"] = model
     async with console_client(project, ctx) as (client, _):
         resp = await client.post("/api/runs", json=body)
         preview = await client.post("/api/runs/preview", json=body)
     assert resp.status_code == 422, resp.text
     assert resp.json()["error"] == "config_error"
     assert resp.json()["file"] == str(bad)
+    assert remedy in resp.json()["detail"]
     assert preview.status_code == 422 and preview.json()["error"] == "config_error"
+
+
+def test_model_resolution_degrades_to_the_packaged_catalogue(project: Path) -> None:
+    """Review I2: runtimes resolve ids through ModelResolver; a bad file used to
+    leave it an empty registry (the id passed through unresolved)."""
+    from open_maestro.config.models import ModelResolver
+
+    _corrupt(project)
+    assert ModelResolver().resolve("claude-haiku", "claude-cli") == HAIKU_ID
 
 
 # --- the table (MAE-291, X-3) -----------------------------------------------

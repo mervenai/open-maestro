@@ -213,8 +213,11 @@ def patch_capability(
     path = project_capabilities_path(root)
     registry, _ = CapabilityRegistry.load_checked(project_path=path)
     project_file, file_data = _project_file(path)
+    model = registry.models.get(model_id)
+    if model is None:  # the file changed by hand since the write
+        return error_response(409, "drift", "The capability file changed after the save.")
     return {
-        "row": _row(registry.models[model_id], _Probes(), file_data),
+        "row": _row(model, _Probes(), file_data),
         "project_file": project_file,
         "changed": result.changed,
         "comments_preserved": result.comments_preserved,
