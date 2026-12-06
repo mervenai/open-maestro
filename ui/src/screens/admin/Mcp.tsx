@@ -16,7 +16,7 @@ function plural(n: number, word: string): string {
 
 const COLUMNS: Column<AdminMcpServer>[] = [
   { key: "name", header: "Server", cell: (s) => <CodeChip>{s.name}</CodeChip> },
-  { key: "type", header: "Type", cell: (s) => (s.invalid ? <span className="muted">not a valid server entry</span> : (s.type ?? "stdio")) },
+  { key: "type", header: "Type", cell: (s) => (s.invalid ? <span className="muted">not a valid server entry</span> : (s.type ?? (s.url ? "unspecified" : "stdio"))) },
   {
     key: "command",
     header: "Command",
@@ -66,7 +66,7 @@ export function Mcp() {
                 This file differs from what the console loaded at start; restart the console to use it.
               </p>
             )}
-            <DataTable caption="MCP servers" columns={COLUMNS} rows={data.servers} rowKey={(s) => s.name} empty="No MCP servers." />
+            <DataTable caption="MCP servers" columns={COLUMNS} rows={data.servers} rowKey={(s, i) => `${String(i)}:${s.name}`} empty="No MCP servers." />
           </>
         )}
       </RegistryQuery>

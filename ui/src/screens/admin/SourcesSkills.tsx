@@ -98,7 +98,7 @@ export function SourcesSkills() {
         {(data) => (
           <>
             <p className="small muted">
-              Read from <CodeChip>~/.open-maestro/sources.yaml</CodeChip>. Sync now stops after {data.deadline_seconds} s and reloads agents without a restart. Add or remove sources on the CLI
+              Read from <CodeChip>~/.open-maestro/sources.yaml</CodeChip>. Sync now stops after {data.deadline_seconds} s and reloads this console's agents without a restart (a running REPL keeps its own until restarted). Add or remove sources on the CLI
               (<CodeChip>--add-agent-source</CodeChip>, <CodeChip>--remove-agent-source</CodeChip>).
             </p>
             <DataTable caption="Sources" columns={columns(data)} rows={data.sources} rowKey={(s) => `${s.kind}/${s.name}`} empty="No sources configured." />

@@ -26,11 +26,15 @@ describe("Admin › MCP (e3 S3, MAE-293 AC3)", () => {
     const mcp = adminExample("mcp") as AdminMcp;
     mcp.differs_from_running = true;
     mcp.servers.push({ name: "broken", invalid: true, type: null, command: null, args_count: 0, flags: [], values_hidden: 0, env_keys: [], header_names: [], url: null });
+    // Masking can give two servers the same name; a typeless server with a url is not stdio (critique #12).
+    const typeless = { name: "[REDACTED]", invalid: false, type: null, command: null, args_count: 0, flags: [], values_hidden: 0, env_keys: [], header_names: [], url: "https://h.example" };
+    mcp.servers.push(typeless, { ...typeless });
     mockFetch({ ...adminRegistryRoutes(), "GET /api/admin/mcp": { status: 200, body: mcp } });
     renderApp("/admin/mcp");
 
     expect(await screen.findByText("This file differs from what the console loaded at start; restart the console to use it.")).toBeInTheDocument();
     expect(screen.getByText("not a valid server entry")).toBeInTheDocument();
+    expect(screen.getAllByText("unspecified")).toHaveLength(2);
   });
 
   it("says when there is no MCP file", async () => {
