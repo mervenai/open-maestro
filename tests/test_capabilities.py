@@ -552,3 +552,23 @@ def test_a_url_in_a_yaml_error_is_masked(tmp_path: Path) -> None:
     ).error(tmp_path)
     assert "zqPLANT" not in served.message
     assert "https://h.invalid/p" in served.message
+
+
+def test_an_oversized_capability_file_is_a_config_error(tmp_path: Path) -> None:
+    """Scan V4-06 (critique #9): a 3.9 MB file took 12 s per ``load_checked``;
+    a file over 64 KiB (the ``safe_write`` bound) is now refused unparsed."""
+    import time
+
+    from open_maestro.config.capability_files import MAX_FILE_BYTES
+
+    project = tmp_path / ".open-maestro" / "capabilities.yaml"
+    project.parent.mkdir()
+    project.write_text("models:\n" + "# pad\n" * (MAX_FILE_BYTES // 6 + 1), encoding="utf-8")
+    start = time.perf_counter()
+    _registry, error = CapabilityRegistry.load_checked(project_path=project)
+    assert time.perf_counter() - start < 0.5
+    assert error is not None and error.message.startswith("too_large")
+    assert error.line is None
+
+    project.write_text("models: {}\n" + "#" * (MAX_FILE_BYTES - 20) + "\n", encoding="utf-8")
+    assert CapabilityRegistry.load_checked(project_path=project)[1] is None

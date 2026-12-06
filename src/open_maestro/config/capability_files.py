@@ -18,6 +18,8 @@ from typing import Any
 
 import yaml
 
+from open_maestro.ui.safe_write import STATE_FILE_MAX_BYTES
+
 logger = logging.getLogger(__name__)
 
 
@@ -140,13 +142,30 @@ def _yaml_reason(exc: yaml.MarkedYAMLError) -> str:
     return "; ".join(parts) + where
 
 
+#: A capability file larger than a console state file is not parsed (scan
+#: V4-06, critique #9): the 64 KiB bound ``safe_write`` reads and writes under.
+MAX_FILE_BYTES = STATE_FILE_MAX_BYTES
+TOO_LARGE = "too_large: the file is larger than {limit} bytes and was not read"
+
+
 def _load_yaml(path: str | Path) -> dict[str, Any]:
+    """Why: ``load_checked`` runs per request; a multi-MB file cost seconds each
+    time (critique #9). What: the parsed mapping ({} when absent);
+    :class:`CapabilityFileError` (``too_large``) past :data:`MAX_FILE_BYTES`,
+    on a parse error or an I/O error.
+    Test: tests/test_capabilities.py::test_an_oversized_capability_file_is_a_config_error.
+    """
     path = Path(path)
     if not path.exists():
         return {}
     try:
-        with path.open("r", encoding="utf-8") as f:
-            data = yaml.safe_load(f)
+        with path.open("rb") as f:
+            raw = f.read(MAX_FILE_BYTES + 1)
+        if len(raw) > MAX_FILE_BYTES:
+            raise CapabilityFileError(path, TOO_LARGE.format(limit=MAX_FILE_BYTES))
+        data = yaml.safe_load(raw.decode("utf-8"))
+    except CapabilityFileError:
+        raise
     except yaml.MarkedYAMLError as exc:
         mark = exc.problem_mark or exc.context_mark
         raise CapabilityFileError(path, _yaml_reason(exc), mark.line + 1 if mark else None) from exc
