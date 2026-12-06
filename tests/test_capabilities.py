@@ -337,3 +337,46 @@ class TestModelEndpoint:
         assert model.endpoint.api_key_env == "OPENROUTER_API_KEY"
         # Capabilities from the default registry survive the override.
         assert model.capabilities.tool_use is True
+
+
+def _override(path: Path, relative_cost: float) -> Path:
+    """Write a project-style override setting claude-haiku's relative_cost."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        f"models:\n  claude-haiku:\n    capabilities:\n      relative_cost: {relative_cost}\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def _haiku_cost(registry: CapabilityRegistry) -> float:
+    return registry.models["claude-haiku"].capabilities.relative_cost
+
+
+class TestLoadPrecedenceCharacterization:
+    """Pins ``CapabilityRegistry.load`` precedence before e3 S2 changes it
+    (critique F4): packaged < ``user_paths`` < env < home < cwd project file."""
+
+    def test_later_sources_win(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        user = _override(tmp_path / "u" / "caps.yaml", 11.0)
+        assert _haiku_cost(CapabilityRegistry.load(user_paths=[user])) == 11.0
+        env = _override(tmp_path / "e" / "caps.yaml", 12.0)
+        monkeypatch.setenv("OPEN_MAESTRO_CAPABILITIES", str(env))
+        assert _haiku_cost(CapabilityRegistry.load(user_paths=[user])) == 12.0
+        _override(Path.home() / ".open-maestro" / "capabilities.yaml", 13.0)
+        assert _haiku_cost(CapabilityRegistry.load(user_paths=[user])) == 13.0
+        _override(Path.cwd() / ".open-maestro" / "capabilities.yaml", 14.0)
+        assert _haiku_cost(CapabilityRegistry.load(user_paths=[user])) == 14.0
+
+    def test_user_paths_lose_to_the_cwd_project_file(self, tmp_path: Path) -> None:
+        """Why ``user_paths=[candidate]`` cannot validate a candidate (critique #4)."""
+        _override(Path.cwd() / ".open-maestro" / "capabilities.yaml", 14.0)
+        candidate = _override(tmp_path / "candidate.yaml", 0.5)
+        assert _haiku_cost(CapabilityRegistry.load(user_paths=[candidate])) == 14.0
+
+    def test_bad_yaml_raises_runtime_error(self) -> None:
+        bad = Path.cwd() / ".open-maestro" / "capabilities.yaml"
+        bad.parent.mkdir(parents=True)
+        bad.write_text("models: [\n", encoding="utf-8")
+        with pytest.raises(RuntimeError, match="capabilities.yaml"):
+            CapabilityRegistry.load()
