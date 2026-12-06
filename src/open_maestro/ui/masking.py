@@ -38,7 +38,7 @@ INVALID_NAME = "<invalid name>"
 
 _ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _HEADER_NAME_RE = re.compile(r"^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$")
-_FLAG_RE = re.compile(r"^--?[A-Za-z][A-Za-z0-9_-]{0,63}$")
+_FLAG_RE = re.compile(r"^(?:--[A-Za-z][A-Za-z0-9_-]{0,63}|-[A-Za-z])$")
 # ``user@host:path`` (git's scp-like remote syntax): only ``host:path`` is kept.
 _SCP_RE = re.compile(r"^[^\s@/:]+@([A-Za-z0-9.-]+):([^\s:]*)$")
 # A URL inside free text: scheme at a word start, up to whitespace or a quote.
@@ -80,11 +80,29 @@ def _secret_shaped(value: str) -> bool:
     return len(value) >= 20 and any(c.islower() for c in value) and any(c.isdigit() for c in value)
 
 
+def _mask_path(path: str) -> str:
+    """Why: tokens also live in URL paths (webhook URLs, ``/mcp/<key>/sse``).
+    What: each ``/`` segment loses its ``;params``; a segment that is
+    secret-shaped, 16+ chars mixing letters and digits, or 20+ chars mixing
+    upper and lower case (a webhook secret) reads ``[REDACTED]``.
+    Test: "/mcp/sk-ak-…/sse" -> "/mcp/[REDACTED]/sse"; "/org/repo.git" unchanged.
+    """
+    out = []
+    for raw in path.split("/"):
+        seg = raw.split(";", 1)[0]
+        digits_letters = any(c.isdigit() for c in seg) and any(c.isalpha() for c in seg)
+        mixed_case = any(c.isupper() for c in seg) and any(c.islower() for c in seg)
+        tokenish = (len(seg) >= 16 and digits_letters) or (len(seg) >= 20 and mixed_case)
+        out.append(REDACTED if tokenish or _secret_shaped(seg) else seg)
+    return "/".join(out)
+
+
 def mask_url(value: str) -> str:
     """Why: a URL's userinfo and query are where tokens live (DN-e3.10).
     What: ``scheme://host[:port]/path`` for a URL (``scheme:///path`` when it
     has no host, e.g. ``file:``), ``host:path`` for an scp-like remote, a plain
-    filesystem path unchanged, ``[REDACTED]`` for anything else.
+    filesystem path unchanged, ``[REDACTED]`` for anything else. Token-like
+    path segments are redacted too (:func:`_mask_path`).
     Test: tests/test_ui_masking.py (token-only userinfo, ``user:pass@``, query).
     """
     text = value.strip()
@@ -102,11 +120,13 @@ def mask_url(value: str) -> str:
     if not scheme or not re.fullmatch(r"[a-z][a-z0-9+.-]*", scheme):
         return REDACTED
     if host is None:
-        return f"{scheme}://{parts.path}" if not parts.netloc and parts.path else REDACTED
+        return (
+            f"{scheme}://{_mask_path(parts.path)}" if not parts.netloc and parts.path else REDACTED
+        )
     if ":" in host:
         host = f"[{host}]"
     netloc = host if port is None else f"{host}:{port}"
-    return f"{scheme}://{netloc}{parts.path}"
+    return f"{scheme}://{netloc}{_mask_path(parts.path)}"
 
 
 def url_text(text: str) -> str:
@@ -182,7 +202,7 @@ def mask_mcp_server(name: str, server: object) -> McpServerView:
     Test: tests/test_ui_masking.py (stdio with env and ``--api-key``, http with headers).
     """
     if not isinstance(server, Mapping):
-        return {"name": name, "invalid": True}
+        return {"name": mask_text(name), "invalid": True}
     raw_args = server.get("args")
     args = list(raw_args) if isinstance(raw_args, list) else []
     flags, hidden = _flags(args)
@@ -190,7 +210,7 @@ def mask_mcp_server(name: str, server: object) -> McpServerView:
     url = server.get("url")
     kind = server.get("type")
     return {
-        "name": name,
+        "name": mask_text(name),
         "type": kind if isinstance(kind, str) and _HEADER_NAME_RE.match(kind) else None,
         "command": mask_text(command) if isinstance(command, str) else None,
         "args_count": len(args),

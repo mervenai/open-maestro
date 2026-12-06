@@ -333,6 +333,9 @@ def prepare_demo_project(args: argparse.Namespace) -> Iterator[DemoProject]:
             SCRIPT_ENV: str(SCRIPT_PATH),
             CRITIC_GATE_ENV: "off",
             DEEP_REVIEW_ENV: "off",
+            # The operator's own MCP config must not reach the demo's Admin › MCP
+            # tab: this variable is read before the project file (mcp/config.py).
+            "OPEN_MAESTRO_MCP_CONFIG": str(project.root / STATE_DIR / "mcp.json"),
         }
         with _patched_env(env):
             _force_demo_flags(args)

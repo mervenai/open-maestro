@@ -26,10 +26,10 @@ Refusals raise :class:`WriteRefusedError` with a stable ``code``; routes map it 
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import logging
 import os
-import shutil
 import subprocess
 import tempfile
 import threading
@@ -45,6 +45,8 @@ except ImportError:  # pragma: no cover - Windows
     fcntl = None  # type: ignore[assignment]
 
 logger = logging.getLogger(__name__)
+
+_O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 
 TRACKED_BY_GIT = "tracked_by_git"
 SYMLINK_REFUSED = "symlink_refused"
@@ -100,9 +102,11 @@ def read_state_file(path: Path) -> tuple[bytes | None, str]:
 
 def is_tracked_by_git(path: Path) -> bool:
     """Why: overwriting a committed file changes the client's working tree.
-    What: True when ``git ls-files --error-unmatch`` lists ``path`` in the
-    repository holding it; False outside a repo, without git, or on a timeout.
-    Test: tests/test_safe_write.py commits a file in a tmp repo -> True.
+    What: asks ``git ls-files --error-unmatch``; False only when git answers
+    "not tracked" (exit 1), "not a git repository" (exit 128 saying so) or is
+    not installed. Any other failure (a timeout, ``dubious ownership``) fails
+    closed: True, so the write needs ``confirm_tracked``.
+    Test: tests/test_safe_write.py (committed file, plain dir, git failure).
     """
     try:
         done = subprocess.run(
@@ -111,9 +115,13 @@ def is_tracked_by_git(path: Path) -> bool:
             timeout=GIT_TIMEOUT_S,
             check=False,
         )
+    except FileNotFoundError:
+        return False  # no git binary: nothing on this machine can track it
     except (OSError, subprocess.SubprocessError):
-        return False
-    return done.returncode == 0
+        return True
+    if done.returncode in (0, 1):
+        return done.returncode == 0
+    return b"not a git repository" not in done.stderr
 
 
 def _thread_lock(path: Path) -> threading.Lock:
@@ -121,33 +129,81 @@ def _thread_lock(path: Path) -> threading.Lock:
         return _path_locks.setdefault(path, threading.Lock())
 
 
+def _open_nofollow(path: Path, flags: int) -> int:
+    """What: ``os.open`` that refuses a symlink at ``path`` (ELOOP ->
+    :class:`WriteRefusedError` ``symlink_refused``)."""
+    try:
+        return os.open(path, flags | _O_NOFOLLOW, NEW_FILE_MODE)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise WriteRefusedError(SYMLINK_REFUSED, path) from exc
+        raise
+
+
 @contextlib.contextmanager
 def _locked(path: Path) -> Iterator[None]:
     """What: the per-path in-process lock, then an exclusive ``flock`` on
-    ``<path>.lock`` (no file lock without ``fcntl``)."""
-    with _thread_lock(path), open(path.with_name(f"{path.name}.lock"), "a") as handle:
-        if fcntl is not None:
-            fcntl.flock(handle, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
+    ``<path>.lock`` (opened without following a link; no file lock without
+    ``fcntl``)."""
+    lock_path = path.with_name(f"{path.name}.lock")
+    with _thread_lock(path.resolve()):
+        fd = _open_nofollow(lock_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND)
+        with os.fdopen(fd, "a") as handle:
             if fcntl is not None:
-                fcntl.flock(handle, fcntl.LOCK_UN)
+                fcntl.flock(handle, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                if fcntl is not None:
+                    fcntl.flock(handle, fcntl.LOCK_UN)
 
 
-def _backup(path: Path, now: datetime, keep: int) -> None:
-    """What: copies ``path`` to ``<name>.bak`` when that is absent (the
-    original, kept forever), else to ``<name>.bak.<utc>``, pruning those to the
-    newest ``keep``."""
+def _read_nofollow(path: Path) -> bytes | None:
+    """What: ``path``'s bytes (None when absent), refusing a symlink."""
+    try:
+        fd = _open_nofollow(path, os.O_RDONLY)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, "rb") as handle:
+        return handle.read()
+
+
+def _write_new(path: Path, data: bytes, mode: int) -> None:
+    """What: creates ``path`` (never an existing file or link) holding ``data``."""
+    fd = _open_nofollow(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(data)
+    os.chmod(path, mode)
+
+
+def _backup(path: Path, current: bytes, mode: int, now: datetime, keep: int) -> None:
+    """What: writes ``current`` (the bytes just read under the lock) to
+    ``<name>.bak`` when no such entry exists (the original, kept forever), else
+    to ``<name>.bak.<utc>``, pruning those to the newest ``keep``. Backups are
+    created exclusively, so a planted link is never written through."""
     first = path.with_name(f"{path.name}.bak")
-    if not first.exists():
-        shutil.copy2(path, first)
+    if not first.exists() and not first.is_symlink():
+        _write_new(first, current, mode)
         return
     stamp = now.astimezone(UTC).strftime(_BACKUP_STAMP)
-    shutil.copy2(path, path.with_name(f"{path.name}.bak.{stamp}"))
+    _write_new(path.with_name(f"{path.name}.bak.{stamp}"), current, mode)
     stamped = sorted(path.parent.glob(f"{path.name}.bak.*"))
     for old in stamped[: max(0, len(stamped) - keep)]:
         old.unlink(missing_ok=True)
+
+
+def _fsync_dir(directory: Path) -> None:
+    """What: fsyncs ``directory`` so a rename survives a crash (best effort)."""
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
 
 
 def write_state_file(
@@ -162,7 +218,8 @@ def write_state_file(
 ) -> str:
     """Why: the only way S1 and S2 write project files (DN-e3.3 writer rules).
     What: see the module docstring; returns the new etag. ``expected_etag``
-    None skips the drift check (a first write with no prior GET).
+    None skips the drift check: a route must pass the request's ``If-Match``
+    (DN-e3.3); None is only for a writer with no prior read.
     Raises :class:`WriteRefusedError` (``symlink_refused``, ``tracked_by_git``,
     ``drift``) with the file byte-identical, or ``ValueError`` when ``path`` is
     not directly inside ``state_dir``.
@@ -175,16 +232,14 @@ def write_state_file(
         raise WriteRefusedError(SYMLINK_REFUSED, path)
     if not confirm_tracked and is_tracked_by_git(path):
         raise WriteRefusedError(TRACKED_BY_GIT, path)
-    with _locked(path.resolve()):
-        if path.is_symlink():  # swapped in while we waited
-            raise WriteRefusedError(SYMLINK_REFUSED, path)
-        current, tag = read_state_file(path)
-        if expected_etag is not None and expected_etag != tag:
+    with _locked(path):
+        current = _read_nofollow(path)  # refuses a link swapped in while we waited
+        if expected_etag is not None and expected_etag != etag_of(current):
             raise WriteRefusedError(DRIFT, path)
         mode = NEW_FILE_MODE
         if current is not None:
-            mode = path.stat().st_mode & 0o7777
-            _backup(path, now(), keep_backups)
+            mode = path.lstat().st_mode & 0o7777
+            _backup(path, current, mode, now(), keep_backups)
         fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=state_dir)
         tmp = Path(tmp_name)
         try:
@@ -197,6 +252,7 @@ def write_state_file(
         except BaseException:
             tmp.unlink(missing_ok=True)
             raise
+        _fsync_dir(state_dir)
     logger.info("wrote %s", path)
     return etag_of(data)
 

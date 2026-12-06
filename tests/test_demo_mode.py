@@ -323,6 +323,7 @@ def test_prepare_demo_project_sandboxes_and_cleans_up(
     real_home = Path(os.environ["HOME"])
     monkeypatch.setenv(SCRIPT_ENV, "/elsewhere.yaml")
     monkeypatch.delenv("MAESTRO_CRITIC_GATE", raising=False)
+    monkeypatch.setenv("OPEN_MAESTRO_MCP_CONFIG", "/operator/mcp.json")
     cwd = Path.cwd()
     args = _demo_args("--runtime", "claude-cli")
     with demo.prepare_demo_project(args) as project:
@@ -330,6 +331,9 @@ def test_prepare_demo_project_sandboxes_and_cleans_up(
         assert project.root.name == "acme-claims-portal"
         assert os.environ[SCRIPT_ENV] == str(demo.SCRIPT_PATH)
         assert os.environ["MAESTRO_CRITIC_GATE"] == "off"
+        # The operator's MCP config never reaches the demo (e3 Admin > MCP).
+        mcp = project.root / ".open-maestro" / "mcp.json"
+        assert os.environ["OPEN_MAESTRO_MCP_CONFIG"] == str(mcp) and mcp.is_file()
         assert Path.home() == project.home and project.home.is_relative_to(project.base)
         assert args.runtime == "scripted"
         assert (args.skip_sync, args.no_memory, args.no_llm_route) == (True, True, True)
@@ -338,6 +342,7 @@ def test_prepare_demo_project_sandboxes_and_cleans_up(
     assert Path.cwd() == cwd
     assert os.environ[SCRIPT_ENV] == "/elsewhere.yaml"
     assert "MAESTRO_CRITIC_GATE" not in os.environ
+    assert os.environ["OPEN_MAESTRO_MCP_CONFIG"] == "/operator/mcp.json"
     assert Path.home() == real_home
 
 

@@ -175,3 +175,36 @@ def test_the_demo_fixture_mcp_json_masks_clean() -> None:
     views = mask_mcp_config(config)
     assert {v["name"] for v in views} == {"demo-tracker", "demo-http"}
     assert SECRET not in json.dumps(views)
+
+
+def test_a_short_flag_glued_to_its_value_is_a_hidden_value() -> None:
+    """Why: ``-pS3cretPassw0rd`` (mysql style) must not read as a flag name."""
+    view = mask_mcp_server("db", {"args": ["-uroot", "-pS3cretPassw0rd", "-v", "--port=5432"]})
+    assert "S3cretPassw0rd" not in json.dumps(view) and "root" not in json.dumps(view)
+    assert view["flags"] == ["--port", "-v"]
+    assert view["values_hidden"] == 3
+
+
+@pytest.mark.parametrize(
+    ("url", "masked"),
+    [
+        (
+            "https://actions.example.com/mcp/sk-ak-0123456789abcdef0123/sse",
+            "https://actions.example.com/mcp/[REDACTED]/sse",
+        ),
+        (
+            "https://hooks.example.com/services/T0AB12CD3/B0EF45GH6/aBcDeFgHiJkLmNoPqRsTuVwX",
+            "https://hooks.example.com/services/T0AB12CD3/B0EF45GH6/[REDACTED]",
+        ),
+        ("https://host.example/x;token=abc/y", "https://host.example/x/y"),
+        ("https://github.com/org/agents-repo.git", "https://github.com/org/agents-repo.git"),
+    ],
+)
+def test_token_like_path_segments_are_redacted(url: str, masked: str) -> None:
+    assert mask_url(url) == masked
+
+
+def test_a_secret_shaped_server_name_is_masked() -> None:
+    name = "srv-sk-" + "f" * 30
+    views = mask_mcp_config({name: {"command": "x"}, "ok": "bad"})
+    assert "f" * 30 not in json.dumps(views)

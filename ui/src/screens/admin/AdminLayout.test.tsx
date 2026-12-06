@@ -32,6 +32,7 @@ describe("Admin shell (e3 S0, MAE-288)", () => {
     renderApp(`/admin/${path}`);
 
     expect(await screen.findByRole("heading", { name: TITLES[path], level: 2 })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: TITLES[path] })).toBeInTheDocument();
     expect(screen.getAllByRole("status").some((el) => /not (built|shown) yet/.test(el.textContent))).toBe(true);
     const tabs = screen.getByRole("navigation", { name: "Admin sections" });
     expect(within(tabs).getByRole("link", { name: TITLES[path] })).toHaveAttribute("aria-current", "page");

@@ -213,3 +213,56 @@ def test_a_failed_write_leaves_no_temp_file(state: Path, monkeypatch: pytest.Mon
         write_state_file(target, b"a: 2\n", state_dir=state)
     assert target.read_bytes() == b"a: 1\n"
     assert not list(state.glob(".console.yaml.*.tmp"))
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stderr", "tracked"),
+    [
+        (0, b"", True),
+        (1, b"error: pathspec 'x' did not match any file(s) known to git", False),
+        (128, b"fatal: not a git repository (or any of the parent directories): .git", False),
+        (128, b"fatal: detected dubious ownership in repository at '/p'", True),
+    ],
+)
+def test_git_failures_fail_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int, stderr: bytes, tracked: bool
+) -> None:
+    """Why: a git that cannot answer must not let a committed file be overwritten."""
+    done = subprocess.CompletedProcess(args=[], returncode=returncode, stdout=b"", stderr=stderr)
+    monkeypatch.setattr(safe_write.subprocess, "run", lambda *a, **k: done)
+    assert is_tracked_by_git(tmp_path / "f") is tracked
+
+
+def test_a_git_timeout_fails_closed_and_no_git_does_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def timeout(*a: object, **k: object) -> None:
+        raise subprocess.TimeoutExpired(cmd="git", timeout=1)
+
+    def missing(*a: object, **k: object) -> None:
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(safe_write.subprocess, "run", timeout)
+    assert is_tracked_by_git(tmp_path / "f") is True
+    monkeypatch.setattr(safe_write.subprocess, "run", missing)
+    assert is_tracked_by_git(tmp_path / "f") is False
+
+
+def test_a_planted_lock_or_backup_link_is_never_written_through(
+    state: Path, tmp_path: Path
+) -> None:
+    target = state / "capabilities.yaml"
+    write_state_file(target, b"v: 0\n", state_dir=state)
+    victim = tmp_path / "victim"
+    # A dangling .bak link: the original goes to a timestamped backup instead.
+    (state / "capabilities.yaml.bak").symlink_to(victim)
+    write_state_file(target, b"v: 1\n", state_dir=state, now=_clock())  # type: ignore[arg-type]
+    assert not victim.exists()
+    assert [p.read_bytes() for p in state.glob("capabilities.yaml.bak.*")] == [b"v: 0\n"]
+    # A planted lock link: refused, file untouched.
+    (state / "capabilities.yaml.lock").unlink()
+    (state / "capabilities.yaml.lock").symlink_to(victim)
+    with pytest.raises(WriteRefusedError) as refused:
+        write_state_file(target, b"v: 2\n", state_dir=state)
+    assert refused.value.code == SYMLINK_REFUSED
+    assert not victim.exists() and target.read_bytes() == b"v: 1\n"

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { NavLink, Outlet } from "react-router";
 import { PageHeader } from "../../ds/PageHeader";
 
@@ -45,9 +45,10 @@ export function AdminLayout() {
  * Test: each tab's heading is asserted in `AdminLayout.test.tsx`.
  */
 export function AdminTab({ title, children }: { title: string; children: ReactNode }) {
+  const headingId = useId();
   return (
-    <section aria-labelledby={`admin-${title}`}>
-      <h2 id={`admin-${title}`}>{title}</h2>
+    <section aria-labelledby={headingId}>
+      <h2 id={headingId}>{title}</h2>
       {children}
     </section>
   );
