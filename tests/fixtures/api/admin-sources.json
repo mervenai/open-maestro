@@ -6,7 +6,7 @@
       "url": "https://git.example.com/org/agents.git",
       "ref": "main",
       "subdir": "agents",
-      "last_sync": "2026-12-06T07:12:03.120511+00:00",
+      "last_sync": "2026-12-06T07:12:03Z",
       "last_remote_head": "4f2c9e1d0b7a6c5e3f1a2b4c6d8e0f1a2b3c4d5e",
       "stale": false,
       "checked_out": true,

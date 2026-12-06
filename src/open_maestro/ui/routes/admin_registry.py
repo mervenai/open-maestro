@@ -21,6 +21,7 @@ from open_maestro.agents.registry import _agent_is_read_only
 from open_maestro.mcp.config import resolve_mcp_config
 from open_maestro.sources.config import SourceRegistry
 from open_maestro.sources.sync import GitSource
+from open_maestro.timeutil import iso_z
 from open_maestro.ui.auth import error_response
 from open_maestro.ui.bootstrap import ConsoleContext
 from open_maestro.ui.contract import (
@@ -95,7 +96,7 @@ def _source_row(source: GitSource, status: SyncStatus) -> dict[str, Any]:
         "url": mask_url(source.url),
         "ref": source.ref,
         "subdir": source.subdir or None,
-        "last_sync": source.last_sync.isoformat() if source.last_sync else None,
+        "last_sync": iso_z(source.last_sync) if source.last_sync else None,
         "last_remote_head": source.last_remote_head,
         "stale": source.is_stale(),
         "checked_out": source.checkout_path.exists(),
