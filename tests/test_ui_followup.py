@@ -40,7 +40,7 @@ from open_maestro.runtime.scripted import ScriptedRuntime  # noqa: E402
 from open_maestro.turns import ConversationState, TurnRequest  # noqa: E402
 from open_maestro.turns.records import RunRecord, RunRecordStore, RunStatus  # noqa: E402
 from open_maestro.turns.service import RESUME_FALLBACK_NOTICE  # noqa: E402
-from open_maestro.ui.runs import (  # noqa: E402
+from open_maestro.ui.followup_seed import (  # noqa: E402
     RESUME_FALLBACK_LABEL,
     SEED_PATH_MAX,
     SEEDED_NOTICE,

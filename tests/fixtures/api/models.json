@@ -36,5 +36,6 @@
       "tier": "scripted",
       "cost_level": "none"
     }
-  }
+  },
+  "config_error": null
 }

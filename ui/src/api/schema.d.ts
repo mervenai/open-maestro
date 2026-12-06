@@ -27,6 +27,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/capabilities/{model_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Capability
+         * @description Why: MAE-292: tune routing order, tier, cost level or prices without
+         *     hand-editing YAML, and without a bad value breaking Launch or Ask.
+         *     What: writes only the keys sent to the project ``capabilities.yaml``
+         *     (validated as that file first, backed up, replaced atomically) and answers
+         *     the re-read row with the new etag. Refusals: ``428 precondition_required``,
+         *     ``404 unknown_model``, ``422 invalid_capability`` (``field``),
+         *     ``422 field_not_editable``, ``422 config_error``, ``409 drift``,
+         *     ``409 tracked_by_git`` (resend with ``confirm_tracked``),
+         *     ``409 symlink_refused``, ``409 state_not_ignored``, ``409 locked``;
+         *     unknown body keys are ``422 invalid_request``.
+         *     Test: tests/test_ui_admin_models.py.
+         */
+        patch: operations["patch_capability_api_admin_capabilities__model_id__patch"];
+        trace?: never;
+    };
     "/api/admin/mcp": {
         parameters: {
             query?: never;
@@ -46,6 +76,53 @@ export interface paths {
         get: operations["admin_mcp_api_admin_mcp_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Models
+         * @description Why: MAE-291: one table of every catalogue model and why the router
+         *     avoids one (availability, quota, speed), plus the etag an edit needs.
+         *     What: ``AdminModels``; with an invalid capability file the rows are the
+         *     packaged catalogue and ``config_error`` names the file. Probes Ollama and
+         *     each runtime at most once.
+         *     Test: tests/test_ui_admin_models.py.
+         */
+        get: operations["admin_models_api_admin_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/quota/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Clear Quota
+         * @description Why: MAE-291 AC3: a topped-up credential should be tried again without
+         *     restarting the console. What: empties this process's exhausted-model set
+         *     and returns the keys it held (sorted). Test: tests/test_ui_admin_models.py.
+         */
+        post: operations["clear_quota_api_admin_quota_clear_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -734,6 +811,8 @@ export interface paths {
          *     demo console unless the script declares ``supports_chain``; swarm never
          *     there, MAE-198), ``chain_forced_reason`` and the console default's
          *     ``cost_tier`` (MAE-214, :func:`default_cost_tier`).
+         *     e3 S2 (DN-e3.3): ``config_error`` ``{file, line, message}`` names an
+         *     invalid capability file; the models are then the packaged catalogue.
          *     Test: GET /api/models -> a non-empty list and the console's default.
          */
         get: operations["models_api_models_get"];
@@ -764,6 +843,8 @@ export interface paths {
          *     ``critic_mode`` (e2 B1.4) is ``off|advisory|blocking`` from
          *     ``MAESTRO_CRITIC_GATE`` and the console's ``--critic-blocking`` (the
          *     environment's ``MAESTRO_CRITIC_BLOCKING`` without a console).
+         *     ``config_error`` (e3 S2, QA F-1): as on ``GET /api/models``, the invalid
+         *     capability file ``{file, line, message}``, else null.
          *     Test: empty project -> initialized False, lock None, demo False, no files created.
          */
         get: operations["project_api_project_get"];
@@ -1122,7 +1203,9 @@ export interface paths {
          * @description Why: MAE-213: ask a finished run to save or fix its output from Run detail.
          *     What: 202 ``{run_id, seeded}``; 404 ``unknown_run`` (missing, unreadable
          *     or invalid id); 409 ``run_in_progress`` while any run holds the slot or
-         *     the source has not ended; 422 for a blank ``text``; 503 without a console.
+         *     the source has not ended; 422 for a blank ``text``; 422 ``config_error``
+         *     when the follow-up pins a model and a capability file is invalid (e3 S2);
+         *     503 without a console.
          *     Test: tests/test_ui_followup.py.
          */
         post: operations["follow_up_api_runs__run_id__follow_up_post"];
@@ -1290,6 +1373,49 @@ export interface components {
             agents: components["schemas"]["AdminAgent"][];
         };
         /**
+         * AdminApiKeyEnv
+         * @description ``api_key_env`` as a name and whether it is set; never the value (DN-e3.10).
+         */
+        AdminApiKeyEnv: {
+            /** Name */
+            name: string;
+            /** Set */
+            set: boolean;
+        };
+        /**
+         * AdminCapabilityResult
+         * @description The edited row, the file's new state, and whether its comments survived.
+         */
+        AdminCapabilityResult: {
+            /** Changed */
+            changed: boolean;
+            /** Comments Preserved */
+            comments_preserved: boolean;
+            project_file: components["schemas"]["AdminProjectFile"];
+            row: components["schemas"]["AdminModelRow"];
+        };
+        /**
+         * AdminEndpoint
+         * @description A model's own OpenAI-compatible endpoint; ``base_url`` masked to scheme://host/path.
+         */
+        AdminEndpoint: {
+            api_key_env: components["schemas"]["AdminApiKeyEnv"];
+            /** Base Url */
+            base_url: string;
+            /** Runtime */
+            runtime: string;
+        };
+        /**
+         * AdminLatency
+         * @description A ``latency.yaml`` measurement that matches no catalogue model.
+         */
+        AdminLatency: {
+            /** Key */
+            key: string;
+            /** Tokens Per Second */
+            tokens_per_second: number | null;
+        };
+        /**
          * AdminMcp
          * @description ``GET /api/admin/mcp`` (DN-e3.8): the MCP file as it reads now (``file``
          *     with the home directory as ``~``; null when none is found) and whether it
@@ -1340,6 +1466,102 @@ export interface components {
              * @default 0
              */
             values_hidden: number;
+        };
+        /**
+         * AdminModelRow
+         * @description One catalogue model for Admin > Models (MAE-291). ``relative_cost`` is the
+         *     router's primary sort key ("Routing order"); prices are editable only where
+         *     ``prices_editable`` (openai-sdk rows); ``overridden_fields`` are the
+         *     capability keys the project file sets; ``tokens_per_second`` comes from
+         *     ``latency.yaml`` under ``latency_key`` (the id first, then an identifier).
+         */
+        AdminModelRow: {
+            api_key_env: components["schemas"]["AdminApiKeyEnv"] | null;
+            /** Available */
+            available: boolean;
+            /** Cost Level */
+            cost_level: string;
+            endpoint: components["schemas"]["AdminEndpoint"] | null;
+            /** Id */
+            id: string;
+            /** Latency Key */
+            latency_key: string | null;
+            /** Name */
+            name: string;
+            /** Overridden Fields */
+            overridden_fields: string[];
+            /** Price Input Per Million */
+            price_input_per_million: number | null;
+            /** Price Output Per Million */
+            price_output_per_million: number | null;
+            /** Prices Editable */
+            prices_editable: boolean;
+            /** Provider */
+            provider: string;
+            quota: components["schemas"]["AdminQuota"];
+            /** Relative Cost */
+            relative_cost: number;
+            /** Runtimes */
+            runtimes: components["schemas"]["AdminRuntime"][];
+            /** Tier */
+            tier: string;
+            /** Tokens Per Second */
+            tokens_per_second: number | null;
+            /** Unavailable Reason */
+            unavailable_reason: string | null;
+        };
+        /**
+         * AdminModels
+         * @description ``GET /api/admin/models`` (MAE-291/292).
+         */
+        AdminModels: {
+            config_error: components["schemas"]["CapabilityConfigError"] | null;
+            /** Latency Note */
+            latency_note: string;
+            /** Other Latency */
+            other_latency: components["schemas"]["AdminLatency"][];
+            project_file: components["schemas"]["AdminProjectFile"];
+            /** Quota Since */
+            quota_since: string;
+            /** Rows */
+            rows: components["schemas"]["AdminModelRow"][];
+        };
+        /**
+         * AdminProjectFile
+         * @description The project ``.open-maestro/capabilities.yaml``: its sha256 ``etag``
+         *     (send it as ``If-Match``), whether it has comments and is committed.
+         */
+        AdminProjectFile: {
+            /** Etag */
+            etag: string;
+            /** Exists */
+            exists: boolean;
+            /** Has Comments */
+            has_comments: boolean;
+            /** Path */
+            path: string;
+            /** Tracked */
+            tracked: boolean;
+        };
+        /**
+         * AdminQuota
+         * @description Quota state of this console process only (``runtime/quota.py``, DN-e3.5).
+         */
+        AdminQuota: {
+            /** Exhausted */
+            exhausted: boolean;
+            /** Scope */
+            scope: string;
+        };
+        /**
+         * AdminRuntime
+         * @description One runtime that serves the model and the model's identifier there.
+         */
+        AdminRuntime: {
+            /** Identifier */
+            identifier: string;
+            /** Runtime */
+            runtime: string;
         };
         /**
          * AdminSkill
@@ -1725,6 +1947,44 @@ export interface components {
              * @constant
              */
             status: "cancelling";
+        };
+        /**
+         * CapabilityConfigError
+         * @description An invalid capability file (e3 S2, DN-e3.3): its path, the 1-based line
+         *     when the parser knows it, and a redacted message. While it is set the
+         *     catalogue is the packaged one.
+         */
+        CapabilityConfigError: {
+            /** File */
+            file: string;
+            /** Line */
+            line: number | null;
+            /** Message */
+            message: string;
+        };
+        /**
+         * CapabilityPatchBody
+         * @description Why/What: ``PATCH /api/admin/capabilities/{model_id}``: only the keys sent
+         *     change; ``confirm_tracked`` overwrites a committed file. Unknown keys -> 422;
+         *     strict types (critique L6): ``true`` or ``"1e3"`` for a number is 422, not 1.0.
+         *     Test: {"identifiers": {}} -> 422; {"relative_cost": true} -> 422.
+         */
+        CapabilityPatchBody: {
+            /**
+             * Confirm Tracked
+             * @default false
+             */
+            confirm_tracked?: boolean;
+            /** Cost Level */
+            cost_level?: string | null;
+            /** Price Input Per Million */
+            price_input_per_million?: number | null;
+            /** Price Output Per Million */
+            price_output_per_million?: number | null;
+            /** Relative Cost */
+            relative_cost?: number | null;
+            /** Tier */
+            tier?: string | null;
         };
         /**
          * ConsoleDefault
@@ -2560,9 +2820,10 @@ export interface components {
         };
         /**
          * ModelCatalog
-         * @description ``GET /api/models``.
+         * @description ``GET /api/models``; ``config_error`` (e3 S2) names an invalid capability file.
          */
         ModelCatalog: {
+            config_error: components["schemas"]["CapabilityConfigError"] | null;
             default: components["schemas"]["ConsoleDefault"];
             /** Models */
             models: components["schemas"]["ModelInfo"][];
@@ -2682,6 +2943,7 @@ export interface components {
          * @description ``GET /api/project``: the served project's identity, lock and trust note.
          */
         ProjectInfo: {
+            config_error: components["schemas"]["CapabilityConfigError"] | null;
             /**
              * Critic Mode
              * @enum {string}
@@ -2847,6 +3109,14 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /**
+         * QuotaCleared
+         * @description ``POST /api/admin/quota/clear``: the keys this console no longer skips.
+         */
+        QuotaCleared: {
+            /** Cleared */
+            cleared: string[];
         };
         /**
          * ReviewEntry
@@ -3770,6 +4040,61 @@ export interface operations {
             };
         };
     };
+    patch_capability_api_admin_capabilities__model_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+            };
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CapabilityPatchBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCapabilityResult"];
+                };
+            };
+            /** @description Invalid request, or a value this route refuses (its own code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     admin_mcp_api_admin_mcp_get: {
         parameters: {
             query?: never;
@@ -3786,6 +4111,82 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminMcp"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    admin_models_api_admin_models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminModels"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    clear_quota_api_admin_quota_clear_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotaCleared"];
                 };
             };
             /** @description Refused: ``{error, detail, ...}``. */
@@ -5872,13 +6273,13 @@ export interface operations {
                     "application/json": components["schemas"]["FollowUpAccepted"];
                 };
             };
-            /** @description Invalid request. */
+            /** @description Invalid request, or a value this route refuses (its own code). */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvalidRequest"];
+                    "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
                 };
             };
             /** @description Refused: ``{error, detail, ...}``. */

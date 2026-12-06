@@ -11,5 +11,6 @@
     "providers": [],
     "pinned": true
   },
-  "critic_mode": "advisory"
+  "critic_mode": "advisory",
+  "config_error": null
 }

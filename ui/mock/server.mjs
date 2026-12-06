@@ -502,6 +502,26 @@ async function route(req, res) {
   }
   // --- end e3-S1 ---
   // --- e3-S2 --- Admin > Models (MAE-291/292); owner S2.
+  if (p === "/api/admin/models" && m === "GET") {
+    state.adminModels ??= JSON.parse(readFileSync(new URL("../../tests/fixtures/api/admin-models.json", import.meta.url), "utf8"));
+    return json(res, 200, state.adminModels);
+  }
+  const capMatch = /^\/api\/admin\/capabilities\/([\w.-]+)$/.exec(p);
+  if (capMatch && m === "PATCH") {
+    state.adminModels ??= JSON.parse(readFileSync(new URL("../../tests/fixtures/api/admin-models.json", import.meta.url), "utf8"));
+    const row = state.adminModels.rows.find((r) => r.id === capMatch[1]);
+    if (!row) return json(res, 404, { error: "unknown_model", detail: "Unknown model." });
+    if (!req.headers["if-match"]) return json(res, 428, { error: "precondition_required", detail: "Send If-Match." });
+    const body = (await readBody(req)) ?? {};
+    delete body.confirm_tracked;
+    Object.assign(row, body);
+    return json(res, 200, { row, project_file: state.adminModels.project_file, changed: true, comments_preserved: true });
+  }
+  if (p === "/api/admin/quota/clear" && m === "POST") {
+    const cleared = (state.adminModels?.rows ?? []).filter((r) => r.quota.exhausted).map((r) => r.id);
+    for (const r of state.adminModels?.rows ?? []) r.quota.exhausted = false;
+    return json(res, 200, { cleared });
+  }
   // --- end e3-S2 ---
   // --- e3-S3 --- agents, sources, skills, MCP (MAE-293/294); owner S3.
   // The shared contract examples; Sync now answers as the demo does (409 disabled_in_demo).

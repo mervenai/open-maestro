@@ -28,7 +28,13 @@ from typing import Any, Protocol
 
 from open_maestro.agents.registry import AgentRegistry
 from open_maestro.awaiting_input import load as load_awaiting_input
-from open_maestro.config.capabilities import CostLevel, TaskProfile
+from open_maestro.config.capabilities import (
+    CapabilityRegistry,
+    ConfigError,
+    CostLevel,
+    TaskProfile,
+    project_capabilities_path,
+)
 from open_maestro.context.budget import ContextBudget
 from open_maestro.events.bus import EventBus
 from open_maestro.memory import MemoryClient
@@ -114,6 +120,22 @@ _NO_LOCAL_HINT = (
     "(e.g., http://localhost:11434/v1)."
 )
 CANCELLED = "Cancelled."
+
+
+def config_error_notice(error: ConfigError) -> str:
+    """Why: e3 S2 (DN-e3.3): a corrupt capability file used to abort an
+    unpinned turn with a misleading "no backend" hint; routing now falls back
+    to the packaged catalogue and says so.
+    What: "capability file <file> is invalid; ..." naming the file only (the
+    parser message stays in Admin > Models).
+    Test: tests/test_ui_admin_models.py::test_unpinned_dry_run_launch_degrades.
+    """
+    return (
+        f"capability file {error.file} is invalid; routing used the packaged "
+        "catalogue. Fix it in Admin > Models."
+    )
+
+
 #: The notice (on the run record) when a Run detail follow-up's resumed
 #: session is rejected and ``TurnRequest.resume_fallback`` runs instead.
 RESUME_FALLBACK_NOTICE = "session could not be resumed; continued from a seeded prompt"
@@ -311,6 +333,15 @@ class TurnService:
         s = self.settings
         return req.dry_run or req.show_plan or s.dry_run or s.show_plan
 
+    async def _config_notice(self, notice: str | None) -> None:
+        """Why: e3 S2 (DN-e3.3): a turn routed or pinned while a capability file
+        is invalid says so once on its record (QA F-5, critique L7).
+        What: emits ``notice`` as a warning ``notice`` event; nothing when None.
+        Test: tests/test_ui_admin_models.py::test_unpinned_dry_run_launch_degrades.
+        """
+        if notice is not None:
+            await self.bus.emit("notice", {"level": "warning", "message": notice})
+
     async def _abort(self, rid: str, *messages: str) -> TurnOutcome:
         """Why/What: early stop before ``pm.handle``: notify each line as an
         error and return an error outcome. Test: error == first message."""
@@ -424,7 +455,12 @@ class TurnService:
             # backend (or failed there). Unknown pins fall through to the
             # router unchanged.
             turn_runtime = runtime_for_model(turn_model)
+        config_error = CapabilityRegistry.load_checked(
+            project_path=project_capabilities_path(self.project_root)
+        )[1]
+        notice = config_error_notice(config_error) if config_error is not None else None
         if turn_runtime is not None:
+            await self._config_notice(notice)
             return turn_runtime, turn_model
         max_cost_level = CostLevel(s.max_cost_level) if s.max_cost_level else None
         try:
@@ -444,7 +480,11 @@ class TurnService:
         except RuntimeError as exc:
             if not req.prefer_local:
                 hint = _NO_LOCAL_HINT if s.prefer_local else _NO_BACKEND_HINT
-                return await self._abort(rid, f"Error: {exc}", hint)
+                # Both causes, the file first, and the notice only once (F-5, L7).
+                return await self._abort(
+                    rid, f"Error: {exc}", f"{notice} {hint}" if notice else hint
+                )
+            await self._config_notice(notice)
             # Ask permission before escalating to a frontier (cloud) model.
             try:
                 frontier_runtime, frontier_model = select_runtime_for_task(
@@ -476,6 +516,8 @@ class TurnService:
             if turn_model is None:
                 turn_model = selected_model
             await self.io.notify("info", f"Escalating to {selected_runtime}/{turn_model}.")
+        else:
+            await self._config_notice(notice)
         return selected_runtime, selected_model if turn_model is None else turn_model
 
     async def _run(self, req: TurnRequest, state: ConversationState, rid: str) -> TurnOutcome:
@@ -569,7 +611,7 @@ class TurnService:
         if hasattr(runtime, "_event_bus"):
             runtime._event_bus = self.bus
 
-        if not runtime.is_available() and not (req.dry_run or req.show_plan):
+        if not runtime.is_available() and not dry_run:
             return await self._abort(rid, f"Runtime '{runtime.runtime_name}' is not available")
 
         router = (

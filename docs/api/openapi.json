@@ -104,6 +104,105 @@
         "title": "AdminAgents",
         "type": "object"
       },
+      "AdminApiKeyEnv": {
+        "additionalProperties": false,
+        "description": "``api_key_env`` as a name and whether it is set; never the value (DN-e3.10).",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "set": {
+            "title": "Set",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "set"
+        ],
+        "title": "AdminApiKeyEnv",
+        "type": "object"
+      },
+      "AdminCapabilityResult": {
+        "additionalProperties": false,
+        "description": "The edited row, the file's new state, and whether its comments survived.",
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "comments_preserved": {
+            "title": "Comments Preserved",
+            "type": "boolean"
+          },
+          "project_file": {
+            "$ref": "#/components/schemas/AdminProjectFile"
+          },
+          "row": {
+            "$ref": "#/components/schemas/AdminModelRow"
+          }
+        },
+        "required": [
+          "row",
+          "project_file",
+          "changed",
+          "comments_preserved"
+        ],
+        "title": "AdminCapabilityResult",
+        "type": "object"
+      },
+      "AdminEndpoint": {
+        "additionalProperties": false,
+        "description": "A model's own OpenAI-compatible endpoint; ``base_url`` masked to scheme://host/path.",
+        "properties": {
+          "api_key_env": {
+            "$ref": "#/components/schemas/AdminApiKeyEnv"
+          },
+          "base_url": {
+            "title": "Base Url",
+            "type": "string"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime",
+          "base_url",
+          "api_key_env"
+        ],
+        "title": "AdminEndpoint",
+        "type": "object"
+      },
+      "AdminLatency": {
+        "additionalProperties": false,
+        "description": "A ``latency.yaml`` measurement that matches no catalogue model.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "tokens_per_second": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens Per Second"
+          }
+        },
+        "required": [
+          "key",
+          "tokens_per_second"
+        ],
+        "title": "AdminLatency",
+        "type": "object"
+      },
       "AdminMcp": {
         "additionalProperties": false,
         "description": "``GET /api/admin/mcp`` (DN-e3.8): the MCP file as it reads now (``file``\nwith the home directory as ``~``; null when none is found) and whether it\ndiffers from what the console loaded at start.",
@@ -230,6 +329,284 @@
           "url"
         ],
         "title": "AdminMcpServer",
+        "type": "object"
+      },
+      "AdminModelRow": {
+        "additionalProperties": false,
+        "description": "One catalogue model for Admin > Models (MAE-291). ``relative_cost`` is the\nrouter's primary sort key (\"Routing order\"); prices are editable only where\n``prices_editable`` (openai-sdk rows); ``overridden_fields`` are the\ncapability keys the project file sets; ``tokens_per_second`` comes from\n``latency.yaml`` under ``latency_key`` (the id first, then an identifier).",
+        "properties": {
+          "api_key_env": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminApiKeyEnv"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "cost_level": {
+            "title": "Cost Level",
+            "type": "string"
+          },
+          "endpoint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminEndpoint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "latency_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Key"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "overridden_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Overridden Fields",
+            "type": "array"
+          },
+          "price_input_per_million": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Input Per Million"
+          },
+          "price_output_per_million": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Output Per Million"
+          },
+          "prices_editable": {
+            "title": "Prices Editable",
+            "type": "boolean"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/AdminQuota"
+          },
+          "relative_cost": {
+            "title": "Relative Cost",
+            "type": "number"
+          },
+          "runtimes": {
+            "items": {
+              "$ref": "#/components/schemas/AdminRuntime"
+            },
+            "title": "Runtimes",
+            "type": "array"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "string"
+          },
+          "tokens_per_second": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens Per Second"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "provider",
+          "runtimes",
+          "tier",
+          "cost_level",
+          "relative_cost",
+          "price_input_per_million",
+          "price_output_per_million",
+          "prices_editable",
+          "available",
+          "unavailable_reason",
+          "quota",
+          "tokens_per_second",
+          "latency_key",
+          "overridden_fields",
+          "api_key_env",
+          "endpoint"
+        ],
+        "title": "AdminModelRow",
+        "type": "object"
+      },
+      "AdminModels": {
+        "additionalProperties": false,
+        "description": "``GET /api/admin/models`` (MAE-291/292).",
+        "properties": {
+          "config_error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapabilityConfigError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latency_note": {
+            "title": "Latency Note",
+            "type": "string"
+          },
+          "other_latency": {
+            "items": {
+              "$ref": "#/components/schemas/AdminLatency"
+            },
+            "title": "Other Latency",
+            "type": "array"
+          },
+          "project_file": {
+            "$ref": "#/components/schemas/AdminProjectFile"
+          },
+          "quota_since": {
+            "title": "Quota Since",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/AdminModelRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows",
+          "other_latency",
+          "latency_note",
+          "quota_since",
+          "project_file",
+          "config_error"
+        ],
+        "title": "AdminModels",
+        "type": "object"
+      },
+      "AdminProjectFile": {
+        "additionalProperties": false,
+        "description": "The project ``.open-maestro/capabilities.yaml``: its sha256 ``etag``\n(send it as ``If-Match``), whether it has comments and is committed.",
+        "properties": {
+          "etag": {
+            "title": "Etag",
+            "type": "string"
+          },
+          "exists": {
+            "title": "Exists",
+            "type": "boolean"
+          },
+          "has_comments": {
+            "title": "Has Comments",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "tracked": {
+            "title": "Tracked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "exists",
+          "etag",
+          "has_comments",
+          "tracked"
+        ],
+        "title": "AdminProjectFile",
+        "type": "object"
+      },
+      "AdminQuota": {
+        "additionalProperties": false,
+        "description": "Quota state of this console process only (``runtime/quota.py``, DN-e3.5).",
+        "properties": {
+          "exhausted": {
+            "title": "Exhausted",
+            "type": "boolean"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "exhausted",
+          "scope"
+        ],
+        "title": "AdminQuota",
+        "type": "object"
+      },
+      "AdminRuntime": {
+        "additionalProperties": false,
+        "description": "One runtime that serves the model and the model's identifier there.",
+        "properties": {
+          "identifier": {
+            "title": "Identifier",
+            "type": "string"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime",
+          "identifier"
+        ],
+        "title": "AdminRuntime",
         "type": "object"
       },
       "AdminSkill": {
@@ -1168,6 +1545,106 @@
           "status"
         ],
         "title": "CancelAccepted",
+        "type": "object"
+      },
+      "CapabilityConfigError": {
+        "additionalProperties": false,
+        "description": "An invalid capability file (e3 S2, DN-e3.3): its path, the 1-based line\nwhen the parser knows it, and a redacted message. While it is set the\ncatalogue is the packaged one.",
+        "properties": {
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "line",
+          "message"
+        ],
+        "title": "CapabilityConfigError",
+        "type": "object"
+      },
+      "CapabilityPatchBody": {
+        "additionalProperties": false,
+        "description": "Why/What: ``PATCH /api/admin/capabilities/{model_id}``: only the keys sent\nchange; ``confirm_tracked`` overwrites a committed file. Unknown keys -> 422;\nstrict types (critique L6): ``true`` or ``\"1e3\"`` for a number is 422, not 1.0.\nTest: {\"identifiers\": {}} -> 422; {\"relative_cost\": true} -> 422.",
+        "properties": {
+          "confirm_tracked": {
+            "default": false,
+            "title": "Confirm Tracked",
+            "type": "boolean"
+          },
+          "cost_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Level"
+          },
+          "price_input_per_million": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Input Per Million"
+          },
+          "price_output_per_million": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Output Per Million"
+          },
+          "relative_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relative Cost"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          }
+        },
+        "title": "CapabilityPatchBody",
         "type": "object"
       },
       "ConsoleDefault": {
@@ -3066,8 +3543,18 @@
       },
       "ModelCatalog": {
         "additionalProperties": false,
-        "description": "``GET /api/models``.",
+        "description": "``GET /api/models``; ``config_error`` (e3 S2) names an invalid capability file.",
         "properties": {
+          "config_error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapabilityConfigError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "default": {
             "$ref": "#/components/schemas/ConsoleDefault"
           },
@@ -3081,7 +3568,8 @@
         },
         "required": [
           "models",
-          "default"
+          "default",
+          "config_error"
         ],
         "title": "ModelCatalog",
         "type": "object"
@@ -3324,6 +3812,16 @@
         "additionalProperties": false,
         "description": "``GET /api/project``: the served project's identity, lock and trust note.",
         "properties": {
+          "config_error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapabilityConfigError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "critic_mode": {
             "enum": [
               "off",
@@ -3380,7 +3878,8 @@
           "lock",
           "demo",
           "data_handling",
-          "critic_mode"
+          "critic_mode",
+          "config_error"
         ],
         "title": "ProjectInfo",
         "type": "object"
@@ -3785,6 +4284,24 @@
           "epic_id"
         ],
         "title": "PromptMilestone",
+        "type": "object"
+      },
+      "QuotaCleared": {
+        "additionalProperties": false,
+        "description": "``POST /api/admin/quota/clear``: the keys this console no longer skips.",
+        "properties": {
+          "cleared": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cleared",
+            "type": "array"
+          }
+        },
+        "required": [
+          "cleared"
+        ],
+        "title": "QuotaCleared",
         "type": "object"
       },
       "ReviewEntry": {
@@ -6184,6 +6701,100 @@
         "summary": "Admin Agents"
       }
     },
+    "/api/admin/capabilities/{model_id}": {
+      "patch": {
+        "description": "Why: MAE-292: tune routing order, tier, cost level or prices without\nhand-editing YAML, and without a bad value breaking Launch or Ask.\nWhat: writes only the keys sent to the project ``capabilities.yaml``\n(validated as that file first, backed up, replaced atomically) and answers\nthe re-read row with the new etag. Refusals: ``428 precondition_required``,\n``404 unknown_model``, ``422 invalid_capability`` (``field``),\n``422 field_not_editable``, ``422 config_error``, ``409 drift``,\n``409 tracked_by_git`` (resend with ``confirm_tracked``),\n``409 symlink_refused``, ``409 state_not_ignored``, ``409 locked``;\nunknown body keys are ``422 invalid_request``.\nTest: tests/test_ui_admin_models.py.",
+        "operationId": "patch_capability_api_admin_capabilities__model_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CapabilityPatchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCapabilityResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Patch Capability Api Admin Capabilities  Model Id  Patch"
+                }
+              }
+            },
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Patch Capability"
+      }
+    },
     "/api/admin/mcp": {
       "get": {
         "description": "Why: Admin › MCP names the MCP file and its servers without any secret\n(MAE-293 AC3, DN-e3.8). What: the file as it reads now (the console's\n``--mcp-config`` first, then the usual candidates), each server through\n``mask_mcp_config``, and ``differs_from_running`` when the file or its\ncontents differ from what the console loaded at start; never the raw file.\n503 without turn support. Test: tests/test_ui_admin_registry.py.",
@@ -6221,6 +6832,84 @@
           }
         },
         "summary": "Admin Mcp"
+      }
+    },
+    "/api/admin/models": {
+      "get": {
+        "description": "Why: MAE-291: one table of every catalogue model and why the router\navoids one (availability, quota, speed), plus the etag an edit needs.\nWhat: ``AdminModels``; with an invalid capability file the rows are the\npackaged catalogue and ``config_error`` names the file. Probes Ollama and\neach runtime at most once.\nTest: tests/test_ui_admin_models.py.",
+        "operationId": "admin_models_api_admin_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminModels"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Admin Models"
+      }
+    },
+    "/api/admin/quota/clear": {
+      "post": {
+        "description": "Why: MAE-291 AC3: a topped-up credential should be tried again without\nrestarting the console. What: empties this process's exhausted-model set\nand returns the keys it held (sorted). Test: tests/test_ui_admin_models.py.",
+        "operationId": "clear_quota_api_admin_quota_clear_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotaCleared"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Clear Quota"
       }
     },
     "/api/admin/skills": {
@@ -7926,7 +8615,7 @@
     },
     "/api/models": {
       "get": {
-        "description": "Why: the pickers must default to the console's ``--runtime``/``--model``\npin, not to the first catalogue entry (which would override the pin, e.g.\nrun a premium cloud model on a ``--runtime scripted`` demo console).\nWhat: ``{models: [...], default: {runtime, model}}`` (see\n:func:`model_catalog`); ``default`` holds the console's pins, None when\nunpinned (the router decides) or without turn support. ``default.chain``\n(MAE-201) is the Launch/Ask chain toggle's default for a non-read-only\nturn: the console's ``--chain/--no-chain``, True when not given; False on a\nscripted or demo console, which never chains (#53), unless its script\ndeclares ``supports_chain`` (e2 B1.4a, ``chain_forced_off``).\ne2.1 S1: ``chain_supported``/``swarm_supported`` (false on a scripted or\ndemo console unless the script declares ``supports_chain``; swarm never\nthere, MAE-198), ``chain_forced_reason`` and the console default's\n``cost_tier`` (MAE-214, :func:`default_cost_tier`).\nTest: GET /api/models -> a non-empty list and the console's default.",
+        "description": "Why: the pickers must default to the console's ``--runtime``/``--model``\npin, not to the first catalogue entry (which would override the pin, e.g.\nrun a premium cloud model on a ``--runtime scripted`` demo console).\nWhat: ``{models: [...], default: {runtime, model}}`` (see\n:func:`model_catalog`); ``default`` holds the console's pins, None when\nunpinned (the router decides) or without turn support. ``default.chain``\n(MAE-201) is the Launch/Ask chain toggle's default for a non-read-only\nturn: the console's ``--chain/--no-chain``, True when not given; False on a\nscripted or demo console, which never chains (#53), unless its script\ndeclares ``supports_chain`` (e2 B1.4a, ``chain_forced_off``).\ne2.1 S1: ``chain_supported``/``swarm_supported`` (false on a scripted or\ndemo console unless the script declares ``supports_chain``; swarm never\nthere, MAE-198), ``chain_forced_reason`` and the console default's\n``cost_tier`` (MAE-214, :func:`default_cost_tier`).\ne3 S2 (DN-e3.3): ``config_error`` ``{file, line, message}`` names an\ninvalid capability file; the models are then the packaged catalogue.\nTest: GET /api/models -> a non-empty list and the console's default.",
         "operationId": "models_api_models_get",
         "responses": {
           "200": {
@@ -7965,7 +8654,7 @@
     },
     "/api/project": {
       "get": {
-        "description": "Why: the shell header and the Initialize prompt need the project identity.\nWhat: ``{name, path, registry_id, initialized, version, lock, demo}`` for the\nserved project; ``registry_id`` is its id in the project registry (MAE-119);\n``demo`` is true under ``--ui --demo`` (MAE-130: Demo banner), and then\n``name`` is the fixture's display name. ``data_handling`` (MAE-207) is\n``{runtime_kind: local|paid, providers}`` for the header trust note; a\nserver without turn support runs nothing, so it reads local.\n``critic_mode`` (e2 B1.4) is ``off|advisory|blocking`` from\n``MAESTRO_CRITIC_GATE`` and the console's ``--critic-blocking`` (the\nenvironment's ``MAESTRO_CRITIC_BLOCKING`` without a console).\nTest: empty project -> initialized False, lock None, demo False, no files created.",
+        "description": "Why: the shell header and the Initialize prompt need the project identity.\nWhat: ``{name, path, registry_id, initialized, version, lock, demo}`` for the\nserved project; ``registry_id`` is its id in the project registry (MAE-119);\n``demo`` is true under ``--ui --demo`` (MAE-130: Demo banner), and then\n``name`` is the fixture's display name. ``data_handling`` (MAE-207) is\n``{runtime_kind: local|paid, providers}`` for the header trust note; a\nserver without turn support runs nothing, so it reads local.\n``critic_mode`` (e2 B1.4) is ``off|advisory|blocking`` from\n``MAESTRO_CRITIC_GATE`` and the console's ``--critic-blocking`` (the\nenvironment's ``MAESTRO_CRITIC_BLOCKING`` without a console).\n``config_error`` (e3 S2, QA F-1): as on ``GET /api/models``, the invalid\ncapability file ``{file, line, message}``, else null.\nTest: empty project -> initialized False, lock None, demo False, no files created.",
         "operationId": "project_api_project_get",
         "responses": {
           "200": {
@@ -8910,7 +9599,7 @@
     },
     "/api/runs/{run_id}/follow-up": {
       "post": {
-        "description": "Why: MAE-213: ask a finished run to save or fix its output from Run detail.\nWhat: 202 ``{run_id, seeded}``; 404 ``unknown_run`` (missing, unreadable\nor invalid id); 409 ``run_in_progress`` while any run holds the slot or\nthe source has not ended; 422 for a blank ``text``; 503 without a console.\nTest: tests/test_ui_followup.py.",
+        "description": "Why: MAE-213: ask a finished run to save or fix its output from Run detail.\nWhat: 202 ``{run_id, seeded}``; 404 ``unknown_run`` (missing, unreadable\nor invalid id); 409 ``run_in_progress`` while any run holds the slot or\nthe source has not ended; 422 for a blank ``text``; 422 ``config_error``\nwhen the follow-up pins a model and a capability file is invalid (e3 S2);\n503 without a console.\nTest: tests/test_ui_followup.py.",
         "operationId": "follow_up_api_runs__run_id__follow_up_post",
         "parameters": [
           {
@@ -8948,11 +9637,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequest"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Follow Up Api Runs  Run Id  Follow Up Post"
                 }
               }
             },
-            "description": "Invalid request."
+            "description": "Invalid request, or a value this route refuses (its own code)."
           },
           "4XX": {
             "content": {

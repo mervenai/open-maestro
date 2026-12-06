@@ -110,7 +110,7 @@ def _model_entry(model: str) -> Any | None:
     Test: "claude-haiku" -> an entry with a claude-cli identifier."""
     from open_maestro.config.capabilities import CapabilityRegistry
 
-    registry = CapabilityRegistry.load()
+    registry, _ = CapabilityRegistry.load_checked()
     entry = registry.models.get(model)
     if entry is None:
         matches = registry.models_for_alias(model)

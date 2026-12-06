@@ -16,7 +16,19 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-import yaml
+from open_maestro.config.capability_files import (
+    CapabilityFileError as CapabilityFileError,
+)
+from open_maestro.config.capability_files import (
+    ConfigError,
+    _load_yaml,
+    _models_section,
+    _warn_once,
+    merge_checked,
+)
+from open_maestro.config.capability_files import (
+    project_capabilities_path as project_capabilities_path,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -499,22 +511,27 @@ class CapabilityRegistry:
         cls,
         default_path: str | Path | None = None,
         user_paths: list[str | Path] | None = None,
+        *,
+        project_path: str | Path | None = None,
+        project_override: dict[str, Any] | None = None,
     ) -> CapabilityRegistry:
         """Load the default registry and merge user overrides on top.
 
         User override locations (in order, later wins):
-        1. ``OPEN_MAESTRO_CAPABILITIES`` env var.
-        2. ``~/.open-maestro/capabilities.yaml``.
-        3. ``.open-maestro/capabilities.yaml`` in the current working directory.
+        1. ``user_paths``.
+        2. ``OPEN_MAESTRO_CAPABILITIES`` env var.
+        3. ``~/.open-maestro/capabilities.yaml``.
+        4. The project file: ``project_path``, else
+           ``.open-maestro/capabilities.yaml`` in the current working directory.
+
+        ``project_override`` replaces the project file's contents in memory (the
+        Admin editor validates a candidate this way before writing it, e3 S2).
+        Raises :class:`CapabilityFileError` naming the first file that does not
+        parse or does not build. Test: tests/test_capabilities.py.
         """
         if default_path is None:
-            default_path = Path(__file__).with_name("default_capabilities.yaml")
-
-        default_data = _load_yaml(default_path)
-        merged = _deep_merge_models(
-            default_data.get("models", {}),
-            {},
-        )
+            default_path = _PACKAGED_PATH
+        merged = _models_section(_load_yaml(default_path), Path(default_path))
 
         candidates: list[Path] = []
         if user_paths:
@@ -522,17 +539,58 @@ class CapabilityRegistry:
         if os.environ.get("OPEN_MAESTRO_CAPABILITIES"):
             candidates.append(Path(os.environ["OPEN_MAESTRO_CAPABILITIES"]))
         candidates.append(Path.home() / ".open-maestro" / "capabilities.yaml")
-        candidates.append(Path.cwd() / ".open-maestro" / "capabilities.yaml")
+        project = Path(project_path) if project_path is not None else project_capabilities_path()
 
+        build = ModelCapability.from_dict
         for candidate in candidates:
             if candidate.exists():
-                user_data = _load_yaml(candidate)
-                merged = _deep_merge_models(merged, user_data.get("models", {}))
+                merged = merge_checked(merged, _load_yaml(candidate), candidate, build)
+        if project_override is not None:
+            merged = merge_checked(merged, project_override, project, build, locate=False)
+        elif project.exists():
+            merged = merge_checked(merged, _load_yaml(project), project, build)
+        return cls._build(merged)
 
-        models = {
-            model_id: ModelCapability.from_dict(model_id, data) for model_id, data in merged.items()
-        }
-        return cls(models)
+    @classmethod
+    def load_checked(
+        cls,
+        default_path: str | Path | None = None,
+        user_paths: list[str | Path] | None = None,
+        *,
+        project_path: str | Path | None = None,
+        project_override: dict[str, Any] | None = None,
+    ) -> tuple[CapabilityRegistry, ConfigError | None]:
+        """Why: a hand-corrupted override file must not break Launch, Ask, the
+        header or routing (DN-e3.3, critique #2); ``load`` stays strict.
+        What: ``(load(...), None)``; when an override file is invalid, the
+        packaged-only registry (no home or project file) and a
+        :class:`ConfigError` naming the file, its line when known and a
+        redacted message. Test: tests/test_capabilities.py::TestLoadChecked.
+        """
+        try:
+            registry = cls.load(
+                default_path,
+                user_paths,
+                project_path=project_path,
+                project_override=project_override,
+            )
+        except CapabilityFileError as exc:
+            _warn_once(exc.path)
+            packaged = default_path or _PACKAGED_PATH
+            project = Path(project_path) if project_path is not None else None
+            root = project.parent.parent if project is not None else Path.cwd()
+            built = cls._build(_models_section(_load_yaml(packaged), Path(packaged)))
+            return built, exc.error(root)
+        return registry, None
+
+    @classmethod
+    def _build(cls, merged: dict[str, Any]) -> CapabilityRegistry:
+        return cls(
+            {
+                model_id: ModelCapability.from_dict(model_id, data)
+                for model_id, data in merged.items()
+            }
+        )
 
     def list_models(self, runtime: str | None = None) -> list[ModelCapability]:
         """Return all models, optionally filtered to those supporting *runtime*."""
@@ -738,42 +796,4 @@ def _normalize_str_list(value: Any) -> list[str]:
     return [str(v) for v in value]
 
 
-def _load_yaml(path: str | Path) -> dict[str, Any]:
-    path = Path(path)
-    if not path.exists():
-        return {}
-    try:
-        with path.open("r", encoding="utf-8") as f:
-            return yaml.safe_load(f) or {}
-    except Exception as exc:
-        raise RuntimeError(f"Failed to load YAML from {path}: {exc}") from exc
-
-
-def _deep_merge_models(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
-    """Merge user model definitions over defaults.
-
-    Aliases and identifiers are replaced outright; capabilities are merged
-    field-by-field so users can override a single flag without restating the
-    whole model.
-    """
-    result: dict[str, Any] = {}
-    # Preserve insertion order: base entries first, then new override entries.
-    for key in base:
-        if key in override:
-            merged = dict(base[key])
-            user = dict(override[key])
-            for field_name, value in user.items():
-                if field_name == "capabilities" and isinstance(value, dict):
-                    merged["capabilities"] = {
-                        **(merged.get("capabilities") or {}),
-                        **value,
-                    }
-                else:
-                    merged[field_name] = value
-            result[key] = merged
-        else:
-            result[key] = dict(base[key])
-    for key in override:
-        if key not in base:
-            result[key] = dict(override[key])
-    return result
+_PACKAGED_PATH = Path(__file__).with_name("default_capabilities.yaml")

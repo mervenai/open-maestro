@@ -270,7 +270,7 @@ def runtime_for_model(model: str) -> str | None:
     from open_maestro.config.capabilities import CapabilityRegistry
     from open_maestro.config.models import ModelResolver
 
-    registry = CapabilityRegistry.load()
+    registry, _ = CapabilityRegistry.load_checked()
     runtimes = list_runtimes()
     resolver = ModelResolver(registry=registry)
 
@@ -316,7 +316,7 @@ def _build_candidates(
         _score_model,
     )
 
-    registry = CapabilityRegistry.load()
+    registry, _ = CapabilityRegistry.load_checked()
     latency_cache = LatencyCache.load()
     runtimes = list_runtimes()
     prefer_cli = os.environ.get("OPEN_MAESTRO_PREFER_CLI", "").lower() in (

@@ -278,13 +278,19 @@ export type ConsoleDefault = Schemas["ConsoleDefault"];
 export type TurnPreview = Schemas["TurnPreview"];
 export type PreviewStep = Schemas["PreviewStep"];
 
-/** `GET /api/models` normalised: the catalogue plus the console default. */
+/** An invalid capability file (e3 S2): the catalogue is then the packaged one. */
+export type CapabilityConfigError = Schemas["CapabilityConfigError"];
+
+/** `GET /api/models` normalised: the catalogue, the console default and any capability-file error (e3 S2). */
 export interface ModelCatalog {
   models: ModelInfo[];
   consoleDefault: ConsoleDefault;
+  configError: CapabilityConfigError | null;
 }
 
-export type WireModels = { models: ModelInfo[]; default?: Partial<ConsoleDefault> | null } | ModelInfo[];
+export type WireModels =
+  | { models: ModelInfo[]; default?: Partial<ConsoleDefault> | null; config_error?: CapabilityConfigError | null }
+  | ModelInfo[];
 export type WireAgents = { agents: AgentInfo[] } | AgentInfo[];
 
 /**

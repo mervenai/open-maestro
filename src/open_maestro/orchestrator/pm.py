@@ -1137,7 +1137,7 @@ class ProjectManager:
             start = order.index(failed_model)
         except ValueError:
             start = -1
-        registry = CapabilityRegistry.load()
+        registry, _ = CapabilityRegistry.load_checked()
         for entry in order[start + 1 :]:
             if entry in exclude:
                 continue

@@ -28,7 +28,7 @@ from typing import Any, Literal, NamedTuple
 
 import yaml
 
-from open_maestro.config.capabilities import CapabilityRegistry
+from open_maestro.config.capabilities import CapabilityRegistry, project_capabilities_path
 from open_maestro.project_state import STATE_DIRNAME
 from open_maestro.runtime.factory import runtime_for_model
 from open_maestro.runtime.scripted import RUNTIME_NAME as SCRIPTED_RUNTIME
@@ -72,8 +72,6 @@ PINNED_BY_FLAG = "pinned_by_flag"
 CONFIG_ERROR = "config_error"
 STALE_FILE = "stale_file"
 INVALID_FILE = "invalid_file"
-#: The catalogue file named when the failing one cannot be told (no YAML mark).
-CAPABILITIES_FILE = "capabilities.yaml"
 
 #: Etags already warned about, so a GET per second logs a bad file once (critique #11).
 _warned: set[str] = set()
@@ -181,19 +179,20 @@ def read_settings(project_root: Path) -> SettingsFile:
     return SettingsFile(saved, state, etag, data)
 
 
-def load_registry() -> CapabilityRegistry:
-    """Why: one place turns a corrupt catalogue into :class:`CatalogueError`.
-    What: ``CapabilityRegistry.load()``; any failure -> ``CatalogueError``
-    naming the file from the YAML error's mark (``capabilities.yaml`` when
-    none). Test: a corrupt OPEN_MAESTRO_CAPABILITIES file -> CatalogueError(its path).
+def load_registry(project_root: Path | None = None) -> CapabilityRegistry:
+    """Why: one place turns a corrupt catalogue into :class:`CatalogueError`;
+    e3 S2 (critique M5): the console's own project file is the one checked,
+    through the same ``load_checked`` as Launch and Admin > Models.
+    What: the checked registry for ``project_root`` (the working directory when
+    None); ``CatalogueError(file)`` when an override file is invalid.
+    Test: tests/test_ui_admin_models.py::test_default_model_patch_on_a_corrupt_file_is_config_error.
     """
-    try:
-        return CapabilityRegistry.load()
-    except Exception as exc:  # the loader wraps every failure in RuntimeError/ValueError
-        mark = getattr(exc.__cause__, "problem_mark", None) or getattr(
-            exc.__cause__, "context_mark", None
-        )
-        raise CatalogueError(str(getattr(mark, "name", "") or CAPABILITIES_FILE)) from exc
+    registry, error = CapabilityRegistry.load_checked(
+        project_path=project_capabilities_path(project_root)
+    )
+    if error is not None:
+        raise CatalogueError(error.file)
+    return registry
 
 
 def derived_runtime(model: str | None) -> str | None:
@@ -254,7 +253,12 @@ def initial_default(
         return None, SOURCE_NONE
     runtime = getattr(args, "runtime", None)
     try:
-        refused = validate_default(saved, runtime, demo=bool(getattr(args, "demo", False)))
+        refused = validate_default(
+            saved,
+            runtime,
+            demo=bool(getattr(args, "demo", False)),
+            registry=load_registry(project_root),
+        )
     except CatalogueError as exc:
         logger.warning(
             "%s could not be loaded; ignoring default_model in %s", exc.file, CONSOLE_FILE_LABEL

@@ -1,0 +1,15 @@
+/*
+ * Owner: S2 (MAE-291). Admin › Models table layout (QA F-3, critique L4).
+ * Why: 11 nowrap columns pushed Quota, Speed and API key off a 1280-1600 px
+ * screen. Model + runtimes and tier + cost level share a cell, the long text
+ * wraps, the Model column stays in view while the wrapper scrolls (fallback),
+ * and an unavailable row reads muted.
+ * Test: ui/e2e/admin-models.spec.ts "Quota cell within 1440px viewport".
+ */
+.models-table .data-table td { height: auto; padding-block: 8px; vertical-align: top; }
+.models-table .data-table th:first-child,
+.models-table .data-table td:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+.models-table .data-table th:first-child { background: var(--surface-2); }
+.models-table .cell-wrap { white-space: normal; max-width: 26ch; overflow-wrap: anywhere; }
+.models-table .cell-wrap--model { max-width: 30ch; }
+.models-table .data-table tr:has(.is-unavailable) td { color: var(--ink-3); }

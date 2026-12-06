@@ -7,6 +7,7 @@ import { ModelOptions } from "../components/ModelOptions";
 import { RunConflict } from "../components/RunConflict";
 import { TurnPreviewSummary } from "../components/TurnPreviewSummary";
 import { Button } from "../ds/Button";
+import { ConfigErrorBanner } from "../components/ConfigErrorBanner";
 import { PageHeader } from "../ds/PageHeader";
 import { askBody, AUTO_AGENT, chainDefault, CONSOLE_DEFAULT, type AskForm } from "../lib/runs";
 import { useConsoleStore } from "../state/store";
@@ -88,6 +89,7 @@ export function Ask() {
   return (
     <>
       <PageHeader title="Ask" sub="A free-form turn routed like the REPL. Toggles map to the same turn settings." />
+      <ConfigErrorBanner error={models.data?.configError} adminLink />
       <form className="card" onSubmit={submit} aria-label="Free-form request">
         <label className="field" htmlFor="ask-text">
           Request

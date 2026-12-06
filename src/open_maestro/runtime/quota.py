@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,8 @@ _BALANCE_RE = re.compile(
 # failed with a quota error.  Process lifetime is enough — a topped-up balance
 # implies a new session anyway.
 _exhausted: set[str] = set()
+#: Guards ``_exhausted``: a turn may mark a key while Admin clears (critique L3).
+_lock = threading.Lock()
 
 
 def classify_quota_error(exc: BaseException) -> str | None:
@@ -60,7 +63,8 @@ def _error_text(exc: BaseException) -> str:
 def mark_exhausted(key: str | None) -> None:
     """Record *key* (model id or runtime identifier) as quota-exhausted."""
     if key:
-        _exhausted.add(key)
+        with _lock:
+            _exhausted.add(key)
 
 
 def is_exhausted(key: str | None) -> bool:
@@ -69,11 +73,19 @@ def is_exhausted(key: str | None) -> bool:
 
 def exhausted() -> set[str]:
     """Return a copy of the current exhausted-model keys."""
-    return set(_exhausted)
+    with _lock:
+        return set(_exhausted)
 
 
-def clear() -> None:
-    _exhausted.clear()
+def clear() -> set[str]:
+    """Why: Admin > Models reports exactly what it cleared; a key marked
+    between a separate snapshot and clear was dropped unreported (critique L3).
+    What: empties the set and returns the keys it held, under one lock.
+    Test: tests/test_ui_admin_models.py::test_quota_state_and_clear."""
+    with _lock:
+        held = set(_exhausted)
+        _exhausted.clear()
+    return held
 
 
 def load_fallback_order() -> list[str]:

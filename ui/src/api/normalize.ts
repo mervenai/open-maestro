@@ -58,7 +58,8 @@ export const eventsOf = (v: WireEventList | null | undefined): WireEventFrame[] 
 /**
  * Why/What: `GET /api/models` → the catalogue and the console default (pins
  * null for a bare list or an older server without `default`; `chain` true
- * there, the server's own default before MAE-201).
+ * there, the server's own default before MAE-201) and `configError` (e3 S2;
+ * null when absent).
  * Test: Launch.test console-default case; normalize.test catalogOf.
  */
 export function catalogOf(v: WireModels | null | undefined): ModelCatalog {
@@ -75,6 +76,8 @@ export function catalogOf(v: WireModels | null | undefined): ModelCatalog {
       chain_forced_reason: d?.chain_forced_reason ?? null,
       cost_tier: d?.cost_tier ?? null,
     },
+    // e3 S2: an older console sent no config_error.
+    configError: v && !Array.isArray(v) ? (v.config_error ?? null) : null,
   };
 }
 

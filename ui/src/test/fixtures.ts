@@ -147,4 +147,5 @@ export const fixtureProject: Project = {
   demo: false,
   data_handling: { runtime_kind: "local", providers: [], pinned: true },
   critic_mode: "advisory",
+  config_error: null,
 };

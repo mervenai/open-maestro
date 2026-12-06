@@ -56,6 +56,7 @@ from open_maestro.ui.console_settings import (
     FileState,
     current_source,
     derived_runtime,
+    load_registry,
     read_settings,
     save_default,
     settings_path,
@@ -126,7 +127,12 @@ def get_settings(request: Request, response: Response) -> dict[str, Any] | JSONR
     except WriteRefusedError as exc:
         return _refused(exc)
     try:
-        file_default = validated_default(current.saved, ctx.default_runtime, demo=ctx.demo)
+        file_default = validated_default(
+            current.saved,
+            ctx.default_runtime,
+            demo=ctx.demo,
+            registry=load_registry(ctx.project_root),
+        )
     except CatalogueError:
         return _answer(response, _view(ctx, current.etag, current.state, None, known=False))
     return _answer(response, _view(ctx, current.etag, current.state, file_default, known=True))
@@ -161,9 +167,12 @@ async def patch_settings(
     model = body.default_model
     try:
         etag = require_if_match(if_match, path)
-        refused = validate_default(model, ctx.default_runtime, demo=ctx.demo)
+        registry = load_registry(ctx.project_root)  # e3 S2: the project file (M5)
+        refused = validate_default(model, ctx.default_runtime, demo=ctx.demo, registry=registry)
         current = read_settings(ctx.project_root)
-        file_default = validated_default(current.saved, ctx.default_runtime, demo=ctx.demo)
+        file_default = validated_default(
+            current.saved, ctx.default_runtime, demo=ctx.demo, registry=registry
+        )
     except WriteRefusedError as exc:
         return _refused(exc)
     except CatalogueError as exc:

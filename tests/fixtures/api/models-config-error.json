@@ -1,0 +1,45 @@
+{
+  "models": [
+    {
+      "id": "claude-fable-5-1",
+      "name": "Claude Fable 5.1",
+      "runtime": "claude-cli",
+      "tier": "premium",
+      "cost_level": "high",
+      "available": true
+    },
+    {
+      "id": "claude-haiku",
+      "name": "Claude Haiku 4.5",
+      "runtime": "claude-cli",
+      "tier": "fast",
+      "cost_level": "low",
+      "available": true
+    },
+    {
+      "id": "claude-opus-4-7",
+      "name": "Claude Opus 4.7",
+      "runtime": "claude-cli",
+      "tier": "premium",
+      "cost_level": "high",
+      "available": true
+    }
+  ],
+  "default": {
+    "runtime": "scripted",
+    "model": null,
+    "chain": false,
+    "chain_supported": false,
+    "swarm_supported": false,
+    "chain_forced_reason": "This console replays a recorded script, which cannot plan a chain.",
+    "cost_tier": {
+      "tier": "scripted",
+      "cost_level": "none"
+    }
+  },
+  "config_error": {
+    "file": "/home/dev/project/.open-maestro/capabilities.yaml",
+    "line": 3,
+    "message": "while parsing a flow sequence\n  in \"<file>\", line 2, column 6\nexpected ',' or ']', but got '<stream end>'"
+  }
+}

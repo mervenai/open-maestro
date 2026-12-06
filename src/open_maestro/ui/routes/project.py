@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 import open_maestro
+from open_maestro.config.capabilities import CapabilityRegistry, project_capabilities_path
 from open_maestro.milestones.store import MilestoneStore
 from open_maestro.turns.critic_gates import critic_blocking_from_env, critic_mode
 from open_maestro.turns.lock import LockHolder, RunLock, pid_alive
@@ -80,9 +81,12 @@ def project(request: Request) -> dict[str, Any]:
     ``critic_mode`` (e2 B1.4) is ``off|advisory|blocking`` from
     ``MAESTRO_CRITIC_GATE`` and the console's ``--critic-blocking`` (the
     environment's ``MAESTRO_CRITIC_BLOCKING`` without a console).
+    ``config_error`` (e3 S2, QA F-1): as on ``GET /api/models``, the invalid
+    capability file ``{file, line, message}``, else null.
     Test: empty project -> initialized False, lock None, demo False, no files created.
     """
     root: Path = request.app.state.project_root
+    config_error = CapabilityRegistry.load_checked(project_path=project_capabilities_path(root))[1]
     console = getattr(request.app.state, "console", None)
     demo = bool(console is not None and console.demo)
     return {
@@ -101,6 +105,7 @@ def project(request: Request) -> dict[str, Any]:
         "critic_mode": critic_mode(
             console.settings.critic_blocking if console else critic_blocking_from_env()
         ),
+        "config_error": config_error.as_dict() if config_error is not None else None,
     }
 
 

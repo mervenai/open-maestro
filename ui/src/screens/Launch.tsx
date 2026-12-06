@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { ApiError, ERROR_CODES, errorDetail } from "../api/client";
 import { useModels, usePrompts, useStartRun } from "../api/runQueries";
 import type { Prompt } from "../api/runTypes";
+import { ConfigErrorBanner } from "../components/ConfigErrorBanner";
 import { LaunchConfirm } from "../components/LaunchConfirm";
 import { PromptCard } from "../components/PromptCard";
 import { CodeChip } from "../ds/CodeChip";
@@ -139,6 +140,7 @@ export function Launch() {
   return (
     <>
       <PageHeader title="Launch" sub={sub} />
+      <ConfigErrorBanner error={models.data?.configError} adminLink />
       {list.length === 0 ? (
         <div className="planned">
           <h2>No prompts</h2>

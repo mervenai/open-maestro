@@ -24,7 +24,12 @@ from typing import Any
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 
-from open_maestro.config.capabilities import CapabilityRegistry, TaskProfiler
+from open_maestro.config.capabilities import (
+    CapabilityRegistry,
+    ConfigError,
+    TaskProfiler,
+    project_capabilities_path,
+)
 from open_maestro.config.models import ModelResolver
 from open_maestro.milestones.playbook import apply_input_answers
 from open_maestro.milestones.store import MilestoneStore
@@ -66,6 +71,7 @@ CONSOLE_UNAVAILABLE = "console_unavailable"
 INVALID_SINCE = "invalid_since"
 UNKNOWN_PIN = "unknown_pin"
 UNKNOWN_AGENT = "unknown_agent"
+CONFIG_ERROR = "config_error"
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 
@@ -130,7 +136,7 @@ def unknown_pin(runtime: str | None, model: str | None) -> JSONResponse | None:
         return error_response(422, UNKNOWN_PIN, f"Unknown runtime {runtime!r}.", runtime=runtime)
     if model is not None:
         known: set[str] = set()
-        for entry in CapabilityRegistry.load().list_models():
+        for entry in CapabilityRegistry.load_checked()[0].list_models():
             known.add(entry.id)
             known.update(entry.identifiers.values())
         if model not in known and runtime_for_model(model) is None:
@@ -153,6 +159,21 @@ class _Shape:
     agent: str | None
 
 
+def config_error_response(error: ConfigError, remedy: str) -> JSONResponse:
+    """Why: a model pin cannot be resolved against an invalid capability file
+    (e3 S2, DN-e3.3); launches and follow-ups refuse it the same way.
+    What: 422 ``config_error`` naming the file and ``remedy``.
+    Test: tests/test_ui_admin_models.py::test_pinned_launch_is_refused_with_config_error.
+    """
+    return error_response(
+        422,
+        CONFIG_ERROR,
+        f"Capability file {error.file} is invalid, so a pinned model "
+        f"cannot be resolved; fix it in Admin > Models or {remedy}.",
+        file=error.file,
+    )
+
+
 def _shape(body: RunBody, ctx: ConsoleContext, root: Path) -> _Shape | JSONResponse:
     """Why: the launch and its preview must resolve a body the same way (X-2).
     What: a 422 ``unknown_pin``, 404 ``unknown_prompt`` or 422 ``unknown_agent``
@@ -161,8 +182,18 @@ def _shape(body: RunBody, ctx: ConsoleContext, root: Path) -> _Shape | JSONRespo
     :class:`_Shape`: CLI ``--runtime/--model/--agent`` fill unset pins; a pin
     of another runtime alone gets that runtime's best model (MAE-220); an
     unset ``read_only`` is the prompt's; an unset ``chain`` takes
-    ``default_chain``. Test: tests/test_ui_runs_preview.py.
+    ``default_chain``. A model pin (the body's or the console's) while a
+    capability file is invalid is 422 ``config_error`` (e3 S2, DN-e3.3): the
+    pin would resolve against the packaged catalogue, not the configured one.
+    Test: tests/test_ui_runs_preview.py, tests/test_ui_admin_models.py.
     """
+    if body.model or ctx.default_model:
+        config_error = CapabilityRegistry.load_checked(
+            project_path=project_capabilities_path(root)
+        )[1]
+        if config_error is not None:
+            remedy = "launch without a model" if body.model else "clear the console default model"
+            return config_error_response(config_error, remedy)
     refused = unknown_pin(body.runtime, body.model)
     if refused is not None:
         return refused
