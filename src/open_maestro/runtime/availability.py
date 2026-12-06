@@ -96,13 +96,30 @@ _ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 _NO_OPENAI_CREDENTIALS = "OPENAI_API_KEY is not set and OPENAI_BASE_URL is not a cloud endpoint"
 
 
+def _base_url_reason(base_url: str, cache: dict[str, str | None] | None) -> str | None:
+    """Why: a non-Ollama OPENAI_BASE_URL was GET-probed once per local row (2 s
+    each; critique M2). What: the probe's reason, memoised in the request's
+    ``cache`` under ``"probe:<url>"`` when one is given. Test:
+    tests/test_availability.py::test_one_base_url_probe_per_request."""
+    key = f"probe:{base_url}"
+    if cache is not None and key in cache:
+        return cache[key]
+    reason = None if _probe_url(base_url) else _NO_LOCAL_ENDPOINT
+    if cache is not None:
+        cache[key] = reason
+    return reason
+
+
 def _openai_sdk_local_reason(
-    identifier: str | None = None, ollama: OllamaFetch | None = None
+    identifier: str | None = None,
+    ollama: OllamaFetch | None = None,
+    cache: dict[str, str | None] | None = None,
 ) -> str | None:
     """Why a local OpenAI-compatible endpoint cannot serve *identifier* (None: it can).
 
     If *identifier* is an Ollama model name, the Ollama /api/tags list is
-    checked.  Otherwise we probe OPENAI_BASE_URL if it is set.
+    checked.  Otherwise we probe OPENAI_BASE_URL if it is set (once per
+    request ``cache``).
     """
     base_url = os.environ.get("OPENAI_BASE_URL", "").rstrip("/")
     is_ollama_endpoint = (
@@ -124,14 +141,16 @@ def _openai_sdk_local_reason(
         return f"{identifier} is not pulled in Ollama"
 
     # Generic local OpenAI-compatible endpoint.
-    return None if _probe_url(base_url) else _NO_LOCAL_ENDPOINT
+    return _base_url_reason(base_url, cache)
 
 
 def _openai_sdk_local_available(
-    identifier: str | None = None, ollama: OllamaFetch | None = None
+    identifier: str | None = None,
+    ollama: OllamaFetch | None = None,
+    cache: dict[str, str | None] | None = None,
 ) -> bool:
     """Return True when a local OpenAI-compatible endpoint is reachable."""
-    return _openai_sdk_local_reason(identifier, ollama) is None
+    return _openai_sdk_local_reason(identifier, ollama, cache) is None
 
 
 def _sdk_package_available(package: str) -> bool:
@@ -153,7 +172,11 @@ def _kimi_acp_available() -> bool:
     return _runtime_reason("kimi-acp") is None
 
 
-def _runtime_reason(runtime_name: str, ollama: OllamaFetch | None = None) -> str | None:
+def _runtime_reason(
+    runtime_name: str,
+    ollama: OllamaFetch | None = None,
+    cache: dict[str, str | None] | None = None,
+) -> str | None:
     """Why *runtime_name* cannot run anything right now (None: it can)."""
     if runtime_name in ("kimi-cli", "claude-cli"):
         binary = runtime_name.removesuffix("-cli")
@@ -170,7 +193,7 @@ def _runtime_reason(runtime_name: str, ollama: OllamaFetch | None = None) -> str
     if runtime_name == "openai-sdk":
         if not _sdk_package_available("openai"):
             return "the openai package is not installed"
-        if _openai_sdk_cloud_available() or _openai_sdk_local_available(ollama=ollama):
+        if _openai_sdk_cloud_available() or _openai_sdk_local_available(None, ollama, cache):
             return None
         return "no OpenAI credentials, cloud endpoint or local server is configured"
     if runtime_name == "scripted":
@@ -213,7 +236,7 @@ def availability_reason(
         reason = _runtime_reason(runtime_name, ollama)
     else:
         if runtime_name not in runtime_reasons:
-            runtime_reasons[runtime_name] = _runtime_reason(runtime_name, ollama)
+            runtime_reasons[runtime_name] = _runtime_reason(runtime_name, ollama, runtime_reasons)
         reason = runtime_reasons[runtime_name]
     if reason is not None:
         return reason
@@ -226,7 +249,7 @@ def availability_reason(
         identifier = model.identifier_for(runtime_name)
         provider = model.provider.lower()
         if provider in ("ollama", "local"):
-            return _openai_sdk_local_reason(identifier, ollama)
+            return _openai_sdk_local_reason(identifier, ollama, runtime_reasons)
         if model.endpoint is not None and model.endpoint.runtime == "openai-sdk":
             key = model.endpoint.api_key_env
             if os.environ.get(key):
@@ -251,7 +274,8 @@ def availability_reason(
 def request_probes() -> tuple[OllamaFetch, dict[str, str | None]]:
     """Why: one table request must probe Ollama and each runtime at most once (DN-e3.5).
     What: a memoised Ollama fetcher and an empty per-runtime reason cache to pass
-    to :func:`availability_reason`. Test: tests/test_availability.py."""
+    to :func:`availability_reason`; the cache also memoises the
+    ``OPENAI_BASE_URL`` probe (``"probe:<url>"``). Test: tests/test_availability.py."""
     return functools.cache(lambda: _ollama_models()), {}
 
 

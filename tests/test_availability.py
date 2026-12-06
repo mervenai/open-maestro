@@ -191,9 +191,9 @@ def test_one_ollama_fetch_per_request(registry: CapabilityRegistry) -> None:
         calls.append(1)
         return {"llama3.3"}
 
-    def counted(name: str, ollama: object = None) -> str | None:
+    def counted(name: str, ollama: object = None, cache: object = None) -> str | None:
         runtime_checks.append(name)
-        return real(name, ollama)  # type: ignore[arg-type]
+        return real(name, ollama, cache)  # type: ignore[arg-type]
 
     local = [m for m in registry.list_models("openai-sdk") if m.provider in ("ollama", "local")]
     with (
@@ -206,6 +206,30 @@ def test_one_ollama_fetch_per_request(registry: CapabilityRegistry) -> None:
         reasons = [availability.availability_reason("openai-sdk", m, ollama, cache) for m in local]
     assert len(local) >= 4 and len(calls) == 1 and runtime_checks == ["openai-sdk"]
     assert reasons[0] is None and "not pulled" in (reasons[1] or "")
+
+
+@pytest.mark.parametrize("answers", [True, False])
+def test_one_base_url_probe_per_request(registry: CapabilityRegistry, answers: bool) -> None:
+    """Why: a non-Ollama OPENAI_BASE_URL was GET-probed once per local row (critique M2).
+    What: the runtime check and every local row share one probe per request."""
+    calls: list[str] = []
+
+    def probe(url: str, timeout: float = 2.0) -> bool:
+        calls.append(url)
+        return answers
+
+    local = [m for m in registry.list_models("openai-sdk") if m.provider in ("ollama", "local")]
+    env = {"OPENAI_BASE_URL": "http://localhost:8000/v1"}
+    with (
+        mock.patch.object(availability, "_sdk_package_available", return_value=True),
+        mock.patch.object(availability, "_probe_url", side_effect=probe),
+        mock.patch.dict("os.environ", env, clear=True),
+    ):
+        ollama, cache = availability.request_probes()
+        reasons = [availability.availability_reason("openai-sdk", m, ollama, cache) for m in local]
+    assert len(local) >= 4 and calls == ["http://localhost:8000/v1"]
+    expected = None if answers else "no OpenAI credentials, cloud endpoint or local server"
+    assert all(r == expected if expected is None else expected in (r or "") for r in reasons)
 
 
 def test_a_pasted_key_in_api_key_env_is_not_echoed(registry: CapabilityRegistry) -> None:
