@@ -153,6 +153,6 @@ def recovered_end(last_ts: datetime | None, started: datetime) -> datetime:
     What: *last_ts* clamped to ``[started, now]``; *started* when None (or
     when *started* itself is later than now).
     Test: recovered_end(None, t0) == t0; a 2999 ts -> about now; a 1970 ts -> t0."""
-    if last_ts is None:
-        return started
-    return max(started, min(last_ts, utc_now()))
+    now = utc_now()
+    started = min(started, now)
+    return started if last_ts is None else max(started, min(last_ts, now))

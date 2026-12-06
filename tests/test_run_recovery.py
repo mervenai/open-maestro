@@ -28,7 +28,12 @@ from open_maestro.turns.records import (
     RunStatus,
     TokenUsage,
 )
-from open_maestro.turns.recovery import PROCESS_DIED, read_ndjson, usage_from_events
+from open_maestro.turns.recovery import (
+    PROCESS_DIED,
+    read_ndjson,
+    recovered_end,
+    usage_from_events,
+)
 
 T0 = datetime(2026, 12, 6, 9, 0, tzinfo=UTC)
 #: Recovery's clock: a recovered ``ended`` is clamped to now (MAE-280), and the
@@ -363,6 +368,14 @@ def test_recovered_end_is_clamped_to_started_and_now(
     store.recover_orphans(RunLock(tmp_path))
     record = store.get("R7")
     assert record is not None and record.ended == ended
+
+
+def test_recovered_end_clamps_a_future_start() -> None:
+    """Why: a record whose own start is in the future must not end there.
+    What: started 2999 with no/any last ts -> about now. Test: this test."""
+    future = datetime(2999, 1, 1, tzinfo=UTC)
+    for last in (None, datetime(2999, 6, 1, tzinfo=UTC)):
+        assert recovered_end(last, future) == recovery.utc_now()
 
 
 @pytest.mark.parametrize("cost", ["Infinity", "-Infinity", "NaN", "-1e9", "true"])

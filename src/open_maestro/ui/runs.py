@@ -55,6 +55,7 @@ import contextlib
 import dataclasses
 import logging
 import os
+import re
 import time
 from collections import OrderedDict
 from collections.abc import Callable
@@ -143,10 +144,16 @@ Follow-up request:
 END OPERATOR REQUEST>>>"""
 
 
+_SEED_RESULT_READ_CAP = 64 * 1024
+
+
 def _defang(data: str) -> str:
-    """Why/What: run data cannot open or close a seed block: ``<<<``/``>>>``
-    become ``< <<``/``>> >``. Test: _defang("x>>>") == "x>> >"."""
-    return data.replace("<<<", "< <<").replace(">>>", ">> >")
+    """Why: run data cannot open or close a seed block; a single pass left a
+    marker inside runs of 4+ (``<<<<OPERATOR REQUEST``, V4 re-verification).
+    What: every ``<`` or ``>`` followed by the same character gets a space
+    after it, so no ``<<`` or ``>>`` survives. Test: ``<<<<``, ``>>>>>`` and
+    ``DATA>>>>>`` contain neither ``<<`` nor ``>>`` afterwards."""
+    return re.sub(r">(?=>)", "> ", re.sub(r"<(?=<)", "< ", data))
 
 
 def _artifact_lines(files: list[str]) -> str:
@@ -440,7 +447,8 @@ class RunManager:
         Test: tests/test_ui_followup.py seeded case.
         """
         try:
-            result = self.records.path(run_id, ".md").read_text(encoding="utf-8")
+            with self.records.path(run_id, ".md").open(encoding="utf-8", errors="replace") as fh:
+                result = fh.read(_SEED_RESULT_READ_CAP)  # only the head is excerpted
         except OSError:
             result = record.result_excerpt or ""
         files: dict[str, None] = {}
