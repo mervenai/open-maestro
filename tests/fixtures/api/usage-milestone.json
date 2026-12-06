@@ -1,0 +1,98 @@
+{
+  "group_by": "milestone",
+  "groups": [
+    {
+      "key": "ms:default/intake-discovery",
+      "label": "default/intake-discovery",
+      "runs": 4,
+      "tokens_in": 164700,
+      "tokens_out": 21150,
+      "cost": 0.7973,
+      "priced": 4,
+      "unpriced": 0,
+      "by_basis": {
+        "reported": 0.0,
+        "estimated": 0.0,
+        "notional": 0.0,
+        "scripted": 0.7973,
+        "unknown": 0.0
+      }
+    },
+    {
+      "key": "ms:default/design-blueprint",
+      "label": "default/design-blueprint",
+      "runs": 4,
+      "tokens_in": 95850,
+      "tokens_out": 17580,
+      "cost": 0.7281,
+      "priced": 5,
+      "unpriced": 0,
+      "by_basis": {
+        "reported": 0.0,
+        "estimated": 0.0,
+        "notional": 0.0,
+        "scripted": 0.7281,
+        "unknown": 0.0
+      }
+    },
+    {
+      "key": "ms:default/execution-planning",
+      "label": "default/execution-planning",
+      "runs": 2,
+      "tokens_in": 94950,
+      "tokens_out": 10710,
+      "cost": 0.594,
+      "priced": 2,
+      "unpriced": 0,
+      "by_basis": {
+        "reported": 0.0,
+        "estimated": 0.0,
+        "notional": 0.0,
+        "scripted": 0.594,
+        "unknown": 0.0
+      }
+    },
+    {
+      "key": "unattributed",
+      "label": "Unattributed",
+      "runs": 1,
+      "tokens_in": 12400,
+      "tokens_out": 1900,
+      "cost": 0.006,
+      "priced": 1,
+      "unpriced": 0,
+      "by_basis": {
+        "reported": 0.0,
+        "estimated": 0.0,
+        "notional": 0.0,
+        "scripted": 0.006,
+        "unknown": 0.0
+      }
+    }
+  ],
+  "totals": {
+    "runs": 11,
+    "tokens_in": 367900,
+    "tokens_out": 51340,
+    "cost": 2.1254,
+    "priced": 12,
+    "unpriced": 0,
+    "by_basis": {
+      "reported": 0.0,
+      "estimated": 0.0,
+      "notional": 0.0,
+      "scripted": 2.1254,
+      "unknown": 0.0
+    }
+  },
+  "coverage": {
+    "runs": 11,
+    "oldest": "2026-11-24T15:07:04Z",
+    "newest": "2026-12-06T14:46:04Z",
+    "since": null,
+    "keep": 200,
+    "truncated": false,
+    "unattributed_runs": 1
+  },
+  "invalid_records": 0
+}

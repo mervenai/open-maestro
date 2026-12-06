@@ -416,6 +416,7 @@ REFUSAL_422 = {
     ("post", "/api/runs"),  # unknown_pin
     ("post", "/api/runs/preview"),  # unknown_pin (e2.1 S1)
     ("get", "/api/events"),  # invalid_since
+    ("get", "/api/usage"),  # invalid_group_by, invalid_usage_since (e3 S4)
     ("post", "/api/awaiting-input"),  # unknown_question
     ("post", "/api/interactions/{interaction_id}"),  # invalid_value
     ("post", "/api/runs/{run_id}/critic-gates/{n}/decision"),  # invalid_decision (e2 B1.3)

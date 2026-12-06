@@ -51,7 +51,7 @@ const E3_S3_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = {
 };
 // --- end e3-S3 ---
 // --- e3-S4 --- usage rollups (MAE-295/296); owner S4.
-const E3_S4_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = {};
+const E3_S4_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = { "usage-milestone": "UsageRollup" };
 // --- end e3-S4 ---
 
 /** Example file stem -> the component schema it must satisfy (mirrors `contract.response_examples()`). */
@@ -330,4 +330,18 @@ describe("e3 S3 admin registry examples (MAE-293)", () => {
 });
 // --- end e3-S3 ---
 // --- e3-S4 --- usage rollups (MAE-295/296); owner S4.
+describe("e3 S4 usage rollup (MAE-296)", () => {
+  it("usage-milestone: the demo's groups, Unattributed last, coverage stated", () => {
+    const body = load("usage-milestone") as Schemas["UsageRollup"];
+    expect(body.groups.map((g) => g.label)).toEqual(["default/intake-discovery", "default/design-blueprint", "default/execution-planning", "Unattributed"]);
+    expect(body.groups.map((g) => g.key)).toContain("ms:default/design-blueprint");
+    expect(body.coverage).toMatchObject({ runs: 11, keep: 200, truncated: false, unattributed_runs: 1 });
+    expect(body.totals.by_basis.scripted).toBeCloseTo(body.totals.cost ?? 0);
+  });
+
+  it("runs: records written before S4 still validate (cost_basis optional)", () => {
+    const record = (load("runs") as Schemas["RunList"]).runs[0];
+    expect(record?.cost_basis).toBeUndefined();
+  });
+});
 // --- end e3-S4 ---

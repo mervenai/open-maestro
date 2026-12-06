@@ -1,0 +1,45 @@
+id: 01JDYP8K2M4QX7RT5W9ZB3NC6D
+surface: ui
+status: completed
+started: '2026-11-28T15:40:00Z'
+ended: '2026-11-28T15:43:20Z'
+prompt: Note the critic's WARN on the template spec for design-005.
+prompt_id: null
+epic_id: default
+milestone_id: design-blueprint
+agent: research
+runtime: claude-cli
+model: claude-opus-5-5
+session_id: null
+tokens:
+  input: 15300
+  output: 3000
+cost: 0.1143
+critic_verdict: null
+permission_denials: []
+artifact_warning: null
+awaiting: 0
+error: null
+result_excerpt: 'Follow-up to design-003: the mechanism mismatch is noted for design-005; no files changed.'
+steps:
+- index: 1
+  agent: research
+  runtime: claude-cli
+  model: claude-opus-5-5
+  tokens:
+    input: 6200
+    output: 900
+  cost: 0.0412
+  handoff: true
+  cost_basis: scripted
+- index: 2
+  agent: documentation
+  runtime: claude-cli
+  model: claude-opus-5-5
+  tokens:
+    input: 9100
+    output: 2100
+  cost: 0.0731
+  cost_basis: scripted
+cost_basis: scripted
+attributed_from: 01JDYN3V8F5ZA1QJ7T4WC2MR6J

@@ -5881,6 +5881,261 @@
         ],
         "title": "TurnPreview",
         "type": "object"
+      },
+      "UsageByBasis": {
+        "additionalProperties": false,
+        "description": "Cost (USD) of the counted steps by how it was obtained (DN-e3.6):\n``reported`` billed to a key or cloud account, ``estimated`` from registry\nprices, ``notional`` claude-cli under a subscription login (not billed per\ncall), ``scripted`` fixture numbers, ``unknown`` not recorded (records\nwritten before e3 S4).",
+        "properties": {
+          "estimated": {
+            "title": "Estimated",
+            "type": "number"
+          },
+          "notional": {
+            "title": "Notional",
+            "type": "number"
+          },
+          "reported": {
+            "title": "Reported",
+            "type": "number"
+          },
+          "scripted": {
+            "title": "Scripted",
+            "type": "number"
+          },
+          "unknown": {
+            "title": "Unknown",
+            "type": "number"
+          }
+        },
+        "required": [
+          "reported",
+          "estimated",
+          "notional",
+          "scripted",
+          "unknown"
+        ],
+        "title": "UsageByBasis",
+        "type": "object"
+      },
+      "UsageCoverage": {
+        "additionalProperties": false,
+        "description": "What the rollup covers: ``runs`` counted (after ``since``), the\n``oldest``/``newest`` start among them, ``keep`` (records are pruned to the\nnewest 200), ``truncated`` (the store is at that limit, so older runs may\nbe gone), ``unattributed_runs`` (no epic or milestone) and the ``since``\nfilter (null = none). Times are ISO-8601 UTC with ``Z``.",
+        "properties": {
+          "keep": {
+            "title": "Keep",
+            "type": "integer"
+          },
+          "newest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest"
+          },
+          "oldest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "unattributed_runs": {
+            "title": "Unattributed Runs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "oldest",
+          "newest",
+          "since",
+          "keep",
+          "truncated",
+          "unattributed_runs"
+        ],
+        "title": "UsageCoverage",
+        "type": "object"
+      },
+      "UsageGroup": {
+        "additionalProperties": false,
+        "description": "One group: ``key`` is namespaced (``ms:<epic>/<milestone>``,\n``epic:<epic>``, ``unattributed``, ``agent:<id>``, ``model:<id>``,\n``runtime:<id>``); ``label`` is what the UI shows (``default/design-blueprint``,\n``Unattributed``).",
+        "properties": {
+          "by_basis": {
+            "$ref": "#/components/schemas/UsageByBasis"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "priced": {
+            "title": "Priced",
+            "type": "integer"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "tokens_in": {
+            "title": "Tokens In",
+            "type": "integer"
+          },
+          "tokens_out": {
+            "title": "Tokens Out",
+            "type": "integer"
+          },
+          "unpriced": {
+            "title": "Unpriced",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "tokens_in",
+          "tokens_out",
+          "cost",
+          "priced",
+          "unpriced",
+          "by_basis",
+          "key",
+          "label"
+        ],
+        "title": "UsageGroup",
+        "type": "object"
+      },
+      "UsageRollup": {
+        "additionalProperties": false,
+        "description": "``GET /api/usage?group_by=&since=`` (e3 S4, MAE-296): groups newest\nspend first with ``Unattributed`` last, totals, coverage, and the number of\nunreadable record files skipped (``invalid_records``).",
+        "properties": {
+          "coverage": {
+            "$ref": "#/components/schemas/UsageCoverage"
+          },
+          "group_by": {
+            "enum": [
+              "milestone",
+              "agent",
+              "model",
+              "runtime"
+            ],
+            "title": "Group By",
+            "type": "string"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/UsageGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "invalid_records": {
+            "title": "Invalid Records",
+            "type": "integer"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/UsageTotals"
+          }
+        },
+        "required": [
+          "group_by",
+          "groups",
+          "totals",
+          "coverage",
+          "invalid_records"
+        ],
+        "title": "UsageRollup",
+        "type": "object"
+      },
+      "UsageTotals": {
+        "additionalProperties": false,
+        "description": "Sums over steps (a record without steps is one step): ``runs`` distinct\nruns contributing, tokens, ``cost`` (null when no step was priced), how\nmany steps were ``priced``/``unpriced`` and ``by_basis``.",
+        "properties": {
+          "by_basis": {
+            "$ref": "#/components/schemas/UsageByBasis"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "priced": {
+            "title": "Priced",
+            "type": "integer"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "tokens_in": {
+            "title": "Tokens In",
+            "type": "integer"
+          },
+          "tokens_out": {
+            "title": "Tokens Out",
+            "type": "integer"
+          },
+          "unpriced": {
+            "title": "Unpriced",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "tokens_in",
+          "tokens_out",
+          "cost",
+          "priced",
+          "unpriced",
+          "by_basis"
+        ],
+        "title": "UsageTotals",
+        "type": "object"
       }
     }
   },
@@ -9067,6 +9322,91 @@
           }
         },
         "summary": "Patch Todo"
+      }
+    },
+    "/api/usage": {
+      "get": {
+        "description": "Why: MAE-136 AC3 / MAE-296: spend per milestone (and per agent, model,\nruntime) with how complete the numbers are.\nWhat: the memoised rollup of ``.open-maestro/runs/`` grouped by\n``group_by`` (default milestone), counting runs started at or after\n``since`` (ISO-8601 date or datetime; naive is UTC). 422\n``invalid_group_by`` for another grouping, 422 ``invalid_usage_since``\nfor a ``since`` that is not an ISO date.\nTest: tests/test_ui_usage.py.",
+        "operationId": "get_usage_api_usage_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "group_by",
+            "required": false,
+            "schema": {
+              "default": "milestone",
+              "title": "Group By",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageRollup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "title": "Response 422 Get Usage Api Usage Get"
+                }
+              }
+            },
+            "description": "Invalid request, or a value this route refuses (its own code)."
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused: ``{error, detail, ...}``."
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Failed: ``{error, detail, ...}``."
+          }
+        },
+        "summary": "Get Usage"
       }
     }
   }

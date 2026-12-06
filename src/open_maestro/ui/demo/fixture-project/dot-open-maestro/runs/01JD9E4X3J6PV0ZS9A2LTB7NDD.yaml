@@ -21,3 +21,4 @@ artifact_warning: null
 awaiting: 0
 error: null
 result_excerpt: 'Create the epic breakdown: wrote docs/intake/epics.md.'
+cost_basis: scripted

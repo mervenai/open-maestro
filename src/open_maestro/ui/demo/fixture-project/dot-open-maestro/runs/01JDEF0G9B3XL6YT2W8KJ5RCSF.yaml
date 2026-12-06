@@ -21,3 +21,4 @@ artifact_warning: null
 awaiting: 0
 error: null
 result_excerpt: 'Define ratified design decisions: wrote docs/design-decisions.md.'
+cost_basis: scripted

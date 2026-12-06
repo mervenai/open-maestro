@@ -42,3 +42,4 @@ critic_gates:
     note: Scan-failure copy comes from the security team; tracked on the risk register.
     at: '2026-11-28T15:31:00Z'
     surface: ui
+cost_basis: scripted

@@ -21,3 +21,4 @@ artifact_warning: null
 awaiting: 0
 error: Cancelled by the operator.
 result_excerpt: null
+cost_basis: scripted

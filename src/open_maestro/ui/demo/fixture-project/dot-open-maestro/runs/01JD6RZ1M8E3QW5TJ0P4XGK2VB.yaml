@@ -21,3 +21,4 @@ artifact_warning: null
 awaiting: 0
 error: null
 result_excerpt: 'Identify existing service/code reuse: wrote docs/intake/reuse-assessment.md.'
+cost_basis: scripted

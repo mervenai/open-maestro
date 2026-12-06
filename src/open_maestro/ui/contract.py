@@ -1365,8 +1365,76 @@ _E3_S3_EVENTS: dict[str, type[BaseModel]] = {
 # --- end e3-S3 ---
 
 # --- e3-S4 --- usage rollups (MAE-295/296); owner S4.
+
+
+class UsageByBasis(_Contract):
+    """Cost (USD) of the counted steps by how it was obtained (DN-e3.6):
+    ``reported`` billed to a key or cloud account, ``estimated`` from registry
+    prices, ``notional`` claude-cli under a subscription login (not billed per
+    call), ``scripted`` fixture numbers, ``unknown`` not recorded (records
+    written before e3 S4)."""
+
+    reported: float
+    estimated: float
+    notional: float
+    scripted: float
+    unknown: float
+
+
+class UsageTotals(_Contract):
+    """Sums over steps (a record without steps is one step): ``runs`` distinct
+    runs contributing, tokens, ``cost`` (null when no step was priced), how
+    many steps were ``priced``/``unpriced`` and ``by_basis``."""
+
+    runs: int
+    tokens_in: int
+    tokens_out: int
+    cost: float | None
+    priced: int
+    unpriced: int
+    by_basis: UsageByBasis
+
+
+class UsageGroup(UsageTotals):
+    """One group: ``key`` is namespaced (``ms:<epic>/<milestone>``,
+    ``epic:<epic>``, ``unattributed``, ``agent:<id>``, ``model:<id>``,
+    ``runtime:<id>``); ``label`` is what the UI shows (``default/design-blueprint``,
+    ``Unattributed``)."""
+
+    key: str
+    label: str
+
+
+class UsageCoverage(_Contract):
+    """What the rollup covers: ``runs`` counted (after ``since``), the
+    ``oldest``/``newest`` start among them, ``keep`` (records are pruned to the
+    newest 200), ``truncated`` (the store is at that limit, so older runs may
+    be gone), ``unattributed_runs`` (no epic or milestone) and the ``since``
+    filter (null = none). Times are ISO-8601 UTC with ``Z``."""
+
+    runs: int
+    oldest: str | None
+    newest: str | None
+    since: str | None
+    keep: int
+    truncated: bool
+    unattributed_runs: int
+
+
+class UsageRollup(_Contract):
+    """``GET /api/usage?group_by=&since=`` (e3 S4, MAE-296): groups newest
+    spend first with ``Unattributed`` last, totals, coverage, and the number of
+    unreadable record files skipped (``invalid_records``)."""
+
+    group_by: Literal["milestone", "agent", "model", "runtime"]
+    groups: list[UsageGroup]
+    totals: UsageTotals
+    coverage: UsageCoverage
+    invalid_records: int
+
+
 _E3_S4_EXAMPLES: dict[str, type[BaseModel]] = {
-    # "usage-milestone": UsageRollup,
+    "usage-milestone": UsageRollup,
 }
 _E3_S4_EVENTS: dict[str, type[BaseModel]] = {
     # "event.name": EventModel,

@@ -21,3 +21,4 @@ artifact_warning: null
 awaiting: 0
 error: null
 result_excerpt: 'Generate Jira stories with BDD acceptance criteria: wrote docs/jira-stories.csv.'
+cost_basis: scripted

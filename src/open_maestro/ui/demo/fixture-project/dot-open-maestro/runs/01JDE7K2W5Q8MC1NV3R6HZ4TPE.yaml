@@ -21,3 +21,4 @@ artifact_warning: null
 awaiting: 0
 error: null
 result_excerpt: 'Verify architecture against real repos: wrote docs/execution-plan-claims-intake.md.'
+cost_basis: scripted
