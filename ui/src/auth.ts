@@ -1,4 +1,4 @@
-import { ApiError, apiFetch, sessionSecret, setSessionSecret } from "./api/client";
+import { ApiError, apiFetch, confirmedSessionSecret, sessionSecret, setSecretRecovery, setSessionSecret } from "./api/client";
 import type { components } from "./api/schema";
 
 const TOKEN_PARAM = "t";
@@ -42,7 +42,9 @@ export type AuthOutcome = "exchanged" | "cookie" | "no-token" | "failed";
  * operator opens the console in several tabs (or reopens a spent launch URL,
  * MAE-274) and the one-time token cannot be spent twice.
  * What: makes this tab answer a sibling tab's request with its secret, over a
- * `BroadcastChannel`, which only pages of this exact origin can join.
+ * `BroadcastChannel`, which only pages of this exact origin can join. Only a
+ * secret the server has accepted is lent (critique L-2), so a tab holding a
+ * dead one stays silent.
  * Returns the channel (null where `BroadcastChannel` does not exist).
  * Test: `auth.test.ts` "a second tab borrows the secret".
  */
@@ -50,7 +52,7 @@ export function answerPeers(): BroadcastChannel | null {
   if (typeof BroadcastChannel === "undefined") return null;
   const channel = new BroadcastChannel(PEER_CHANNEL);
   channel.onmessage = (ev: MessageEvent<unknown>) => {
-    const secret = sessionSecret();
+    const secret = confirmedSessionSecret();
     if (ev.data === PEER_ASK && secret) channel.postMessage({ secret });
   };
   return channel;
@@ -84,6 +86,9 @@ export function askPeers(waitMs: number = PEER_WAIT_MS): Promise<boolean> {
   });
 }
 
+// Critique L-2: after a `session_mismatch`, `apiFetch` asks the sibling tabs once more.
+setSecretRecovery(() => askPeers());
+
 async function signIn(token: string | null): Promise<AuthOutcome> {
   if (!token) {
     if (!sessionSecret()) await askPeers();
@@ -91,7 +96,11 @@ async function signIn(token: string | null): Promise<AuthOutcome> {
   }
   stripFragment();
   try {
-    const granted = await apiFetch<AuthSession>("/api/auth", { method: "POST", json: { token }, onUnauthorized: false });
+    const granted = await apiFetch<AuthSession>("/api/auth", {
+      method: "POST",
+      json: { token },
+      onUnauthorized: false,
+    });
     setSessionSecret(granted.session_secret);
     return "exchanged";
   } catch (err) {
@@ -119,7 +128,9 @@ async function signIn(token: string | null): Promise<AuthOutcome> {
  * with `GET /api/project`, and only a 401 there shows Session expired. A
  * page without a token (a reload, a second tab) makes no request; it only
  * asks the sibling tabs when it has no secret. `main.tsx` then makes this
- * tab answer its siblings (`answerPeers`).
+ * tab answer its siblings (`answerPeers`). A stored secret the server
+ * rejects (401 `session_mismatch`) is cleared by `apiFetch`, which asks the
+ * siblings once more before Session expired (critique L-2).
  * Test: `auth.test.ts` asserts the POST body, the stored secret, the stripped
  * URL, that a page without a fragment makes no request, and the spent-token
  * cases with and without a valid session.

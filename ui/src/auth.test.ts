@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { SESSION_HEADER, SESSION_SECRET_KEY, sessionSecret, setSessionSecret } from "./api/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { apiFetch, SESSION_HEADER, SESSION_SECRET_KEY, sessionSecret, setSessionSecret } from "./api/client";
 import { answerPeers, askPeers, bootstrapAuth, PEER_CHANNEL, readFragmentToken } from "./auth";
 import { useConsoleStore } from "./state/store";
 import { mockFetch } from "./test/render";
@@ -124,13 +124,84 @@ describe("peer tabs (MAE-179)", () => {
     expect(sessionSecret()).toBeNull();
   });
 
-  it("answerPeers shares this tab's secret, and nothing before it has one", async () => {
+  it("answerPeers shares only a secret the server has accepted (critique L-2)", async () => {
     const responder = answerPeers();
     expect(responder).not.toBeNull();
     if (responder) channels.push(responder);
     await expect(askPeers(50)).resolves.toBe(false);
     setSessionSecret("mine"); // jsdom: one sessionStorage for both ends, so this is the answer
+    await expect(askPeers(50)).resolves.toBe(false); // not confirmed yet
+    mockFetch({ "GET /api/project": { status: 200, body: { name: "acme" } } });
+    await apiFetch("/api/project"); // a 2xx with the header confirms it
     await expect(askPeers(200)).resolves.toBe(true);
     expect(sessionSecret()).toBe("mine");
+  });
+});
+
+/** A fetch mock for `/api/project` that accepts only `good` as the secret. */
+function serverAccepting(good: string) {
+  const spy = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+    const ok = new Headers(init?.headers).get(SESSION_HEADER) === good;
+    const body = ok ? { name: "acme" } : { error: "session_mismatch", detail: "x" };
+    return Promise.resolve(new Response(JSON.stringify(body), { status: ok ? 200 : 401 }));
+  });
+  vi.stubGlobal("fetch", spy);
+  return spy;
+}
+
+describe("a secret the server rejects (critique L-2)", () => {
+  it("is cleared, a sibling is asked once and the call is retried with its secret", async () => {
+    setSessionSecret("dead");
+    siblingTab("good");
+    const spy = serverAccepting("good");
+
+    await expect(apiFetch("/api/project")).resolves.toEqual({ name: "acme" });
+    expect(spy.mock.calls.map((_, i) => sentSecret(spy, i))).toEqual(["dead", "good"]);
+    expect(sessionSecret()).toBe("good");
+    expect(useConsoleStore.getState().sessionExpired).toBe(false);
+  });
+
+  it("is cleared and no longer offered to siblings; Session expired when no sibling helps", async () => {
+    setSessionSecret("dead");
+    const responder = answerPeers();
+    if (responder) channels.push(responder);
+    const spy = serverAccepting("good");
+
+    await expect(apiFetch("/api/project")).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(sessionSecret()).toBeNull();
+    expect(window.sessionStorage.getItem(SESSION_SECRET_KEY)).toBeNull();
+    expect(useConsoleStore.getState().sessionExpired).toBe(true);
+    setSessionSecret("dead"); // even if it came back, it was never confirmed
+    await expect(askPeers(50)).resolves.toBe(false);
+  });
+
+  it("asks only once: a sibling's secret that also fails expires the session", async () => {
+    setSessionSecret("dead");
+    siblingTab("also-dead");
+    const spy = serverAccepting("good");
+
+    await expect(apiFetch("/api/project")).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(useConsoleStore.getState().sessionExpired).toBe(true);
+  });
+
+  it("does not ask siblings on 401 unauthorized (no cookie): a secret cannot help", async () => {
+    setSessionSecret("tab-secret");
+    siblingTab("good");
+    const spy = mockFetch({
+      "GET /api/project": { status: 401, body: { error: "unauthorized" } },
+    });
+
+    await expect(apiFetch("/api/project")).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(sessionSecret()).toBe("tab-secret");
+    expect(useConsoleStore.getState().sessionExpired).toBe(true);
   });
 });
