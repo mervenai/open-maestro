@@ -223,6 +223,8 @@ Each run writes `.open-maestro/runs/<id>.yaml`, `<id>.ndjson` and `<id>.md` (ful
 
 At start-up the server generates a token with `secrets.token_urlsafe(32)` and puts it in the URL fragment. The SPA sends it to `POST /api/auth` and receives an `HttpOnly; SameSite=Strict` cookie. The server rejects a foreign `Host` header (blocking DNS rebinding) and mutations with a mismatched `Origin`. It sends no CORS headers, never serves `config.yaml`, and masks the publish token.
 
+**Per-session secret (MAE-179, e3 S7).** Cookies ignore ports, so the browser also sends the session cookie to every other `127.0.0.1` service. `POST /api/auth` therefore answers `200 {session_secret}` besides the cookie. The SPA keeps the secret in `sessionStorage` (origin-scoped, so per console port; it survives a reload) and sends it as `X-Maestro-Session` on every request; a guarded `/api/*` request with the cookie alone answers `401 session_mismatch`. A tab without the secret (a second tab, a reopened spent launch URL) borrows it from an open tab of the same console over a same-origin `BroadcastChannel`; with no such tab, a fresh launch URL is needed. `EventSource` cannot set headers, so each stream open first spends a single-use ticket from `POST /api/events/ticket` (bound to the session, valid 30 s) as `GET /api/events?ticket=`. The console runs uvicorn without an access log, so tickets are never logged.
+
 ### 7.11 REST resources (`/api`)
 
 | Resource | Endpoints |

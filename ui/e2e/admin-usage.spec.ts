@@ -17,7 +17,7 @@
  * record is final.
  */
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
-import { pageSessionHeaders, collectErrors, OwnConsole, RUN_URL, sessionCookie } from "./fixtures";
+import { collectErrors, OwnConsole, pageSessionHeaders, RUN_URL, sessionCookie } from "./fixtures";
 
 test.describe.configure({ mode: "serial" });
 

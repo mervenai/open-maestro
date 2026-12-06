@@ -5,7 +5,7 @@
  * the URL's userinfo and query) appear nowhere in the DOM or the API bodies,
  * and Sync now is disabled with its reason (the API refuses it too).
  */
-import { sharedSessionHeaders, expect, test } from "./fixtures";
+import { expect, sharedSessionHeaders, test } from "./fixtures";
 
 const DEMO_SECRET = "demo-secret-not-real";
 
