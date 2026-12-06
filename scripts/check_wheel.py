@@ -41,6 +41,8 @@ REQUIRED_ENTRIES = (
     f"{DEMO_PREFIX}__init__.py",
     f"{DEMO_PREFIX}script.yaml",
     f"{DEMO_PREFIX}fixture-project/dot-open-maestro/milestones.yaml",
+    f"{DEMO_PREFIX}fixture-project/dot-open-maestro/capabilities.yaml",
+    f"{DEMO_PREFIX}fixture-project/dot-open-maestro/mcp.json",
 )
 FONT_SUFFIXES = (".woff2", ".woff", ".ttf", ".otf")
 NON_LATIN_SUBSETS = ("latin-ext", "cyrillic", "greek", "vietnamese")

@@ -187,6 +187,6 @@ def models_yaml_warning(project_root: Path, home: Path | None = None) -> str | N
     if not found:
         return None
     return (
-        f"Ignored {', '.join(found)}: models.yaml is no longer read. "
+        f"Ignored {', '.join(found)}: models.yaml is not read. "
         "Put model overrides in .open-maestro/capabilities.yaml instead."
     )

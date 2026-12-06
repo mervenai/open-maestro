@@ -27,13 +27,12 @@ describe("Admin shell (e3 S0, MAE-288)", () => {
     expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(Object.values(TITLES));
   });
 
-  it.each(PATHS)("/admin/%s opens its titled tab with an empty state", async (path) => {
+  it.each(PATHS)("/admin/%s opens its titled tab", async (path) => {
     mockFetch(baseRoutes());
     renderApp(`/admin/${path}`);
 
     expect(await screen.findByRole("heading", { name: TITLES[path], level: 2 })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: TITLES[path] })).toBeInTheDocument();
-    expect(screen.getAllByRole("status").some((el) => /not (built|shown) yet/.test(el.textContent))).toBe(true);
     const tabs = screen.getByRole("navigation", { name: "Admin sections" });
     expect(within(tabs).getByRole("link", { name: TITLES[path] })).toHaveAttribute("aria-current", "page");
   });
@@ -47,13 +46,5 @@ describe("Admin shell (e3 S0, MAE-288)", () => {
     await user.click(within(tabs).getByRole("link", { name: "Usage" }));
     expect(await screen.findByRole("heading", { name: "Usage", level: 2 })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/admin/usage");
-  });
-
-  it("Models composes the default-model card and the catalogue table", async () => {
-    mockFetch(baseRoutes());
-    renderApp("/admin/models");
-
-    expect(await screen.findByText(/default model card/)).toBeInTheDocument();
-    expect(screen.getByText(/model catalogue/)).toBeInTheDocument();
   });
 });

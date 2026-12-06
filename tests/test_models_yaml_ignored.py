@@ -108,5 +108,5 @@ async def test_repl_start_warns_once(
     args = _build_parser().parse_args(["--interactive", "--skip-sync", "--no-memory"])
     assert await interactive.run_interactive(args) == 1
     err = capsys.readouterr().err
-    assert err.count("models.yaml is no longer read") == 1
+    assert err.count("models.yaml is not read") == 1
     assert str(planted) in err

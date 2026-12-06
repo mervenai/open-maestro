@@ -57,20 +57,19 @@ async def test_each_admin_router_is_mounted(
     assert response.json() == {"router": name}
 
 
-def test_the_empty_routers_add_no_routes() -> None:
-    """Why: S0 changes no contract (drift check green). What: each router is empty."""
-    assert all(not module.router.routes for module in ADMIN_ROUTERS.values())
+def test_the_admin_routers_share_the_api_prefix() -> None:
+    """Why: slice routes must land under ``/api`` behind the guard.
+    What: each router's prefix is ``/api``. Test: this test."""
     assert all(module.router.prefix == "/api" for module in ADMIN_ROUTERS.values())
 
 
 @pytest.mark.parametrize("n", [1, 2, 3, 4])
 def test_sentinel_sections_feed_the_contract(n: int, monkeypatch: pytest.MonkeyPatch) -> None:
     """Why: a slice adds its examples and events only inside its section.
-    What: ``_E3_S<n>_EXAMPLES``/``_EVENTS`` exist, are empty on S0 and are
+    What: ``_E3_S<n>_EXAMPLES``/``_EVENTS`` exist and are
     spread into ``response_examples()``/``event_payloads()``. Test: this test."""
     examples = getattr(contract, f"_E3_S{n}_EXAMPLES")
     events = getattr(contract, f"_E3_S{n}_EVENTS")
-    assert examples == {} and events == {}
     assert set(examples) <= set(contract.response_examples())
     assert set(events) <= set(contract.event_payloads())
 

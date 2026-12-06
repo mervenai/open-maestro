@@ -39,6 +39,8 @@ GOOD = {
     "open_maestro/ui/demo/__init__.py": b"",
     "open_maestro/ui/demo/script.yaml": b"turns: []",
     "open_maestro/ui/demo/fixture-project/dot-open-maestro/milestones.yaml": b"epics: []",
+    "open_maestro/ui/demo/fixture-project/dot-open-maestro/capabilities.yaml": b"models: {}",
+    "open_maestro/ui/demo/fixture-project/dot-open-maestro/mcp.json": b"{}",
     "open_maestro-3.9.0.dist-info/METADATA": b"Name: open-maestro",
 }
 
@@ -70,15 +72,7 @@ def test_good_wheel_passes_every_check(tmp_path: Path) -> None:
     }
 
 
-@pytest.mark.parametrize(
-    "missing",
-    [
-        "open_maestro/ui/static/index.html",
-        "open_maestro/ui/demo/__init__.py",
-        "open_maestro/ui/demo/script.yaml",
-        "open_maestro/ui/demo/fixture-project/dot-open-maestro/milestones.yaml",
-    ],
-)
+@pytest.mark.parametrize("missing", cw.REQUIRED_ENTRIES)
 def test_missing_required_entry_fails(tmp_path: Path, missing: str) -> None:
     entries = {k: v for k, v in GOOD.items() if k != missing}
     checks = {c.name: c for c in cw.check_wheel(make_wheel(tmp_path, entries))}
