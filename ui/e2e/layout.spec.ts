@@ -11,7 +11,26 @@ const NARROW = [
   ...SCREENS.filter((s) => s.path !== "/ask").map((s) => ({ ...s, name: s.heading })),
   { path: "/gates?view=artifacts", heading: "Gates & Review", name: "Gates & Review Artifacts view" },
   { path: "/gates?view=reviews", heading: "Gates & Review", name: "Gates & Review Reviews view" },
+  // e3 Admin (MAE-288): the shell and its widest tab row.
+  { path: "/admin/models", heading: "Admin", name: "Admin Models tab" },
+  { path: "/admin/usage", heading: "Admin", name: "Admin Usage tab" },
 ];
+
+test("Admin: the sidebar opens Models, a typed tab URL opens that tab and survives a reload (MAE-288)", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Dashboard", level: 1 })).toBeVisible();
+  await page.getByRole("navigation", { name: "Console" }).getByRole("link", { name: "Admin" }).click();
+  await expect(page).toHaveURL(/\/admin\/models$/);
+  await expect(page.getByRole("heading", { name: "Models", level: 2 })).toBeVisible();
+
+  await page.goto("/admin/usage");
+  const tabs = page.getByRole("navigation", { name: "Admin sections" });
+  await expect(page.getByRole("heading", { name: "Usage", level: 2 })).toBeVisible();
+  await expect(tabs.getByRole("link", { name: "Usage" })).toHaveAttribute("aria-current", "page");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Usage", level: 2 })).toBeVisible();
+  await expect(tabs.getByRole("link", { name: "Usage" })).toHaveAttribute("aria-current", "page");
+});
 
 test.describe("400 px viewport", () => {
   test.use({ viewport: { width: 400, height: 860 } });

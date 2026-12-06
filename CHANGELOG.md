@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- (e3 S0; MAE-288) **Admin section shell.** The sidebar's Admin entry (was a "P3" placeholder) opens `/admin/models`; tabs Models, Agents, Sources & skills, MCP and Usage are each a route `/admin/<tab>` that survives a reload and shows an empty state until its e3 slice lands. Scaffolding for the parallel e3 slices: four empty routers mounted in the app (`routes/settings.py`, `admin_models.py`, `admin_registry.py`, `usage.py`), sentinel sections `e3-S1`..`e3-S4` in the contract, its Vitest mirror, the SSE subscription list and the mocks, `ConsoleContext.console_settings_source`/`reload_agents`/`mcp_config_path`, and `mcp.config.resolve_mcp_config` (returns the file it loaded). No API change. Two shared modules for the admin routes to come: `ui/masking.py` (URLs reduced to `scheme://host[:port]/path`, `api_key_env` shown as `{name, set}`, MCP servers projected through an allowlist with no env, argument or header values, `command` shown as its basename and flag names, `url` without its path) and `ui/safe_write.py` (writes under `.open-maestro/` only when its `.gitignore` exists and covers the file; requires the `If-Match` tag the caller read (428 without it, 409 `drift` when stale); refuses symlinks and git-tracked files unless confirmed; every refusal carries a stable code and HTTP status; an identical save writes nothing; keeps the original as `.bak` plus the newest five timestamped backups; atomic and locked across threads and processes). The demo project ships a commented `capabilities.yaml` override and an `mcp.json` with dummy secrets for the Admin tabs, and ignores the operator's `--mcp-config` and `OPEN_MAESTRO_CAPABILITIES`.
+
+### Removed
+- (e3 S0; MAE-289, DN-e3.2) **The `models.yaml` loader** (`ModelResolver.from_file`, `load_model_config`, and its `open_maestro.config` export). It had no caller: a `~/.open-maestro/models.yaml` or project `.open-maestro/models.yaml` never changed anything. The console and the REPL now log one warning at start-up naming such a file and pointing at `capabilities.yaml`; `default_models.yaml`'s header, the design doc and `docs/DEPLOY.md` now name `capabilities.yaml` as the override file.
+
 ## [4.3.0] - 2026-12-06
 
 ### Added

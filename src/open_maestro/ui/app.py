@@ -105,7 +105,8 @@ def create_app(
     What: a FastAPI app with the Host/Origin/cookie guard, ``POST /api/auth``,
     the routers (health, project + init, milestones, projects, prompts, runs +
     events, critic-gate decisions + the gates view, the reviews listing,
-    awaiting-input, interactions, models/agents, session reset), a JSON error shape for
+    awaiting-input, interactions, models/agents, session reset, and the e3
+    Admin routers: console settings, admin models, admin registry, usage), a JSON error shape for
     HTTP and validation errors, and the SPA/fallback catch-all. ``port`` is the
     real bound port (it defines the allowed Host and Origin values and the cookie
     name); ``static_dir`` defaults to the packaged SPA build directory.
@@ -126,6 +127,8 @@ def create_app(
     from open_maestro.ui.auth import AUTH_PATH, AuthState, GuardMiddleware, exchange_token
     from open_maestro.ui.contract import ERROR_RESPONSES, VALIDATION_RESPONSES
     from open_maestro.ui.routes import (
+        admin_models,
+        admin_registry,
         artifacts,
         awaiting,
         catalog,
@@ -140,7 +143,9 @@ def create_app(
         reviews,
         runs,
         session,
+        settings,
         todos,
+        usage,
     )
     from open_maestro.ui.static import DEFAULT_STATIC_DIR, mount_static
 
@@ -210,6 +215,11 @@ def create_app(
         session,
         todos,
         memory,
+        # e3 Admin: S0 registers them empty; S1-S4 own their bodies (plan §3.2).
+        settings,
+        admin_models,
+        admin_registry,
+        usage,
     ):
         app.include_router(module.router, responses={**ERROR_RESPONSES, **VALIDATION_RESPONSES})
     _drop_422_without_input(app)

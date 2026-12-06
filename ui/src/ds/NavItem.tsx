@@ -18,19 +18,3 @@ export function NavItem({ to, icon, label, trailing, end = false }: { to: string
     </NavLink>
   );
 }
-
-/**
- * Why: Phase 2/3 screens are visible so the roadmap is legible, but not
- * navigable yet.
- * What: a non-interactive `.nav-item--planned` row with its phase tag.
- * Test: rendered element has aria-disabled="true" and no href.
- */
-export function PlannedNavItem({ icon, label, phase }: { icon: IconName; label: string; phase: string }) {
-  return (
-    <div className="nav-item nav-item--planned" aria-disabled="true" title={`Planned for ${phase}`}>
-      <Icon name={icon} />
-      <span>{label}</span>
-      <span className="nav-phase">{phase}</span>
-    </div>
-  );
-}

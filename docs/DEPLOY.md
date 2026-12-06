@@ -360,31 +360,24 @@ Maestro picks the runtime and model in one of two ways:
 
 ### Recommended per-user defaults
 
-Create `~/.open-maestro/models.yaml` to declare which providers are available.
-Keep all providers you want Maestro to consider; remove only the ones you never
-want it to use:
+Model overrides live in `capabilities.yaml`: `~/.open-maestro/capabilities.yaml`
+for every project, `.open-maestro/capabilities.yaml` for one project (the project
+file wins, and `OPEN_MAESTRO_CAPABILITIES` names one more file read before both).
+Each entry is merged field by field over the packaged
+`src/open_maestro/config/default_capabilities.yaml`, so name only what you change:
 
 ```yaml
-# /home/jahanzeb/.open-maestro/models.yaml
+# ~/.open-maestro/capabilities.yaml
 models:
-  default: smart
-  fast: fast
-  smart: smart
-  reasoning: reasoning
-
-providers:
-  kimi-cli:
-    provider: kimi
-    cli: kimi
-    api_base: https://api.kimi.com/coding/v1
-  claude-cli:
-    provider: anthropic
-    cli: claude
-    api_base: https://api.anthropic.com/v1
-  openai-sdk:
-    provider: openai
-    api_base: https://api.openai.com/v1
+  claude-haiku:
+    capabilities:
+      relative_cost: 1.5   # the router's first sort key: lower is tried first
+      cost_level: low      # floors and ceilings for --cost-preference
 ```
+
+No other model file is read. An older release documented a separate per-user
+model alias file; it never took effect, and Maestro now names it in a start-up
+warning (console log and REPL stderr) if it still exists.
 
 Do **not** set `OPEN_MAESTRO_RUNTIME` if you want the arbitrator to be able to
 pick Claude when Kimi is not the best fit. Only pin the runtime when you need

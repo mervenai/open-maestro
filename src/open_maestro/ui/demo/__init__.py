@@ -169,6 +169,9 @@ def _shift_tree(node: Any, delta: timedelta, naive_as: NaiveAs) -> Any:
     return node
 
 
+_NO_TIMESTAMPS = frozenset({"playbook.yaml", "capabilities.yaml"})
+
+
 def _rebase_history(state: Path, now: datetime, git_head: str | None = None) -> None:
     """Why: a fixed fixture date goes stale, and a "future" past run would list
     above the demo's own runs (records sort by ``started``).
@@ -179,8 +182,9 @@ def _rebase_history(state: Path, now: datetime, git_head: str | None = None) -> 
     Test: tests/test_demo_mode.py::test_copy_fixture_rebases_history_to_now,
     ::test_seeded_completed_runs_carry_the_baseline_head.
     """
-    # The playbook holds no timestamps; keep it byte-identical (comments too).
-    files = sorted(p for p in state.rglob("*.yaml") if p.name != "playbook.yaml")
+    # The playbook and the capability override (e3 Admin) hold no timestamps;
+    # keep them byte-identical (comments too).
+    files = sorted(p for p in state.rglob("*.yaml") if p.name not in _NO_TIMESTAMPS)
     docs = {path: yaml.safe_load(path.read_text(encoding="utf-8")) for path in files}
     ends = [
         parse_stored(doc.get("ended") or doc.get("started"), naive_as="utc")
@@ -286,11 +290,14 @@ def copy_fixture(dest_parent: Path, *, now: datetime | None = None) -> Path:
 
 
 def _force_demo_flags(args: argparse.Namespace) -> None:
-    """Why: a demo must not sync sources, open memory, route with an LLM or
-    pick a paid runtime (build plan C2).
+    """Why: a demo must not sync sources, open memory, route with an LLM,
+    pick a paid runtime (build plan C2) or load the operator's ``--mcp-config``
+    (the first MCP candidate, ``mcp/config.py``; e3 Admin › MCP).
     What: sets the parsed flags the console bootstrap reads.
-    Test: after the call, args.runtime == "scripted" and args.skip_sync is True."""
+    Test: after the call, args.runtime == "scripted", args.skip_sync is True
+    and args.mcp_config is None."""
     args.runtime = RUNTIME_NAME
+    args.mcp_config = None
     args.skip_sync = True
     args.no_memory = True
     args.no_llm_route = True
@@ -298,9 +305,14 @@ def _force_demo_flags(args: argparse.Namespace) -> None:
 
 
 @contextmanager
-def _patched_env(values: dict[str, str]) -> Iterator[None]:
+def _patched_env(values: dict[str, str | None]) -> Iterator[None]:
+    """What: sets each variable (``None`` unsets it) and restores them all on exit."""
     saved = {key: os.environ.get(key) for key in values}
-    os.environ.update(values)
+    for key, value in values.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
     try:
         yield
     finally:
@@ -323,12 +335,18 @@ def prepare_demo_project(args: argparse.Namespace) -> Iterator[DemoProject]:
         home = base / "home"
         home.mkdir()
         project = DemoProject(base=base, root=copy_fixture(base), home=home)
-        env = {
+        env: dict[str, str | None] = {
             "HOME": str(home),
             "USERPROFILE": str(home),
             SCRIPT_ENV: str(SCRIPT_PATH),
             CRITIC_GATE_ENV: "off",
             DEEP_REVIEW_ENV: "off",
+            # The operator's own MCP config must not reach the demo's Admin › MCP
+            # tab: this variable is read before the project file (mcp/config.py).
+            "OPEN_MAESTRO_MCP_CONFIG": str(project.root / STATE_DIR / "mcp.json"),
+            # Nor its model overrides (read before the project file,
+            # config/capabilities.py): only the demo's own capabilities.yaml.
+            "OPEN_MAESTRO_CAPABILITIES": None,
         }
         with _patched_env(env):
             _force_demo_flags(args)

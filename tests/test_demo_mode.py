@@ -120,6 +120,26 @@ def test_copy_fixture_renames_state_dir_and_leaves_package_untouched(tmp_path: P
     assert not (demo.FIXTURE_DIR / ".open-maestro").exists()
 
 
+def test_copy_fixture_carries_the_admin_config_files(tmp_path: Path) -> None:
+    """Why: MAE-288 AC5: the Admin tabs need a project capability override
+    and an MCP config with planted dummy secrets on the demo.
+    What: both files land in the copy's ``.open-maestro``; the override parses
+    and loads over the packaged catalogue; the MCP file names a stdio and an
+    http server. Test: this test."""
+    from open_maestro.config.capabilities import CapabilityRegistry
+
+    state = demo.copy_fixture(tmp_path) / ".open-maestro"
+    caps = state / "capabilities.yaml"
+    assert "#" in caps.read_text(encoding="utf-8")  # one commented override
+    override = yaml.safe_load(caps.read_text(encoding="utf-8"))["models"]
+    assert list(override) == ["claude-haiku"]
+    registry = CapabilityRegistry.load(user_paths=[caps])
+    assert registry.models["claude-haiku"].capabilities.relative_cost == 2.0
+    servers = json.loads((state / "mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+    assert servers["demo-tracker"]["env"] == {"TRACKER_TOKEN": "demo-secret-not-real"}
+    assert servers["demo-http"]["type"] == "http"
+
+
 def test_fixture_plan_matches_the_preview(tmp_path: Path) -> None:
     plan = MilestoneStore(demo.copy_fixture(tmp_path)).load(create_if_missing=False)
     assert plan.project_name == demo.DEMO_PROJECT_NAME
@@ -303,13 +323,20 @@ def test_prepare_demo_project_sandboxes_and_cleans_up(
     real_home = Path(os.environ["HOME"])
     monkeypatch.setenv(SCRIPT_ENV, "/elsewhere.yaml")
     monkeypatch.delenv("MAESTRO_CRITIC_GATE", raising=False)
+    monkeypatch.setenv("OPEN_MAESTRO_MCP_CONFIG", "/operator/mcp.json")
+    monkeypatch.setenv("OPEN_MAESTRO_CAPABILITIES", "/operator/capabilities.yaml")
     cwd = Path.cwd()
-    args = _demo_args("--runtime", "claude-cli")
+    args = _demo_args("--runtime", "claude-cli", "--mcp-config", "/operator/flag-mcp.json")
     with demo.prepare_demo_project(args) as project:
         assert Path.cwd() == project.root
         assert project.root.name == "acme-claims-portal"
         assert os.environ[SCRIPT_ENV] == str(demo.SCRIPT_PATH)
         assert os.environ["MAESTRO_CRITIC_GATE"] == "off"
+        # The operator's MCP config never reaches the demo (e3 Admin > MCP).
+        mcp = project.root / ".open-maestro" / "mcp.json"
+        assert os.environ["OPEN_MAESTRO_MCP_CONFIG"] == str(mcp) and mcp.is_file()
+        assert args.mcp_config is None  # --mcp-config is the first MCP candidate
+        assert "OPEN_MAESTRO_CAPABILITIES" not in os.environ
         assert Path.home() == project.home and project.home.is_relative_to(project.base)
         assert args.runtime == "scripted"
         assert (args.skip_sync, args.no_memory, args.no_llm_route) == (True, True, True)
@@ -318,6 +345,8 @@ def test_prepare_demo_project_sandboxes_and_cleans_up(
     assert Path.cwd() == cwd
     assert os.environ[SCRIPT_ENV] == "/elsewhere.yaml"
     assert "MAESTRO_CRITIC_GATE" not in os.environ
+    assert os.environ["OPEN_MAESTRO_MCP_CONFIG"] == "/operator/mcp.json"
+    assert os.environ["OPEN_MAESTRO_CAPABILITIES"] == "/operator/capabilities.yaml"
     assert Path.home() == real_home
 
 

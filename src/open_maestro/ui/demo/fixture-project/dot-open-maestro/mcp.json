@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "demo-tracker": {
+      "command": "demo-tracker-mcp",
+      "args": ["--api-key", "demo-secret-not-real"],
+      "env": {"TRACKER_TOKEN": "demo-secret-not-real"}
+    },
+    "demo-http": {
+      "type": "http",
+      "url": "https://demo-secret-not-real@example.invalid/mcp?token=demo-secret-not-real",
+      "headers": {"Authorization": "Bearer demo-secret-not-real"}
+    }
+  }
+}

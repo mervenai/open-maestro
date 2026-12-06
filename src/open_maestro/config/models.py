@@ -9,7 +9,6 @@ a task profile that scores models by capability.
 from __future__ import annotations
 
 import logging
-import os
 from pathlib import Path
 from typing import Any
 
@@ -168,41 +167,26 @@ class ModelResolver:
         providers = self._config.get("providers") if isinstance(self._config, dict) else None
         return ids_backend(backend, providers if isinstance(providers, dict) else None)
 
-    @classmethod
-    def from_file(cls, path: str | Path | None = None) -> ModelResolver:
-        """Load resolver from a YAML file or default locations.
 
-        Searches, in order:
-        1. Explicit *path*.
-        2. ``OPEN_MAESTRO_CONFIG`` env var.
-        3. ``~/.open-maestro/models.yaml``.
-        4. ``.open-maestro/models.yaml`` in the current working directory.
-        5. Empty config (defaults only).
-        """
-        config = load_model_config(path)
-        return cls(config)
-
-
-def load_model_config(path: str | Path | None = None) -> dict[str, Any]:
-    """Load legacy model configuration from a YAML file.
-
-    The modern source of truth is ``default_capabilities.yaml`` and user
-    ``capabilities.yaml`` files.  This loader remains for backwards
-    compatibility with existing ``models.yaml`` overrides.
+# DN-e3.2 (MAE-289): ``models.yaml`` was never read at run time; its loader is gone.
+def models_yaml_warning(project_root: Path, home: Path | None = None) -> str | None:
+    """Why: a ``models.yaml`` override changed nothing even before MAE-289, so an
+    operator who still has one is told once at start-up instead of editing a
+    file that is ignored (DN-e3.2).
+    What: one warning naming every existing ``~/.open-maestro/models.yaml`` and
+    ``<project_root>/.open-maestro/models.yaml`` and pointing at
+    ``capabilities.yaml``; None when neither exists. Never reads the files.
+    Test: tests/test_models_yaml_ignored.py plants each file under tmp roots.
     """
-    candidates: list[Path] = []
-    if path:
-        candidates.append(Path(path))
-    if os.environ.get("OPEN_MAESTRO_CONFIG"):
-        candidates.append(Path(os.environ["OPEN_MAESTRO_CONFIG"]))
-    candidates.append(Path.home() / ".open-maestro" / "models.yaml")
-    candidates.append(Path.cwd() / ".open-maestro" / "models.yaml")
-
-    for candidate in candidates:
-        if candidate.exists():
-            try:
-                with candidate.open("r", encoding="utf-8") as f:
-                    return yaml.safe_load(f) or {}
-            except Exception as exc:
-                raise RuntimeError(f"Failed to load model config from {candidate}: {exc}") from exc
-    return {}
+    home_dir = home if home is not None else Path.home()
+    candidates = [home_dir / ".open-maestro" / "models.yaml"]
+    project = project_root / ".open-maestro" / "models.yaml"
+    if project.resolve() != candidates[0].resolve():
+        candidates.append(project)
+    found = [str(p) for p in candidates if p.is_file()]
+    if not found:
+        return None
+    return (
+        f"Ignored {', '.join(found)}: models.yaml is not read. "
+        "Put model overrides in .open-maestro/capabilities.yaml instead."
+    )

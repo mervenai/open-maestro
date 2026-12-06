@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from open_maestro.mcp.config import list_servers, load_mcp_config
+from open_maestro.mcp.config import list_servers, load_mcp_config, resolve_mcp_config
 from open_maestro.mcp.tools import mcp_schema_to_json_schema, mcp_tool_to_open_maestro
 
 
@@ -57,6 +57,21 @@ class TestMCPConfigLoading:
     def test_missing_config_returns_none(self, tmp_path: Path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         assert load_mcp_config() is None
+        assert resolve_mcp_config() == (None, None)
+
+    def test_resolve_mcp_config_names_the_file(self, tmp_path: Path, monkeypatch):
+        """Why: DN-e3.8: the Admin MCP tab names the file it shows.
+        What: the first parseable candidate wins and is returned with its
+        config; an unparseable earlier candidate is skipped."""
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / ".open-maestro").mkdir()
+        (tmp_path / ".open-maestro" / "mcp.json").write_text("{not json")
+        (tmp_path / ".mcp.json").write_text('{"fetch": {"command": "uvx"}}')
+
+        path, config = resolve_mcp_config()
+        assert path == tmp_path / ".mcp.json"
+        assert config == {"mcpServers": {"fetch": {"command": "uvx"}}}
+        assert load_mcp_config() == config
 
 
 class TestMCPToolConversion:

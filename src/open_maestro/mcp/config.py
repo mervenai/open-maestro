@@ -44,11 +44,16 @@ def _candidate_paths(explicit: Path | None = None) -> list[Path]:
     return candidates
 
 
-def load_mcp_config(explicit_path: Path | None = None) -> dict[str, Any] | None:
-    """Load the first available MCP config file.
-
-    Returns ``None`` if no config is found.  The returned dict is always in the
-    ``{ "mcpServers": { name: settings, ... } }`` shape.
+def resolve_mcp_config(
+    explicit_path: Path | None = None,
+) -> tuple[Path | None, dict[str, Any] | None]:
+    """Why: the Admin MCP tab must name the file the console loaded (DN-e3.8),
+    and the loader used to drop it.
+    What: ``(path, config)`` for the first candidate that exists and parses to
+    a mapping (``config`` always in the ``{"mcpServers": {...}}`` shape);
+    ``(None, None)`` when none does. Unreadable or non-mapping files are logged
+    and skipped, as before.
+    Test: tests/test_mcp.py::test_resolve_mcp_config_names_the_file.
     """
     for candidate in _candidate_paths(explicit_path):
         if not candidate.exists():
@@ -68,12 +73,22 @@ def load_mcp_config(explicit_path: Path | None = None) -> dict[str, Any] | None:
             continue
 
         if "mcpServers" in data:
-            return {"mcpServers": dict(data["mcpServers"])}
+            return candidate, {"mcpServers": dict(data["mcpServers"])}
 
         # Treat a flat mapping as mcpServers.
-        return {"mcpServers": dict(data)}
+        return candidate, {"mcpServers": dict(data)}
 
-    return None
+    return None, None
+
+
+def load_mcp_config(explicit_path: Path | None = None) -> dict[str, Any] | None:
+    """Load the first available MCP config file (:func:`resolve_mcp_config`
+    without the path).
+
+    Returns ``None`` if no config is found.  The returned dict is always in the
+    ``{ "mcpServers": { name: settings, ... } }`` shape.
+    """
+    return resolve_mcp_config(explicit_path)[1]
 
 
 def list_servers(config: dict[str, Any]) -> dict[str, Any]:
