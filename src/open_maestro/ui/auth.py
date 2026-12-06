@@ -36,7 +36,7 @@ import json
 import secrets
 import time
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from starlette.datastructures import Headers
@@ -218,12 +218,13 @@ class AuthState:
         origin: str | None,
         session: str | None,
         secret: str | None = None,
-        ticket: str | None = None,
+        tickets: Sequence[str] = (),
     ) -> tuple[int, str] | None:
         """Why: one ordered decision for every request (Host, Origin, cookie, secret).
         What: (status, error code) to refuse with, or None to let it through.
-        ``GET /api/events`` without the secret header may present a ``ticket``
-        instead (spent here). An ``/api/*`` mutation therefore never passes
+        ``GET /api/events`` without the secret header may present one ``ticket``
+        instead; every ticket presented is spent here, and more than one opens
+        nothing (critique L-3). An ``/api/*`` mutation therefore never passes
         without the header, ``Origin`` or not (MAE-179 AC).
         Test: foreign host -> (403, forbidden_host); POST with Origin evil -> 403
         forbidden_origin; /api/project without session -> (401, unauthorized);
@@ -241,7 +242,8 @@ class AuthState:
             return 401, ErrorCode.UNAUTHORIZED
         # Any ticket presented to the stream is spent here, whatever else the
         # request carries, so none outlives its first use.
-        ticket_ok = path == EVENTS_PATH and self.redeem_ticket(ticket, session)
+        redeemed = [self.redeem_ticket(t, session) for t in tickets] if path == EVENTS_PATH else []
+        ticket_ok = redeemed == [True]
         if self.secret_matches(session, secret):
             return None
         if ticket_ok and secret is None and method.upper() == "GET":
@@ -306,7 +308,7 @@ class GuardMiddleware:
             headers.get("origin"),
             request.cookies.get(self.auth.cookie_name),
             headers.get(SESSION_HEADER),
-            request.query_params.get("ticket"),
+            request.query_params.getlist("ticket"),
         )
         if refusal is None and body_too_large(method, headers):
             refusal = 413, ErrorCode.PAYLOAD_TOO_LARGE

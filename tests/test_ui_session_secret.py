@@ -10,6 +10,7 @@ checks and the launch-token recovery behave as before.
 
 from __future__ import annotations
 
+import asyncio
 import re
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -228,18 +229,43 @@ async def test_a_ticket_is_single_use(
     assert second.status_code == 401 and second.json()["error"] == "session_mismatch"
 
 
-async def test_a_ticket_expires(
-    tmp_path: Path,
-) -> None:
+@pytest.mark.parametrize(("offset", "status"), [(-1.0, 503), (0.0, 401), (1.0, 401)])
+async def test_a_ticket_expires_at_its_ttl(tmp_path: Path, offset: float, status: int) -> None:
+    """Critique L-4: with an injected clock a ticket used 1 s before
+    ``expires_in`` passes the guard (503 here: no console), at or after it is 401."""
     app = _app(tmp_path)
     now = [1000.0]
     app.state.auth.clock = lambda: now[0]  # type: ignore[attr-defined]
     async with _client(app) as c:
         await sign_in(c, TOKEN)
         ticket = await _ticket(c)
-        now[0] += TICKET_TTL_SECONDS
+        now[0] += TICKET_TTL_SECONDS + offset
         del c.headers[SESSION_HEADER]
-        assert (await c.get(f"/api/events?ticket={ticket}")).status_code == 401
+        assert (await c.get(f"/api/events?ticket={ticket}")).status_code == status
+
+
+async def test_two_requests_racing_on_one_ticket_admit_exactly_one(
+    pair: tuple[httpx.AsyncClient, httpx.AsyncClient, str],
+) -> None:
+    """Critique L-4: redemption must stay atomic under concurrency."""
+    owner, replay, _ = pair
+    ticket = await _ticket(owner)
+    url = f"/api/events?ticket={ticket}"
+    results = await asyncio.gather(replay.get(url), replay.get(url))
+    assert sorted(r.status_code for r in results) == [401, 503]
+
+
+async def test_every_ticket_presented_more_than_once_in_a_query_is_spent(
+    pair: tuple[httpx.AsyncClient, httpx.AsyncClient, str],
+) -> None:
+    """Critique L-3: ``?ticket=A&ticket=B`` spends both tickets and opens nothing,
+    so no presented ticket stays live."""
+    owner, replay, _ = pair
+    a, b = await _ticket(owner), await _ticket(owner)
+    both = await replay.get(f"/api/events?ticket={a}&ticket={b}")
+    assert both.status_code == 401 and both.json()["error"] == "session_mismatch"
+    for spent in (a, b):
+        assert (await replay.get(f"/api/events?ticket={spent}")).status_code == 401
 
 
 async def test_a_ticket_is_bound_to_its_session_and_needs_the_secret(tmp_path: Path) -> None:
