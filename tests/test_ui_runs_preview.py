@@ -209,6 +209,25 @@ async def test_preview_refuses_like_the_launch_and_writes_nothing(project: Path)
     assert not list(state.glob("runs/*.yaml"))
 
 
+async def test_long_pins_are_refused_and_an_unknown_agent_is_echoed_once_cut(
+    project: Path,
+) -> None:
+    """Why: MAE-282/MAE-270 (V3-03): a 60 KB agent_id was echoed twice by
+    422 ``unknown_agent`` (a 120 KB response).
+    What: agent_id/model/runtime over 128 chars -> 422 invalid_request, the
+    value not echoed; an unknown 128-char agent -> unknown_agent naming at
+    most 100 of its chars, once. Test: this test."""
+    async with console_client(project) as (client, _app):
+        for field in ("agent_id", "model", "runtime"):
+            for url in ("/api/runs/preview", "/api/runs"):
+                resp = await client.post(url, json={"text": "x", field: "a" * 129})
+                assert (resp.status_code, resp.json()["error"]) == (422, "invalid_request")
+                assert "a" * 129 not in resp.text
+        resp = await client.post("/api/runs/preview", json={"text": "x", "agent_id": "z" * 128})
+    assert (resp.status_code, resp.json()["error"]) == (422, "unknown_agent")
+    assert resp.text.count("z" * 100) == 1 and "z" * 101 not in resp.text
+
+
 async def test_models_report_capabilities_and_cost_tier(project: Path) -> None:
     """MAE-198: a scripted console cannot chain (legacy script) or swarm, and
     says why; MAE-214 AC1: the console default has a cost tier."""

@@ -39,6 +39,7 @@ from open_maestro.turns.records import RunRecordStore
 from open_maestro.ui.auth import error_response
 from open_maestro.ui.bootstrap import ConsoleContext
 from open_maestro.ui.contract import (
+    ECHO_MAX_CHARS,
     REFUSAL_RESPONSES,
     CancelAccepted,
     RunAccepted,
@@ -206,7 +207,8 @@ def _shape(body: RunBody, ctx: ConsoleContext, root: Path) -> _Shape | JSONRespo
     hint = found.template.agent_hint if found is not None else None
     agent = hint if hint in known else pins["agent_id"]
     if agent is not None and agent not in known:
-        return error_response(422, UNKNOWN_AGENT, f"Unknown agent {agent!r}.", agent_id=agent)
+        # MAE-270/282: the value once, cut.
+        return error_response(422, UNKNOWN_AGENT, "Unknown agent.", agent_id=agent[:ECHO_MAX_CHARS])
     return _Shape(found, pins, read_only, chain, agent)
 
 

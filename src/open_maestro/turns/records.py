@@ -51,7 +51,7 @@ from open_maestro.turns.critic_gates import (
 )
 from open_maestro.turns.lock import RunLock
 from open_maestro.turns.models import ConversationState, Surface, TurnOutcome, TurnRequest
-from open_maestro.turns.recovery import PROCESS_DIED, usage_from_events
+from open_maestro.turns.recovery import PROCESS_DIED, recovered_end, usage_from_events
 
 try:  # POSIX; elsewhere ``amend`` is best-effort without a cross-process lock.
     import fcntl
@@ -433,7 +433,9 @@ class RunRecordStore:
         meanwhile is left alone. A ``cli-review`` record (``maestro --review``)
         holds no lock, so it is skipped while younger than ``REVIEW_GRACE``
         and only an older one is finalised (its own ``finalize`` would still
-        rewrite it). Returns the recovered records.
+        rewrite it). Each record is guarded: one that fails to recover is
+        logged and left as it is, and the scan goes on (MAE-280). Returns the
+        recovered records.
         Test: tests/test_run_recovery.py.
         """
         lock.reclaim_stale()
@@ -442,37 +444,49 @@ class RunRecordStore:
         recovered: list[RunRecord] = []
         with self._amend_lock():
             for path in sorted(self.runs_dir.glob("*.yaml")):
-                record = self._load(path)
-                if record is None or record.status in TERMINAL_STATUSES:
+                try:
+                    record = self._recover_one(path, lock)
+                except Exception as exc:
+                    logger.warning("Could not recover run record %s: %s", path.name, exc)
                     continue
-                if record.surface == "cli-review" and utc_now() - record.started < REVIEW_GRACE:
-                    continue
-                # Per record, after reading it: a turn takes the lock before it
-                # opens its record, so a live run is always the holder here,
-                # even one that started after ``reclaim_stale``.
-                holder = lock.holder()
-                if holder is not None and holder.run_id == record.id:
-                    continue
-                # The run may have finished between the load and the holder check.
-                record = self._load(path)
-                if record is None or record.status in TERMINAL_STATUSES:
-                    continue
-                logger.warning(
-                    "Run %s was left %s by a dead process; marked failed.",
-                    record.id,
-                    record.status.value,
-                )
-                usage = usage_from_events(path.with_suffix(".ndjson"))
-                record.status = RunStatus.FAILED
-                record.error = PROCESS_DIED
-                record.ended = usage.last_ts or record.started
-                if usage.tokens_in is not None or usage.tokens_out is not None:
-                    record.tokens = TokenUsage(input=usage.tokens_in, output=usage.tokens_out)
-                record.cost = usage.cost if usage.cost is not None else record.cost
-                record.usage_partial = True
-                self._write(record, path)
-                recovered.append(record)
+                if record is not None:
+                    recovered.append(record)
         return recovered
+
+    def _recover_one(self, path: Path, lock: RunLock) -> RunRecord | None:
+        """Why/What: one step of ``recover_orphans`` (see there): the
+        finalised record, or None when it is not an orphan.
+        Test: tests/test_run_recovery.py."""
+        record = self._load(path)
+        if record is None or record.status in TERMINAL_STATUSES:
+            return None
+        if record.surface == "cli-review" and utc_now() - record.started < REVIEW_GRACE:
+            return None
+        # Per record, after reading it: a turn takes the lock before it
+        # opens its record, so a live run is always the holder here,
+        # even one that started after ``reclaim_stale``.
+        holder = lock.holder()
+        if holder is not None and holder.run_id == record.id:
+            return None
+        # The run may have finished between the load and the holder check.
+        record = self._load(path)
+        if record is None or record.status in TERMINAL_STATUSES:
+            return None
+        usage = usage_from_events(path.with_suffix(".ndjson"))
+        logger.warning(
+            "Run %s was left %s by a dead process; marked failed.",
+            record.id,
+            record.status.value,
+        )
+        record.status = RunStatus.FAILED
+        record.error = PROCESS_DIED
+        record.ended = recovered_end(usage.last_ts, record.started)
+        if usage.tokens_in is not None or usage.tokens_out is not None:
+            record.tokens = TokenUsage(input=usage.tokens_in, output=usage.tokens_out)
+        record.cost = usage.cost if usage.cost is not None else record.cost
+        record.usage_partial = True
+        self._write(record, path)
+        return record
 
     def get(self, run_id: str) -> RunRecord | None:
         """Why/What: load one record, or None when missing or unreadable.

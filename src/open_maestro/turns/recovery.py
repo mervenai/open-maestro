@@ -7,7 +7,8 @@ A console killed with ``kill -9`` (or a power loss) never finalises its run:
 (OQ-e2.1-4: console start only); this module reads what the record lacks
 from its ``<id>.ndjson`` sidecar (H-4):
 
-- **ended**: the last line's ``ts`` (the last thing the run is known to have done);
+- **ended**: the last line's ``ts`` (the last thing the run is known to have done),
+  clamped to ``[started, now]`` (MAE-280);
 - **usage**: per field, the larger of the last ``run.usage`` frame (S2's
   running total) and each call's latest ``runtime.usage`` estimate summed
   (per ``call_id``; keyless lines are taken as one call): estimates logged
@@ -20,12 +21,14 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from open_maestro.timeutil import parse_stored
+from open_maestro.timeutil import parse_stored, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +38,10 @@ RUNTIME_USAGE = "runtime.usage"
 PROCESS_DIED = "process died"
 #: Key used for a ``runtime.usage`` line without ``call_id``.
 _KEYLESS = ""
+#: MAE-280 (V3-04): a sidecar line longer than this is skipped unread...
+NDJSON_LINE_MAX = 1 << 20
+#: ...and reading stops before this many bytes of one sidecar.
+NDJSON_TOTAL_MAX = 64 << 20
 
 
 @dataclass(frozen=True)
@@ -57,23 +64,38 @@ def _max(a: int | None, b: int | None) -> int | None:
     return b if a is None else a if b is None else max(a, b)
 
 
-def read_ndjson(path: Path) -> list[dict[str, Any]]:
-    """Why: a killed writer can leave a half line; one bad line must not hide the rest.
-    What: every parsable JSON object line of ``path``; [] when it is missing.
-    Test: a file ending in '{"event": "x' -> the earlier lines only."""
+def read_ndjson(path: Path, events: Collection[str] | None = None) -> Iterator[dict[str, Any]]:
+    """Why: a killed writer can leave a half line; one bad line must not hide
+    the rest. MAE-280 (V3-04): a sidecar keeps whole ``tool_input`` values, so
+    it is streamed, never read whole (200 MB used to cost 400 MB of RSS).
+    What: yields every parsable JSON object line of ``path`` (only those whose
+    ``event`` is in *events*, when given); nothing when it is missing. A line
+    over ``NDJSON_LINE_MAX`` bytes is skipped without being held in memory;
+    reading stops, with a warning, before passing ``NDJSON_TOTAL_MAX`` bytes.
+    Test: a file ending in '{"event": "x' -> the earlier lines only;
+    tests/test_run_recovery.py sidecar cases."""
+    total = 0
     try:
-        raw = path.read_text(encoding="utf-8").splitlines()
+        with path.open("rb") as handle:
+            while chunk := handle.readline(NDJSON_LINE_MAX + 1):
+                total += len(chunk)
+                if total > NDJSON_TOTAL_MAX:
+                    logger.warning("Stopped reading %s after %d bytes.", path, NDJSON_TOTAL_MAX)
+                    return
+                if len(chunk) > NDJSON_LINE_MAX and not chunk.endswith(b"\n"):
+                    # Too long: read on to its end in bounded pieces, kept nowhere.
+                    while chunk and not chunk.endswith(b"\n") and total <= NDJSON_TOTAL_MAX:
+                        chunk = handle.readline(NDJSON_LINE_MAX)
+                        total += len(chunk)
+                    continue
+                try:
+                    item = json.loads(chunk)
+                except ValueError:
+                    continue
+                if isinstance(item, dict) and (events is None or item.get("event") in events):
+                    yield item
     except OSError:
-        return []
-    out: list[dict[str, Any]] = []
-    for line in raw:
-        try:
-            item = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(item, dict):
-            out.append(item)
-    return out
+        return
 
 
 def usage_from_events(path: Path) -> RecoveredUsage:
@@ -107,10 +129,30 @@ def usage_from_events(path: Path) -> RecoveredUsage:
         else (None, None)
     )
     frame = last_frame or {}
-    cost = frame.get("cost")
     return RecoveredUsage(
         last_ts,
         _max(_count(frame.get("tokens_in")), summed[0]),
         _max(_count(frame.get("tokens_out")), summed[1]),
-        float(cost) if isinstance(cost, int | float) and not isinstance(cost, bool) else None,
+        _cost(frame.get("cost")),
     )
+
+
+def _cost(value: Any) -> float | None:
+    """Why: MAE-280 (V3-01): ``json`` reads ``Infinity``/``NaN``, and a log
+    may hold a negative cost; neither is a spend.
+    What: *value* as a finite, non-negative float, else None.
+    Test: _cost(0.5) == 0.5; _cost(float("inf")), _cost(-1), _cost(True) are None."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value) if math.isfinite(value) and value >= 0 else None
+
+
+def recovered_end(last_ts: datetime | None, started: datetime) -> datetime:
+    """Why: MAE-280 (V3-01): a crafted log's last ``ts`` (1970, 2999) must not
+    make a dead run end before it started or in the future.
+    What: *last_ts* clamped to ``[started, now]``; *started* when None (or
+    when *started* itself is later than now).
+    Test: recovered_end(None, t0) == t0; a 2999 ts -> about now; a 1970 ts -> t0."""
+    now = utc_now()
+    started = min(started, now)
+    return started if last_ts is None else max(started, min(last_ts, now))

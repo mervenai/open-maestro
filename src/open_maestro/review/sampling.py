@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 BLIND_READER = "blind-reader"
 SAMPLES_ENV = "MAESTRO_BLIND_SAMPLES"
 DEFAULT_BLIND_SAMPLES = 2
+MAX_BLIND_SAMPLES = 5
 # Key on the persona usage row (per-sample cost and wall time) and on the
 # combined ledger row's counts (how many samples it stands for).
 SAMPLES_KEY = "samples"
@@ -32,17 +33,23 @@ SAMPLES_KEY = "samples"
 
 def blind_samples() -> int:
     """Why: DN-e2.1-6: N is configurable; N=1 restores the single sample.
-    What: ``MAESTRO_BLIND_SAMPLES`` as an int >= 1; 2 when unset or not a number.
-    Test: "" -> 2, "3" -> 3, "0" -> 1, "x" -> 2.
+    What: ``MAESTRO_BLIND_SAMPLES`` as an int in ``[1, MAX_BLIND_SAMPLES]``
+    (above it: the cap and a warning, MAE-282: each sample is a full persona
+    run, so a typo multiplied the cost); 2 when unset or not a number.
+    Test: "" -> 2, "3" -> 3, "0" -> 1, "x" -> 2, "20" -> 5.
     """
     raw = os.environ.get(SAMPLES_ENV, "").strip()
     if not raw:
         return DEFAULT_BLIND_SAMPLES
     try:
-        return max(1, int(raw))
+        count = max(1, int(raw))
     except ValueError:
         logger.debug("deep review: bad %s=%r", SAMPLES_ENV, raw)
         return DEFAULT_BLIND_SAMPLES
+    if count > MAX_BLIND_SAMPLES:
+        logger.warning("%s=%d is over the cap; using %d.", SAMPLES_ENV, count, MAX_BLIND_SAMPLES)
+        return MAX_BLIND_SAMPLES
+    return count
 
 
 @dataclass(frozen=True)

@@ -625,6 +625,32 @@ async def test_force_without_a_reason_is_422_reason_required(
     )
 
 
+async def test_criterion_and_reason_are_capped_and_the_reason_redacted(
+    authed: httpx.AsyncClient, project: Path
+) -> None:
+    """Why: MAE-282 (V3-03): a 60 KB criterion was echoed whole by 422
+    ``unknown_criterion``, and a force reason was stored uncapped and raw.
+    What: criterion over 1000 chars / reason over 500 -> 422 invalid_request;
+    an unknown 1000-char criterion -> unknown_criterion echoing at most 100
+    of its chars; a reason holding a key is stored redacted. Test: this test."""
+    long_criterion = await authed.patch(CRITERION, json={"criterion": "C" * 1001, "met": True})
+    long_reason = await authed.patch(
+        BLUEPRINT, json={"status": "completed", "force": True, "reason": "R" * 501}
+    )
+    for resp in (long_criterion, long_reason):
+        assert (resp.status_code, resp.json()["error"]) == (422, "invalid_request")
+    unknown = await authed.patch(CRITERION, json={"criterion": "C" * 1000, "met": True})
+    assert (unknown.status_code, unknown.json()["error"]) == (422, "unknown_criterion")
+    assert "C" * 100 in unknown.text and "C" * 101 not in unknown.text
+    key = "sk-" + "ant-api03-" + "Z" * 40
+    resp = await authed.patch(
+        BLUEPRINT, json={"status": "completed", "force": True, "reason": f"pasted {key}"}
+    )
+    assert resp.status_code == 200, resp.text
+    notes = _plan(project).get_milestone(EPIC, "design-blueprint").notes
+    assert key not in notes and "force-completed: pasted [REDACTED]" in notes
+
+
 async def test_completing_with_one_of_three_ticked_records_the_note(
     authed: httpx.AsyncClient, project: Path
 ) -> None:

@@ -177,10 +177,29 @@ async def test_one_sample_env_keeps_the_old_behaviour(
     )
 
 
-@pytest.mark.parametrize(("raw", "expected"), [("", 2), ("3", 3), ("0", 1), ("x", 2)])
+@pytest.mark.parametrize(
+    ("raw", "expected"), [("", 2), ("3", 3), ("0", 1), ("x", 2), ("5", 5), ("20", 5)]
+)
 def test_sample_count_from_env(monkeypatch: pytest.MonkeyPatch, raw: str, expected: int) -> None:
     monkeypatch.setenv("MAESTRO_BLIND_SAMPLES", raw)
     assert review_blueprint.blind_samples() == expected
+
+
+def test_a_sample_count_over_the_cap_warns(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Why: MAE-282 (V3-06): a typo (20 for 2) multiplied the deep review's cost
+    by ten. What: "20" -> 5 with a warning naming the variable; "5" -> no
+    warning. Test: this test."""
+    monkeypatch.setenv("MAESTRO_BLIND_SAMPLES", "20")
+    with caplog.at_level("WARNING"):
+        assert review_blueprint.blind_samples() == 5
+    assert "MAESTRO_BLIND_SAMPLES" in caplog.text
+    caplog.clear()
+    monkeypatch.setenv("MAESTRO_BLIND_SAMPLES", "5")
+    with caplog.at_level("WARNING"):
+        review_blueprint.blind_samples()
+    assert caplog.text == ""
 
 
 async def test_other_personas_run_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

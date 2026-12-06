@@ -29,6 +29,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from open_maestro.events.redact import redact_text
 from open_maestro.milestones.auto_populate import build_work_epic
 from open_maestro.milestones.models import Blocker, Milestone, MilestonePlan, MilestoneStatus
 from open_maestro.milestones.store import MilestoneStore
@@ -345,11 +346,13 @@ def note_completion(milestone: Milestone, day: str, reason: str | None = None) -
     """Why: the console, the REPL and the MCP server must record a completion
     the same way (MAE-275/AC4, MAE-242/AC2).
     What: appends the dated ``unverified_note`` and, given a *reason* (a
-    force-complete), "force-completed: <reason>"; returns the texts appended.
+    force-complete), "force-completed: <reason>" with secrets redacted
+    (MAE-282: the plan is not a place for a pasted key); returns the texts
+    appended.
     Test: tests/test_milestones.py::TestExitCriteriaMet note cases.
     """
     texts = [t for t in (unverified_note(milestone),) if t]
-    reason_text = " ".join((reason or "").split())
+    reason_text = redact_text(" ".join((reason or "").split()))
     if reason_text:
         texts.append(f"force-completed: {reason_text}")
     for text in texts:

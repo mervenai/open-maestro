@@ -50,6 +50,7 @@ from open_maestro.orchestrator.critic import ARTIFACT_EXTENSIONS
 from open_maestro.review.blueprint import BLUEPRINT_PATTERNS, find_blueprint_artifacts
 from open_maestro.review.gate import PROFILES, THRESHOLDS, GateLedger, default_store, sha
 from open_maestro.review.run_record import SURFACE as REVIEW_SURFACE
+from open_maestro.timeutil import parse_stored
 from open_maestro.turns.records import DEFAULT_KEEP, RunRecord, RunRecordStore
 
 #: The profile ``maestro --review`` records and ``/complete`` checks (MAE-140).
@@ -142,14 +143,10 @@ def resolve_doc(root: Path, doc: str) -> tuple[str, Path, bool]:
 
 def _ledger_time(value: Any) -> datetime | None:
     """Why/What: ledger ``at`` is local time without a zone
-    (``time.strftime``); returns it as an aware datetime, or None.
+    (``time.strftime``); returns it as aware UTC, or None (also for a value
+    with no UTC form, MAE-280).
     Test: _ledger_time("2026-12-01T10:00:00").tzinfo is not None; ("x") is None."""
-    if not isinstance(value, str):
-        return None
-    try:
-        return datetime.fromisoformat(value).astimezone()
-    except ValueError:
-        return None
+    return parse_stored(value, "local") if isinstance(value, str) else None
 
 
 def _row(gate: str, kind: str, result: str, mode: str, **extra: Any) -> dict[str, Any]:

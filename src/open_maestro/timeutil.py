@@ -29,7 +29,9 @@ def utc_now() -> datetime:
 def to_utc(value: datetime, naive_as: NaiveAs) -> datetime:
     """Why: a stored naive value must name the instant its writer meant.
     What: *value* as aware UTC; a naive one is read as local time or UTC per
-    *naive_as* (local uses the process zone, ``TZ`` included).
+    *naive_as* (local uses the process zone, ``TZ`` included). Raises
+    OverflowError for a value with no UTC form; read stored values with
+    ``parse_stored``, which never raises.
     Test: under TZ=Pacific/Auckland, to_utc(datetime(2026, 12, 3, 9), "local").hour == 20."""
     if value.tzinfo is None:
         value = value.astimezone() if naive_as == "local" else value.replace(tzinfo=UTC)
@@ -49,15 +51,17 @@ def parse_stored(value: object, naive_as: NaiveAs) -> datetime | None:
     """Why: MAE-273/AC2: an older stored value is read by its file's rule and
     never raises.
     What: an ISO string (``Z``, offset, naive or date-only) or a datetime/date
-    (as YAML loads unquoted values) as aware UTC; None for anything else.
+    (as YAML loads unquoted values) as aware UTC; None for anything else,
+    including a value that has no UTC form (``9999-12-31T23:59:59-05:00``:
+    ``astimezone`` raises OverflowError, MAE-280).
     Test: parse_stored("2026-12-03T09:44:00Z", "local").hour == 9; ("soon", "utc") is None."""
-    if isinstance(value, datetime):
-        return to_utc(value, naive_as)
-    if isinstance(value, date):
-        return to_utc(datetime(value.year, value.month, value.day), naive_as)
-    if not isinstance(value, str) or not value:
-        return None
     try:
-        return to_utc(datetime.fromisoformat(value), naive_as)
-    except ValueError:
-        return None
+        if isinstance(value, datetime):
+            return to_utc(value, naive_as)
+        if isinstance(value, date):
+            return to_utc(datetime(value.year, value.month, value.day), naive_as)
+        if isinstance(value, str) and value:
+            return to_utc(datetime.fromisoformat(value), naive_as)
+    except (ValueError, OverflowError):
+        pass
+    return None

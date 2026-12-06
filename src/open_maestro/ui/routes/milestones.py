@@ -73,6 +73,7 @@ from open_maestro.milestones.store import (
 )
 from open_maestro.ui.auth import error_response
 from open_maestro.ui.contract import (
+    ECHO_MAX_CHARS,
     REFUSAL_RESPONSES,
     BlockerAdded,
     BlockerResolution,
@@ -414,15 +415,17 @@ def _completion_gates(root: Path, session: MutationSession, epic_id: str, ms: Mi
 
 def _apply_ticks(milestone: Milestone, ticks: list[str] | None) -> None:
     """What: sets ``exit_criteria_met`` from the Mark complete sheet; 422
-    ``unknown_criterion`` names an entry the milestone does not define."""
+    ``unknown_criterion`` names the first entry the milestone does not define
+    (cut, MAE-270/282) and counts the rest."""
     if ticks is None:
         return
     unknown = [c for c in ticks if c not in milestone.exit_criteria]
     if unknown:
+        more = f" (and {len(unknown) - 1} more)" if len(unknown) > 1 else ""
         raise RefusalError(
             422,
             UNKNOWN_CRITERION,
-            f"'{milestone.id}' has no exit criterion {', '.join(map(repr, unknown))}.",
+            f"'{milestone.id}' has no exit criterion {unknown[0][:ECHO_MAX_CHARS]!r}{more}.",
         )
     milestone.exit_criteria_met = milestone.known_criteria_met(ticks)
 
@@ -489,7 +492,9 @@ def _set_criterion(
     try:
         set_exit_criterion(session, epic_id, milestone_id, body.criterion, body.met)
     except UnknownCriterionError as exc:
-        raise RefusalError(422, UNKNOWN_CRITERION, str(exc)) from exc
+        cut = body.criterion[:ECHO_MAX_CHARS]  # MAE-270/282: never the whole value
+        detail = f"'{epic_id}/{milestone_id}' has no exit criterion '{cut}'."
+        raise RefusalError(422, UNKNOWN_CRITERION, detail) from exc
     new_etag = _commit(session)
     return {"milestone": milestone.model_dump(mode="json"), "etag": new_etag}
 

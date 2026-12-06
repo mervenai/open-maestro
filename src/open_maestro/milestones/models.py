@@ -13,7 +13,7 @@ There are no project-level milestones.
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import MAXYEAR, UTC, date, datetime
 from enum import Enum
 from typing import Annotated, Any
 
@@ -27,11 +27,26 @@ from pydantic import (
     model_validator,
 )
 
-from open_maestro.timeutil import to_utc, utc_now
+from open_maestro.timeutil import parse_stored, utc_now
+
+
+def _plan_time(value: datetime) -> datetime:
+    """Why: MAE-280 (V3-01): ``9999-12-31T23:59:59-05:00`` has no UTC form, and
+    the OverflowError it raised escaped validation: one such value in
+    ``milestones.yaml`` made the board and Launch answer 500.
+    What: *value* as aware UTC (naive read as local, DN-e2.1-3); a value
+    beyond the calendar's edge is clamped to that edge.
+    Test: _plan_time(datetime.fromisoformat("9999-12-31T23:59:59-05:00")) ==
+    datetime.max.replace(tzinfo=UTC)."""
+    parsed = parse_stored(value, naive_as="local")
+    if parsed is not None:
+        return parsed
+    return (datetime.max if value.year == MAXYEAR else datetime.min).replace(tzinfo=UTC)
+
 
 #: A plan timestamp: written as UTC ``Z``; a naive value stored before e2.1 is
 #: local time (DN-e2.1-3), so every loaded value is aware UTC.
-PlanTime = Annotated[datetime, AfterValidator(lambda v: to_utc(v, naive_as="local"))]
+PlanTime = Annotated[datetime, AfterValidator(_plan_time)]
 
 
 class MilestoneStatus(str, Enum):  # noqa: UP042 - StrEnum changes str()/format() output

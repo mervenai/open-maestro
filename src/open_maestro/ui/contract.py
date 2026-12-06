@@ -32,7 +32,7 @@ live responses against these models.
 
 from __future__ import annotations
 
-from typing import Literal, Union
+from typing import Annotated, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
@@ -224,6 +224,14 @@ class InvalidRequest(_Contract):
     errors: list[FieldError]
 
 
+#: MAE-282 (V3-03): length caps on free-text request fields (``invalid_request``
+#: above them); a refusal echoes at most ``ECHO_MAX_CHARS`` of a value (MAE-270).
+PIN_MAX_CHARS = 128
+CRITERION_MAX_CHARS = 1000
+REASON_MAX_CHARS = 500
+FOLLOW_UP_MAX_CHARS = 20_000
+ECHO_MAX_CHARS = 100
+
 #: Documents the app's 422 envelope on every route instead of FastAPI's default
 #: ``HTTPValidationError`` (which this app never sends).
 VALIDATION_RESPONSES: dict[int | str, dict[str, object]] = {
@@ -372,10 +380,10 @@ class StatusChange(BaseModel):
     force: bool = False
     note: str | None = None
     etag: str | None = None
-    #: Required with ``force`` (MAE-242/AC2): recorded on the plan.
-    reason: str | None = None
+    #: Required with ``force`` (MAE-242/AC2): recorded on the plan, redacted.
+    reason: str | None = Field(None, max_length=REASON_MAX_CHARS)
     #: The Mark complete sheet's ticks, stored with the completion (DN-e2.1-2).
-    exit_criteria_met: list[str] | None = None
+    exit_criteria_met: list[Annotated[str, Field(max_length=CRITERION_MAX_CHARS)]] | None = None
 
 
 class NewBlocker(BaseModel):
@@ -425,7 +433,7 @@ class BlockerResolved(_Contract):
 class CriterionChange(BaseModel):
     """Body of ``PATCH /api/milestones/{epic}/{ms}/criteria``."""
 
-    criterion: str
+    criterion: str = Field(..., max_length=CRITERION_MAX_CHARS)
     met: bool
     etag: str | None = None
 
@@ -543,9 +551,9 @@ class RunBody(BaseModel):
     text: str | None = None
     prompt_id: str | None = None
     input_answers: dict[str, str] | None = None
-    agent_id: str | None = None
-    model: str | None = None
-    runtime: str | None = None
+    agent_id: str | None = Field(None, max_length=PIN_MAX_CHARS)
+    model: str | None = Field(None, max_length=PIN_MAX_CHARS)
+    runtime: str | None = Field(None, max_length=PIN_MAX_CHARS)
     # None = the console default (``--chain/--no-chain``, on when unset), off
     # for read-only prompts (MAE-201). TurnRequest.chain keeps its own default.
     chain: bool | None = None
@@ -1121,12 +1129,12 @@ class TurnPreview(_Contract):
 
 class FollowUpBody(BaseModel):
     """Why/What: ``POST /api/runs/{id}/follow-up``: ``{text}``, the follow-up
-    request (blank -> 422). Unknown keys are ignored.
+    request (blank or over 20,000 characters -> 422). Unknown keys are ignored.
     Test: {"text": "  "} -> 422."""
 
     model_config = ConfigDict(extra="ignore")
 
-    text: str = Field(..., min_length=1)
+    text: str = Field(..., min_length=1, max_length=FOLLOW_UP_MAX_CHARS)
 
     @model_validator(mode="after")
     def _not_blank(self) -> FollowUpBody:
