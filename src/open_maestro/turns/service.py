@@ -28,7 +28,13 @@ from typing import Any, Protocol
 
 from open_maestro.agents.registry import AgentRegistry
 from open_maestro.awaiting_input import load as load_awaiting_input
-from open_maestro.config.capabilities import CostLevel, TaskProfile
+from open_maestro.config.capabilities import (
+    CapabilityRegistry,
+    ConfigError,
+    CostLevel,
+    TaskProfile,
+    project_capabilities_path,
+)
 from open_maestro.context.budget import ContextBudget
 from open_maestro.events.bus import EventBus
 from open_maestro.memory import MemoryClient
@@ -114,6 +120,22 @@ _NO_LOCAL_HINT = (
     "(e.g., http://localhost:11434/v1)."
 )
 CANCELLED = "Cancelled."
+
+
+def config_error_notice(error: ConfigError) -> str:
+    """Why: e3 S2 (DN-e3.3): a corrupt capability file used to abort an
+    unpinned turn with a misleading "no backend" hint; routing now falls back
+    to the packaged catalogue and says so.
+    What: "capability file <file> is invalid; ..." naming the file only (the
+    parser message stays in Admin > Models).
+    Test: tests/test_ui_admin_models.py::test_unpinned_dry_run_launch_degrades.
+    """
+    return (
+        f"capability file {error.file} is invalid; routing used the packaged "
+        "catalogue. Fix it in Admin > Models."
+    )
+
+
 #: The notice (on the run record) when a Run detail follow-up's resumed
 #: session is rejected and ``TurnRequest.resume_fallback`` runs instead.
 RESUME_FALLBACK_NOTICE = "session could not be resumed; continued from a seeded prompt"
@@ -426,6 +448,13 @@ class TurnService:
             turn_runtime = runtime_for_model(turn_model)
         if turn_runtime is not None:
             return turn_runtime, turn_model
+        config_error = CapabilityRegistry.load_checked(
+            project_path=project_capabilities_path(self.project_root)
+        )[1]
+        if config_error is not None:
+            await self.bus.emit(
+                "notice", {"level": "warning", "message": config_error_notice(config_error)}
+            )
         max_cost_level = CostLevel(s.max_cost_level) if s.max_cost_level else None
         try:
             selected_runtime, selected_model = select_runtime_for_task(
@@ -444,6 +473,8 @@ class TurnService:
         except RuntimeError as exc:
             if not req.prefer_local:
                 hint = _NO_LOCAL_HINT if s.prefer_local else _NO_BACKEND_HINT
+                if config_error is not None:
+                    hint = config_error_notice(config_error)
                 return await self._abort(rid, f"Error: {exc}", hint)
             # Ask permission before escalating to a frontier (cloud) model.
             try:

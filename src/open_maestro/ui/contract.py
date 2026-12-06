@@ -79,6 +79,7 @@ from open_maestro.ui.registry import ProjectEntry, ProjectSummary
 __all__ = [
     "AgentInfo",
     "AgentList",
+    "CapabilityConfigError",
     "AnswerBody",
     "ApiError",
     "Artifact",
@@ -927,11 +928,22 @@ class ConsoleDefault(_Contract):
     cost_tier: CostTier | None
 
 
+class CapabilityConfigError(_Contract):
+    """An invalid capability file (e3 S2, DN-e3.3): its path, the 1-based line
+    when the parser knows it, and a redacted message. While it is set the
+    catalogue is the packaged one."""
+
+    file: str
+    line: int | None
+    message: str
+
+
 class ModelCatalog(_Contract):
-    """``GET /api/models``."""
+    """``GET /api/models``; ``config_error`` (e3 S2) names an invalid capability file."""
 
     models: list[ModelInfo]
     default: ConsoleDefault
+    config_error: CapabilityConfigError | None = None
 
 
 class AgentInfo(_Contract):
@@ -1210,7 +1222,7 @@ _E3_S1_EVENTS: dict[str, type[BaseModel]] = {}
 
 # --- e3-S2 --- Admin > Models (MAE-291/292); owner S2.
 _E3_S2_EXAMPLES: dict[str, type[BaseModel]] = {
-    # "admin-models": AdminModels,
+    "models-config-error": ModelCatalog,
 }
 _E3_S2_EVENTS: dict[str, type[BaseModel]] = {
     # "event.name": EventModel,
