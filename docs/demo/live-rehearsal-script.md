@@ -3,7 +3,7 @@
 - **Story:** MAE-238 (demo-prep slice e1.3, build plan `docs/build-plan-e2-gates-review.md` §3.0)
 - **Audience:** a client, live, on a paid runtime (claude-cli, Claude Haiku 4.5)
 - **Seeded project:** `~/dev/demo/acme-claims` ("Acme Claims Portal", fictional), created by `scripts/seed_demo_project.sh`. The seed stops at **Intake & Discovery complete, Execution Planning in progress**.
-- **Rehearsed:** twice on 2026-12-02. Rehearsal 1 (old shape, live design-001): FAIL, see [§7](#7-rehearsal-log-2026-12-02). Rehearsal 2 (this shape, live plan-001): PASS at a 1440 px window, see [§8](#8-rehearsal-2-2026-12-02). Rehearsal 2 ran from `docs/demo-rehearsal-2`, base `main` at `db536e3`, `maestro 4.0.2`.
+- **Rehearsed:** twice on 2026-12-02. Rehearsal 1 (old shape, live design-001): FAIL, see [§7](#7-rehearsal-log-2026-12-02). Rehearsal 2 (this shape, live plan-001): PASS at a 1440 px window, see [§8](#8-rehearsal-2-2026-12-02). Rehearsal 2 ran from `docs/demo-rehearsal-2`, base `main` at `db536e3`, `maestro 4.0.2`. Rehearsal 3 (2026-12-06, e2.1 candidate, `main` at `e52e07e`): PASS WITH NOTES, $1.91 notional, see [§9](#9-rehearsal-3-2026-12-06-e21-candidate).
 - **Why this shape (PM decision, build plan §3.0 e1.3):** the live segment must not depend on completing Design Blueprint (D-32). plan-001 writes the one required Execution Planning artifact, so the live run ends with a milestone the audience sees marked complete and a Dashboard percentage that moves.
 
 ## 1. Shape of the 10 minutes
@@ -34,12 +34,14 @@ Run these in a terminal **before** the audience joins.
 | 7 | Seeded state | `ls ~/dev/demo/acme-claims/docs ~/dev/demo/acme-claims/docs/intake` | `intake/synthesis-*.md`, and **no** `execution-plan-*.md` or `blueprint-*.md` (a rehearsal leftover means re-seed, §6) |
 | 8 | No stale consoles | `cat ~/.open-maestro/ui-servers.yaml` | `servers: []` (or only consoles you know about). A stale row shows a "live" badge on the wrong project in Projects. |
 | 9 | Browser | Chrome, window **≥ 1440 px** wide, zoom 100%, notifications off | At 1280 px the Run detail Calls / Chain steps table still scrolls sideways: the Verdict column is cut off for plan-001 (D-35). At 1440 px plan-001's table fits. |
-| 10 | Budget | Expect **$0.25-$0.75** for the live segment (§5) | The Dashboard Usage card starts at the seed's spend (**$0.15** after the final re-seed; $0.13 after the first) |
+| 10 | Budget | Expect **$1.50-2.00 for Part B incl. one follow-up** (6 Dec rehearsal: $1.91; §5, §9) | The Dashboard Usage card starts at the seed's spend (**$0.15** after the final re-seed; $0.13 after the first) |
 
 Start the two consoles (two terminals, left running):
 
 ```bash
-# Live console (Part B): pinned to Haiku, as in UAT playbook §2
+# Live console (Part B): pinned to Haiku, as in UAT playbook §2.
+# --no-memory is required: without it the console registers the project in
+# basic-memory and the sync edits tracked client files (rehearsal 3, §9 F1).
 cd ~/dev/demo/acme-claims
 maestro --ui --runtime claude-cli --model claude-haiku --no-memory --no-llm-route --skip-sync
 
@@ -86,7 +88,7 @@ The demo tab carries the banner "Scripted runtime · no tokens used". Say so: it
 | B7 | on completion | **Run detail**: status **completed**, Cost **about $0.20**, Duration about 2 min, **Chain steps** table (engineer, planner), **Models seen: claude-haiku-4-5-20251001**. Point at the notices strip and the **Permission denials** list. Scroll the **Result** ("Verification Complete: Execution Plan Delivered … docs/execution-plan-<date>.md"). | "Every call, which model it actually used, and what it cost. Models seen is read from the provider, not from our settings." On the denials: "the agent tried to list files while skipping Maestro's own state folder; any shell command that names that folder is refused, so agents can't touch the project's control files." | If a row shows **≥** before tokens or cost, the figure is a lower bound (a cancelled or resumed call): "we never show a guessed number". Optional: **Diff since this run** shows `docs/execution-plan-<date>.md` as new against the seed's baseline commit (the seed script commits one, e2 B4.1). |
 | B8 | +0:30 | **Milestones** → Execution Planning: the artifact check now reads "**All required artifacts detected.**" (**docs/execution-plan\*.md ✓**). Click **Mark complete**. | "The plan exists, the check found it on its own, and the button unlocked. Now it's one click." | If Mark complete stays locked, open `docs/` in the Result to show the file name; the glob is `docs/execution-plan*.md`. Do not force anything on stage. |
 | B9 | +0:45 | **Dashboard**: **20%** ("20 of 100 weight done"), Current: **Design Blueprint**, Next: Build Planning; Usage **Runs 2, about $0.33**. | "That's the client view moving because a document exists, not because someone typed a number." | |
-| B10 | +1:00 | **Launch**: the prompts are now Design Blueprint's. **Select design-001** ("Draft data and API contract"), confirm sheet (same enforced pin; Chain on), **Launch**. Narrate the live log for about 60 s: the planner's plan, then `chain.step_started step 1/2 · research`. | "Next milestone, next prompt, same approval step. It plans two steps now: an analyst reads the plan we just produced, then a writer drafts the data and API contract. That takes a few minutes, so I'll leave it running." | Do not wait for it to finish. After the demo, cancel it on Run detail (§4) or let it finish (about $0.30-$0.75, rehearsal 1). |
+| B10 | +1:00 | **Launch**: the prompts are now Design Blueprint's. **Select design-001** ("Draft data and API contract"), confirm sheet (same enforced pin; Chain on), **Launch**. Narrate the live log for about 60 s: the planner's plan, then `chain.step_started step 1/2 · research`. | "Next milestone, next prompt, same approval step. It plans two steps now: an analyst reads the plan we just produced, then a writer drafts the data and API contract. That takes a few minutes, so I'll leave it running." | Do not wait for it to finish. After the demo, cancel it on Run detail (§4) or let it finish (rehearsal 3: $1.08 as a 4-step chain). |
 
 ### Part C: what's next (9:00-10:00)
 
@@ -109,7 +111,7 @@ The demo tab carries the banner "Scripted runtime · no tokens used". Say so: it
 | **"[REDACTED]"** | Would appear inside agent names or headings | Fixed (MAE-209); not seen in either rehearsal. |
 | **Running over** | plan-001 past 8:00 | Go to Part C; come back to B7-B9 for questions at the end. |
 
-## 5. Spend expectations (measured 2026-12-02, Claude Haiku 4.5)
+## 5. Spend expectations (measured 2026-12-02 and 2026-12-06, Claude Haiku 4.5)
 
 | Item | Run records | Session logs (jsonl) | Duration |
 |---|---|---|---|
@@ -119,8 +121,9 @@ The demo tab carries the banner "Scripted runtime · no tokens used". Say so: it
 | Live design-001, Chain on, cancelled after 60 s | ≥ $0.0357 (partial) | $0.1058 | 1 min 00 s |
 | *Rehearsal 1, for range:* plan-001 Chain off | $0.4081-$0.5894 | same | about 4.5 min |
 | *Rehearsal 1, for range:* design-001 to completion | $0.3020-$0.7109 | same | 2.5-8.7 min |
+| *Rehearsal 3 (2026-12-06):* Part B with one follow-up and a cancel (§9) | $1.91 notional: plan-001 $0.41, design-001 $1.08 (4-step chain), follow-up $0.39, cancelled $0.03 | | |
 
-**Expect $0.25-$0.75 for the live segment** (plan-001 plus up to a minute of design-001; more if design-001 is left to finish) and **$0.13-$0.16 per re-seed**. The scripted Part A costs nothing.
+**Expect $1.50-2.00 for Part B incl. one follow-up (6 Dec rehearsal: $1.91)**; a follow-up on a reviewed artifact can re-run the deep review (about $0.37, MAE-284), and **$0.13-$0.16 per re-seed**. The scripted Part A costs nothing.
 
 ## 6. Reset procedure (before every demo)
 
@@ -332,3 +335,67 @@ Observed but not new: the intake hand-off writer is still `version-control` (an 
 ### 8.8 Final state
 
 `~/dev/demo/acme-claims` was deleted after the rehearsal and re-seeded (§8.4): Intake & Discovery ✓, Execution Planning in progress, Dashboard 15%, Usage Runs 1 / $0.15, no execution plan or blueprint. It is ready for the demo. Registry row: `acme-claims-18f8d20b` (`path: /Users/jj/dev/demo/acme-claims`); no other row was added. `~/.open-maestro/ui-servers.yaml` is `servers: []`.
+
+## 9. Rehearsal 3 (2026-12-06, e2.1 candidate)
+
+Recorded by QA for the e2.1 exit criteria (build plan `docs/build-plan-e2.1-live-readiness.md` §1.1). Full verdicts: `docs/qa/e2.1-live-readiness-qa-report.md` §3.
+
+**Verdict: PASS WITH NOTES** (X-1). Part B ran live with no workaround and none of the four removed presenter-note conditions occurred. The notes are the findings below and the follow-up correction.
+
+### 9.1 Setup
+
+| Item | Value |
+|---|---|
+| Project | `~/dev/demo/acme-claims` (seeded) |
+| Build | `main` at `e52e07e` (after e2.1 S5, PR #118) |
+| Runtime | claude-cli pinned to `claude-haiku` (Claude Haiku 4.5) |
+| Console | Started **without** `--no-memory` (the rehearsal brief omitted it; see F1) |
+| Cap | $3 notional |
+
+### 9.2 Timeline (console times, local)
+
+| Time | Event |
+|---|---|
+| 08:45 | Projects shows the project opened 2026-12-06 08:45 |
+| 09:01 | plan-001 launched (Launch card: "Last run Today 09:01"); Chain on |
+| 09:05, 09:07 | Persona review rows read "Today 09:05" / "Today 09:07" |
+| (session) | Runs recorded: plan-001, design-001 (4-step chain), one follow-up on plan-001, one cancelled run (§9.4) |
+
+### 9.3 Results
+
+| Check | Result | Evidence |
+|---|---|---|
+| X-2 Launch sheet = Run detail | PASS | plan-001 sheet: Chain "on: the planner may plan several agent steps"; Will run "chain: steps chosen by the planner when the run starts; planner cost unknown (last chained run)"; Cost tier "fast · cost_level low". Record steps engineer / planner / chain.artifact-critic, all `claude-cli/claude-haiku` |
+| X-3 Counters tick | PASS | 25 `run.usage` frames before `run.completed`; "≥ 1,182" / "≥ $0.01" while running; final 2,155 / 23,123 / $0.41 equals the record; a 78 s gap during a 32 KB single-message write |
+| X-7 Planner share | PASS | planner $0.007866 of $0.4066705 = 1.93 %; prompt 5,399 B |
+| X-5 Times are local | PASS | Projects 2026-12-06 08:45; Launch "Last run Today 09:01"; persona rows "Today 09:05" / "Today 09:07" |
+| X-6 Completion is truthful | PASS | One of three ticked → toast "Execution Planning marked complete · overall 20% · 2 of 3 exit criteria unverified"; note `completed with 2 of 3 exit criteria unverified` |
+| MAE-274 spent `#t=` URL | PASS | The spent URL in a new tab opens Dashboard |
+| Cancel | PASS | `cancelled`, `usage_partial: true`; no `running` record, no lock, no `claude -p` child at +1, +5 and +10 s |
+| Presenter-note conditions | PASS | Timestamps, Step 4 Run detail and Step 12 Mark complete: the conditions did not occur |
+| Stale "awaiting input" | not exercisable live | design-001 asked no questions; proven on the scripted runtime in #117's QA |
+| Follow-up on plan-001 | PASS (by design) | 202 `seeded: true`: Part B runs are chained, so the follow-up is a new seeded session (OQ-e2.1-5); X-1's "same session" expectation applies only to single-agent runs |
+
+### 9.4 Spend
+
+| Run | Cost (notional) |
+|---|---|
+| plan-001 | $0.41 (incl. $0.18 artifact critic) |
+| design-001 | $1.08 (4-step chain) |
+| Follow-up on plan-001 | $0.39 (incl. $0.37 auto deep review) |
+| Cancelled run | $0.03 |
+| **Total** | **$1.91** (cap $3) |
+
+### 9.5 Findings
+
+| # | Finding | Follow-up |
+|---|---|---|
+| F1 | The rehearsal command omitted `--no-memory`. The console registered the client project in basic-memory, and the sync injected `permalink:` front-matter into tracked `README.md` and `requirements/brief.md` and wrote `memory/`. Also logged: "Memory recall failed: String should have at most 4000 characters". | MAE-283, MAE-287; §2 command comment |
+| F2 | A one-line follow-up on plan-001 triggered the blueprint deep review (blind-reader ×2 $0.169 + fidelity $0.203, both FAIL) on an unchanged blueprint. The two blind-reader samples disagreed on counts (blocking 3 vs 5) with no note: correct under the verdict-only rule (DN-e2.1-6). | MAE-284 |
+| F3 | design-001 at $1.08 exceeded the old §5 envelope. | §5 envelope now $1.50-2.00 |
+| F4 | Carried: the planner row is listed after the steps (D-37); the long model id (D-35); permission denials visible (the engineer tried `git add && git commit`). | D-35, D-37 |
+| F5 | Gates & Review shows raw Python dicts for persona counts; transient 503s on `GET /api/runs*` right after the follow-up POST; the critic review file lands in the client's `docs/reviews/` with a UTC stamp. | MAE-285, MAE-286 |
+
+### 9.6 Final state
+
+`~/dev/demo/acme-claims` still carries this rehearsal's runs, the memory sync's `permalink:` front-matter in `README.md` and `requirements/brief.md`, and `memory/`. **Re-seed it (§6) before the next demo**, and start the live console with `--no-memory` as in §2.

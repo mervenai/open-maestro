@@ -130,15 +130,15 @@ Scroll to the top, click the Document picker (a native select), choose `docs/tem
 
 Stay on Dashboard. Stop sharing by 9:45.
 
-> That's one engagement. Eight milestones, each with exit criteria and artifact checks, and every run you saw had a person's approval and a review, and it's all on the record. We build this product the same way. In the two days before this release we merged eleven changes. The last five each got an independent critic review and a separate QA pass, and that caught one critical and three high-severity defects before any of them reached the main line. What I'd like to do next is run this same flow live, on your own credentials. On Claude Haiku 4.5 we measured twenty-five to seventy-five cents for that part. Would you be up for that, and when would suit you?
+> That's one engagement. Eight milestones, each with exit criteria and artifact checks, and every run you saw had a person's approval and a review, and it's all on the record. We build this product the same way. In the two days before this release we merged eleven changes. The last five each got an independent critic review and a separate QA pass, and that caught one critical and three high-severity defects before any of them reached the main line. What I'd like to do next is run this same flow live, on your own credentials. Our latest live rehearsal, on the sixth, ran a whole session — two runs and a follow-up, on Claude Haiku 4.5 — for about two dollars. Would you be up for that, and when would suit you?
 
 ## 3. Anticipated questions
 
 - **"What does it cost?"**
 
-  > Today, nothing — it's a replay. Live, a run's a few tens of cents on a fast model, itemised per call from the provider's own token counts. For the live segment we expect $0.25 to $0.75, measured on Claude Haiku 4.5.
+  > Today, nothing — it's a replay. Live, it's itemised per call from the provider's own token counts. Our latest live rehearsal, on the sixth, ran a whole session — two runs and a follow-up, on Claude Haiku 4.5 — for about two dollars. The design run alone was just over a dollar, because it chained four agents.
 
-  Source: `docs/demo/live-rehearsal-script.md` §5.
+  Source: `docs/demo/live-rehearsal-script.md` §9 (rehearsal 3, 2026-12-06: $1.91 notional; design-001 $1.08).
 
 - **"Can it actually block?"**
 
@@ -165,12 +165,9 @@ Stay on Dashboard. Stop sharing by 9:45.
 | Situation | What to do |
 |---|---|
 | Cost figures in a "no tokens" demo | Run detail shows Cost $0.30 and the Dashboard Usage card about $2: the fixture's recorded figures, replayed as data; the follow-up run shows Cost $0.07 (also replayed data). Don't point at them; if asked, use the step 5 line. |
-| Which model the fixture used | The fixture's past runs ran on `claude-opus-5-5` at $0.20-$0.37 each; that is not the live figure. The review command defaults to the operator's pinned model. Live figures: the "What does it cost?" answer and `docs/demo/live-rehearsal-script.md` §5. |
-| Timestamps | Persona review times, Projects "Last opened" and the Launch-card "Last run" all show hours off (MAE-253, open); Dashboard and Runs times are right. Don't read any times aloud. |
-| Stale "awaiting input" | After the follow-up, the design-001 run and its critic header still read "awaiting input · 2 questions" while the Inbox shows 0. Ignore; the follow-up run below it is the one that completed. |
+| Which model the fixture used | The fixture's past runs ran on `claude-opus-5-5` at $0.20-$0.37 each; that is not the live figure. The review command defaults to the operator's pinned model. Live figures: the "What does it cost?" answer and `docs/demo/live-rehearsal-script.md` §5 and §9. |
 | Launch card | The design-001 card reads "Never run" and lists a target file that differs from what the run writes. Don't read either. |
-| Step 4 Run detail | Shows Agent data-engineer with Calls "1 research (handoff)" / "2 data-engineer": the built-in read-then-write handoff, not chaining. If asked: "the research agent read, then handed the write to the engineer; that split is fixed, chaining is the switch you saw off." |
-| Step 12 Mark complete | Only what is ticked shows ✓; the other two read "not verified" and the plan note says 2 of 3 unverified. If asked about sign-off: OQ-4 stays open against design-005. |
+| Follow-up on a chained run | Follow-up on a chained run starts a new session seeded from the result (labelled on screen); only single-agent runs resume the same session. |
 | Step 12 other columns | Intake and Execution Planning columns show every criterion "not verified" (older plan, nothing ticked) — expected. |
 | "Live, it's minutes" (step 5) | Rehearsal 1 ran design-001 to completion in 2.5-8.7 min (`docs/demo/live-rehearsal-script.md` §5). Don't promise a tighter figure. |
 | The "weeks" side | Ask the client; never answer for them. If they give a figure, repeat theirs, not ours. |

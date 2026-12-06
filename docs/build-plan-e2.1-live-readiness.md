@@ -1,8 +1,8 @@
 # e2.1 Live-Session Readiness Build Plan
 
 - **Date:** 2026-12-06
-- **Version:** 0.1.1
-- **Status:** Decisions ratified by the owner 2026-12-06; critic edits applied
+- **Version:** 0.2.0
+- **Status:** e2.1 build complete; release v4.3.0 pending
 - **Epic / milestone:** `e2.1-live-readiness` / `build-planning` (playbook prompt `build-001`; matrix `build-002`)
 - **Baseline:** `main` at `9ba54d1` (v4.2.1: MAE-271 hotfix #110, client demo script #109)
 - **Related:** `docs/demo/live-rehearsal-script.md` (Part B is what the next client meeting runs live), `docs/demo/e2-gates-review-demo-script.md` §4 (presenter notes that this slice removes), `docs/build-plan-e2-gates-review.md` (format, e1.1–e1.3 hardening precedent, DN-e2-10 contract conventions), `docs/traceability-e2.1-live-readiness.md`, `docs/maestro-user-stories.csv`
@@ -19,6 +19,7 @@
 | 0.1.7 | 2026-12-06 | S3 delivered (PR #117): S3 row marked delivered with as-built notes (L-6 answered: an orphaned claude child exits on its next stdout write); traceability MAE-192/194/272/213 rows and X-4 updated. |
 | 0.1.8 | 2026-12-06 | S3 critique fix pass (PR #117): review records get a 1 h recovery grace; rejected resumes continue from a seeded prompt; pinned-runtime mismatch seeds; `AnsweredIn` shows a cancelled/failed follow-up. |
 | 0.1.9 | 2026-12-06 | S5 delivered (PR #118): exit criteria ✓ only when ticked (`exit_criteria_met`, `PATCH .../criteria` with the plan ETag), completion note "completed with N of M exit criteria unverified" from the console, REPL and MCP, force needs a reason (`422 reason_required`), `artifact_check.producers` with a Launch link per missing glob; walkthrough step 12 ticks one criterion (2 of 3 unverified). |
+| 0.2.0 | 2026-12-06 | e2.1 build complete; release v4.3.0 pending. §1.1 statuses from `docs/qa/e2.1-live-readiness-qa-report.md` (rehearsal 3): X-1 PASS with notes, X-2..X-8 PASS. X-1 corrected: a chained run's follow-up is a seeded new session by design (OQ-e2.1-5), and the envelope is $1.50–2.00. DN-e2.1-6 clarified as verdict-only. §3.1 adds MAE-277..279 and MAE-283..287. |
 
 ---
 
@@ -46,16 +47,16 @@ What `main` already has (verified at `9ba54d1`):
 
 ### 1.1 e2.1 exit criteria
 
-| # | Criterion | Check (evidence in `docs/qa/e2.1-live-readiness-qa-report.md`) |
-|---|---|---|
-| X-1 | Live Part B passes with no workarounds | Live Part B under the client-equivalent claude-cli subscription login on `~/dev/demo/acme-claims` (Haiku) passes; the §4 presenter-note rows "Timestamps", "Stale awaiting input", "Step 4 Run detail" and "Step 12 Mark complete" in `e2-gates-review-demo-script.md` are deleted, not reworded. The ledger is the sum of `cost` in `runs/*.yaml` from `total_cost_usd`, which is notional, not billed. Pass when the notional sum is ≤ $3 (rehearsal envelope $0.25–0.75) and no run hits a subscription limit; record the remaining quota before and after. |
-| X-2 | Launch sheet = Run detail | `tests/test_turn_preview.py`, for all 33 software-consulting playbook prompts: chain-off previews equal the executed steps (mode, each agent and its runtime); chain-on previews state the planner decides (mode `chain`, no step named: the planner is an LLM call when the run starts, DN-e2.1-4; the run records a `planner` row); a direct-action prompt is forced off and previews the steps it runs; live: plan-001 and design-001 sheets match their Run detail rows. |
-| X-3 | Counters tick | Live, plan-001 (multi-message): ≥ 3 `run.usage` frames before `run.completed`, `tokens_in` strictly rising; `tokens_out` and cost are lower bounds shown with '≥' until a call's `result`; at each call end the meter replaces that call's estimate with the `result` totals, so the final frame equals the record; a single-message call emits one frame (not a defect). |
-| X-4 | No orphan `running` | `kill -9` of a console mid-run, then restart → the record is `failed`, `error: process died`, `usage_partial: true`, and `pgrep -f 'claude -p'` is empty after 10 s; cancelling a source drops its queued follow-up and restores the Inbox batch. |
-| X-5 | Times are local | Playwright with `timezoneId` ≠ UTC: Projects, Launch card, Runs and the review rows equal the local wall time; pytest time tests pass under two non-UTC `TZ` values. |
-| X-6 | Completion is truthful | An unticked criterion never shows ✓; completion stores "completed with N of M exit criteria unverified". |
-| X-7 | Planner and gate | Planner row < 10% of the plan-001 chain cost (live record); record the pre-change planner cost first; the shortlist still contains the agents plan-001 and design-001 chose in the 2026-12-03 rehearsals; blind-reader sampled per DN-e2.1-6 with a reconciliation note. |
-| X-8 | Nothing else moved | Goldens byte-identical; B1.4 critic-gate tests (`tests/test_critic_blocking.py`, `tests/test_ui_critic_gate.py`) green; OpenAPI/`schema.d.ts` drift check green; full Playwright run green (walkthrough 10 of 10). |
+| # | Criterion | Check (evidence in `docs/qa/e2.1-live-readiness-qa-report.md`) | Status (2026-12-06) |
+|---|---|---|---|
+| X-1 | Live Part B passes with no workarounds | Live Part B under the client-equivalent claude-cli subscription login on `~/dev/demo/acme-claims` (Haiku) passes; the §4 presenter-note rows "Timestamps", "Stale awaiting input", "Step 4 Run detail" and "Step 12 Mark complete" in `e2-gates-review-demo-script.md` are deleted, not reworded. The ledger is the sum of `cost` in `runs/*.yaml` from `total_cost_usd`, which is notional, not billed. Pass when the notional sum is ≤ $3 (rehearsal envelope $1.50–2.00 incl. one follow-up) and no run hits a subscription limit; record the remaining quota before and after. **Correction (v0.2.0):** a follow-up on a chained run is a new session seeded from the result, by design (OQ-e2.1-5); only a single-agent run's follow-up resumes the same session. | **PASS with notes** ($1.91; QA report §3, F1–F5) |
+| X-2 | Launch sheet = Run detail | `tests/test_turn_preview.py`, for all 33 software-consulting playbook prompts: chain-off previews equal the executed steps (mode, each agent and its runtime); chain-on previews state the planner decides (mode `chain`, no step named: the planner is an LLM call when the run starts, DN-e2.1-4; the run records a `planner` row); a direct-action prompt is forced off and previews the steps it runs; live: plan-001 and design-001 sheets match their Run detail rows. | **PASS** (live plan-001) |
+| X-3 | Counters tick | Live, plan-001 (multi-message): ≥ 3 `run.usage` frames before `run.completed`, `tokens_in` strictly rising; `tokens_out` and cost are lower bounds shown with '≥' until a call's `result`; at each call end the meter replaces that call's estimate with the `result` totals, so the final frame equals the record; a single-message call emits one frame (not a defect). | **PASS** (25 frames) |
+| X-4 | No orphan `running` | `kill -9` of a console mid-run, then restart → the record is `failed`, `error: process died`, `usage_partial: true`, and `pgrep -f 'claude -p'` is empty after 10 s; cancelling a source drops its queued follow-up and restores the Inbox batch. | **PASS** |
+| X-5 | Times are local | Playwright with `timezoneId` ≠ UTC: Projects, Launch card, Runs and the review rows equal the local wall time; pytest time tests pass under two non-UTC `TZ` values. | **PASS** |
+| X-6 | Completion is truthful | An unticked criterion never shows ✓; completion stores "completed with N of M exit criteria unverified". | **PASS** |
+| X-7 | Planner and gate | Planner row < 10% of the plan-001 chain cost (live record); record the pre-change planner cost first; the shortlist still contains the agents plan-001 and design-001 chose in the 2026-12-03 rehearsals; blind-reader sampled per DN-e2.1-6 with a reconciliation note. | **PASS** (planner 1.93 %) |
+| X-8 | Nothing else moved | Goldens byte-identical; B1.4 critic-gate tests (`tests/test_critic_blocking.py`, `tests/test_ui_critic_gate.py`) green; OpenAPI/`schema.d.ts` drift check green; full Playwright run green (walkthrough 10 of 10). | **PASS** (CI green per slice; goldens; Playwright 38) |
 
 ## 2. Decisions needed from the PM / user
 
@@ -68,7 +69,7 @@ All six were ratified by the owner on 2026-12-06 (as recommended). **AC** marks 
 | DN-e2.1-3 | **Timestamp rule** (MAE-273, MAE-253) | **Write aware UTC ISO-8601 with `Z` everywhere; show local time only in the browser; read older naive values with a per-file rule** (naive = local for the GateLedger, prompt history, milestone plan and awaiting batch; naive = UTC for run records, as `RunRecord._aware` already does). No migration rewrite of stored files. One helper module, `timeutil.py`. Alternative: naive local everywhere (simpler to write, but ambiguous around DST changes and across machines). | One rule, no data migration. Reading older values must still work because ledgers and plans are committed in client repos. | Decided (as recommended) |
 | DN-e2.1-4 | **Chain toggle and step preview** (MAE-201) | **Keep the toggle in the confirm sheet (today's place, operator-visible on every Launch), and add a free, rule-based preview: mode (`single`, `handoff research → writer`, `chain`), each agent, the runtime, and why chain is forced off.** With Chain on, the sheet says "steps chosen by the planner when the run starts; the planner costs ≈ $x (last run)". The paid pre-approval "Plan steps" call becomes a new backlog story. Alternative: also show the toggle on the Launch card (more visible, but a second place to keep in sync). **AC:** MAE-201 AC1 narrowed to the rule-based preview. | The client's confusion was the unannounced hand-off, not a hidden toggle. A pre-approval planner call adds cost and latency to every Launch. | Decided (as recommended) |
 | DN-e2.1-5 | **A source record after its questions are answered** (MAE-272) | **When the follow-up *starts*, amend the source: `awaiting_input` → `completed`, `awaiting` → 0, plus additive `answered_by`, `answered_at` and `answered_count`.** If the follow-up is cancelled before it starts, nothing is amended (MAE-194 restores the batch). Alternative: keep the status and only add `answered_by` (every screen would then need special handling). | The amend at start is safe: by then the source record is final, so `amend` works. Run detail, the Runs list and the Gates header all read the same status. | Decided (as recommended) |
-| DN-e2.1-6 | **Blind-reader sampling** (MAE-250) | **N = 2 by default (`MAESTRO_BLIND_SAMPLES`); the gate passes only if both samples pass. On disagreement the gate fails with a reconciliation note listing the differing counts.** Alternative: N = 3 with a majority vote (one more frontier call per review). | Fails safe at the lowest extra cost. The cost appears in the usage line, as the AC asks. | Decided (as recommended) |
+| DN-e2.1-6 | **Blind-reader sampling** (MAE-250) | **N = 2 by default (`MAESTRO_BLIND_SAMPLES`); the gate passes only if both samples pass. On disagreement the gate fails with a reconciliation note listing the differing counts.** *Clarified (v0.2.0): disagreement is on the verdict only; two samples that both FAIL agree even when their counts differ, and no note is written.* Alternative: N = 3 with a majority vote (one more frontier call per review). | Fails safe at the lowest extra cost. The cost appears in the usage line, as the AC asks. | Decided (as recommended) |
 
 ## 3. Slices
 
@@ -119,6 +120,14 @@ Merge order: S4 → S1 → S2 → S3 → S5; S6a and S6b any time. Dependencies 
 | Security carry-overs MAE-166, 179, 180, 170 | e1/e2 scans | **e2.2** slice (recommended right after e2.1) |
 | Admin (MAE-136), client portal (MAE-137) | design §11 | Phase 3 / 4 |
 | Cosmetic backlog (MAE-245..247, 252, 254..256) | rehearsals, e2 QA | backlog |
+| Stack-aware hand-off writers | S1 critique | MAE-277 (Backlog) |
+| Killed console leaves its `claude -p` child running | e2.1 build | MAE-278 (Backlog) |
+| REPL `/tick` and MCP `set_exit_criterion` | e2.1 build | MAE-279 (Backlog) |
+| Memory sync must not touch tracked client files | rehearsal 3 F1 | MAE-283 (Backlog) |
+| Deep review re-triggered on an unchanged artifact | rehearsal 3 F2 | MAE-284 (Backlog) |
+| Raw Python dicts for persona counts | rehearsal 3 F5 | MAE-285 (Backlog) |
+| Transient 503 after a mutation | rehearsal 3 F5 | MAE-286 (Backlog) |
+| Memory recall 4000-character limit | rehearsal 3 F1 | MAE-287 (Backlog) |
 
 ## 4. Contract changes
 
