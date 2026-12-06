@@ -144,6 +144,7 @@ Merge order: S0 → (S1, S2, S3, S4 in any order) → S6. S5 any time. Traceabil
 - **Scope.** **C** `docs/findings/hub-mode-investigation.md`: fresh `Path.cwd()` census by file, process globals (`events/bus.py:33-39`, `quota.py:31`, `ConsoleContext`, project-scoped capability/MCP resolution), three options with effort and risk, MAE-172/173, go/no-go and the D-5 change. **Out of scope.** Code. **Tests.** None.
 - **Observable QA artifact.** "The doc is on `main`; its last section 'Recommendation' states 'go' or 'no-go' with the D-5 wording."
 - **Exit.** X-7.
+- **Outcome.** MAE-297 recommendation: no-go hub, go picker polish → MAE-300 filed.
 
 ### S6 Security pass and release gate (MAE-298)
 
