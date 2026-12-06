@@ -1158,12 +1158,40 @@ class FollowUpAccepted(_Contract):
 # without touching each other's lines; the dicts are spread once below.
 
 # --- e3-S1 --- console default model (MAE-290); owner S1.
+
+
+class ConsoleSettings(_Contract):
+    """``GET``/``PATCH /api/console/settings`` (DN-e3.1): the console's default
+    model (a catalogue id that pins every step; null = the router chooses), the
+    runtime that would serve it (derived, never written), where it came from
+    (``cli`` = ``--model``, which wins and cannot be changed here; ``file`` =
+    ``console.yaml``; ``none``), the project-relative file and its sha256
+    ``etag`` (send it back as ``If-Match``; also the ``ETag`` header)."""
+
+    default_model: str | None
+    derived_runtime: str | None
+    source: Literal["cli", "file", "none"]
+    file: str
+    etag: str
+
+
+class ConsoleSettingsBody(BaseModel):
+    """Why: Admin › Models saves the console's default model (MAE-290).
+    What: ``default_model`` (a catalogue id, or null to clear; required) and
+    ``confirm_tracked`` (overwrite a committed ``console.yaml``).
+    Test: {} -> 422; {"default_model": null} is valid.
+    """
+
+    model_config = ConfigDict(extra="forbid", protected_namespaces=())
+
+    default_model: str | None = Field(..., min_length=1, max_length=PIN_MAX_CHARS)
+    confirm_tracked: bool = False
+
+
 _E3_S1_EXAMPLES: dict[str, type[BaseModel]] = {
-    # "console-settings": ConsoleSettings,
+    "console-settings": ConsoleSettings,
 }
-_E3_S1_EVENTS: dict[str, type[BaseModel]] = {
-    # "event.name": EventModel,
-}
+_E3_S1_EVENTS: dict[str, type[BaseModel]] = {}
 # --- end e3-S1 ---
 
 # --- e3-S2 --- Admin > Models (MAE-291/292); owner S2.

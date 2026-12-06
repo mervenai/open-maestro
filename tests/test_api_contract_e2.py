@@ -422,6 +422,7 @@ REFUSAL_422 = {
     ("get", "/api/gates"),  # doc_out_of_scope (e2 B1.3)
     ("get", "/api/gates/report"),  # unknown_persona, doc_out_of_scope (e2 B2)
     ("get", "/api/reviews"),  # doc_out_of_scope (e2 B1.5)
+    ("patch", "/api/console/settings"),  # unknown_pin, use_model_id, model_not_on_runtime (e3 S1)
 }
 
 

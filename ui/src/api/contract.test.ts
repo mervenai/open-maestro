@@ -35,7 +35,7 @@ const exampleNames = Object.keys(EXAMPLES).map((file) => file.slice(file.lastInd
 
 /* e3 Admin sentinel sections (S0, MAE-288; plan §3.2): each slice maps its examples here, mirroring `_E3_S<n>_EXAMPLES` in contract.py. */
 // --- e3-S1 --- console default model (MAE-290); owner S1.
-const E3_S1_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = {};
+const E3_S1_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = { "console-settings": "ConsoleSettings" };
 // --- end e3-S1 ---
 // --- e3-S2 --- Admin > Models (MAE-291/292); owner S2.
 const E3_S2_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = {};
