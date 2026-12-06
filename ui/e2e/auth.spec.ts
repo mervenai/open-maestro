@@ -7,7 +7,7 @@
  *
  * Needs an unspent token, so this spec starts its own console.
  */
-import { expect, test, type Browser } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext } from "@playwright/test";
 import { collectErrors, OwnConsole, sessionCookie } from "./fixtures";
 
 test.describe.configure({ mode: "serial" });
@@ -16,6 +16,9 @@ test.describe("launch-token handoff", () => {
   const demo = new OwnConsole("auth");
   let launchUrl = "";
   let origin = "";
+  /** The browser that did the real handoff in the first test, kept for the sibling-tab case. */
+  let handoff: BrowserContext | null = null;
+  let liveSecret = "";
 
   test.beforeAll(async () => {
     const handle = await demo.start();
@@ -24,6 +27,7 @@ test.describe("launch-token handoff", () => {
   });
 
   test.afterAll(async () => {
+    await handoff?.close();
     await demo.stop();
   });
 
@@ -93,7 +97,31 @@ test.describe("launch-token handoff", () => {
     await expect(again.getByRole("heading", { name: "Session expired", level: 1 })).toHaveCount(0);
     expect(again.url()).toBe(`${origin}/`);
     expect(againErrors.filter((e) => !e.includes("401"))).toEqual([]);
-    await context.close();
+    handoff = context; // still holds the signed-in tabs (`page`, `again`)
+    liveSecret = cookie.secret;
+  });
+
+  test("a tab whose secret the server rejects borrows the live one from a sibling tab (critique L-2)", async () => {
+    if (!handoff) throw new Error("needs the handoff browser from the first test");
+    // No fixture seeding: the secret came from the real #t= handoff above.
+    const tab = await handoff.newPage();
+    const errors = collectErrors(tab);
+    await tab.goto(`${origin}/runs`);
+    await expect(tab.getByRole("heading", { name: "Runs", level: 1 })).toBeVisible();
+    // A secret the server no longer accepts (a restarted console on a fixed
+    // port, a replaced session): the reload must not end on Session expired.
+    await tab.evaluate((key) => {
+      window.sessionStorage.setItem(key, "stale-secret-from-an-old-session");
+    }, "maestro.sessionSecret");
+    const rejected = tab.waitForResponse((r) => r.url().startsWith(`${origin}/api/`) && r.status() === 401);
+    await tab.reload();
+    expect(((await (await rejected).json()) as { error: string }).error).toBe("session_mismatch");
+    await expect(tab.getByRole("heading", { name: "Runs", level: 1 })).toBeVisible();
+    await expect(tab.getByRole("heading", { name: "Session expired", level: 1 })).toHaveCount(0);
+    expect(await tab.evaluate((key) => window.sessionStorage.getItem(key), "maestro.sessionSecret")).toBe(liveSecret);
+    expect(errors.filter((e) => !e.includes("401"))).toEqual([]);
+    await handoff.close();
+    handoff = null;
   });
 
   test("the spent token shows Session expired in a fresh browser", async ({ browser }) => {

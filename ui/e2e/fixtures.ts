@@ -28,6 +28,10 @@ export const test = base.extend({
   },
   // MAE-179: the cookie alone opens nothing; seed each page's sessionStorage
   // with the shared session's secret, where the SPA keeps it after a handoff.
+  // A shortcut for speed (critique L-6): specs using this fixture never exercise
+  // the SPA's own secret persistence. The real #t= handoff, reload, sibling-tab
+  // borrowing and stale-secret recovery are covered by auth.spec.ts, and the
+  // 10-step demo-walkthrough.spec.ts signs in through the real handoff too.
   context: async ({ context }, provide) => {
     await context.addInitScript(
       ([key, secret]) => {
