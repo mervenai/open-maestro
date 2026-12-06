@@ -323,14 +323,9 @@ class RunManager:
 
     @contextlib.contextmanager
     def start_gate(self) -> Iterator[None]:
-        """Why: e3 S1 critique #3: a run starting while ``console.yaml`` is
-        being saved would read the old pin, then see the new one at its next
-        Inbox answer or follow-up (the split OQ-e3-2 forbids).
-        What: while open, :meth:`start` and :meth:`start_follow_up` refuse with
-        :class:`RunInProgress` (holder: this console). Entered and left on the
-        event loop, where every start runs, so check-and-gate is one step.
-        Test: tests/test_ui_console_settings.py::test_a_launch_during_a_save_is_refused.
-        """
+        """Why: e3 S1 #3: a run started mid-save would split its pin (OQ-e3-2).
+        What: while open, every start refuses with :class:`RunInProgress`.
+        Test: tests/test_ui_console_settings.py::test_a_launch_during_a_save_is_refused."""
         self._gated = True
         try:
             yield
