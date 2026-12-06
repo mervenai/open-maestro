@@ -73,7 +73,11 @@ def resolve_mcp_config(
             continue
 
         if "mcpServers" in data:
-            return candidate, {"mcpServers": dict(data["mcpServers"])}
+            servers = data["mcpServers"]
+            if not isinstance(servers, dict):  # scan V4-04: was dict(...) unguarded
+                logger.warning("MCP config %s: mcpServers is not a JSON object", candidate)
+                continue
+            return candidate, {"mcpServers": dict(servers)}
 
         # Treat a flat mapping as mcpServers.
         return candidate, {"mcpServers": dict(data)}

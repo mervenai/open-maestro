@@ -364,3 +364,19 @@ async def test_a_tracked_file_needs_confirm_tracked(app: Any, kind: str) -> None
         confirmed = await client.patch(url, json={**body, "confirm_tracked": True}, headers=headers)
     assert confirmed.status_code == 200, confirmed.text
     assert target.read_bytes() != original
+
+
+async def test_a_malformed_mcp_file_keeps_the_mcp_view_up(project: Path) -> None:
+    """Scan V4-04: ``{"mcpServers": 5}`` made GET /api/admin/mcp a 500."""
+    path = project / ".open-maestro" / "mcp.json"
+    path.write_text('{"mcpServers": 5}', encoding="utf-8")
+    ctx = console_context(project)
+    ctx.mcp_config_path = path
+    application = create_app(project, token=TOKEN, port=PORT, console=ctx)
+    try:
+        async with _authed(application) as client:
+            resp = await client.get("/api/admin/mcp")
+    finally:
+        await close_console(application)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["servers"] == []

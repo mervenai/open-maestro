@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -143,3 +144,18 @@ class TestReadOnlyMCPPolicy:
         assert any(n.startswith("mcp__srv-b__") for n in flat)
         assert readonly_mcp_tool_names(None) == []
         assert readonly_mcp_tool_names({}) == []
+
+
+@pytest.mark.parametrize(
+    "servers",
+    [["abc"], 5, "x", None, [["a", "b"]]],
+    ids=["list-str", "int", "str", "null", "pairs"],
+)
+def test_a_non_mapping_mcp_servers_value_is_skipped(tmp_path: Path, servers: object) -> None:
+    """Scan V4-04: ``dict(data["mcpServers"])`` ran outside the guarded parse
+    (a 500 on GET /api/admin/mcp, a crash at console start) or turned a list
+    of pairs into servers; such a file is now skipped like an unparsable one."""
+    path = tmp_path / "mcp.json"
+    path.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    found, _config = resolve_mcp_config(path)
+    assert found != path
