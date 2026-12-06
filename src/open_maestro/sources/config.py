@@ -10,7 +10,7 @@ from typing import Any
 
 import yaml
 
-from open_maestro.milestones.store import _atomic_write_text
+from open_maestro.fsutil import atomic_write_text
 from open_maestro.sources.sync import GitSource
 
 logger = logging.getLogger(__name__)
@@ -84,7 +84,7 @@ class SourceRegistry:
         }
         try:
             # Atomic (MAE-294): a reader or a crash never sees a half-written file.
-            _atomic_write_text(path, yaml.safe_dump(data, sort_keys=False))
+            atomic_write_text(path, yaml.safe_dump(data, sort_keys=False))
         except OSError as exc:
             logger.warning("Failed to save source registry %s: %s", path, exc)
             raise

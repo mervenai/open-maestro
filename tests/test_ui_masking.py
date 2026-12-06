@@ -70,6 +70,13 @@ def test_free_text_masks_every_url() -> None:
     assert "https://h.example/p" in out
 
 
+def test_free_text_keeps_only_host_and_path_of_an_scp_remote() -> None:
+    """Critique #9: git's ``user@host:path`` remote in an error loses the user."""
+    out = url_text("fatal: 'deploy-tok9@git.example.com:org/repo.git' does not appear; mail a@b.c")
+    assert "deploy-tok9" not in out and "git.example.com:org/repo.git" in out
+    assert out.endswith("mail a@b.c")
+
+
 def test_a_failing_sync_message_loses_the_token_and_keys() -> None:
     """Why: S3/S6's failing-sync case: ``_run_git`` errors embed the full URL."""
     message = (

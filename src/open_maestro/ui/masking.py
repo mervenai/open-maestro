@@ -45,6 +45,8 @@ _FLAG_RE = re.compile(r"^(?:--[A-Za-z][A-Za-z0-9_-]{0,63}|-[A-Za-z])$")
 _SCP_RE = re.compile(r"^[^\s@/:]+@([A-Za-z0-9.-]+):([^\s:]*)$")
 # A URL inside free text: scheme at a word start, up to whitespace or a quote.
 _URL_IN_TEXT_RE = re.compile(r"(?i)(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*://[^\s'\"<>`]+")
+# The same remote inside free text (critique #9), matched after URLs are masked.
+_SCP_IN_TEXT_RE = re.compile(r"(?<![\w.@/:-])[\w.-]+@([A-Za-z0-9.-]+):([^\s'\"<>`:]+)")
 _PLAIN_PATH_RE = re.compile(r"^(?:/|\./|\.\./|~/)[^\s@?#]*$")
 # An executable's basename: one token, no shell syntax.
 _EXECUTABLE_RE = re.compile(r"^[\w@.+:-]{1,128}$")
@@ -137,10 +139,12 @@ def mask_url(value: str, *, keep_path: bool = True) -> str:
 
 def url_text(text: str) -> str:
     """Why: git and HTTP errors embed the full URL, token included (DN-e3.10).
-    What: ``text`` with every URL substring replaced by :func:`mask_url`.
+    What: ``text`` with every URL substring replaced by :func:`mask_url`, and
+    every scp-like ``user@host:path`` by ``host:path`` (path segments masked).
     Test: "fatal: unable to access 'https://TOKEN@h/x.git/'" keeps "https://h/x.git/".
     """
-    return _URL_IN_TEXT_RE.sub(lambda m: mask_url(m.group(0)), text)
+    text = _URL_IN_TEXT_RE.sub(lambda m: mask_url(m.group(0)), text)
+    return _SCP_IN_TEXT_RE.sub(lambda m: f"{m.group(1)}:{_mask_path(m.group(2))}", text)
 
 
 def mask_text(text: str) -> str:
