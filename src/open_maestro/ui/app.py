@@ -124,8 +124,20 @@ def create_app(
     from starlette.responses import JSONResponse
 
     import open_maestro
-    from open_maestro.ui.auth import AUTH_PATH, AuthState, GuardMiddleware, exchange_token
-    from open_maestro.ui.contract import ERROR_RESPONSES, VALIDATION_RESPONSES
+    from open_maestro.ui.auth import (
+        AUTH_PATH,
+        TICKET_PATH,
+        AuthState,
+        GuardMiddleware,
+        exchange_token,
+        issue_event_ticket,
+    )
+    from open_maestro.ui.contract import (
+        ERROR_RESPONSES,
+        VALIDATION_RESPONSES,
+        AuthSession,
+        EventTicket,
+    )
     from open_maestro.ui.routes import (
         admin_models,
         admin_registry,
@@ -196,8 +208,15 @@ def create_app(
         AUTH_PATH,
         exchange_token,
         methods=["POST"],
-        status_code=204,
+        response_model=AuthSession,
         responses={**ERROR_RESPONSES, **VALIDATION_RESPONSES},
+    )
+    app.add_api_route(  # MAE-179: EventSource cannot send the secret header
+        TICKET_PATH,
+        issue_event_ticket,
+        methods=["POST"],
+        response_model=EventTicket,
+        responses=ERROR_RESPONSES,
     )
     for module in (
         project,

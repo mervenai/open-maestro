@@ -17,6 +17,7 @@ from pathlib import Path
 import httpx
 import pytest
 import yaml
+from console_session import sign_in
 
 from open_maestro.milestones import mutations
 from open_maestro.milestones.commands import handle_complete_command
@@ -288,7 +289,7 @@ BASE = f"http://127.0.0.1:{PORT}"
 async def client(store: MilestoneStore, tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
     app = create_app(store.project_path, token=TOKEN, port=PORT, static_dir=tmp_path / "static")
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE) as c:
-        assert (await c.post("/api/auth", json={"token": TOKEN})).status_code == 204
+        await sign_in(c, TOKEN)
         yield c
 
 

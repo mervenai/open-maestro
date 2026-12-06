@@ -19,6 +19,7 @@ pytest.importorskip("fastapi")
 
 import httpx  # noqa: E402
 import yaml  # noqa: E402
+from console_session import sign_in  # noqa: E402
 
 from open_maestro.ui.app import create_app  # noqa: E402
 from open_maestro.ui.demo import copy_fixture  # noqa: E402
@@ -63,6 +64,6 @@ async def test_one_out_of_range_time_keeps_the_routes_up(
     app = create_app(root, token=TOKEN, port=PORT, static_dir=root / "nostatic")
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
     async with httpx.AsyncClient(transport=transport, base_url=f"http://127.0.0.1:{PORT}") as c:
-        assert (await c.post("/api/auth", json={"token": TOKEN})).status_code == 204
+        await sign_in(c, TOKEN)
         status = {url: (await c.get(url)).status_code for url in ROUTES}
     assert status == dict.fromkeys(ROUTES, 200)

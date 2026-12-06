@@ -276,13 +276,14 @@ async def test_the_next_launch_and_inbox_answer_use_the_new_default(
 
 async def test_a_console_without_turn_support_is_503(project: Path) -> None:
     import httpx
+    from console_session import sign_in
 
     from open_maestro.ui.app import create_app
 
     app = create_app(project, token="t", port=8790, static_dir=project / "_none")
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8790") as c:
-        await c.post("/api/auth", json={"token": "t"})
+        await sign_in(c, "t")
         got = await c.get(URL)
         patched = await c.patch(URL, json={"default_model": None}, headers={"If-Match": "x"})
     assert got.status_code == 503 and patched.status_code == 503

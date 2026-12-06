@@ -11,6 +11,7 @@ import pytest
 pytest.importorskip("fastapi")
 
 import httpx  # noqa: E402
+from console_session import sign_in  # noqa: E402
 
 from open_maestro.ui.app import create_app  # noqa: E402
 from open_maestro.ui.auth import MAX_BODY_BYTES  # noqa: E402
@@ -28,7 +29,7 @@ async def client(tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
     app = create_app(tmp_path / "proj", token=TOKEN, port=PORT, static_dir=tmp_path / "static")
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url=BASE) as c:
-        assert (await c.post("/api/auth", json={"token": TOKEN})).status_code == 204
+        await sign_in(c, TOKEN)
         yield c
 
 

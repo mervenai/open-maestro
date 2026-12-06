@@ -25,6 +25,7 @@ pytest.importorskip("fastapi")
 pytest.importorskip("sse_starlette")
 
 import httpx  # noqa: E402
+from console_session import sign_in  # noqa: E402
 from ui_console_support import SECRET, console_client, console_context, init_project  # noqa: E402
 
 from open_maestro.memory import BasicMemoryClient, KuzuMemoryClient  # noqa: E402
@@ -295,7 +296,7 @@ async def test_no_console_is_unavailable(tmp_path: Path) -> None:
     app = create_app(tmp_path, token="t", port=8768, static_dir=tmp_path / "static")
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8768") as c:
-        assert (await c.post("/api/auth", json={"token": "t"})).status_code == 204
+        await sign_in(c, "t")
         await _assert_unavailable(c, "without turn support", None)
 
 

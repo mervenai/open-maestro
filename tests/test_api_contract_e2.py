@@ -48,7 +48,6 @@ OPENAPI = REPO / "docs" / "api" / "openapi.json"
 PACKAGE = REPO / "src" / "open_maestro"
 #: Routes that answer no JSON body: 204s and the SSE stream.
 NO_JSON_BODY = {
-    ("POST", "/api/auth"),
     ("POST", "/api/interactions/{interaction_id}"),
     ("GET", "/api/events"),
     ("DELETE", "/api/todos/{todo_id}"),  # 204 (e2 B3.1)

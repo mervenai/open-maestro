@@ -10,7 +10,16 @@
   page keeps the session (the cookie); a browser without the cookie needs a
   relaunch of ``maestro --ui`` for a new URL.
 - Every ``/api/*`` request except ``/api/auth`` and ``/api/health`` needs that
-  cookie (401). Every request needs a ``Host`` of ``127.0.0.1:<port>`` or
+  cookie (401 ``unauthorized``) **and** the per-session secret that
+  ``POST /api/auth`` returns in its body, sent as ``X-Maestro-Session`` (401
+  ``session_mismatch``; MAE-179, e1 scan CS-01). Cookies ignore ports, so the
+  browser also sends the cookie to every other 127.0.0.1 service; the secret
+  lives only in this origin's ``sessionStorage`` and is never sent elsewhere,
+  so a replayed cookie alone opens nothing. ``EventSource`` cannot set headers:
+  ``GET /api/events`` accepts instead a ``?ticket=`` from
+  ``POST /api/events/ticket``, single-use, bound to the session and valid for
+  :data:`TICKET_TTL_SECONDS` (uvicorn's access log is off, so it is never logged).
+- Every request needs a ``Host`` of ``127.0.0.1:<port>`` or
   ``localhost:<port>`` (403; blocks DNS rebinding). State-changing requests whose
   ``Origin`` is present and is not this console are refused (403; blocks CSRF).
 - No CORS headers are ever sent. Every response carries ``SECURITY_HEADERS``
@@ -25,7 +34,9 @@ from __future__ import annotations
 
 import json
 import secrets
+import time
 from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from starlette.datastructures import Headers
@@ -36,6 +47,13 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 AUTH_PATH = "/api/auth"
 HEALTH_PATH = "/api/health"
+EVENTS_PATH = "/api/events"
+TICKET_PATH = "/api/events/ticket"
+#: The request header carrying the per-session secret (MAE-179).
+SESSION_HEADER = "X-Maestro-Session"
+#: Lifetime of an SSE ticket: long enough for the SPA to open the stream.
+TICKET_TTL_SECONDS = 30
+_MAX_TICKETS = 256
 _PUBLIC_API_PATHS = frozenset({AUTH_PATH, HEALTH_PATH})
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _MAX_SESSIONS = 64
@@ -66,6 +84,7 @@ class ErrorCode:
     FORBIDDEN_HOST = "forbidden_host"
     FORBIDDEN_ORIGIN = "forbidden_origin"
     PAYLOAD_TOO_LARGE = "payload_too_large"
+    SESSION_MISMATCH = "session_mismatch"
 
 
 def cookie_name(port: int) -> str:
@@ -90,13 +109,17 @@ class AuthState:
     belong to one console process and are checked on every request.
     What: token comparison, session issue/lookup, and ``check()`` which returns
     the refusal (status, code) for a request or None when it may proceed.
+    Each session (cookie value) has its own secret (MAE-179); both live only in
+    this object, so a secret from another console instance or port never matches.
     Test: AuthState("t", 1).check("GET", "/api/project", "127.0.0.1:1", None, None)
     == (401, "unauthorized").
     """
 
     token: str
     port: int
-    _sessions: OrderedDict[str, None] = field(default_factory=OrderedDict)
+    clock: Callable[[], float] = time.monotonic
+    _sessions: OrderedDict[str, str] = field(default_factory=OrderedDict)
+    _tickets: OrderedDict[str, tuple[str, float]] = field(default_factory=OrderedDict)
     _token_spent: bool = False
 
     @property
@@ -136,21 +159,56 @@ class AuthState:
         self._token_spent = True
         return True
 
-    def new_session(self) -> str:
-        """Why: the cookie must not be the token (it would then leak via cookies).
-        What: issues and remembers a random session id; keeps the newest 64.
-        Test: is_session(new_session()) is True.
+    def new_session(self) -> tuple[str, str]:
+        """Why: the cookie must not be the token (it would then leak via cookies),
+        and the cookie alone must not authorise (MAE-179).
+        What: issues and remembers a random session id and its own random
+        secret; keeps the newest 64. Returns ``(session, secret)``.
+        Test: s, k = new_session(); is_session(s) and secret_matches(s, k).
         """
-        session = secrets.token_urlsafe(32)
-        self._sessions[session] = None
+        session, secret = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        self._sessions[session] = secret
         while len(self._sessions) > _MAX_SESSIONS:
             self._sessions.popitem(last=False)
-        return session
+        return session, secret
 
     def is_session(self, value: str | None) -> bool:
         """What: True when ``value`` is a session issued by this process.
         Test: is_session("forged") is False."""
         return value is not None and value in self._sessions
+
+    def secret_matches(self, session: str | None, candidate: str | None) -> bool:
+        """Why: the secret proves the request came from this console's own page.
+        What: constant-time compare of ``candidate`` with ``session``'s secret.
+        Test: secret_matches(s, k) is True; secret_matches(s, "x") is False.
+        """
+        expected = self._sessions.get(session) if session is not None else None
+        if expected is None or candidate is None:
+            return False
+        return secrets.compare_digest(candidate.encode(), expected.encode())
+
+    def issue_ticket(self, session: str) -> str:
+        """Why: ``EventSource`` cannot send ``X-Maestro-Session`` (MAE-179).
+        What: a random single-use ticket for ``session``, valid for
+        :data:`TICKET_TTL_SECONDS`; expired ones are dropped, at most 256 kept.
+        Test: redeem_ticket(issue_ticket(s), s) is True, the second time False.
+        """
+        now = self.clock()
+        for stale in [t for t, (_, exp) in self._tickets.items() if exp <= now]:
+            del self._tickets[stale]
+        ticket = secrets.token_urlsafe(32)
+        self._tickets[ticket] = (session, now + TICKET_TTL_SECONDS)
+        while len(self._tickets) > _MAX_TICKETS:
+            self._tickets.popitem(last=False)
+        return ticket
+
+    def redeem_ticket(self, ticket: str | None, session: str | None) -> bool:
+        """What: True (and the ticket is spent) when ``ticket`` was issued to
+        ``session`` and has not expired; any presented ticket is spent.
+        Test: a ticket used with another session, or after 30 s, is False.
+        """
+        entry = self._tickets.pop(ticket, None) if ticket is not None else None
+        return entry is not None and entry[0] == session and self.clock() < entry[1]
 
     def check(
         self,
@@ -159,11 +217,17 @@ class AuthState:
         host: str | None,
         origin: str | None,
         session: str | None,
+        secret: str | None = None,
+        ticket: str | None = None,
     ) -> tuple[int, str] | None:
-        """Why: one ordered decision for every request (Host, then Origin, then cookie).
+        """Why: one ordered decision for every request (Host, Origin, cookie, secret).
         What: (status, error code) to refuse with, or None to let it through.
+        ``GET /api/events`` without the secret header may present a ``ticket``
+        instead (spent here). An ``/api/*`` mutation therefore never passes
+        without the header, ``Origin`` or not (MAE-179 AC).
         Test: foreign host -> (403, forbidden_host); POST with Origin evil -> 403
-        forbidden_origin; /api/project without session -> (401, unauthorized).
+        forbidden_origin; /api/project without session -> (401, unauthorized);
+        with the cookie but no secret -> (401, session_mismatch).
         """
         if host is None or host.lower() not in self.allowed_hosts:
             return 403, ErrorCode.FORBIDDEN_HOST
@@ -171,9 +235,16 @@ class AuthState:
             if origin.lower() not in self.allowed_origins:
                 return 403, ErrorCode.FORBIDDEN_ORIGIN
         is_api = path == "/api" or path.startswith("/api/")
-        if is_api and path not in _PUBLIC_API_PATHS and not self.is_session(session):
+        if not is_api or path in _PUBLIC_API_PATHS:
+            return None
+        if not self.is_session(session):
             return 401, ErrorCode.UNAUTHORIZED
-        return None
+        if self.secret_matches(session, secret):
+            return None
+        if secret is None and path == EVENTS_PATH and method.upper() == "GET":
+            if self.redeem_ticket(ticket, session):
+                return None
+        return 401, ErrorCode.SESSION_MISMATCH
 
 
 _DETAILS = {
@@ -183,6 +254,10 @@ _DETAILS = {
     ErrorCode.UNAUTHORIZED: (
         "No console session. The URL printed by `maestro --ui` works once; "
         "relaunch `maestro --ui` to get a new one."
+    ),
+    ErrorCode.SESSION_MISMATCH: (
+        f"The session cookie alone does not authorise: send the {SESSION_HEADER} "
+        "secret from POST /api/auth (or an SSE ticket on GET /api/events)."
     ),
 }
 
@@ -228,6 +303,8 @@ class GuardMiddleware:
             headers.get("host"),
             headers.get("origin"),
             request.cookies.get(self.auth.cookie_name),
+            headers.get(SESSION_HEADER),
+            request.query_params.get("ticket"),
         )
         if refusal is None and body_too_large(method, headers):
             refusal = 413, ErrorCode.PAYLOAD_TOO_LARGE
@@ -249,10 +326,12 @@ class GuardMiddleware:
 
 async def exchange_token(request: Request) -> Response:
     """Why: turns the single-use URL token into an HttpOnly cookie the SPA cannot read.
-    What: ``POST /api/auth {"token": ...}`` -> 204 + Set-Cookie the first time;
-    a wrong or already-spent token -> 401 bad_token (existing sessions stay valid).
-    Test: wrong token -> 401 without Set-Cookie; right token -> 204 and later 200s;
-    the same token again -> 401.
+    MAE-179: the body carries the per-session secret the SPA sends back.
+    What: ``POST /api/auth {"token": ...}`` -> 200 ``{"session_secret": ...}`` +
+    Set-Cookie the first time; a wrong or already-spent token -> 401 bad_token
+    (existing sessions stay valid).
+    Test: wrong token -> 401 without Set-Cookie; right token -> 200 and later 200s
+    with the header; the same token again -> 401.
     """
     auth: AuthState = request.app.state.auth
     try:
@@ -262,12 +341,27 @@ async def exchange_token(request: Request) -> Response:
     candidate = payload.get("token") if isinstance(payload, dict) else None
     if not auth.redeem_token(candidate):
         return error_response(401, ErrorCode.BAD_TOKEN, _BAD_TOKEN_DETAIL)
-    response = Response(status_code=204)
+    session, secret = auth.new_session()
+    response = JSONResponse({"session_secret": secret}, headers={"Cache-Control": "no-store"})
     response.set_cookie(
         auth.cookie_name,
-        auth.new_session(),
+        session,
         httponly=True,
         samesite="strict",
         path="/",
     )
     return response
+
+
+async def issue_event_ticket(request: Request) -> Response:
+    """Why: ``EventSource`` cannot send the secret header (MAE-179).
+    What: ``POST /api/events/ticket`` (the guard already checked cookie and
+    secret) -> 200 ``{"ticket", "expires_in"}`` for ``GET /api/events?ticket=``.
+    Test: tests/test_ui_session_secret.py (single use, expiry, other session).
+    """
+    auth: AuthState = request.app.state.auth
+    ticket = auth.issue_ticket(request.cookies[auth.cookie_name])
+    return JSONResponse(
+        {"ticket": ticket, "expires_in": TICKET_TTL_SECONDS},
+        headers={"Cache-Control": "no-store"},
+    )

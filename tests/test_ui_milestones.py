@@ -13,6 +13,7 @@ import pytest
 pytest.importorskip("fastapi")
 
 import httpx  # noqa: E402
+from console_session import sign_in  # noqa: E402
 
 from open_maestro.events.bus import EventBus  # noqa: E402
 from open_maestro.milestones import mutations  # noqa: E402
@@ -42,7 +43,7 @@ async def _authed_client(root: Path, tmp_path: Path) -> AsyncIterator[httpx.Asyn
     """Why/What: an in-process client that already exchanged the token. Test: helper."""
     app = create_app(root, token=TOKEN, port=PORT, static_dir=tmp_path / "static")
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE) as client:
-        assert (await client.post("/api/auth", json={"token": TOKEN})).status_code == 204
+        await sign_in(client, TOKEN)
         yield client
 
 

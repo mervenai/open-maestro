@@ -15,6 +15,7 @@ pytest.importorskip("fastapi")
 pytest.importorskip("sse_starlette")
 
 import httpx  # noqa: E402
+from console_session import sign_in  # noqa: E402
 from ui_console_support import (  # noqa: E402
     CRITIC_GATE,
     DESIGN_LAUNCH,
@@ -219,7 +220,7 @@ async def test_end_to_end_run_over_sse(tmp_path: Path, monkeypatch: pytest.Monke
     monkeypatch.setenv("OPEN_MAESTRO_SCRIPT_FAST", "1")
     async with _serve(tmp_path) as (base, app), httpx.AsyncClient(base_url=base) as client:
         assert (await client.get("/api/events")).status_code == 401  # cookie required
-        assert (await client.post("/api/auth", json={"token": TOKEN})).status_code == 204
+        await sign_in(client, TOKEN)
         assert client.cookies.get(cookie_name(int(base.rsplit(":", 1)[1])))
         raw = ""
         run_id = None

@@ -166,6 +166,7 @@ say "console: $BASE (pid $CONSOLE_PID, log $LOG)"
 api() { # api METHOD PATH [JSON-BODY] -> body on stdout, HTTP status in $WORK/status
   local method="$1" path="$2" body="${3:-}"
   local args=(-sS -b "$JAR" -c "$JAR" -X "$method" -o "$WORK/body" -w '%{http_code}')
+  [[ -n "${SESSION_SECRET:-}" ]] && args+=(-H "X-Maestro-Session: $SESSION_SECRET") # MAE-179
   [[ -n "$body" ]] && args+=(-H 'Content-Type: application/json' --data "$body")
   curl "${args[@]}" "$BASE$path" >"$WORK/status"
   cat "$WORK/body"
@@ -177,8 +178,8 @@ for k in sys.argv[1].split("."):
     d = d.get(k) if isinstance(d, dict) else None
 print("" if d is None else (json.dumps(d) if isinstance(d,(dict,list)) else d))' "$1"; }
 
-api POST /api/auth "{\"token\":\"$TOKEN\"}" >/dev/null
-[[ "$(status)" == "204" ]] || die 3 "token exchange failed (HTTP $(status))"
+SESSION_SECRET="$(api POST /api/auth "{\"token\":\"$TOKEN\"}" | jget session_secret)"
+[[ "$(status)" == "200" && -n "$SESSION_SECRET" ]] || die 3 "token exchange failed (HTTP $(status))"
 api GET /api/project >/dev/null
 [[ "$(status)" == "200" ]] || die 3 "GET /api/project failed (HTTP $(status))"
 

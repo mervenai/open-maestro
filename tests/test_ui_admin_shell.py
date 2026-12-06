@@ -13,6 +13,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from console_session import sign_in
 from fastapi import APIRouter
 
 from open_maestro.agents.definition import AgentDefinition
@@ -51,7 +52,7 @@ async def test_each_admin_router_is_mounted(
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url=f"http://127.0.0.1:{PORT}") as c:
         assert (await c.get(f"/api/_probe/{name}")).status_code == 401  # guarded
-        await c.post("/api/auth", json={"token": TOKEN})
+        await sign_in(c, TOKEN)
         response = await c.get(f"/api/_probe/{name}")
     assert response.status_code == 200
     assert response.json() == {"router": name}

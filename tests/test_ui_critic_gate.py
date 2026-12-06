@@ -24,6 +24,7 @@ pytest.importorskip("fastapi")
 pytest.importorskip("sse_starlette")
 
 import httpx  # noqa: E402
+from console_session import sign_in  # noqa: E402
 from test_chain import GateRuntime  # noqa: E402
 from test_scripted_chain import (  # noqa: E402
     CODE_CRITIC,
@@ -125,7 +126,7 @@ async def test_project_without_a_console_reads_the_environment(
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url=f"http://127.0.0.1:{PORT}"
     ) as client:
-        await client.post("/api/auth", json={"token": TOKEN})
+        await sign_in(client, TOKEN)
         assert (await client.get("/api/project")).json()["critic_mode"] == "blocking"
 
 

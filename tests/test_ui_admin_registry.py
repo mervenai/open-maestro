@@ -219,11 +219,12 @@ async def test_no_admin_get_returns_the_demo_secrets(project: Path) -> None:
 @pytest.mark.parametrize("url", ADMIN_GETS)
 async def test_admin_gets_need_a_console(project: Path, url: str) -> None:
     import httpx
+    from console_session import sign_in
 
     app = create_app(project, token="t", port=8797, static_dir=project)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8797") as c:
-        await c.post("/api/auth", json={"token": "t"})
+        await sign_in(c, "t")
         resp = await c.get(url)
     assert resp.status_code == 503
 
