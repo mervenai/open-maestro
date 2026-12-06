@@ -118,6 +118,16 @@ class GitSource:
     last_remote_head: str | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        """Why: ``checkout_path`` is ``sources/<kind>-<name>``; a name such as
+        ``team/../../../x`` resolved outside ``~/.open-maestro/sources``, and a
+        sync removes a directory without ``.git`` there (scan V4-02).
+        What: ``name`` and ``kind`` must each be one path segment.
+        Test: tests/test_sources.py::test_a_source_name_or_kind_that_is_not_one_segment_is_refused.
+        """
+        _check_segment("name", self.name)
+        _check_segment("kind", self.kind)
+
     @property
     def checkout_path(self) -> Path:
         """Return the local cache path for this source."""
@@ -147,6 +157,27 @@ class GitSource:
 def sources_dir() -> Path:
     """What: ``~/.open-maestro/sources``, where every checkout lives."""
     return Path.home() / ".open-maestro" / "sources"
+
+
+def _check_segment(field_name: str, value: object) -> None:
+    """What: raises ``ValueError`` unless ``value`` is a non-empty string that
+    is one path segment (no ``/``, ``\\`` or NUL; not ``.`` or ``..``). The
+    value is not echoed (it is logged when ``sources.yaml`` is loaded)."""
+    if (
+        not isinstance(value, str)
+        or value in ("", ".", "..")
+        or any(ch in value for ch in ("/", "\\", "\x00"))
+    ):
+        raise ValueError(f"source {field_name} must be one path segment (no '/', '..' or NUL)")
+
+
+def _inside_sources(path: Path) -> Path:
+    """Why: defence in depth for the one call that removes a directory (V4-02).
+    What: ``path`` when its normalised parent is :func:`sources_dir`, else
+    ``ValueError``. Test: test_sync_never_removes_outside_the_sources_dir."""
+    if Path(os.path.normpath(path)).parent != Path(os.path.normpath(sources_dir())):
+        raise ValueError("source checkout path is outside ~/.open-maestro/sources")
+    return path
 
 
 def _is_checkout(path: Path) -> bool:
@@ -446,7 +477,7 @@ def sync_source(
     cancel flag, and :class:`SyncAborted` is raised when either trips (the
     record is then left unchanged).
     """
-    with _bounded(control, source.checkout_path):
+    with _bounded(control, _inside_sources(source.checkout_path)):
         return _sync(source, force=force, ttl_seconds=ttl_seconds)
 
 
@@ -511,7 +542,7 @@ def _sync(source: GitSource, *, force: bool, ttl_seconds: int) -> GitSource:
 
 def remove_source(source: GitSource) -> None:
     """Delete the local checkout for *source*."""
-    path = source.checkout_path
+    path = _inside_sources(source.checkout_path)
     if path.exists():
         shutil.rmtree(path)
         logger.info("Removed source checkout: %s", path)

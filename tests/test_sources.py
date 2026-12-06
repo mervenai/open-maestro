@@ -593,3 +593,76 @@ def test_registry_save_is_atomic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         SourceRegistry([GitSource(name="b", kind="agents", url="https://h/b")]).save(path)
     assert path.read_text() == before
     assert [p.name for p in tmp_path.iterdir()] == ["sources.yaml"]
+
+
+# --- e3 S6 scan V4-02: a source name or kind is one path segment --------------------
+
+
+def _failing_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    bin_dir = tmp_path / "fakebin"
+    bin_dir.mkdir(exist_ok=True)
+    (bin_dir / "git").write_text("#!/bin/sh\necho 'fatal: offline' >&2\nexit 128\n")
+    (bin_dir / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+
+@pytest.mark.parametrize(
+    ("name", "kind"),
+    [
+        ("team/../../../victim", "agents"),
+        ("..", "agents"),
+        ("team\\..\\victim", "agents"),
+        ("team", "../../../victim"),
+        ("a\x00b", "agents"),
+        ("", "agents"),
+    ],
+    ids=["name-dotdot", "name-is-dotdot", "name-backslash", "kind-dotdot", "nul", "empty"],
+)
+def test_a_source_name_or_kind_that_is_not_one_segment_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, kind: str
+) -> None:
+    """Scan V4-02: ``checkout_path`` is ``sources/<kind>-<name>``; a name such as
+    ``team/../../../victim`` (with ``agents-team`` checked out) resolved to
+    ``~/victim``, and a sync of a directory without ``.git`` removes it."""
+    with pytest.raises(ValueError, match="one path segment"):
+        GitSource(name=name, url="https://h.example/x.git", kind=kind)
+
+
+def test_a_traversing_entry_in_sources_yaml_is_skipped_and_nothing_is_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = Path.home()
+    (home / ".open-maestro" / "sources" / "agents-team" / ".git").mkdir(parents=True)
+    victim = home / "victim"
+    victim.mkdir()
+    (victim / "keep.txt").write_text("precious")
+    registry_file = home / ".open-maestro" / "sources.yaml"
+    registry_file.write_text(
+        "sources:\n"
+        "  - {name: team, kind: agents, url: 'https://h.example/team.git'}\n"
+        "  - {name: 'team/../../../victim', kind: agents, url: 'https://h.example/x.git'}\n",
+        encoding="utf-8",
+    )
+    _failing_git(tmp_path, monkeypatch)
+    loaded = SourceRegistry.load()
+    assert [s.name for s in loaded.sources] == ["team"]
+    assert (victim / "keep.txt").read_text() == "precious"
+
+
+def test_sync_never_removes_outside_the_sources_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Defence in depth: even a source whose fields were changed after
+    construction cannot make ``sync_source`` remove a directory outside
+    ``~/.open-maestro/sources``."""
+    home = Path.home()
+    (home / ".open-maestro" / "sources" / "agents-team").mkdir(parents=True)
+    victim = home / "victim"
+    victim.mkdir()
+    (victim / "keep.txt").write_text("precious")
+    source = GitSource(name="team", url="https://h.example/x.git", kind="agents", ref="main")
+    source.name = "team/../../../victim"
+    _failing_git(tmp_path, monkeypatch)
+    with pytest.raises(ValueError, match="outside"):
+        sync_source(source, force=True)
+    assert (victim / "keep.txt").read_text() == "precious"
