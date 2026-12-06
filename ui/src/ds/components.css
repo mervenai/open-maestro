@@ -37,8 +37,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .nav-item[aria-current="page"] { background: var(--sidebar-active); box-shadow: inset 2px 0 0 var(--teal); }
 .nav-item svg { flex: none; opacity: 0.85; }
 .nav-item .count-badge { margin-left: auto; }
-.nav-item--planned { color: var(--sidebar-ink-2); }
-.nav-item--planned .nav-phase { margin-left: auto; font-size: 0.66rem; font-family: var(--font-mono); opacity: 0.85; }
 .nav-divider { height: 1px; background: var(--sidebar-line); margin: 10px 6px; border: 0; }
 .nav-label { font-size: 0.68rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--sidebar-ink-2); padding: 4px 9px 2px; }
 .sidebar-foot { margin-top: auto; padding-top: 10px; }
@@ -154,8 +152,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .notice--warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
 .planned { border: 1px dashed var(--line-strong); border-radius: var(--r-lg); padding: 16px; background: var(--surface); }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; overflow-x: auto; }
-.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; cursor: pointer; color: var(--ink-2); white-space: nowrap; }
-.tabs button[aria-selected="true"], .tabs button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--teal); font-weight: 500; }
+.tabs button, .tabs a { text-decoration: none; background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; cursor: pointer; color: var(--ink-2); white-space: nowrap; }
+.tabs button[aria-selected="true"], .tabs button[aria-pressed="true"], .tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--teal); font-weight: 500; }
 .finding { border-left: 3px solid var(--warn); padding: 6px 10px; background: var(--surface-2); border-radius: 0 var(--r-md) var(--r-md) 0; font-size: 0.84rem; }
 .finding + .finding { margin-top: 8px; }
 /* Unified diff (preview `.diff`; `.del` added with the crit tokens). Scrolls inside itself. */
@@ -249,7 +247,6 @@ label.field { display: block; font-size: 0.8rem; color: var(--ink-2); margin-bot
   .nav-item[aria-current="page"] { box-shadow: inset 0 -2px 0 var(--teal); }
   .nav-divider { width: 1px; height: 20px; margin: 0 4px; flex: none; }
   .nav-label { display: none; }
-  .nav-item--planned .nav-phase { margin-left: 4px; }
   .sidebar-foot { margin-top: 0; padding-top: 0; display: flex; flex: none; }
   .sidebar { grid-column: 1; grid-row: 1; }
   .guide { grid-column: 1; grid-row: 2; }

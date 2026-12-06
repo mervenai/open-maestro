@@ -6,7 +6,7 @@ import { PlanWarning } from "../components/PlanWarning";
 import type { LockInfo } from "../api/types";
 import { CountBadge } from "../ds/CountBadge";
 import { DemoBanner } from "../ds/DemoBanner";
-import { NavItem, PlannedNavItem } from "../ds/NavItem";
+import { NavItem } from "../ds/NavItem";
 import { NavSection, Sidebar } from "../ds/Sidebar";
 import { ThemeToggle } from "../ds/ThemeToggle";
 import { TrustNote } from "../ds/TrustNote";
@@ -101,7 +101,7 @@ export function Shell() {
           <NavItem to="/gates" icon="gates" label="Gates & Review" />
           <NavItem to="/todos" icon="todos" label="Todos & Notes" />
           <NavSection label="Phase 3" />
-          <PlannedNavItem icon="admin" label="Admin" phase="P3" />
+          <NavItem to="/admin" icon="admin" label="Admin" />
         </Sidebar>
         <div className="main-col">
           <header className="app-header">

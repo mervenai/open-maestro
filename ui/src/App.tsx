@@ -1,7 +1,13 @@
-import { BrowserRouter, Link, Route, Routes } from "react-router";
+import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router";
 import { setUnauthorizedHandler } from "./api/client";
 import { PageHeader } from "./ds/PageHeader";
 import { Shell } from "./layout/Shell";
+import { AdminLayout } from "./screens/admin/AdminLayout";
+import { Agents } from "./screens/admin/Agents";
+import { Mcp } from "./screens/admin/Mcp";
+import { Models } from "./screens/admin/Models";
+import { SourcesSkills } from "./screens/admin/SourcesSkills";
+import { Usage } from "./screens/admin/Usage";
 import { Ask } from "./screens/Ask";
 import { Dashboard } from "./screens/Dashboard";
 import { GatesReview } from "./screens/GatesReview";
@@ -32,7 +38,8 @@ function NotFound() {
 /**
  * Why: one router for the v1 console routes (design §8): Dashboard,
  * Milestones, and the Slice B run screens (Launch, Ask, Runs, Run detail,
- * Inbox); screens not built yet are stable placeholders so links work.
+ * Inbox), the e2 screens, and Admin (e3, MAE-288) with one route per tab,
+ * `/admin` opening Models.
  * What: SessionExpired replaces everything after a 401; otherwise the Shell
  * frames the routed screen.
  * Test: `App.test.tsx` (401 → session expired, placeholders) and the screen
@@ -55,6 +62,14 @@ export function App() {
           <Route path="gates" element={<GatesReview />} />
           <Route path="inbox" element={<Inbox />} />
           <Route path="todos" element={<TodosNotes />} />
+          <Route path="admin" element={<AdminLayout />}>
+            <Route index element={<Navigate to="models" replace />} />
+            <Route path="models" element={<Models />} />
+            <Route path="agents" element={<Agents />} />
+            <Route path="sources" element={<SourcesSkills />} />
+            <Route path="mcp" element={<Mcp />} />
+            <Route path="usage" element={<Usage />} />
+          </Route>
           <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>

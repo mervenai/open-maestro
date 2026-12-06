@@ -33,6 +33,20 @@ if (!openapi) throw new Error("docs/api/openapi.json not found");
 const schemas = openapi.components.schemas;
 const exampleNames = Object.keys(EXAMPLES).map((file) => file.slice(file.lastIndexOf("/") + 1, -".json".length));
 
+/* e3 Admin sentinel sections (S0, MAE-288; plan §3.2): each slice maps its examples here, mirroring `_E3_S<n>_EXAMPLES` in contract.py. */
+// --- e3-S1 --- console default model (MAE-290); owner S1.
+const E3_S1_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = {};
+// --- end e3-S1 ---
+// --- e3-S2 --- Admin > Models (MAE-291/292); owner S2.
+const E3_S2_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = {};
+// --- end e3-S2 ---
+// --- e3-S3 --- agents, sources, skills, MCP (MAE-293/294); owner S3.
+const E3_S3_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = {};
+// --- end e3-S3 ---
+// --- e3-S4 --- usage rollups (MAE-295/296); owner S4.
+const E3_S4_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = {};
+// --- end e3-S4 ---
+
 /** Example file stem -> the component schema it must satisfy (mirrors `contract.response_examples()`). */
 const EXAMPLE_SCHEMAS: Record<string, keyof Schemas | "ApiError"> = {
   health: "Health",
@@ -89,6 +103,11 @@ const EXAMPLE_SCHEMAS: Record<string, keyof Schemas | "ApiError"> = {
   "follow-up-accepted": "FollowUpAccepted",
   // e2.1 S5: tick or untick one exit criterion.
   "milestone-criterion": "CriterionChangeResult",
+  // e3 Admin (sections above).
+  ...E3_S1_EXAMPLE_SCHEMAS,
+  ...E3_S2_EXAMPLE_SCHEMAS,
+  ...E3_S3_EXAMPLE_SCHEMAS,
+  ...E3_S4_EXAMPLE_SCHEMAS,
 };
 
 /** `ApiError` is open and not referenced by any route, so it is not in the document. */
@@ -287,3 +306,13 @@ describe("shared API examples through normalize.ts", () => {
     expect(summary.currentRef).toBe(plan.summary.current_milestone_ids[0] ?? null);
   });
 });
+
+/* e3 Admin sentinel sections (S0, MAE-288): each slice adds its normalize/contract cases in its own section. */
+// --- e3-S1 --- console default model (MAE-290); owner S1.
+// --- end e3-S1 ---
+// --- e3-S2 --- Admin > Models (MAE-291/292); owner S2.
+// --- end e3-S2 ---
+// --- e3-S3 --- agents, sources, skills, MCP (MAE-293/294); owner S3.
+// --- end e3-S3 ---
+// --- e3-S4 --- usage rollups (MAE-295/296); owner S4.
+// --- end e3-S4 ---

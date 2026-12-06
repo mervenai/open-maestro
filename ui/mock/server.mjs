@@ -483,6 +483,15 @@ async function route(req, res) {
     res.writeHead(204);
     return res.end();
   }
+  // e3 Admin sentinel sections (S0, MAE-288; plan §3.2): each slice adds its routes in its own section.
+  // --- e3-S1 --- console default model (MAE-290); owner S1.
+  // --- end e3-S1 ---
+  // --- e3-S2 --- Admin > Models (MAE-291/292); owner S2.
+  // --- end e3-S2 ---
+  // --- e3-S3 --- agents, sources, skills, MCP (MAE-293/294); owner S3.
+  // --- end e3-S3 ---
+  // --- e3-S4 --- usage rollups (MAE-295/296); owner S4.
+  // --- end e3-S4 ---
   return json(res, 404, { error: "not_found", path: p });
 }
 

@@ -60,7 +60,37 @@ export const LIFECYCLE_EVENTS = [
   "reset",
 ] as const;
 
-export const SUBSCRIBED_EVENTS: readonly string[] = [...LOG_EVENTS, ...LIFECYCLE_EVENTS];
+/*
+ * e3 Admin sentinel sections (S0, MAE-288; plan §3.2): each slice lists the
+ * bus events it subscribes to in its own array, and its invalidations in its
+ * own section of `invalidationsFor`, so S1-S4 never edit each other's lines.
+ */
+// --- e3-S1 --- console default model (MAE-290); owner S1.
+const E3_S1_EVENTS: readonly string[] = [
+];
+// --- end e3-S1 ---
+// --- e3-S2 --- Admin > Models (MAE-291/292); owner S2.
+const E3_S2_EVENTS: readonly string[] = [
+];
+// --- end e3-S2 ---
+// --- e3-S3 --- agents, sources, skills, MCP (MAE-293/294); owner S3.
+const E3_S3_EVENTS: readonly string[] = [
+  // "admin.sources.synced",
+];
+// --- end e3-S3 ---
+// --- e3-S4 --- usage rollups (MAE-295/296); owner S4.
+const E3_S4_EVENTS: readonly string[] = [
+];
+// --- end e3-S4 ---
+
+export const SUBSCRIBED_EVENTS: readonly string[] = [
+  ...LOG_EVENTS,
+  ...LIFECYCLE_EVENTS,
+  ...E3_S1_EVENTS,
+  ...E3_S2_EVENTS,
+  ...E3_S3_EVENTS,
+  ...E3_S4_EVENTS,
+];
 
 /**
  * Why: REST caches must follow the live state without polling (design §8).
@@ -88,6 +118,14 @@ export function invalidationsFor(name: string, runId: string | null = null): Que
   if (name.startsWith("awaiting.")) return [runKeys.awaiting];
   if (name === "todo.updated") return [todoKeys.all];
   if (name === "reset") return LIVE_QUERIES;
+  // --- e3-S1 --- console default model (MAE-290); owner S1.
+  // --- end e3-S1 ---
+  // --- e3-S2 --- Admin > Models (MAE-291/292); owner S2.
+  // --- end e3-S2 ---
+  // --- e3-S3 --- agents, sources, skills, MCP (MAE-293/294); owner S3.
+  // --- end e3-S3 ---
+  // --- e3-S4 --- usage rollups (MAE-295/296); owner S4.
+  // --- end e3-S4 ---
   return [];
 }
 
