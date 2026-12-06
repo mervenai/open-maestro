@@ -1153,6 +1153,47 @@ class FollowUpAccepted(_Contract):
     seeded: bool
 
 
+# e3 Admin sentinel sections (S0, MAE-288; plan §3.2). Each slice adds its
+# models, examples and events inside its own section only, so S1-S4 merge
+# without touching each other's lines; the dicts are spread once below.
+
+# --- e3-S1 --- console default model (MAE-290); owner S1.
+_E3_S1_EXAMPLES: dict[str, type[BaseModel]] = {
+    # "console-settings": ConsoleSettings,
+}
+_E3_S1_EVENTS: dict[str, type[BaseModel]] = {
+    # "event.name": EventModel,
+}
+# --- end e3-S1 ---
+
+# --- e3-S2 --- Admin > Models (MAE-291/292); owner S2.
+_E3_S2_EXAMPLES: dict[str, type[BaseModel]] = {
+    # "admin-models": AdminModels,
+}
+_E3_S2_EVENTS: dict[str, type[BaseModel]] = {
+    # "event.name": EventModel,
+}
+# --- end e3-S2 ---
+
+# --- e3-S3 --- agents, sources, skills, MCP (MAE-293/294); owner S3.
+_E3_S3_EXAMPLES: dict[str, type[BaseModel]] = {
+    # "admin-mcp": AdminMcp,
+}
+_E3_S3_EVENTS: dict[str, type[BaseModel]] = {
+    # "admin.sources.synced": AdminSourcesSyncedEvent,
+}
+# --- end e3-S3 ---
+
+# --- e3-S4 --- usage rollups (MAE-295/296); owner S4.
+_E3_S4_EXAMPLES: dict[str, type[BaseModel]] = {
+    # "usage-milestone": UsageRollup,
+}
+_E3_S4_EVENTS: dict[str, type[BaseModel]] = {
+    # "event.name": EventModel,
+}
+# --- end e3-S4 ---
+
+
 def response_examples() -> dict[str, type[BaseModel]]:
     """Why: the shared example files (``tests/fixtures/api/<name>.json``) are the
     contract's worked examples; both pytest and Vitest load them.
@@ -1179,6 +1220,11 @@ _EVENT_PAYLOADS: dict[str, type[BaseModel]] = {
     # e2.1 S2: live usage.
     "runtime.usage": RuntimeUsageEvent,
     "run.usage": RunUsageEvent,
+    # e3 Admin (sections above).
+    **_E3_S1_EVENTS,
+    **_E3_S2_EVENTS,
+    **_E3_S3_EVENTS,
+    **_E3_S4_EVENTS,
 }
 
 _EXAMPLES: dict[str, type[BaseModel]] = {
@@ -1235,4 +1281,9 @@ _EXAMPLES: dict[str, type[BaseModel]] = {
     "follow-up-accepted": FollowUpAccepted,
     # e2.1 S5: tick or untick one exit criterion.
     "milestone-criterion": CriterionChangeResult,
+    # e3 Admin (sections above).
+    **_E3_S1_EXAMPLES,
+    **_E3_S2_EXAMPLES,
+    **_E3_S3_EXAMPLES,
+    **_E3_S4_EXAMPLES,
 }

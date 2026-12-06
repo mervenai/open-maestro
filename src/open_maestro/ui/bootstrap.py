@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -42,6 +43,8 @@ from open_maestro.turns.critic_gates import critic_blocking_from_env
 from open_maestro.turns.lock import RunLock
 from open_maestro.turns.models import TurnSettings
 from open_maestro.turns.records import RunRecordStore
+from open_maestro.ui.console_settings import SOURCE_NONE, SettingsSource, initial_default
+from open_maestro.ui.source_sync import make_reload_agents
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +62,10 @@ class ConsoleContext:
     and the request defaults that come from CLI flags (``--runtime``, ``--model``,
     ``--agent``) for runs whose body leaves them unset. ``demo`` (``--demo``,
     MAE-130) pins every turn to the scripted runtime and shows the Demo banner.
+    e3 Admin (S0 adds them, plan §3.2): ``console_settings_source`` says where
+    ``default_model`` came from (S1), ``reload_agents`` rebuilds ``registry``
+    after a source sync (S3; None when the context was built by hand) and
+    ``mcp_config_path`` names the MCP file loaded into ``settings`` (S3).
     Test: ConsoleContext(root, TurnSettings(), registry) has a SessionStore,
     a ContextBudget and the EventBus singleton by default.
     """
@@ -77,6 +84,10 @@ class ConsoleContext:
     # ``--chain/--no-chain`` (None = not given: Launch/Ask chain unless read-only, MAE-201).
     default_chain: bool | None = None
     demo: bool = False
+    # e3 Admin: defaulted here, filled by build_console_context.
+    console_settings_source: SettingsSource = SOURCE_NONE
+    reload_agents: Callable[[], AgentRegistry] | None = None
+    mcp_config_path: Path | None = None
 
 
 def _sync_sources(registry: SourceRegistry, *, force: bool) -> None:
@@ -164,7 +175,7 @@ async def build_console_context(
     :class:`NoAgentsError` when no agent definitions are found.
     Test: tests/test_ui_runs.py builds one with --skip-sync --no-memory.
     """
-    from open_maestro.mcp.config import load_mcp_config
+    from open_maestro.mcp.config import resolve_mcp_config
 
     if ignored := models_yaml_warning(project_root):
         logger.warning(ignored)
@@ -174,11 +185,13 @@ async def build_console_context(
     session_dir = _arg(args, "session_dir")
     no_memory = bool(_arg(args, "no_memory", False))
     recover_orphaned_runs(project_root)
+    default_model, settings_source = initial_default(args, project_root)
+    mcp_path, mcp_servers = resolve_mcp_config(_arg(args, "mcp_config"))
     return ConsoleContext(
         project_root=project_root,
         settings=TurnSettings.from_args(
             args,
-            mcp_servers=load_mcp_config(_arg(args, "mcp_config")),
+            mcp_servers=mcp_servers,
             # DN-e2-3: a switcher-spawned console (fixed argv) inherits
             # --critic-blocking through MAESTRO_CRITIC_BLOCKING.
             critic_blocking=bool(_arg(args, "critic_blocking", False))
@@ -195,8 +208,11 @@ async def build_console_context(
         ),
         bus=EventBus(),
         default_runtime=_arg(args, "runtime"),
-        default_model=_arg(args, "model"),
+        default_model=default_model,
         default_agent=_arg(args, "agent"),
         default_chain=_arg(args, "chain"),
         demo=bool(_arg(args, "demo", False)),
+        console_settings_source=settings_source,
+        reload_agents=make_reload_agents(args, registry),
+        mcp_config_path=mcp_path,
     )
