@@ -1,0 +1,8 @@
+# Demo project capability overrides (e3 Admin, MAE-288). Merged field by field
+# over the packaged default_capabilities.yaml; this file wins over the home one.
+models:
+  claude-haiku:
+    capabilities:
+      # Same value as the packaged default: edit it from Admin > Models
+      # ("Routing order") to see the override and its backup.
+      relative_cost: 2.0

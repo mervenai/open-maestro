@@ -169,6 +169,9 @@ def _shift_tree(node: Any, delta: timedelta, naive_as: NaiveAs) -> Any:
     return node
 
 
+_NO_TIMESTAMPS = frozenset({"playbook.yaml", "capabilities.yaml"})
+
+
 def _rebase_history(state: Path, now: datetime, git_head: str | None = None) -> None:
     """Why: a fixed fixture date goes stale, and a "future" past run would list
     above the demo's own runs (records sort by ``started``).
@@ -179,8 +182,9 @@ def _rebase_history(state: Path, now: datetime, git_head: str | None = None) -> 
     Test: tests/test_demo_mode.py::test_copy_fixture_rebases_history_to_now,
     ::test_seeded_completed_runs_carry_the_baseline_head.
     """
-    # The playbook holds no timestamps; keep it byte-identical (comments too).
-    files = sorted(p for p in state.rglob("*.yaml") if p.name != "playbook.yaml")
+    # The playbook and the capability override (e3 Admin) hold no timestamps;
+    # keep them byte-identical (comments too).
+    files = sorted(p for p in state.rglob("*.yaml") if p.name not in _NO_TIMESTAMPS)
     docs = {path: yaml.safe_load(path.read_text(encoding="utf-8")) for path in files}
     ends = [
         parse_stored(doc.get("ended") or doc.get("started"), naive_as="utc")

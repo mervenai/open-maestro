@@ -120,6 +120,26 @@ def test_copy_fixture_renames_state_dir_and_leaves_package_untouched(tmp_path: P
     assert not (demo.FIXTURE_DIR / ".open-maestro").exists()
 
 
+def test_copy_fixture_carries_the_admin_config_files(tmp_path: Path) -> None:
+    """Why: MAE-288 AC5: the Admin tabs need a project capability override
+    and an MCP config with planted dummy secrets on the demo.
+    What: both files land in the copy's ``.open-maestro``; the override parses
+    and loads over the packaged catalogue; the MCP file names a stdio and an
+    http server. Test: this test."""
+    from open_maestro.config.capabilities import CapabilityRegistry
+
+    state = demo.copy_fixture(tmp_path) / ".open-maestro"
+    caps = state / "capabilities.yaml"
+    assert "#" in caps.read_text(encoding="utf-8")  # one commented override
+    override = yaml.safe_load(caps.read_text(encoding="utf-8"))["models"]
+    assert list(override) == ["claude-haiku"]
+    registry = CapabilityRegistry.load(user_paths=[caps])
+    assert registry.models["claude-haiku"].capabilities.relative_cost == 2.0
+    servers = json.loads((state / "mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+    assert servers["demo-tracker"]["env"] == {"TRACKER_TOKEN": "demo-secret-not-real"}
+    assert servers["demo-http"]["type"] == "http"
+
+
 def test_fixture_plan_matches_the_preview(tmp_path: Path) -> None:
     plan = MilestoneStore(demo.copy_fixture(tmp_path)).load(create_if_missing=False)
     assert plan.project_name == demo.DEMO_PROJECT_NAME
