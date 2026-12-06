@@ -46,7 +46,12 @@ _SCP_RE = re.compile(r"^[^\s@/:]+@([A-Za-z0-9.-]+):([^\s:]*)$")
 # A URL inside free text: scheme at a word start, up to whitespace or a quote.
 _URL_IN_TEXT_RE = re.compile(r"(?i)(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*://[^\s'\"<>`]+")
 # The same remote inside free text (critique #9), matched after URLs are masked.
-_SCP_IN_TEXT_RE = re.compile(r"(?<![\w.@/:-])[\w.-]+@([A-Za-z0-9.-]+):([^\s'\"<>`:]+)")
+# The user part is anything up to a delimiter (a token may hold ``+/=%~``, scan
+# V4-03), and must start the text or follow whitespace, a quote, a bracket,
+# ``,``, ``=`` or ``:``.
+_SCP_IN_TEXT_RE = re.compile(
+    r"(?<![^\s'\"<>`(\[{,=:])[^\s'\"<>`()\[\]{}@]+@([A-Za-z0-9.-]+):([^\s'\"<>`:()\[\]{}]+)"
+)
 _PLAIN_PATH_RE = re.compile(r"^(?:/|\./|\.\./|~/)[^\s@?#]*$")
 # An executable's basename: one token, no shell syntax.
 _EXECUTABLE_RE = re.compile(r"^[\w@.+:-]{1,128}$")
@@ -124,6 +129,10 @@ def mask_url(value: str, *, keep_path: bool = True) -> str:
         host = parts.hostname
         port = parts.port
     except ValueError:
+        return REDACTED
+    if "@" in text.split("://", 1)[1] and "@" not in parts.netloc:
+        # A raw ``#``, ``?`` or ``/`` in the userinfo ended the authority early,
+        # so the parsed host is part of the token (scan V4-03): keep nothing.
         return REDACTED
     scheme = parts.scheme.lower()
     if not scheme or not re.fullmatch(r"[a-z][a-z0-9+.-]*", scheme):
