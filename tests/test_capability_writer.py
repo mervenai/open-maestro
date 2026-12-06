@@ -288,3 +288,64 @@ def test_tiny_prices_are_patched_in_place(tmp_path: Path) -> None:
     result = _edit(tmp_path, "deepseek-flash", price_input_per_million=1e-07)
     assert result.comments_preserved and "# Same value" in path.read_text()
     assert _caps(tmp_path, "deepseek-flash").price_input_per_million == 1e-07
+
+
+# --- critique L5 / L10 (2026-12-07) -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "# Project capability overrides.\n",  # comments only: the usual fresh file
+        "# header\nrouting:\n  fallback_order: [claude-haiku]\n",  # a mapping without models
+        "# header\nmodels:\n",  # an empty models key
+        "# header\nmodels:\n# keep me too\n",
+    ],
+)
+def test_comments_survive_a_file_without_a_models_block(tmp_path: Path, text: str) -> None:
+    """Critique L5: these used to take the safe_dump fallback and drop comments."""
+    path = _seed(tmp_path, text)
+    result = _edit(tmp_path, "claude-haiku", tier="premium")
+    written = path.read_text(encoding="utf-8")
+    assert result.changed and result.comments_preserved, written
+    assert written.startswith("# ") and all(
+        line in written for line in text.splitlines() if line.startswith("#")
+    )
+    assert _caps(tmp_path, "claude-haiku").tier.value == "premium"
+
+
+@pytest.mark.parametrize(
+    ("raw", "refused"),
+    [
+        (
+            b"models:\n  claude-haiku:\n    capabilities:\n"
+            b"      tier: fast\n      tier: standard\n",
+            False,
+        ),
+        (b'"models":\n  "claude-haiku":\n    "capabilities":\n      "tier": fast\n', False),
+        (
+            b"base: &b\n  tier: fast\nmodels:\n  claude-haiku:\n    capabilities:\n"
+            b"      <<: *b\n      cost_level: low\n",
+            False,
+        ),
+        (b"\xef\xbb\xbf# bom\nmodels:\n  claude-haiku:\n    capabilities: {tier: fast}\n", False),
+        (b"models: {}\n---\nmodels: {}\n", True),
+        (b"# latin-1 \xe9\nmodels: {}\n", True),
+    ],
+)
+def test_writer_pathological_inputs(tmp_path: Path, raw: bytes, refused: bool) -> None:
+    """Critique L10: duplicate, quoted and merge keys, a BOM, multi-document and
+    non-UTF-8 files: a refusal leaves the bytes identical; otherwise the written
+    file parses to exactly the edited value with every other key kept."""
+    path = _seed(tmp_path)
+    path.write_bytes(raw)
+    if refused:
+        with pytest.raises(CapabilityEditError):
+            _edit(tmp_path, "claude-haiku", tier="premium")
+        assert path.read_bytes() == raw
+        return
+    before = yaml.safe_load(raw.decode("utf-8-sig"))
+    _edit(tmp_path, "claude-haiku", tier="premium")
+    after = yaml.safe_load(path.read_text(encoding="utf-8-sig"))
+    before["models"]["claude-haiku"]["capabilities"]["tier"] = "premium"
+    assert after == before

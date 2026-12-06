@@ -195,10 +195,15 @@ def _scalar(value: Any) -> str:
     return yaml.safe_dump(value, default_flow_style=True).splitlines()[0]
 
 
-def _child(node: yaml.Node | None, key: str) -> yaml.Node | None:
+def _pair(node: yaml.Node | None, key: str) -> tuple[yaml.Node, yaml.Node] | None:
     if not isinstance(node, yaml.MappingNode):
         return None
-    return next((v for k, v in node.value if getattr(k, "value", None) == key), None)
+    return next(((k, v) for k, v in node.value if getattr(k, "value", None) == key), None)
+
+
+def _is_empty(node: yaml.Node | None) -> bool:
+    """What: True for an empty value (``models:`` with nothing after it)."""
+    return isinstance(node, yaml.ScalarNode) and node.tag.endswith(":null") and not node.value
 
 
 def _aliased(text: str, node: yaml.Node) -> bool:
@@ -223,25 +228,33 @@ def _patch_one(text: str, path: list[str], value: Any) -> str | None:
         node: yaml.Node | None = yaml.compose(text)
     except yaml.YAMLError:
         return None
-    depth = 0
-    while depth < len(path) and (child := _child(node, path[depth])) is not None:
-        node, depth = child, depth + 1
+    depth, column = 0, 0
+    while depth < len(path) and (pair := _pair(node, path[depth])) is not None:
+        column, node, depth = pair[0].start_mark.column + _INDENT, pair[1], depth + 1
         if getattr(node, "anchor", None) or _aliased(text, node):
             return None  # a shared node: an in-place edit would change every user of it
+    newline = "\r\n" if "\r\n" in text else "\n"
+    keys = path[depth:]
     if depth == len(path):
         if not isinstance(node, yaml.ScalarNode):
             return None
         start, stop = node.start_mark.index, node.end_mark.index
         return text[:start] + _scalar(value) + text[stop:]
-    if depth == 0 or not isinstance(node, yaml.MappingNode) or node.flow_style or not node.value:
+    if node is None or _is_empty(node):
+        # Critique L5: a comments-only file, or ``models:`` with no value: the
+        # block goes after the last line (the key, or the end of the file).
+        if node is None and text.strip() and not text.lstrip().startswith("#"):
+            return None
+        end = text.find(newline, node.start_mark.index) if node is not None else -1
+        end = len(text.rstrip("\r\n")) if end < 0 else end
+    elif isinstance(node, yaml.MappingNode) and not node.flow_style and node.value:
+        column = node.value[0][0].start_mark.column
+        end = text.find(newline, _last_end(node))
+        end = len(text) if end < 0 else end
+    else:
         return None
-    column = node.value[0][0].start_mark.column
-    keys = path[depth:]
     lines = [" " * (column + _INDENT * i) + f"{key}:" for i, key in enumerate(keys)]
     lines[-1] += f" {_scalar(value)}"
-    newline = "\r\n" if "\r\n" in text else "\n"
-    end = text.find(newline, _last_end(node))
-    end = len(text) if end < 0 else end
     return text[:end] + newline + newline.join(lines) + text[end:]
 
 
