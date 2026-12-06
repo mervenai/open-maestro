@@ -17,6 +17,7 @@ import pytest
 import yaml
 
 from open_maestro.config.capabilities import CapabilityRegistry
+from open_maestro.config.capability_files import display_path
 from open_maestro.ui.console_settings import (
     MODEL_NOT_ON_RUNTIME,
     UNKNOWN_PIN,
@@ -247,15 +248,15 @@ def test_a_corrupt_catalogue_never_stops_start_up(
     """Critique HIGH-1: a saved default plus a corrupt catalogue used to raise
     at start-up; now the default is ignored with one warning naming the file."""
     _write(tmp_path, "default_model: claude-haiku\n")
+    shown = display_path(corrupt_catalogue, Path.cwd())  # e3 S2: never an absolute home path
     with caplog.at_level(logging.WARNING, logger="open_maestro.ui.console_settings"):
         assert initial_default(NO_FLAG, tmp_path) == (None, "none")
-    assert [r.getMessage() for r in caplog.records] == [
-        f"{corrupt_catalogue} could not be loaded; ignoring default_model in "
-        ".open-maestro/console.yaml"
+    assert [r.getMessage() for r in caplog.records if r.name.endswith("console_settings")] == [
+        f"{shown} could not be loaded; ignoring default_model in .open-maestro/console.yaml"
     ]
     with pytest.raises(CatalogueError) as refused:
         validate_default("claude-haiku", None, demo=False)
-    assert refused.value.file == str(corrupt_catalogue)
+    assert refused.value.file == shown
     assert validate_default(None, None, demo=False) is None  # clearing needs no catalogue
 
 

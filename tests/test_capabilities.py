@@ -435,9 +435,10 @@ class TestLoadChecked:
         bad = _write(Path.cwd() / _PROJECT, "models:\n  x: [\n")
         registry, error = CapabilityRegistry.load_checked()
         assert error is not None
-        assert error.file == str(bad)
+        assert bad.is_file()
+        assert error.file == ".open-maestro/capabilities.yaml"  # project-relative (L2)
         assert error.line == 3
-        assert error.message
+        assert error.message and "/" not in error.message  # no path in the message
         packaged = CapabilityRegistry.load(default_path=None, project_path=Path("/nonexistent"))
         assert registry.models.keys() == packaged.models.keys()
         assert _haiku_cost(registry) != 13.0  # packaged only: the home file is not applied
@@ -451,20 +452,50 @@ class TestLoadChecked:
             "models:\n  claude-haiku:\n    capabilities:\n      relative_cost: cheap\n",
             "models:\n  claude-haiku:\n    capabilities: [1]\n",
             "models:\n  new-model:\n    endpoint:\n      runtime: openai-sdk\n",
+            "models:\n  claude-haiku:\n    capabilities:\n      relative_cost: .nan\n",
+            "models:\n  claude-haiku:\n    capabilities:\n      relative_cost: .inf\n",
+            "models:\n  claude-haiku:\n    capabilities:\n      relative_cost: -5\n",
+            "models:\n  qwen-plus:\n    capabilities:\n      price_input_per_million: -1\n",
         ],
     )
     def test_bad_shapes_name_the_file(self, text: str) -> None:
-        bad = _write(Path.cwd() / _PROJECT, text)
+        _write(Path.cwd() / _PROJECT, text)
         with pytest.raises(CapabilityFileError):
             CapabilityRegistry.load()
         registry, error = CapabilityRegistry.load_checked()
-        assert error is not None and error.file == str(bad)
+        assert error is not None and error.file == ".open-maestro/capabilities.yaml"
         assert "claude-haiku" in registry.models
+
+    @pytest.mark.parametrize("value", [".nan", ".inf", "-5"])
+    def test_a_bad_number_names_the_field_and_line(self, value: str) -> None:
+        """Why: critique M3: .nan sorted first in the router with no error.
+        What: a non-finite or negative relative_cost degrades with the line."""
+        text = (
+            f"# header\nmodels:\n  claude-haiku:\n    capabilities:\n      relative_cost: {value}\n"
+        )
+        _write(Path.cwd() / _PROJECT, text)
+        registry, error = CapabilityRegistry.load_checked()
+        assert error is not None and error.line == 5
+        assert "relative_cost must be a finite number >= 0" in error.message
+        assert registry.models["claude-haiku"].capabilities.relative_cost == 2.0
+
+    def test_an_invalid_file_is_logged_once_per_version(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Why: critique L8: load_checked runs per request; a corrupt file
+        must not flood the log. What: one WARNING per file version."""
+        _write(Path.cwd() / _PROJECT, "models: [\n")
+        with caplog.at_level("DEBUG"):
+            for _ in range(3):
+                CapabilityRegistry.load_checked()
+        levels = [r.levelname for r in caplog.records if "is invalid" in r.message]
+        assert levels == ["WARNING", "DEBUG", "DEBUG"]
 
     def test_a_bad_home_file_is_named(self) -> None:
         home_file = _write(Path.home() / _PROJECT, "models: [\n")
-        _, error = CapabilityRegistry.load_checked()
-        assert error is not None and error.file == str(home_file)
+        _, error = CapabilityRegistry.load_checked(project_path=Path("/nonexistent") / _PROJECT)
+        assert home_file.is_file()
+        assert error is not None and error.file == "~/.open-maestro/capabilities.yaml"
 
     def test_the_message_is_redacted(self) -> None:
         secret = "sk-ant-api03-" + "A" * 40
