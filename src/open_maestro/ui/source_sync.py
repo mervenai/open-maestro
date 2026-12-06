@@ -169,15 +169,27 @@ class SourceSyncer:
         What: emits ``running``; runs :meth:`_work` in a thread under one
         :class:`SyncControl`; maps the outcome to ``ok`` (after :meth:`_swap`),
         ``timeout``, ``cancelled`` or ``failed`` with a fixed, masked message;
-        emits the result. Test: tests/test_ui_admin_sync.py."""
+        emits the result. A cancellation at any point (console shutdown) sets
+        the cancel flag, so git is killed within the grace, and reads
+        ``cancelled``. Test: tests/test_ui_admin_sync.py."""
         control = SyncControl.after(self.deadline, grace=self.grace)
-        await self._emit(kind, name, status)
         try:
-            fresh = await asyncio.to_thread(self._work, kind, name, control)
+            await self._emit(kind, name, status)
+            await self._outcome(kind, name, status, control)
         except asyncio.CancelledError:
-            control.cancel.set()  # console shutdown: kill git within the grace
+            control.cancel.set()
             status.state, status.message = "cancelled", MSG_CANCELLED
             raise
+        finally:
+            status.finished_at = iso_z(utc_now())
+        await self._emit(kind, name, status)
+
+    async def _outcome(
+        self, kind: str, name: str, status: SyncStatus, control: SyncControl
+    ) -> None:
+        """What: runs :meth:`_work` off the loop and records its outcome on ``status``."""
+        try:
+            fresh = await asyncio.to_thread(self._work, kind, name, control)
         except SyncAborted as exc:
             status.state = exc.reason
             status.message = MSG_TIMEOUT.format(deadline=self.deadline)
@@ -190,9 +202,6 @@ class SourceSyncer:
             status.state, status.message = "failed", MSG_FAILED.format(detail=mask_text(str(exc)))
         else:
             await self._swap(fresh, status)
-        finally:
-            status.finished_at = iso_z(utc_now())
-        await self._emit(kind, name, status)
 
     def _work(self, kind: str, name: str, control: SyncControl) -> AgentRegistry | None:
         """What (worker thread): sync the source under ``control``, save the

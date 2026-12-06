@@ -43,6 +43,9 @@ _RESOLVED_REF_KEY = "open-maestro.resolvedRef"
 #: Seconds between SIGTERM and SIGKILL for a git process group (DN-e3.7).
 TERM_GRACE_SECONDS = 5.0
 _POLL_SECONDS = 0.1
+_NO_AUTO_MAINTENANCE = ("-c", "gc.auto=0", "-c", "maintenance.auto=false")
+# Slack for filesystems with coarse mtimes when telling this sync's locks apart.
+_MTIME_SLACK_SECONDS = 2.0
 
 
 class SyncAborted(BaseException):  # noqa: N818 - named for what happened
@@ -69,6 +72,8 @@ class SyncControl:
     deadline: float
     cancel: threading.Event = field(default_factory=threading.Event)
     grace: float = TERM_GRACE_SECONDS
+    # Wall-clock start: only lock files at least this new are this sync's to remove.
+    started: float = field(default_factory=time.time)
 
     @classmethod
     def after(cls, seconds: float, *, grace: float = TERM_GRACE_SECONDS) -> SyncControl:
@@ -156,25 +161,27 @@ def _run_bounded(
     Test: tests/test_sources.py::TestBoundedSync (fake git with a grandchild).
     """
     control.check()
-    proc = subprocess.Popen(
+    # Auto-gc/maintenance would detach into a session of its own and outlive the group kill.
+    cmd = [cmd[0], *_NO_AUTO_MAINTENANCE, *cmd[1:]]
+    with subprocess.Popen(
         cmd,
         cwd=cwd,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
         start_new_session=True,
-    )
-    while True:
-        wait = min(_POLL_SECONDS, max(0.0, control.deadline - time.monotonic()))
-        try:
-            out, err = proc.communicate(timeout=wait)
-            return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
-        except subprocess.TimeoutExpired:
+    ) as proc:  # the pipes are closed on every exit path
+        while True:
+            wait = min(_POLL_SECONDS, max(0.0, control.deadline - time.monotonic()))
             try:
-                control.check()
-            except SyncAborted:
-                _kill_group(proc, control.grace)
-                raise
+                out, err = proc.communicate(timeout=wait)
+                return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+            except subprocess.TimeoutExpired:
+                try:
+                    control.check()
+                except SyncAborted:
+                    _kill_group(proc, control.grace)
+                    raise
 
 
 def _kill_group(proc: subprocess.Popen[str], grace: float) -> None:
@@ -210,7 +217,9 @@ def _bounded(control: SyncControl | None, path: Path) -> Iterator[None]:
     """Why: a killed clone leaves a directory the next sync would treat as a
     checkout, and a killed fetch leaves ``index.lock``/``shallow.lock`` (DN-e3.7).
     What: makes ``control`` visible to :func:`_run_git` for the block; when it
-    aborts, removes a first-clone directory, else every ``*.lock`` under ``.git``.
+    aborts, removes a first-clone directory, else each ``*.lock`` under
+    ``.git`` written since the sync started (an older lock is another
+    process's, e.g. a CLI sync of the same checkout, and is left alone).
     Test: tests/test_sources.py::TestBoundedSync."""
     if control is None:
         yield
@@ -224,7 +233,8 @@ def _bounded(control: SyncControl | None, path: Path) -> Iterator[None]:
             shutil.rmtree(path, ignore_errors=True)
         for lock in (path / ".git").rglob("*.lock") if path.exists() else ():
             with contextlib.suppress(OSError):
-                lock.unlink()
+                if lock.stat().st_mtime >= control.started - _MTIME_SLACK_SECONDS:
+                    lock.unlink()
         raise
     finally:
         _CONTROL.reset(token)

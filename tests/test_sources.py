@@ -369,7 +369,9 @@ class TestGitArgumentInjection:
 # --- e3 S3 (MAE-294, DN-e3.7): one overall deadline, process-group kill, cleanup.
 
 FAKE_GIT = """#!/bin/sh
-# A fake git (no network): logs each call, then behaves per FAKE_GIT_MODE.
+# A fake git (no network): logs each call, then behaves per FAKE_GIT_HANG.
+echo "$*" >> "$FAKE_GIT_LOG.args"
+while [ "$1" = "-c" ]; do shift 2; done
 echo "$1" >> "$FAKE_GIT_LOG"
 case "$1" in
   clone)
@@ -454,17 +456,23 @@ class TestBoundedSync:
         assert 0.9 <= elapsed < 3.0  # deadline + the TERM grace, then KILL
         assert not _alive(_grandchild(tmp_path))
 
-    def test_update_timeout_removes_lock_files_and_keeps_the_checkout(
+    def test_update_timeout_removes_its_lock_files_and_keeps_the_checkout(
         self, tmp_path: Path, fake_git: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         source = GitSource(name="locked", kind="agents", url="https://h/x.git", ref="main")
         (source.checkout_path / ".git" / "refs").mkdir(parents=True)
-        (source.checkout_path / ".git" / "refs" / "main.lock").write_text("")
-        monkeypatch.setenv("FAKE_GIT_HANG", "fetch")
+        foreign = source.checkout_path / ".git" / "refs" / "main.lock"
+        foreign.write_text("")
+        os.utime(foreign, (time.time() - 3600, time.time() - 3600))  # another process's, older
+        monkeypatch.setenv("FAKE_GIT_HANG", "fetch")  # the fake fetch writes .git/shallow.lock
         with pytest.raises(SyncAborted):
             sync_source(source, force=True, control=SyncControl.after(1.0, grace=0.5))
         assert source.checkout_path.exists()
-        assert list(source.checkout_path.rglob("*.lock")) == []
+        assert list(source.checkout_path.rglob("*.lock")) == [foreign]
+        # Auto-gc/maintenance is off, so nothing detaches from the killed group.
+        assert (
+            "-c gc.auto=0 -c maintenance.auto=false fetch" in Path(f"{fake_git}.args").read_text()
+        )
 
     def test_one_deadline_spans_every_call_and_none_starts_after_it(
         self, tmp_path: Path, fake_git: Path, monkeypatch: pytest.MonkeyPatch

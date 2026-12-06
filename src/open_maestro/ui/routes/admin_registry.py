@@ -10,6 +10,7 @@ write: ``POST /api/admin/sources/{kind}/{name}/sync`` (``ui/source_sync.py``).
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -192,8 +193,9 @@ async def sync_now(kind: str, name: str, request: Request) -> dict[str, Any] | J
         return console_unavailable()
     if console.demo:
         return error_response(409, DISABLED_IN_DEMO, "Sync now is disabled in demo.")
-    if SourceRegistry.load().get(name, kind) is None:
+    if (await asyncio.to_thread(SourceRegistry.load)).get(name, kind) is None:
         return error_response(404, UNKNOWN_SOURCE, "No such source.", kind=kind[:64])
+    # From here to ``start`` nothing awaits: the run and busy checks hold when the job starts.
     taken = request.app.state.runs.holder()
     if taken is not None:
         return in_progress_response(RunInProgress(*taken))

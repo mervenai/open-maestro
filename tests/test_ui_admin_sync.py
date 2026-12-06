@@ -280,6 +280,35 @@ async def test_the_swap_waits_for_the_active_run(project: Path) -> None:
     assert ctx.registry is fresh and status.state == "ok" and status.agents_reloaded is True
 
 
+async def test_a_shutdown_while_waiting_to_swap_reads_cancelled(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Why: a console stopped mid-job must not leave the source reading
+    ``running`` or swap the agents. What: cancelling the job while it waits
+    for a run to end sets the cancel flag and records ``cancelled``."""
+
+    class BusyRuns:
+        active_run_id = "r1"
+
+        async def wait_idle(self, timeout: float | None = None) -> None:
+            await asyncio.Event().wait()  # the run never ends
+
+    ctx = console_context(project)
+    old = ctx.registry
+    fresh = AgentRegistry({"n": AgentDefinition(id="n", name="N", role="r")})
+    syncer = SourceSyncer(ctx, BusyRuns())  # type: ignore[arg-type]
+    monkeypatch.setattr(syncer, "_work", lambda *_args: fresh)
+    status = syncer.start("agents", "team")
+    await asyncio.sleep(0.05)
+    assert syncer.busy and status.state == "running"
+    assert syncer._task is not None
+    syncer._task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await syncer._task
+    assert (status.state, status.finished_at is not None) == ("cancelled", True)
+    assert ctx.registry is old
+
+
 @pytest.mark.parametrize(("raw", "expected"), [(None, 60.0), ("5", 5.0), ("x", 60.0), ("-1", 60.0)])
 def test_deadline_from_env(
     monkeypatch: pytest.MonkeyPatch, raw: str | None, expected: float
