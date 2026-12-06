@@ -207,3 +207,17 @@ def test_installed_sdk_result_message_has_the_fields_read() -> None:
     types_mod = pytest.importorskip("claude_agent_sdk.types")
     fields = types_mod.ResultMessage.__dataclass_fields__
     assert {"total_cost_usd", "usage", "model_usage"} <= set(fields)
+
+
+@pytest.mark.parametrize(("key", "expected"), [(None, "notional"), ("sk-ant-not-real", "reported")])
+async def test_sdk_call_says_its_cost_basis(
+    sdk: types.ModuleType, monkeypatch: pytest.MonkeyPatch, key: str | None, expected: str
+) -> None:
+    """e3 S4 (DN-e3.6): the SDK's child bills a key when the env holds one, else the login."""
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK"):
+        monkeypatch.delenv(name, raising=False)
+    if key:
+        monkeypatch.setenv("ANTHROPIC_API_KEY", key)
+    _stream(sdk, [_Assistant(content=[_Text("done")], model=HAIKU), _Result(total_cost_usd=0.01)])
+    result = await ClaudeSDKRuntime().run("hi", AgentConfig(model="claude-haiku"))
+    assert result.metadata["cost_basis"] == expected

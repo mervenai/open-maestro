@@ -1025,3 +1025,66 @@ class TestAttribution:
             Path("/nonexistent"), EventBus(), "R2", TurnRequest(text="x"), state
         ).record
         assert (rec.epic_id, rec.milestone_id, rec.attributed_from) == (None, None, None)
+
+
+class TestCostBasisCoverage:
+    """Review follow-ups: every path that writes priced steps says their basis."""
+
+    def test_critic_on_another_basis_is_unknown(self) -> None:
+        """A chain step's cost includes its critic pass; mixed passes are not relabelled."""
+        from open_maestro.orchestrator.chain import step_basis
+
+        def result(own: float | None, critic: dict[str, Any] | None, **meta: Any) -> AgentResult:
+            if critic:
+                meta["critic_usage"] = critic
+            return AgentResult(text="", cost_usd=own, metadata=meta)
+
+        notional_critic = {"runtime": "claude-cli", "cost": 0.2, "cost_basis": "notional"}
+        assert step_basis("openai-sdk", result(0.1, notional_critic)) is None
+        assert step_basis("claude-cli", result(0.1, notional_critic, cost_basis="notional")) == (
+            "notional"
+        )
+        assert step_basis("openai-sdk", result(0.1, None)) == "estimated"
+        assert step_basis("openai-sdk", result(None, notional_critic)) == "notional"
+        scripted_critic = {"runtime": "scripted", "cost": 0.0}
+        assert step_basis("scripted", result(0.1, scripted_critic)) == "scripted"
+
+    def test_an_explicit_unknown_step_basis_is_not_relabelled(self, tmp_path: Path) -> None:
+        data = _finalize_chain(
+            tmp_path,
+            [
+                _step(1, "research", "openai-sdk", "m", cost_basis=None),
+                _step(2, "qa", "openai-sdk", "m"),
+            ],
+            runtime=None,
+            model=None,
+        )
+        assert [s["cost_basis"] for s in data["steps"]] == [None, "estimated"]
+        assert data["cost_basis"] == "mixed"
+
+    def test_a_bogus_step_basis_keeps_the_row(self, tmp_path: Path) -> None:
+        data = _finalize_chain(
+            tmp_path,
+            [_step(1, "research", "scripted", "m", cost_basis="free")],
+            runtime=None,
+            model=None,
+        )
+        assert len(data["steps"]) == 1 and data["steps"][0]["cost_basis"] is None
+
+    def test_review_record_steps_and_total_carry_the_basis(self) -> None:
+        """``maestro --review`` records are built by ``complete_record``, not the recorder."""
+        from open_maestro.review import run_record
+        from open_maestro.review.blueprint import DeepReviewResult, _add_persona_usage
+
+        class _Runtime:
+            runtime_name = "claude-cli"
+
+        review = DeepReviewResult(doc=Path("docs/x.md"))
+        out = AgentResult(text="", cost_usd=0.3, metadata={"cost_basis": "notional"})
+        _add_persona_usage(review, "blind-reader", _Runtime(), "claude-haiku", out)  # type: ignore[arg-type]
+        assert review.persona_usage["blind-reader"]["cost_basis"] == "notional"
+        review.persona_usage["fidelity"] = {"runtime": "scripted", "cost": 0.1, "is_error": False}
+        rec = RunRecord(id="REV1", surface="cli-review")
+        run_record.complete_record(rec, review, gate_passed=True)
+        assert [s.cost_basis for s in rec.steps] == ["notional", "scripted"]
+        assert rec.cost_basis == "mixed"

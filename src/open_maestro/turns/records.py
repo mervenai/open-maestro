@@ -28,7 +28,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from types import TracebackType
-from typing import Any, Literal, TypeVar, get_args
+from typing import Any, Literal, TypeVar
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -37,7 +37,13 @@ from open_maestro.events.bus import EventBus
 from open_maestro.events.context import RUN_ID_KEY
 from open_maestro.events.redact import redact, redact_text
 from open_maestro.events.stream import ndjson_line
-from open_maestro.runtime.base import COST_BASIS_KEY, RUNTIME_INTERRUPTED
+from open_maestro.runtime.base import (
+    COST_BASES,
+    COST_BASIS_KEY,
+    RUNTIME_INTERRUPTED,
+    CostBasis,
+    cost_basis_of,
+)
 from open_maestro.runtime.stream_parse import summarize_tool_input
 from open_maestro.timeutil import utc_now
 from open_maestro.turns.critic_gates import (
@@ -75,40 +81,11 @@ AMEND_LOCK_NAME = ".amend.lock"
 #: leaves it alone this long after it started (e2.1 S3 critique, HIGH 1).
 REVIEW_GRACE = timedelta(hours=1)
 
-#: e3 S4 (DN-e3.6, MAE-295): how a step's cost was obtained. ``reported``: the
-#: runtime billed it to an API key or cloud account; ``notional``: claude-cli
-#: under a subscription login reports a cost nobody is billed per call;
-#: ``estimated``: tokens times registry prices (openai-sdk); ``scripted``:
-#: fixture numbers.
-CostBasis = Literal["reported", "estimated", "notional", "scripted"]
-COST_BASES: tuple[str, ...] = get_args(CostBasis)
 #: A record's basis: its steps' single basis, ``mixed`` when they differ, and
 #: ``unknown`` for a record written before S4 or a run with no known basis.
 RecordCostBasis = Literal["reported", "estimated", "notional", "scripted", "mixed", "unknown"]
 UNKNOWN_BASIS = "unknown"
 MIXED_BASIS = "mixed"
-#: The basis a runtime's cost always has; claude-cli says its own per call
-#: (``AgentResult.metadata["cost_basis"]``, from the child's env and init frame).
-_RUNTIME_BASIS: dict[str, CostBasis] = {"scripted": "scripted", "openai-sdk": "estimated"}
-
-
-def cost_basis_of(runtime: str | None, reported: Any, cost: float | None) -> CostBasis | None:
-    """Why: DN-e3.6: rollups must not read notional subscription costs or
-    fixture numbers as billed spend.
-    What: the basis of one call or step: ``reported`` (the runtime's own
-    ``metadata["cost_basis"]``) when it is a known basis, else the fixed basis
-    of ``runtime`` (scripted, openai-sdk), else None; always None when the
-    call has no ``cost``.
-    Test: cost_basis_of("scripted", None, 0.1) == "scripted";
-    cost_basis_of("claude-cli", "notional", 0.1) == "notional";
-    cost_basis_of("claude-cli", None, 0.1) is None; cost_basis_of("openai-sdk", None, None) is None.
-    """
-    if cost is None:
-        return None
-    if reported in COST_BASES:
-        return reported  # type: ignore[no-any-return]
-    return _RUNTIME_BASIS.get(runtime or "")
-
 
 #: e3 S4 fields sent on every response but not *required* by the schema, so
 #: records, fixtures and SPA mocks written before S4 stay valid (plan §3.2).
@@ -238,6 +215,12 @@ class RunStep(BaseModel):
     @classmethod
     def _normalise_verdict(cls, value: Any) -> Verdict | None:
         return normalize_verdict(value)
+
+    @field_validator("cost_basis", mode="before")
+    @classmethod
+    def _known_basis(cls, value: Any) -> Any:
+        # A basis outside the vocabulary reads as unknown; it must not drop the row.
+        return value if value in COST_BASES else None
 
 
 def _now() -> datetime:
@@ -970,15 +953,20 @@ class RunRecorder:
     def _apply_cost_basis(self) -> None:
         """Why: DN-e3.6 (MAE-295): every new record says how its spend was
         obtained, per step, so rollups can split billed from notional spend.
-        What: fills each priced step's ``cost_basis`` (``cost_basis_of``: the
-        runtime's own value, else its runtime's fixed basis) and sets the
-        record's ``cost_basis`` from the priced steps, or from the single
-        call when there are no steps (``record_cost_basis``).
+        What: fills each priced step's ``cost_basis``: a step row that says
+        its basis keeps it (an explicit null is "unknown": a chain step whose
+        critic pass ran on another basis); one that does not say gets
+        ``cost_basis_of`` its runtime. Then sets the record's ``cost_basis``
+        from the priced steps, or from the single call when there are no
+        steps (``record_cost_basis``).
         Test: tests/test_run_records.py TestCostBasis.
         """
         rec = self.record
         for step in rec.steps:
-            step.cost_basis = cost_basis_of(step.runtime, step.cost_basis, step.cost)
+            said = COST_BASIS_KEY in step.model_fields_set
+            step.cost_basis = cost_basis_of(
+                None if said else step.runtime, step.cost_basis, step.cost
+            )
         if rec.steps:
             bases = [s.cost_basis for s in rec.steps if s.cost is not None]
         elif rec.cost is not None:

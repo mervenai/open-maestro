@@ -51,7 +51,7 @@ export const COST_BASIS_LABELS: Record<(typeof COST_BASES)[number], string> = {
   estimated: "estimated: tokens × registry prices",
   notional: "notional (login): a subscription login's list-price figure, not billed per call",
   scripted: "scripted: demo fixture numbers, nothing was spent",
-  unknown: "unknown: recorded before cost bases existed",
+  unknown: "unknown: not recorded (runs before cost bases existed, or a runtime that does not say)",
 };
 
 /**

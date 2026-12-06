@@ -22,9 +22,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, get_args
 
+from open_maestro.runtime.base import COST_BASES
 from open_maestro.timeutil import iso_z
 from open_maestro.turns.records import (
-    COST_BASES,
     DEFAULT_KEEP,
     UNKNOWN_BASIS,
     RunRecord,
@@ -109,6 +109,8 @@ def _units(record: RunRecord) -> Iterator[_Unit]:
         )
         return
     for step in record.steps:
+        if step.cost is None and step.tokens is None and step.runtime in (None, "unknown"):
+            continue  # a step that never ran: neither priced nor unpriced
         yield _Unit(
             step.agent or record.agent,
             step.model,

@@ -222,3 +222,18 @@ def test_milestone_group_keys() -> None:
     assert key(epic_id="b", milestone_id="m") == ("ms:b/m", "b/m")
     assert key(epic_id="a") == ("epic:a", "a")
     assert key() == (UNATTRIBUTED_KEY, "Unattributed")
+
+
+def test_a_step_that_never_ran_is_neither_priced_nor_unpriced(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        "S1",
+        epic_id="e",
+        milestone_id="m",
+        steps=[
+            _step(1, "research", "scripted", 0.1, "scripted"),
+            {"index": 2, "agent": "qa", "runtime": "unknown", "cost": None, "tokens": None},
+        ],
+    )
+    (group,) = UsageRollups().rollup(_runs_dir(tmp_path), "milestone")["groups"]
+    assert (group["priced"], group["unpriced"]) == (1, 0)

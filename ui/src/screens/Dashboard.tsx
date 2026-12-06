@@ -233,9 +233,10 @@ function AwaitingAction({ plan }: { plan: MilestonePlan }) {
 function Usage({ epic }: { epic: Epic | null }) {
   const usage = useUsage("milestone");
   const data = usage.data;
-  const prefix = epic ? `ms:${epic.id}/` : null;
-  const rows = (data?.groups ?? []).filter((g) => prefix !== null && g.key.startsWith(prefix));
-  const nameOf = (key: string) => epic?.milestones.find((m) => `ms:${epic.id}/${m.id}` === key)?.name;
+  // The epic's milestones, then spend on the epic with no milestone (`epic:<id>`).
+  const rows = (data?.groups ?? []).filter((g) => epic !== null && (g.key.startsWith(`ms:${epic.id}/`) || g.key === `epic:${epic.id}`));
+  const nameOf = (key: string) =>
+    key === `epic:${epic?.id ?? ""}` ? "No milestone" : epic?.milestones.find((m) => `ms:${epic.id}/${m.id}` === key)?.name;
   return (
     <section className="card" aria-labelledby="usage-title">
       <div className="card-title">

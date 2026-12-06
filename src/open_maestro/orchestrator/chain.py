@@ -49,6 +49,7 @@ from open_maestro.runtime.base import (
     AgentConfig,
     AgentResult,
     CallSite,
+    cost_basis_of,
 )
 from open_maestro.runtime.permissions import is_read_only, with_state_dir_notice
 from open_maestro.security.policy import SUBAGENT_TOOLS, is_read_only_agent
@@ -288,7 +289,32 @@ def step_record(index: int, sr: StepResult) -> dict[str, Any]:
     if sr.result.metadata.get("not_run"):
         entry["skipped"] = True
     _copy_model_report(sr.result.metadata, entry)
+    basis = step_basis(sr.runtime_name, sr.result)
+    critic_cost = (sr.result.metadata.get("critic_usage") or {}).get("cost")
+    if basis is not None or (critic_cost is not None and sr.result.cost_usd is not None):
+        # An explicit null: the passes disagree, so the record must not
+        # fall back to the step runtime's own basis.
+        entry[COST_BASIS_KEY] = basis
     return entry
+
+
+def step_basis(runtime: str | None, result: AgentResult) -> str | None:
+    """Why: e3 S4 (DN-e3.6): a chain step's cost includes its code-critic pass
+    (``step_usage``), which may have run on another runtime; labelling the
+    sum with the step's own basis could call notional spend estimated.
+    What: the basis of the step's own call (``cost_basis_of``) and of its
+    critic pass (``metadata["critic_usage"]``): the one that has a cost, the
+    shared value when both do and agree, else None (unknown).
+    Test: tests/test_run_records.py TestCostBasis::test_critic_on_another_basis_is_unknown.
+    """
+    own = cost_basis_of(runtime, result.metadata.get(COST_BASIS_KEY), result.cost_usd)
+    critic = result.metadata.get("critic_usage") or {}
+    theirs = cost_basis_of(critic.get("runtime"), critic.get(COST_BASIS_KEY), critic.get("cost"))
+    if critic.get("cost") is None:
+        return own
+    if result.cost_usd is None:
+        return theirs
+    return own if own == theirs else None
 
 
 def call_usage(model: str | None, result: AgentResult) -> dict[str, Any]:
@@ -1367,6 +1393,8 @@ class ChainExecutor:
             "input": critic_result.input_tokens,
             "output": critic_result.output_tokens,
             "cost": critic_result.cost_usd,
+            # e3 S4: the step's basis must cover this pass too (``step_basis``).
+            COST_BASIS_KEY: critic_result.metadata.get(COST_BASIS_KEY),
         }
         if critic_result.is_error:
             logger.warning("Chain critic gate: critic pass failed: %s", critic_result.text)

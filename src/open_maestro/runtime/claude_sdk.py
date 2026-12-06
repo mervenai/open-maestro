@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import os
 import sys
 import time
 from typing import TYPE_CHECKING, Any
@@ -17,13 +18,18 @@ from open_maestro.config.capabilities import TaskProfile
 from open_maestro.config.models import ModelResolver
 from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import (
+    COST_BASIS_KEY,
     RESULT_SUBTYPE,
     STOP_REASON,
     AgentResult,
     AgentRuntime,
     error_subtype_marker,
 )
-from open_maestro.runtime.claude_cli import _flag_session_not_found, subagent_pin_env
+from open_maestro.runtime.claude_cli import (
+    _flag_session_not_found,
+    claude_cost_basis,
+    subagent_pin_env,
+)
 from open_maestro.runtime.claude_settings import scope_for
 from open_maestro.runtime.permissions import (
     is_read_only,
@@ -380,6 +386,9 @@ class ClaudeSDKRuntime(AgentRuntime):
             resumed_from=resume_session or fork_session,
         )
         result.metadata.update(sdk_model_report(events, final, self._model_for(config), how))
+        # e3 S4 (DN-e3.6): the SDK's child runs claude with this env on top of ours.
+        child_env = {**os.environ, **(getattr(options, "env", None) or {})}
+        result.metadata[COST_BASIS_KEY] = claude_cost_basis(child_env, "")
         return _flag_session_not_found(result, resume_session)
 
     @staticmethod

@@ -230,6 +230,20 @@ describe("Dashboard", () => {
     expect(spy.mock.calls.some(([u]) => typeof u === "string" && u.startsWith("/api/usage?group_by=milestone"))).toBe(true);
   });
 
+  it("lists spend on the epic with no milestone as its own row", async () => {
+    const routes = baseRoutes();
+    const body = onEpic(routes["GET /api/usage"]?.body as UsageRollup, "claims-intake");
+    const [first] = body.groups;
+    if (!first) throw new Error("usage example has no groups");
+    body.groups = [{ ...first, key: "epic:claims-intake", label: "claims-intake", runs: 1 }, ...body.groups.slice(1)];
+    routes["GET /api/usage"] = { status: 200, body };
+    mockFetch(routes);
+    renderApp("/");
+
+    const list = await screen.findByRole("list", { name: "Spend per milestone" });
+    expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent(/^No milestone1 run\$/);
+  });
+
   it("says so when there is no spend on the focus epic yet", async () => {
     mockFetch(baseRoutes());
     renderApp("/");
