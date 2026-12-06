@@ -61,6 +61,9 @@ RUNTIME_INTERRUPTED = "runtime.interrupted"
 #: ``runtime.interrupted`` end, so concurrent calls (swarm workers) of one run
 #: stay apart in ``turns/usage_meter.py``.
 CALL_ID_KEY = "call_id"
+#: e3 S4 (DN-e3.6): ``AgentResult.metadata`` key (and chain step key) saying how
+#: the call's cost was obtained (``turns.records.CostBasis``).
+COST_BASIS_KEY = "cost_basis"
 
 # MAE-217: True while a turn whose runtime/model the caller pinned is running.
 # A context variable rather than an ``AgentConfig`` field because a pinned turn

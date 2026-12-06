@@ -248,3 +248,60 @@ async def test_source_is_amended_when_its_follow_up_starts(project: Path) -> Non
         assert view["status"] == "completed" and view["awaiting"] == 0
         assert view["answered_by"] == holder["follow"] and view["answered_count"] == 2
         assert view["answered_at"].endswith("Z")
+
+
+# -- e3 S4 (MAE-295/AC1, DN-e3.6): Inbox follow-ups count under the source ----
+
+
+async def test_rulings_follow_up_inherits_the_source_milestone(project: Path) -> None:
+    """Why: MAE-295/AC1: answering a playbook run's questions in the Inbox is
+    still that milestone's work; the route resolves the source run before it
+    builds the request.
+    What: design-001 asks 2 questions; rulings -> the follow-up record carries
+    the source's epic/milestone and ``attributed_from``; the amended source
+    (answered_by) keeps its own. Test: this test."""
+    async with console_client(project) as (client, app):
+        source = (await client.post("/api/runs", json=DESIGN_LAUNCH)).json()["run_id"]
+        first = await wait_run_done(client, app, source)
+        batch = (await client.get("/api/awaiting-input")).json()["batch"]
+        resp = await client.post(
+            "/api/awaiting-input",
+            json={"batch_id": batch["id"], "answers": {"1": "REST", "2": "DEFER"}},
+        )
+        follow = await wait_run_done(client, app, resp.json()["run_id"])
+        amended = (await client.get(f"/api/runs/{source}")).json()
+    assert first["milestone_id"] is not None
+    assert (follow["epic_id"], follow["milestone_id"]) == (first["epic_id"], first["milestone_id"])
+    assert follow["attributed_from"] == source
+    assert amended["answered_by"] == follow["id"]
+    assert (amended["epic_id"], amended["milestone_id"]) == (
+        first["epic_id"],
+        first["milestone_id"],
+    )
+    assert amended["attributed_from"] is None
+
+
+async def test_rulings_without_a_source_record_stay_unattributed(project: Path) -> None:
+    """Why: MAE-295/AC1: a batch with no source record (a REPL-sourced batch
+    whose run this console cannot read) is not guessed onto a milestone.
+    What: a marker written outside any run, no run records -> the follow-up
+    has no epic/milestone and no ``attributed_from``. Test: this test."""
+    marker = marker_path(project)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(
+        "source: analyst\nquestions:\n  - id: Q1\n    question: Ship on Friday?\n",
+        encoding="utf-8",
+    )
+    async with console_client(project) as (client, app):
+        batch = (await client.get("/api/awaiting-input")).json()["batch"]
+        assert batch["source_run_id"] is None
+        resp = await client.post(
+            "/api/awaiting-input", json={"batch_id": batch["id"], "answers": {"1": "Yes."}}
+        )
+        assert resp.status_code == 202, resp.text
+        follow = await wait_run_done(client, app, resp.json()["run_id"])
+    assert (follow["epic_id"], follow["milestone_id"], follow["attributed_from"]) == (
+        None,
+        None,
+        None,
+    )

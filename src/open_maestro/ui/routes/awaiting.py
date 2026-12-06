@@ -137,6 +137,9 @@ async def post_rulings(body: RulingsBody, request: Request) -> dict[str, str] | 
     mapped = map_answers(batch, body.answers)
     if isinstance(mapped, str):
         return error_response(422, UNKNOWN_QUESTION, f"No question {mapped!r} in this batch.")
+    # e3 S4 (DN-e3.6): the source first, so the reply counts under its
+    # epic/milestone; no source record (a REPL-sourced batch) -> unattributed.
+    source = manager.source_run_id(batch)
     # Same backend session: RunManager pins the runtime that owns it when the
     # follow-up starts (runtime left unset here), so the router cannot seat the
     # reply elsewhere. A reply is never planned as a chain or swarm.
@@ -148,8 +151,8 @@ async def post_rulings(body: RulingsBody, request: Request) -> dict[str, str] | 
         chain=False,
         swarm=False,
         surface="ui",
+        attribution=manager.attribution_for(source),
     )
-    source = manager.source_run_id(batch)
     # e2.1 S3: the manager restores this batch if the follow-up is dropped
     # (MAE-194) and amends its source when it starts (DN-e2.1-5).
     answering = Answering(batch=batch, source_run_id=source)

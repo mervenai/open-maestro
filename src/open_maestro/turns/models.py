@@ -65,6 +65,21 @@ class ConversationState:
     pending_user_message: str | None = None
 
 
+@dataclass(frozen=True)
+class Attribution:
+    """Why: DN-e3.6 (MAE-295): a follow-up's spend belongs to the milestone of
+    the run it continues, or per-milestone rollups miss it.
+    What: the source run's id and its ``epic_id``/``milestone_id`` (either may
+    be None: the source was unattributed too).
+    Test: tests/test_ui_followup.py (a follow-up of a design run records
+    ``milestone_id: design-blueprint`` and ``attributed_from: <source id>``).
+    """
+
+    source_run_id: str
+    epic_id: str | None = None
+    milestone_id: str | None = None
+
+
 @dataclass
 class TurnRequest:
     """Why: one explicit description of a turn instead of locals scattered
@@ -109,6 +124,10 @@ class TurnRequest:
     # ``resume`` it is the first prompt itself (a seeded follow-up), so
     # ``text`` stays the user's words in the run record.
     resume_fallback: str | None = None
+    # e3 S4 (DN-e3.6): a follow-up's source run, whose epic/milestone the
+    # record takes instead of the conversation's playbook context; None =
+    # attributed as before (playbook prompts only).
+    attribution: Attribution | None = None
 
     def __post_init__(self) -> None:
         check_surface(self.surface)

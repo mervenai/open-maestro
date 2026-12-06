@@ -405,3 +405,64 @@ async def test_follow_up_refusals(console_project: Path, monkeypatch: pytest.Mon
             assert_holder_started_iso(resp.json())
         await client.post(f"/api/runs/{busy}/cancel")
         await app.state.runs.wait_idle(timeout=10)
+
+
+# -- e3 S4 (MAE-295/AC1, DN-e3.6): follow-ups count under the source's milestone
+
+
+async def test_resumed_follow_up_inherits_the_source_milestone(
+    console_project: Path, resumed: list[str]
+) -> None:
+    """Why: MAE-295/AC1: a follow-up's spend belongs to its source's milestone.
+    What: design-001 runs (attributed by the playbook); a resumed follow-up ->
+    its record carries the same epic/milestone, ``attributed_from`` = the
+    source, no prompt id, and a scripted ``cost_basis``. Test: this test."""
+    async with console_client(console_project) as (client, app):
+        source = (await client.post("/api/runs", json=DESIGN_LAUNCH)).json()["run_id"]
+        first = await wait_run_done(client, app, source)
+        clear(console_project)
+        resp = await client.post(f"/api/runs/{source}/follow-up", json={"text": "Save it."})
+        assert resp.status_code == 202 and resp.json()["seeded"] is False
+        follow = await wait_run_done(client, app, resp.json()["run_id"])
+    assert first["milestone_id"] and first["epic_id"]
+    assert (follow["epic_id"], follow["milestone_id"]) == (first["epic_id"], first["milestone_id"])
+    assert follow["attributed_from"] == source
+    assert follow["prompt_id"] is None
+    assert follow["cost_basis"] == "scripted"
+    assert resumed == [first["session_id"]]
+
+
+async def test_seeded_follow_up_inherits_the_source_milestone(
+    console_project: Path, resumed: list[str]
+) -> None:
+    """Why: MAE-295/AC1 on the seeded path (no resumable session).
+    What: a chained record attributed to default/design-blueprint -> the
+    seeded follow-up's record carries it and ``attributed_from``. Test: this test."""
+    _finished(
+        console_project,
+        "SRC-MS",
+        chained=True,
+        runtime="claude-cli",
+        epic_id="default",
+        milestone_id="design-blueprint",
+    )
+    async with console_client(console_project) as (client, app):
+        resp = await client.post("/api/runs/SRC-MS/follow-up", json={"text": "Fix it."})
+        assert resp.status_code == 202 and resp.json()["seeded"] is True
+        follow = await wait_run_done(client, app, resp.json()["run_id"])
+    assert (follow["epic_id"], follow["milestone_id"]) == ("default", "design-blueprint")
+    assert follow["attributed_from"] == "SRC-MS"
+    assert resumed == []
+
+
+async def test_follow_up_of_an_unattributed_run_stays_unattributed(
+    console_project: Path, resumed: list[str]
+) -> None:
+    """Why/What: a free-form source has no milestone, so neither has its
+    follow-up (it still names its source). Test: this test."""
+    _finished(console_project, "SRC-FREE", chained=True, runtime="claude-cli")
+    async with console_client(console_project) as (client, app):
+        resp = await client.post("/api/runs/SRC-FREE/follow-up", json={"text": "Again."})
+        follow = await wait_run_done(client, app, resp.json()["run_id"])
+    assert (follow["epic_id"], follow["milestone_id"]) == (None, None)
+    assert follow["attributed_from"] == "SRC-FREE"

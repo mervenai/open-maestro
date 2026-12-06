@@ -42,6 +42,7 @@ from open_maestro.orchestrator.gate_hook import (
 from open_maestro.runtime import quota as quota_mod
 from open_maestro.runtime.base import (
     CALL_ID_KEY,
+    COST_BASIS_KEY,
     ROLE_CRITIC,
     ROLE_PLANNER,
     ROLE_STEP,
@@ -317,12 +318,13 @@ def call_usage(model: str | None, result: AgentResult) -> dict[str, Any]:
 def _copy_model_report(meta: dict[str, Any], entry: dict[str, Any]) -> None:
     """Why: MAE-217: a step's Claude Code subagents may have run on other
     models; the run record judges that per step.
-    What: copies ``models_seen`` and ``off_pin_models`` from ``meta`` into the
-    step ``entry``; ``subagent_models_unknown`` also marks the entry
-    ``partial`` (its spend cannot be attributed to a model).
+    What: copies ``models_seen``, ``off_pin_models`` and (e3 S4)
+    ``cost_basis`` from ``meta`` into the step ``entry``;
+    ``subagent_models_unknown`` also marks the entry ``partial`` (its spend
+    cannot be attributed to a model).
     Test: meta {"subagent_models_unknown": True} -> entry partial True.
     """
-    for key in ("models_seen", "off_pin_models"):
+    for key in ("models_seen", "off_pin_models", COST_BASIS_KEY):
         if meta.get(key):
             entry[key] = meta[key]
     if meta.get("subagent_models_unknown"):

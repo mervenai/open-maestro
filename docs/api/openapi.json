@@ -4222,6 +4222,17 @@
             ],
             "title": "Artifact Warning"
           },
+          "attributed_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attributed From"
+          },
           "awaiting": {
             "default": 0,
             "title": "Awaiting",
@@ -4242,6 +4253,19 @@
               }
             ],
             "title": "Cost"
+          },
+          "cost_basis": {
+            "default": "unknown",
+            "enum": [
+              "reported",
+              "estimated",
+              "notional",
+              "scripted",
+              "mixed",
+              "unknown"
+            ],
+            "title": "Cost Basis",
+            "type": "string"
           },
           "critic_gates": {
             "items": {
@@ -4685,6 +4709,17 @@
             ],
             "title": "Artifact Warning"
           },
+          "attributed_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attributed From"
+          },
           "awaiting": {
             "default": 0,
             "title": "Awaiting",
@@ -4705,6 +4740,19 @@
               }
             ],
             "title": "Cost"
+          },
+          "cost_basis": {
+            "default": "unknown",
+            "enum": [
+              "reported",
+              "estimated",
+              "notional",
+              "scripted",
+              "mixed",
+              "unknown"
+            ],
+            "title": "Cost Basis",
+            "type": "string"
           },
           "critic_gates": {
             "items": {
@@ -5047,6 +5095,23 @@
               }
             ],
             "title": "Cost"
+          },
+          "cost_basis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "reported",
+                  "estimated",
+                  "notional",
+                  "scripted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Basis"
           },
           "handoff": {
             "default": false,

@@ -2994,6 +2994,8 @@ export interface components {
             answered_count: number;
             /** Artifact Warning */
             artifact_warning: string | null;
+            /** Attributed From */
+            attributed_from?: string | null;
             /**
              * Awaiting
              * @default 0
@@ -3006,6 +3008,12 @@ export interface components {
             chained: boolean;
             /** Cost */
             cost: number | null;
+            /**
+             * Cost Basis
+             * @default unknown
+             * @enum {string}
+             */
+            cost_basis?: "reported" | "estimated" | "notional" | "scripted" | "mixed" | "unknown";
             /** Critic Gates */
             critic_gates: components["schemas"]["CriticGate"][];
             /** Critic Verdict */
@@ -3149,6 +3157,8 @@ export interface components {
             answered_count: number;
             /** Artifact Warning */
             artifact_warning: string | null;
+            /** Attributed From */
+            attributed_from?: string | null;
             /**
              * Awaiting
              * @default 0
@@ -3161,6 +3171,12 @@ export interface components {
             chained: boolean;
             /** Cost */
             cost: number | null;
+            /**
+             * Cost Basis
+             * @default unknown
+             * @enum {string}
+             */
+            cost_basis?: "reported" | "estimated" | "notional" | "scripted" | "mixed" | "unknown";
             /** Critic Gates */
             critic_gates: components["schemas"]["CriticGate"][];
             /** Critic Verdict */
@@ -3273,6 +3289,8 @@ export interface components {
             agent: string | null;
             /** Cost */
             cost: number | null;
+            /** Cost Basis */
+            cost_basis?: ("reported" | "estimated" | "notional" | "scripted") | null;
             /**
              * Handoff
              * @default false

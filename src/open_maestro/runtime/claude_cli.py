@@ -10,7 +10,7 @@ import re
 import shutil
 import tempfile
 import time
-from collections.abc import Callable, Coroutine, Iterable
+from collections.abc import Callable, Coroutine, Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -19,6 +19,7 @@ from open_maestro.config.models import ModelResolver
 from open_maestro.events.bus import EventBus
 from open_maestro.runtime.base import (
     CALL_ID_KEY,
+    COST_BASIS_KEY,
     MODEL_TURNS,
     RESULT_SUBTYPE,
     RUNTIME_INTERRUPTED,
@@ -139,11 +140,64 @@ def subagent_pin_env(model: str | None) -> dict[str, str]:
     return env
 
 
+#: e3 S4 (DN-e3.6, MAE-295): env settings under which the child bills an API
+#: key, an auth token or a cloud account rather than a subscription login.
+#: ``ANTHROPIC_AUTH_TOKEN`` must be here: the captured init frame says
+#: ``apiKeySource: "none"`` for it (tests/fixtures/stream/claude-init-auth-token.ndjson).
+BILLED_KEY_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+BILLED_PROVIDER_ENV = (
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+)
+#: ``apiKeySource`` of a subscription (claude.ai) login, as claude 2.1.292
+#: reports it (tests/fixtures/stream/claude-init-login.ndjson); a key source
+#: names where the key came from (``ANTHROPIC_API_KEY``, ``apiKeyHelper``, ...).
+LOGIN_KEY_SOURCE = "none"
+
+
+def _init_key_source(stream: str) -> str | None:
+    """Why/What: the ``apiKeySource`` of the stream's ``system/init`` frame,
+    or None when the stream has no init frame (or it has no such key).
+    Test: tests/test_claude_cli_cost_basis.py (captured frames)."""
+    for line in stream.splitlines():
+        if '"init"' not in line:
+            continue
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(event, dict) and event.get("subtype") == "init":
+            source = event.get("apiKeySource")
+            return str(source) if source is not None else None
+    return None
+
+
+def claude_cost_basis(env: Mapping[str, str], stream: str) -> str:
+    """Why: DN-e3.6 (MAE-295, OQ-e3-6): under a subscription login claude-cli
+    still reports ``total_cost_usd``; summed as spend it overstates the bill.
+    What: ``reported`` when the env the child actually got (``env``) holds an
+    API key or auth token, or selects Bedrock, Vertex or Foundry, or when the
+    init frame's ``apiKeySource`` names a key source; else ``notional``.
+    Test: tests/test_claude_cli_cost_basis.py.
+    """
+    if any(env.get(name, "").strip() for name in BILLED_KEY_ENV):
+        return "reported"
+    off = ("", "0", "false")
+    if any(env.get(name, "").strip().lower() not in off for name in BILLED_PROVIDER_ENV):
+        return "reported"
+    source = _init_key_source(stream)
+    if source is not None and source != LOGIN_KEY_SOURCE:
+        return "reported"
+    return "notional"
+
+
 def _with_model_report(
     result: AgentResult,
     printer: StreamPrinter,
     requested_model: str | None,
     resumed_from: str | None = None,
+    child_env: Mapping[str, str] | None = None,
 ) -> AgentResult:
     """Why: MAE-217: the record must name every model the turn spent on;
     MAE-226: a resumed call reports the session's cumulative cost.
@@ -155,11 +209,16 @@ def _with_model_report(
     returns ``result``.
     Test: a stream whose result ``modelUsage`` lists haiku and sonnet, requested
     haiku -> metadata["off_pin_models"] == {"claude-sonnet-5-5": cost};
-    tests/test_session_cost.py for resumed calls.
+    tests/test_session_cost.py for resumed calls. e3 S4: also sets
+    ``metadata["cost_basis"]`` (``claude_cost_basis`` of ``child_env``, the
+    env the child ran with; None = it inherited ``os.environ``).
     """
-    usage = per_call_report(result, printer.get_buffer(), resumed_from=resumed_from)
+    stream = printer.get_buffer()
+    usage = per_call_report(result, stream, resumed_from=resumed_from)
     result.metadata.update(off_pin_report(usage, requested_model))
     result.metadata[CALL_ID_KEY] = printer.call_id
+    env = os.environ if child_env is None else child_env
+    result.metadata[COST_BASIS_KEY] = claude_cost_basis(env, stream)
     return result
 
 
@@ -605,7 +664,7 @@ class ClaudeCLIRuntime(AgentRuntime):
                 )
                 if not fork:  # a fork spends on its own session, not the parent's
                     _forget_session_cost(resume_session)
-                return _with_model_report(timed_out, stdout_printer, requested_model)
+                return _with_model_report(timed_out, stdout_printer, requested_model, child_env=env)
             except BaseException:
                 # A reader task or process.wait() failed (stream error,
                 # cancellation, ...). Kill the child and let the pumps drain
@@ -657,7 +716,7 @@ class ClaudeCLIRuntime(AgentRuntime):
                 parsed = self._parse_stream_output(stdout, duration_ms=duration_ms)
                 if parsed.is_error or parsed.text:
                     return _with_model_report(
-                        parsed, stdout_printer, requested_model, resume_session
+                        parsed, stdout_printer, requested_model, resume_session, env
                     )
             logger.error("Claude CLI failed (rc=%s): %s", process.returncode, stderr)
             return AgentResult(
@@ -668,7 +727,7 @@ class ClaudeCLIRuntime(AgentRuntime):
             )
 
         parsed = self._parse_stream_output(stdout, duration_ms=duration_ms)
-        return _with_model_report(parsed, stdout_printer, requested_model, resume_session)
+        return _with_model_report(parsed, stdout_printer, requested_model, resume_session, env)
 
     @staticmethod
     def _result_from_dict(data: dict[str, Any], *, duration_ms: int | None = None) -> AgentResult:
