@@ -38,7 +38,12 @@ const exampleNames = Object.keys(EXAMPLES).map((file) => file.slice(file.lastInd
 const E3_S1_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = { "console-settings": "ConsoleSettings" };
 // --- end e3-S1 ---
 // --- e3-S2 --- Admin > Models (MAE-291/292); owner S2.
-const E3_S2_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = {};
+const E3_S2_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = {
+  "models-config-error": "ModelCatalog",
+  "admin-models": "AdminModels",
+  "admin-capability-result": "AdminCapabilityResult",
+  "admin-quota-cleared": "QuotaCleared",
+};
 // --- end e3-S2 ---
 // --- e3-S3 --- agents, sources, skills, MCP (MAE-293/294); owner S3.
 const E3_S3_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = {
@@ -318,6 +323,15 @@ describe("shared API examples through normalize.ts", () => {
 // --- e3-S1 --- console default model (MAE-290); owner S1.
 // --- end e3-S1 ---
 // --- e3-S2 --- Admin > Models (MAE-291/292); owner S2.
+describe("e3 S2: models config_error survives catalogOf", () => {
+  it("carries the invalid file through, and null when absent", () => {
+    const broken = catalogOf(load("models-config-error") as Schemas["ModelCatalog"]);
+    expect(broken.configError).toMatchObject({ file: "/home/dev/project/.open-maestro/capabilities.yaml", line: 3 });
+    expect(broken.models.length).toBeGreaterThan(0);
+    expect(catalogOf(load("models") as Schemas["ModelCatalog"]).configError).toBeNull();
+    expect(catalogOf({ models: [] }).configError).toBeNull();
+  });
+});
 // --- end e3-S2 ---
 // --- e3-S3 --- agents, sources, skills, MCP (MAE-293/294); owner S3.
 describe("e3 S3 admin registry examples (MAE-293)", () => {

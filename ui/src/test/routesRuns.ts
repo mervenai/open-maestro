@@ -39,6 +39,14 @@ export function baseRoutes(): MockRoutes {
     },
     // --- end e3-S1 ---
     // --- e3-S2 --- Admin > Models (MAE-291/292); owner S2.
+    "GET /api/admin/models": {
+      status: 200,
+      body: structuredClone(
+        import.meta.glob<unknown>("../../../tests/fixtures/api/admin-models.json", { eager: true, import: "default" })[
+          "../../../tests/fixtures/api/admin-models.json"
+        ],
+      ),
+    },
     // --- end e3-S2 ---
     // --- e3-S3 --- agents, sources, skills, MCP (MAE-293/294); owner S3.
     // --- end e3-S3 ---
