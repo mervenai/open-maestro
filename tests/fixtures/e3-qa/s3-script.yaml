@@ -1,0 +1,7 @@
+# e3 S3 QA script (X-5): OPEN_MAESTRO_SCRIPT for the scratch console; any
+# free-text Ask (e.g. pinned to agent qa-newbie after Sync now) replays "ask".
+turns:
+  - id: ask
+    result:
+      text: "Answered by the scripted runtime."
+      cost: 0.0
