@@ -84,9 +84,7 @@ def get_settings(request: Request, response: Response) -> dict[str, Any] | JSONR
     return _answer(response, _view(ctx, etag))
 
 
-@router.patch(
-    "/console/settings", response_model=ConsoleSettings, responses=REFUSAL_RESPONSES
-)
+@router.patch("/console/settings", response_model=ConsoleSettings, responses=REFUSAL_RESPONSES)
 def patch_settings(
     body: ConsoleSettingsBody,
     request: Request,

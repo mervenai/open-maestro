@@ -190,11 +190,7 @@ def _not_an_id(registry: CapabilityRegistry, model: str) -> PinRefusal:
     ``unknown_pin``."""
     shown = model[:100]
     matches = {m.id for m in registry.models_for_alias(model)}
-    matches |= {
-        entry.id
-        for entry in registry.list_models()
-        if model in entry.identifiers.values()
-    }
+    matches |= {entry.id for entry in registry.list_models() if model in entry.identifiers.values()}
     if matches or runtime_for_model(model) is not None:
         extra = {"model": shown}
         if len(matches) == 1:
