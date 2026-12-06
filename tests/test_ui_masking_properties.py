@@ -14,10 +14,13 @@ from __future__ import annotations
 
 import random
 import string
+import time
 
 import pytest
 
 from open_maestro.ui.masking import (
+    MAX_TEXT_CHARS,
+    TRUNCATED,
     mask_api_key_env,
     mask_mcp_server,
     mask_text,
@@ -77,6 +80,12 @@ URL_FORMS = [
     "https://[fe80::1%25en0]/mcp?token={s}",
     "  https://{s}@git.example.com/repo  ",
     "wss://mcp.example.com/sse?auth={s}",
+    # IDN hosts (punycode and raw Unicode) and percent-encoded userinfo/query.
+    "https://{s}@xn--bcher-kva.example/org/repo.git",
+    "https://{s}@bücher.example/org/repo.git",
+    "https://us%40er:{s}@git.example.com/org/repo.git",
+    "https://git.example.com/org/repo.git?token={s}%3D%3D",
+    "https://{s}%3Ax@git.example.com/org/repo.git",
 ]
 SCP_FORMS = ["{s}@git.example.com:org/repo.git", "{s}@git.example.com:repo"]
 
@@ -211,15 +220,100 @@ def test_api_key_env_never_echoes_a_pasted_key() -> None:
         ("https://ghp_Zq1ab#cdef@git.example.com/x.git", "[REDACTED]"),
         ("https://Zq1ab?cdef@git.example.com/x.git", "[REDACTED]"),
         ("https://tok_/Zq1abcdef@git.example.com/x.git", "[REDACTED]"),
-        ("https://registry.example.com/@scope/pkg", "[REDACTED]"),  # over-masked, by design
-        # Indistinguishable from ``https://tok?en@host``: over-masked too.
-        ("https://git.example.com/x.git?email=a@b.example", "[REDACTED]"),
+        # A token's first piece is not a lower-case host name, so it is never taken for one.
+        ("https://Zq1Ab.cd/ef@git.example.com/x.git", "[REDACTED]"),
+        ("https://gitlab/Zq1abcdef@git.example.com/x.git", "[REDACTED]"),
     ],
 )
 def test_scan_v4_03_raw_delimiters_in_userinfo(value: str, masked: str) -> None:
-    """Scan V4-03: the parser's host was a piece of the token; now nothing is
-    kept whenever an ``@`` sits outside the parsed authority (default-deny)."""
+    """Scan V4-03: the parser's host was a piece of the token; nothing is kept
+    when an ``@`` sits outside an authority that does not read as a host."""
     assert mask_url(value) == masked
+
+
+@pytest.mark.parametrize(
+    ("value", "masked"),
+    [
+        ("https://github.com/@user", "https://github.com/@user"),
+        ("https://registry.npmjs.org/@scope/pkg", "https://registry.npmjs.org/@scope/pkg"),
+        (
+            "https://x.example.com/v1/users/me@x.com/keys",
+            "https://x.example.com/v1/users/me@x.com/keys",
+        ),
+        # Query and fragment are always dropped (DN-e3.10); host and path survive.
+        ("https://git.example.com/x.git?email=a@b.example", "https://git.example.com/x.git"),
+        ("https://git.example.com/x.git#frag@x", "https://git.example.com/x.git"),
+        ("https://h.example/p?redirect=https://o@x.com", "https://h.example/p"),
+        ("http://localhost:8080/@me", "http://localhost:8080/@me"),
+        ("http://127.0.0.1/@me", "http://127.0.0.1/@me"),
+    ],
+)
+def test_benign_url_with_an_at_survives(value: str, masked: str) -> None:
+    """Scan V4-15 (critique #2): an ``@`` in a path, query or fragment is not
+    userinfo; the URL keeps its host and path as any other URL does."""
+    assert mask_url(value) == masked
+    assert url_text(f"see {value} now") == f"see {masked} now"
+
+
+@pytest.mark.parametrize(
+    ("text", "masked"),
+    [
+        ("email=foo@bar.com:25", "email=bar.com:25"),
+        ("contact me@example.com today", "contact me@example.com today"),
+        ("see https://github.com/@user, then retry", "see https://github.com/@user, then retry"),
+        ("plain words, a=1, b:2 (x)", "plain words, a=1, b:2 (x)"),
+    ],
+)
+def test_benign_text_keeps_its_prefix_and_words(text: str, masked: str) -> None:
+    """Scan V4-15: only the scp ``user@`` is dropped; a ``key=`` before it and
+    text with no remote are kept as they are."""
+    assert url_text(text) == masked
+
+
+def test_property_benign_urls_keep_host_and_path() -> None:
+    rng = random.Random(SEED)
+    for _ in range(SAMPLES):
+        seg = "".join(rng.choice(string.ascii_lowercase) for _ in range(rng.randint(3, 10)))
+        host = f"{seg}.example.org"
+        for tail in (f"/@{seg}", f"/@{seg}/pkg", f"/u/{seg}@{host}/k", f"/x?e={seg}@{host}"):
+            kept = f"https://{host}{tail.split('?', 1)[0]}"
+            assert mask_url(f"https://{host}{tail}") == kept
+
+
+def test_a_long_token_is_never_kept() -> None:
+    """A 10 KB token in userinfo, in a query, as an scp user and alone in text."""
+    secret = "Zq9" + "".join(random.Random(SEED).choice(_ALNUM) for _ in range(10_240))
+    piece = secret[:64]
+    for form in (*URL_FORMS[:5], *SCP_FORMS):
+        assert piece not in mask_url(form.format(s=secret))
+        for frame in ("fatal: '{u}' x", "{u}"):
+            text = frame.format(u=form.format(s=secret).strip())
+            assert piece not in url_text(text) and piece not in mask_text(text)
+
+
+@pytest.mark.parametrize("unit", ["a=", "a,", "a:", " a=", "(a=", "x", "k=" + "a" * 250 + "@h "])
+def test_masking_is_linear_time(unit: str) -> None:
+    """Scan V4-14 (critique #1): the scp regex rescanned a run from each ``=``,
+    ``,`` or ``:``; 100 KB took 6.5 s. Every adversarial 100 KB input now masks
+    in under 50 ms, and the output is cut to :data:`MAX_TEXT_CHARS`."""
+    text = unit * (100_000 // len(unit) + 1)
+    for fn in (url_text, mask_text):
+        start = time.perf_counter()
+        fn(text)
+        elapsed = time.perf_counter() - start
+        assert elapsed < 0.05, (fn.__name__, unit, elapsed)
+    assert len(url_text(text)) <= MAX_TEXT_CHARS + len(TRUNCATED)
+    assert url_text(text).endswith(TRUNCATED)
+
+
+def test_the_cut_never_leaves_half_a_token() -> None:
+    """The cut falls back to whitespace, so no prefix of a token or URL that
+    crosses :data:`MAX_TEXT_CHARS` is left for the parser to keep."""
+    secret = "ghZq9" + "x1" * 40
+    pad = "w " * ((MAX_TEXT_CHARS - 20) // 2)
+    text = f"{pad}https://{secret}@git.example.com/repo tail"
+    out = url_text(text)
+    assert out.endswith(TRUNCATED) and secret[:8] not in out
 
 
 def test_scan_v4_03_scp_user_with_url_safe_characters() -> None:

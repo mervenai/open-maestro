@@ -221,3 +221,29 @@ async def test_admin_gets_need_a_console(project: Path, url: str) -> None:
         await c.post("/api/auth", json={"token": "t"})
         resp = await c.get(url)
     assert resp.status_code == 503
+
+
+@pytest.mark.parametrize("unit", ["a=", "a,", "a:", "a= b, c: "])
+async def test_a_huge_agent_description_does_not_stall_the_agents_view(
+    project: Path, unit: str
+) -> None:
+    """Scan V4-14 (critique #1): an 80 KB description of ``a=`` made one
+    ``GET /api/admin/agents`` take 4.7 s on the event loop; now well under 0.5 s."""
+    import time
+
+    from open_maestro.agents.definition import AgentDefinition
+    from open_maestro.agents.registry import AgentRegistry
+    from open_maestro.ui.masking import MAX_TEXT_CHARS
+
+    ctx = console_context(project)
+    description = unit * (80_000 // len(unit))
+    ctx.registry = AgentRegistry(
+        {"x": AgentDefinition(id="x", name="X", role="qa", description=description)}
+    )
+    async with console_client(project, ctx) as (client, _app):
+        start = time.perf_counter()
+        resp = await client.get("/api/admin/agents")
+        elapsed = time.perf_counter() - start
+    assert resp.status_code == 200
+    assert elapsed < 0.5, elapsed
+    assert len(resp.json()["agents"][0]["description"]) <= MAX_TEXT_CHARS + 16
