@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import type { UsageRollup } from "../api/usageQueries";
 import { FakeEventSource } from "../test/fakeEventSource";
 import { fixtureMilestones, fixtureProject } from "../test/fixtures";
 import { fixtureAwaiting, fixtureRuns, record, RUN_LIVE } from "../test/fixturesRuns";
@@ -196,7 +197,7 @@ describe("Dashboard", () => {
     expect(screen.getByRole("link", { name: /^Running design-001 · 01:0\d$/ })).toHaveClass("lock-pill", "is-running");
   });
 
-  it("lists Inbox questions under Awaiting action and sums run usage", async () => {
+  it("lists Inbox questions under Awaiting action", async () => {
     const routes = baseRoutes();
     routes["GET /api/awaiting-input"] = { status: 200, body: fixtureAwaiting };
     mockFetch(routes);
@@ -206,10 +207,41 @@ describe("Dashboard", () => {
     expect(await within(card).findByText(/^OQ-3 · Should the claims intake API be REST/)).toBeInTheDocument();
     expect(within(card).getAllByRole("link", { name: "Rule" })[0]).toHaveAttribute("href", "/inbox");
     expect(screen.getByRole("group", { name: "Key figures" })).toHaveTextContent(/Inbox pending\s*2/);
-    const usage = screen.getByRole("region", { name: "Usage" });
-    expect(usage).toHaveTextContent("Runs3");
-    expect(usage).toHaveTextContent("Tokens113,720");
-    expect(usage).toHaveTextContent("Cost$0.69");
     expect(within(screen.getByRole("region", { name: "Live run" })).getByText(/^Last: design-004 · completed · /)).toBeInTheDocument();
   });
+
+  // e3 S4 (MAE-296/AC4): per-milestone spend of the epic in focus, from GET /api/usage.
+  it("shows spend per milestone of the focus epic from /api/usage, with coverage", async () => {
+    const routes = baseRoutes();
+    // The shared example is the demo's epic "default"; the SPA fixture's epic is "claims-intake".
+    routes["GET /api/usage"] = { status: 200, body: onEpic(routes["GET /api/usage"]?.body as UsageRollup, "claims-intake") };
+    const spy = mockFetch(routes);
+    renderApp("/");
+
+    const usage = await screen.findByRole("region", { name: "Usage" });
+    const list = await within(usage).findByRole("list", { name: "Spend per milestone" });
+    const items = within(list).getAllByRole("listitem").map((li) => li.textContent);
+    // Milestone names from the plan, newest spend first; Unattributed is not an epic milestone.
+    expect(items).toEqual(["Intake & Discovery4 runs$0.80 scripted", "Design Blueprint4 runs$0.73 scripted", "Execution Planning2 runs$0.59 scripted"]);
+    expect(usage).toHaveTextContent("All runs$2.13 · 419,240 tokens");
+    expect(within(usage).getByLabelText("Usage coverage")).toHaveTextContent(/^Over the last 11 runs since \d{4}-\d{2}-\d{2}; 1 unattributed to a milestone\.$/);
+    expect(within(usage).getByRole("link", { name: "All usage" })).toHaveAttribute("href", "/admin/usage");
+    // Server-side rollup: the panel no longer sums GET /api/runs.
+    expect(spy.mock.calls.some(([u]) => typeof u === "string" && u.startsWith("/api/usage?group_by=milestone"))).toBe(true);
+  });
+
+  it("says so when there is no spend on the focus epic yet", async () => {
+    mockFetch(baseRoutes());
+    renderApp("/");
+    const usage = await screen.findByRole("region", { name: "Usage" });
+    expect(await within(usage).findByText("No spend recorded on epic Claims intake modernisation yet.")).toBeInTheDocument();
+  });
 });
+
+/** Why/What: the shared usage example with its `default` epic keys and labels moved to `epic`. Test: helper. */
+function onEpic(body: UsageRollup, epic: string): UsageRollup {
+  return {
+    ...body,
+    groups: body.groups.map((g) => ({ ...g, key: g.key.replace("ms:default/", `ms:${epic}/`), label: g.label.replace("default/", `${epic}/`) })),
+  };
+}

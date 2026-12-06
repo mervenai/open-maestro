@@ -129,6 +129,8 @@ export function invalidationsFor(name: string, runId: string | null = null): Que
   if (name === ADMIN_SOURCES_SYNCED) return [runKeys.agents, ADMIN_REGISTRY_KEY];
   // --- end e3-S3 ---
   // --- e3-S4 --- usage rollups (MAE-295/296); owner S4.
+  // No case: `usageKeys` live under `runKeys.runs`, so `run.started`,
+  // `run.completed` and `reset` above already refresh GET /api/usage.
   // --- end e3-S4 ---
   return [];
 }

@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { useAwaitingInput, useRuns } from "../api/runQueries";
 import type { Epic, MilestonePlan } from "../api/types";
+import { useUsage } from "../api/usageQueries";
 import { LogStream } from "../components/LogStream";
 import { buttonClass } from "../ds/buttonClass";
 import { Icon } from "../ds/Icon";
@@ -20,8 +21,10 @@ import {
 } from "../lib/milestones";
 import { elapsedSeconds, fmtClock, fmtCost, fmtInt, fmtWhen } from "../lib/format";
 import { shownUsage, verdictStatus } from "../lib/runs";
+import { coverageText } from "../lib/usage";
 import { useNow } from "../lib/useNow";
 import { selectInboxBadge, useConsoleStore } from "../state/store";
+import { BasisBreakdown } from "./admin/Usage";
 import { MilestonesBoundary } from "./MilestonesBoundary";
 
 /** Why/What: the five KPI tiles, all derived from `/api/milestones` (+ live store). Test: Dashboard.test KPI case. */
@@ -219,40 +222,64 @@ function AwaitingAction({ plan }: { plan: MilestonePlan }) {
 }
 
 /**
- * Why: MAE-121: run cost at a glance, from the same records Runs lists.
- * What: run count, total tokens and total cost over `GET /api/runs`
- * (display only, no budget).
- * Test: Dashboard.test usage case sums two records.
+ * Why: MAE-121, MAE-296/AC4 (MAE-136 AC3): spend per milestone of the epic
+ * in focus at a glance, with what the numbers cover.
+ * What: `GET /api/usage?group_by=milestone` (server-side, per step): one row
+ * per milestone of `epic` with spend (its name, runs, cost and cost basis,
+ * notional and scripted labelled), the all-runs total and the coverage line.
+ * Display only, no budget.
+ * Test: Dashboard.test usage cases.
  */
-function Usage() {
-  const runs = useRuns();
-  const list = runs.data ?? [];
-  const tokens = list.reduce((s, r) => s + (r.tokens?.input ?? 0) + (r.tokens?.output ?? 0), 0);
-  const cost = list.reduce((s, r) => s + (r.cost ?? 0), 0);
-  const priced = list.some((r) => r.cost != null);
+function Usage({ epic }: { epic: Epic | null }) {
+  const usage = useUsage("milestone");
+  const data = usage.data;
+  const prefix = epic ? `ms:${epic.id}/` : null;
+  const rows = (data?.groups ?? []).filter((g) => prefix !== null && g.key.startsWith(prefix));
+  const nameOf = (key: string) => epic?.milestones.find((m) => `ms:${epic.id}/${m.id}` === key)?.name;
   return (
     <section className="card" aria-labelledby="usage-title">
       <div className="card-title">
         <h2 id="usage-title">Usage</h2>
         <span className="spacer" />
-        <Link className={buttonClass({ variant: "ghost", size: "sm" })} to="/runs">
-          All runs
+        <Link className={buttonClass({ variant: "ghost", size: "sm" })} to="/admin/usage">
+          All usage
         </Link>
       </div>
-      {runs.isError || list.length === 0 ? (
-        <p className="ink-2 small">No run records yet. Tokens and cost per run appear here once turns run.</p>
+      {usage.isError || !data || data.coverage.runs === 0 ? (
+        <p className="ink-2 small">No run records yet. Spend per milestone appears here once turns run.</p>
       ) : (
-        <dl className="kv">
-          <dt>Runs</dt>
-          <dd className="tabular">{list.length}</dd>
-          <dt>Tokens</dt>
-          <dd className="tabular">{fmtInt(tokens)}</dd>
-          <dt>Cost</dt>
-          <dd className="tabular">{priced ? fmtCost(cost) : "n/a"}</dd>
-        </dl>
+        <>
+          <ul className="list" aria-label="Spend per milestone">
+            {rows.length === 0 && (
+              <li>
+                <span className="muted small">No spend recorded on {epic ? `epic ${epic.name}` : "this epic"} yet.</span>
+              </li>
+            )}
+            {rows.map((g) => (
+              <li key={g.key} style={{ padding: "5px 0" }}>
+                <span className="grow small">{nameOf(g.key) ?? g.label}</span>
+                <MonoText muted>
+                  {fmtInt(g.runs)} run{g.runs === 1 ? "" : "s"}
+                </MonoText>
+                <span className="tabular small">
+                  <BasisBreakdown byBasis={g.by_basis} />
+                </span>
+              </li>
+            ))}
+          </ul>
+          <dl className="kv section-gap">
+            <dt>All runs</dt>
+            <dd className="tabular">
+              {fmtCost(data.totals.cost)} · {fmtInt(data.totals.tokens_in + data.totals.tokens_out)} tokens
+            </dd>
+          </dl>
+          <p className="small muted section-gap" aria-label="Usage coverage">
+            {coverageText(data.coverage, data.invalid_records)}
+          </p>
+        </>
       )}
-      <p className="small muted section-gap">
-        From <MonoText>.open-maestro/runs/</MonoText> (newest {list.length || "50"}). Display only; no budget is enforced.
+      <p className="small muted">
+        From <MonoText>.open-maestro/runs/</MonoText>. Display only; no budget is enforced.
       </p>
     </section>
   );
@@ -301,8 +328,8 @@ function MilestoneProgress({ epic }: { epic: Epic | null }) {
 
 /**
  * Why: MAE-121 part 1: the operator's at-a-glance view of the milestone plan.
- * What: page header, KPI row, Live run + Awaiting action, Usage placeholder
- * and the milestone progress card; everything derives from `/api/milestones`.
+ * What: page header, KPI row, Live run + Awaiting action, Usage (per
+ * milestone, `/api/usage`) and the milestone progress card.
  * Test: `Dashboard.test.tsx`.
  */
 export function Dashboard() {
@@ -320,7 +347,7 @@ export function Dashboard() {
               <AwaitingAction plan={plan} />
             </div>
             <div className="grid-even section-gap">
-              <Usage />
+              <Usage epic={epic} />
               <MilestoneProgress epic={epic} />
             </div>
           </>
