@@ -1,5 +1,7 @@
 # Default vendor-neutral model aliases.
-# Override in ~/.open-maestro/models.yaml or .open-maestro/models.yaml.
+# Only the `providers:` table below is read. Model overrides (aliases,
+# identifiers, capabilities, prices) go in .open-maestro/capabilities.yaml or
+# ~/.open-maestro/capabilities.yaml (DN-e3.2: no other override file is read).
 
 models:
   default: smart

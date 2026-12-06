@@ -26,6 +26,7 @@ from open_maestro.awaiting_input import (
     normalize_answer,
     parse_bulk_answers,
 )
+from open_maestro.config.models import models_yaml_warning
 from open_maestro.context.budget import ContextBudget
 from open_maestro.events.bus import EventBus
 from open_maestro.events.progress import InteractiveProgressHandler, ProgressIndicator
@@ -1392,6 +1393,9 @@ async def run_interactive(args: Any) -> int:
         os.environ["OPENAI_BASE_URL"] = args.base_url
     if args.api_key:
         os.environ["OPENAI_API_KEY"] = args.api_key
+
+    if ignored := models_yaml_warning(Path.cwd()):
+        print(f"Warning: {ignored}", file=sys.stderr)
 
     source_registry = SourceRegistry.load()
     if not args.skip_sync:

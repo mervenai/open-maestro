@@ -30,6 +30,7 @@ from typing import Any
 
 from open_maestro.agents.loader import AgentLoader
 from open_maestro.agents.registry import AgentRegistry
+from open_maestro.config.models import models_yaml_warning
 from open_maestro.context.budget import ContextBudget
 from open_maestro.events.bus import EventBus
 from open_maestro.memory import MemoryClient, create_memory_client
@@ -165,6 +166,8 @@ async def build_console_context(
     """
     from open_maestro.mcp.config import load_mcp_config
 
+    if ignored := models_yaml_warning(project_root):
+        logger.warning(ignored)
     agents = registry if registry is not None else load_agent_registry(args)
     if not agents.list():
         raise NoAgentsError("No agent definitions found.")
