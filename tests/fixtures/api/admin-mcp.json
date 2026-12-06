@@ -32,5 +32,6 @@
       "url": null
     }
   ],
-  "differs_from_running": false
+  "differs_from_running": false,
+  "config_error": null
 }

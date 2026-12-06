@@ -451,7 +451,7 @@ async def test_a_failing_sync_on_the_live_event_stream_carries_no_secret(
     root = tmp_path / "proj"
     root.mkdir()
     plant(root, monkeypatch, CAPABILITIES)
-    AppStatus.should_exit = False
+    AppStatus.should_exit, AppStatus.should_exit_event = False, None
     sock = free_port_socket()
     port = sock.getsockname()[1]
     app = create_app(root, token=TOKEN, port=port, console=_ctx(root))
@@ -491,6 +491,7 @@ async def test_a_failing_sync_on_the_live_event_stream_carries_no_secret(
         await close_console(app)
         sock.close()
         AppStatus.should_exit = False
+        AppStatus.should_exit_event = None  # bound to this loop; the next server makes its own
 
     frames = [f for f in parse_sse(raw) if f.get("event") == SYNC_EVENT]
     states = [json.loads(f["data"])["state"] for f in frames]

@@ -41,5 +41,6 @@
   ],
   "sync_enabled": true,
   "sync_disabled_reason": null,
-  "deadline_seconds": 60.0
+  "deadline_seconds": 60.0,
+  "config_error": null
 }
