@@ -103,6 +103,11 @@ def deadline_from_env() -> float:
     return DEFAULT_DEADLINE_SECONDS
 
 
+class _SourceGoneError(Exception):
+    """Why/What: the source was removed from ``sources.yaml`` between the
+    request and the job. Test: maps to ``failed`` with MSG_GONE."""
+
+
 @dataclass
 class SyncStatus:
     """Why/What: the last Sync now of one source (``AdminSyncStatus`` on the wire).
@@ -160,6 +165,11 @@ class SourceSyncer:
             await asyncio.shield(self._task)
 
     async def _run(self, kind: str, name: str, status: SyncStatus) -> None:
+        """Why: the job body, off the request (MAE-294 AC1, AC3, AC4).
+        What: emits ``running``; runs :meth:`_work` in a thread under one
+        :class:`SyncControl`; maps the outcome to ``ok`` (after :meth:`_swap`),
+        ``timeout``, ``cancelled`` or ``failed`` with a fixed, masked message;
+        emits the result. Test: tests/test_ui_admin_sync.py."""
         control = SyncControl.after(self.deadline, grace=self.grace)
         await self._emit(kind, name, status)
         try:
@@ -173,7 +183,7 @@ class SourceSyncer:
             status.message = MSG_TIMEOUT.format(deadline=self.deadline)
             if exc.reason != "timeout":
                 status.message = MSG_CANCELLED
-        except LookupError:
+        except _SourceGoneError:
             status.state, status.message = "failed", MSG_GONE
         except Exception as exc:
             logger.info("Sync of %s source %r failed", kind, name, exc_info=True)
@@ -187,19 +197,22 @@ class SourceSyncer:
     def _work(self, kind: str, name: str, control: SyncControl) -> AgentRegistry | None:
         """What (worker thread): sync the source under ``control``, save the
         registry file atomically, then rebuild the agents (None when the
-        console has no reload callable). Raises LookupError for a source
-        removed since the request."""
+        console has no reload callable). Raises :class:`_SourceGoneError` for a
+        source removed since the request. Test: tests/test_ui_admin_sync.py."""
         registry = SourceRegistry.load()
         source = registry.get(name, kind)
         if source is None:
-            raise LookupError(name)
+            raise _SourceGoneError(name)
         sync_source(source, force=True, control=control)
         registry.save()
         return self.ctx.reload_agents() if self.ctx.reload_agents is not None else None
 
     async def _swap(self, fresh: AgentRegistry | None, status: SyncStatus) -> None:
-        """What: waits until this console has no active run, then assigns
-        ``ctx.registry`` with no ``await`` between that check and the assignment."""
+        """Why: a run must never see its registry swapped mid-launch (DN-e3.7).
+        What: waits until this console has no active run, then assigns
+        ``ctx.registry`` with no ``await`` between that check and the
+        assignment; an injected registry (same object back) is a no-op.
+        Test: tests/test_ui_admin_sync.py::test_the_swap_waits_for_the_active_run."""
         while self.runs.active_run_id is not None:
             await self.runs.wait_idle()
         reloaded = fresh is not None and fresh is not self.ctx.registry
@@ -209,6 +222,8 @@ class SourceSyncer:
         status.message = MSG_OK_RELOADED if reloaded else MSG_OK_UNCHANGED
 
     async def _emit(self, kind: str, name: str, status: SyncStatus) -> None:
+        """What: ``admin.sources.synced`` with ``AdminSourcesSyncedEvent``'s fields.
+        Test: the running/ok frames in tests/test_ui_admin_sync.py."""
         payload: dict[str, Any] = {"kind": kind, "name": name, **asdict(status)}
         for key in ("started_at", "finished_at"):
             payload.pop(key)

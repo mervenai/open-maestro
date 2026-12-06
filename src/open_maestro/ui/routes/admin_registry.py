@@ -47,6 +47,8 @@ DISABLED_IN_DEMO = "disabled_in_demo"
 
 
 def _console(request: Request) -> ConsoleContext | None:
+    """Why/What: the console context, None for an app built without turn
+    support (the routes answer 503). Test: test_admin_gets_need_a_console."""
     return getattr(request.app.state, "console", None)
 
 
@@ -61,6 +63,8 @@ def _syncer(request: Request) -> SourceSyncer:
 
 
 def _agent_row(agent: AgentDefinition) -> dict[str, Any]:
+    """Why/What: one ``AdminAgent`` (description masked, DN-e3.10).
+    Test: test_agents_show_origin_declared_model_and_the_fallback_note."""
     return {
         "id": agent.id,
         "name": agent.name,
@@ -90,6 +94,9 @@ def admin_agents(request: Request) -> dict[str, Any] | JSONResponse:
 
 
 def _source_row(source: GitSource, status: SyncStatus) -> dict[str, Any]:
+    """Why/What: one ``AdminSource``: the URL through ``mask_url`` (no
+    userinfo or query), ``last_sync`` as UTC ``Z``, this console's last job.
+    Test: test_sources_mask_the_url_and_report_last_sync."""
     return {
         "name": source.name,
         "kind": source.kind,

@@ -4,11 +4,12 @@ import { DataTable, type Column } from "../../ds/DataTable";
 import { AdminTab } from "./AdminLayout";
 import { RegistryQuery } from "./RegistryQuery";
 
-/** Why/What: names with each value marked hidden ("TRACKER_TOKEN (value hidden)"); "none" for none. */
+/** Why/What: names with each value marked hidden ("TRACKER_TOKEN (value hidden)"); "none" for none. Test: Mcp.test. */
 function hiddenValues(names: string[]) {
   return names.length ? names.map((n) => `${n} (value hidden)`).join(", ") : <span className="muted">none</span>;
 }
 
+/** Why/What: "1 value" / "2 values". Test: Mcp.test ("1 value hidden"). */
 function plural(n: number, word: string): string {
   return `${String(n)} ${word}${n === 1 ? "" : "s"}`;
 }
