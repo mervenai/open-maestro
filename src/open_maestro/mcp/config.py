@@ -18,7 +18,7 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import yaml
 
@@ -44,15 +44,30 @@ def _candidate_paths(explicit: Path | None = None) -> list[Path]:
     return candidates
 
 
-def resolve_mcp_config(
-    explicit_path: Path | None = None,
-) -> tuple[Path | None, dict[str, Any] | None]:
-    """Why: the Admin MCP tab must name the file the console loaded (DN-e3.8),
-    and the loader used to drop it.
-    What: ``(path, config)`` for the first candidate that exists and parses to
-    a mapping (``config`` always in the ``{"mcpServers": {...}}`` shape);
-    ``(None, None)`` when none does. Unreadable or non-mapping files are logged
-    and skipped, as before.
+#: Why a found MCP file was not used (a fixed vocabulary: no file content is echoed).
+NOT_PARSABLE = "the file is not valid JSON or YAML; no MCP server is loaded from it"
+NOT_AN_OBJECT = "the file is not a JSON object; no MCP server is loaded from it"
+SERVERS_NOT_AN_OBJECT = "'mcpServers' is not a JSON object; no MCP server is loaded from it"
+
+
+class McpResolution(NamedTuple):
+    """The MCP file in effect: ``path`` (None when none exists), ``config`` in
+    the ``{"mcpServers": {...}}`` shape (None when absent or invalid), and
+    ``error`` (one of the fixed reasons above), ``line`` when the parser knows it."""
+
+    path: Path | None
+    config: dict[str, Any] | None
+    error: str | None = None
+    line: int | None = None
+
+
+def resolve_mcp_config_checked(explicit_path: Path | None = None) -> McpResolution:
+    """Why: the Admin MCP tab names the file in effect and why it is not used
+    (DN-e3.8, critique #10); a broken file must not silently hand over to a
+    lower-priority one the operator did not mean to be active.
+    What: the first candidate that exists, with its config, or with ``error``
+    (and no config) when it does not parse or is not a mapping of servers;
+    ``(None, None)`` when no candidate exists.
     Test: tests/test_mcp.py::test_resolve_mcp_config_names_the_file.
     """
     for candidate in _candidate_paths(explicit_path):
@@ -66,19 +81,27 @@ def resolve_mcp_config(
                 data = json.loads(raw)
         except Exception as exc:
             logger.warning("Failed to load MCP config from %s: %s", candidate, exc)
-            continue
-
+            mark = getattr(exc, "problem_mark", None)
+            line = getattr(exc, "lineno", None) or (mark.line + 1 if mark else None)
+            return McpResolution(candidate, None, NOT_PARSABLE, line)
         if not isinstance(data, dict):
             logger.warning("MCP config %s is not a JSON object", candidate)
-            continue
+            return McpResolution(candidate, None, NOT_AN_OBJECT)
+        servers = data.get("mcpServers", data)
+        if not isinstance(servers, dict):  # scan V4-04: was dict(...) unguarded
+            logger.warning("MCP config %s: mcpServers is not a JSON object", candidate)
+            return McpResolution(candidate, None, SERVERS_NOT_AN_OBJECT)
+        return McpResolution(candidate, {"mcpServers": dict(servers)})
+    return McpResolution(None, None)
 
-        if "mcpServers" in data:
-            return candidate, {"mcpServers": dict(data["mcpServers"])}
 
-        # Treat a flat mapping as mcpServers.
-        return candidate, {"mcpServers": dict(data)}
-
-    return None, None
+def resolve_mcp_config(
+    explicit_path: Path | None = None,
+) -> tuple[Path | None, dict[str, Any] | None]:
+    """What: ``(path, config)`` of :func:`resolve_mcp_config_checked` (config
+    None when the file in effect is invalid). Test: tests/test_mcp.py."""
+    found = resolve_mcp_config_checked(explicit_path)
+    return found.path, found.config
 
 
 def load_mcp_config(explicit_path: Path | None = None) -> dict[str, Any] | None:

@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from open_maestro.mcp.config import list_servers, load_mcp_config, resolve_mcp_config
+from open_maestro.mcp.config import (
+    NOT_AN_OBJECT,
+    NOT_PARSABLE,
+    SERVERS_NOT_AN_OBJECT,
+    list_servers,
+    load_mcp_config,
+    resolve_mcp_config,
+    resolve_mcp_config_checked,
+)
 from open_maestro.mcp.tools import mcp_schema_to_json_schema, mcp_tool_to_open_maestro
 
 
@@ -61,17 +70,22 @@ class TestMCPConfigLoading:
 
     def test_resolve_mcp_config_names_the_file(self, tmp_path: Path, monkeypatch):
         """Why: DN-e3.8: the Admin MCP tab names the file it shows.
-        What: the first parseable candidate wins and is returned with its
-        config; an unparseable earlier candidate is skipped."""
+        What: the first existing candidate is the file in effect; when it does
+        not parse it is named with the reason and its line, and a
+        lower-priority file is not used instead (critique #10)."""
         monkeypatch.chdir(tmp_path)
-        (tmp_path / ".open-maestro").mkdir()
-        (tmp_path / ".open-maestro" / "mcp.json").write_text("{not json")
         (tmp_path / ".mcp.json").write_text('{"fetch": {"command": "uvx"}}')
-
         path, config = resolve_mcp_config()
         assert path == tmp_path / ".mcp.json"
         assert config == {"mcpServers": {"fetch": {"command": "uvx"}}}
         assert load_mcp_config() == config
+
+        (tmp_path / ".open-maestro").mkdir()
+        (tmp_path / ".open-maestro" / "mcp.json").write_text('{\n  "x": {not json')
+        found = resolve_mcp_config_checked()
+        assert found == (tmp_path / ".open-maestro" / "mcp.json", None, NOT_PARSABLE, 2)
+        assert resolve_mcp_config() == (found.path, None)
+        assert load_mcp_config() is None
 
 
 class TestMCPToolConversion:
@@ -143,3 +157,25 @@ class TestReadOnlyMCPPolicy:
         assert any(n.startswith("mcp__srv-b__") for n in flat)
         assert readonly_mcp_tool_names(None) == []
         assert readonly_mcp_tool_names({}) == []
+
+
+@pytest.mark.parametrize(
+    "servers",
+    [["abc"], 5, "x", None, [["a", "b"]]],
+    ids=["list-str", "int", "str", "null", "pairs"],
+)
+def test_a_non_mapping_mcp_servers_value_is_skipped(tmp_path: Path, servers: object) -> None:
+    """Scan V4-04: ``dict(data["mcpServers"])`` ran outside the guarded parse
+    (a 500 on GET /api/admin/mcp, a crash at console start) or turned a list
+    of pairs into servers; such a file is now the file in effect with no
+    servers and a fixed reason (critique #10: no fall-through)."""
+    path = tmp_path / "mcp.json"
+    path.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    assert resolve_mcp_config_checked(path) == (path, None, SERVERS_NOT_AN_OBJECT, None)
+
+
+@pytest.mark.parametrize("body", ["[1, 2]", '"x"', "5"])
+def test_a_non_object_mcp_file_is_named_not_skipped(tmp_path: Path, body: str) -> None:
+    path = tmp_path / "mcp.json"
+    path.write_text(body, encoding="utf-8")
+    assert resolve_mcp_config_checked(path) == (path, None, NOT_AN_OBJECT, None)

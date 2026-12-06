@@ -11,6 +11,7 @@ from test_interactive_golden import AGENTS
 from open_maestro.agents.registry import AgentRegistry
 from open_maestro.cli import _build_parser
 from open_maestro.events.bus import EventBus
+from open_maestro.sources import config as source_config
 from open_maestro.ui import bootstrap
 from open_maestro.ui.bootstrap import NoAgentsError, build_console_context
 
@@ -28,7 +29,7 @@ async def test_context_from_cli_flags(tmp_path: Path, monkeypatch: pytest.Monkey
     flags as the REPL. What: --skip-sync never syncs sources; --no-memory never
     creates a memory client; --runtime/--model/--agent become request defaults;
     TurnSettings copies the flags; the bus is the singleton. Test: this test."""
-    monkeypatch.setattr(bootstrap, "sync_source", lambda *a, **k: pytest.fail("synced"))
+    monkeypatch.setattr(source_config, "sync_source", lambda *a, **k: pytest.fail("synced"))
     monkeypatch.setattr(
         bootstrap, "create_memory_client", lambda **k: pytest.fail("memory created")
     )

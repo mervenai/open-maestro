@@ -46,7 +46,24 @@ _SCP_RE = re.compile(r"^[^\s@/:]+@([A-Za-z0-9.-]+):([^\s:]*)$")
 # A URL inside free text: scheme at a word start, up to whitespace or a quote.
 _URL_IN_TEXT_RE = re.compile(r"(?i)(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*://[^\s'\"<>`]+")
 # The same remote inside free text (critique #9), matched after URLs are masked.
-_SCP_IN_TEXT_RE = re.compile(r"(?<![\w.@/:-])[\w.-]+@([A-Za-z0-9.-]+):([^\s'\"<>`:]+)")
+# The user part is anything up to a delimiter (a token may hold ``+/=%~``, scan
+# V4-03), bounded to 256 chars, and the match starts only at the text's start or
+# after whitespace, a quote or a bracket: never after ``=``, ``,`` or ``:``
+# inside a run, so a long run without ``@`` is scanned once, not from every
+# delimiter in it (scan V4-14). A leading ``key=`` (``email=``) is kept.
+_SCP_IN_TEXT_RE = re.compile(
+    r"(?<![^\s'\"<>`(\[{])([A-Za-z_][\w.-]{0,63}=)?"
+    r"[^\s'\"<>`()\[\]{}@]{1,256}@([A-Za-z0-9.-]{1,253}):([^\s'\"<>`:()\[\]{}]{1,4096})"
+)
+# An authority that is only a host (lower case, as a hostname is written):
+# a ``@`` after it is in the path, query or fragment, not in userinfo (V4-15).
+_HOST_ONLY_RE = re.compile(
+    r"(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}|localhost"
+    r"|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:.]+\])(?::\d{1,5})?"
+)
+#: Free text is cut to this many chars before any regex runs (scan V4-14).
+MAX_TEXT_CHARS = 8192
+TRUNCATED = "…[truncated]"
 _PLAIN_PATH_RE = re.compile(r"^(?:/|\./|\.\./|~/)[^\s@?#]*$")
 # An executable's basename: one token, no shell syntax.
 _EXECUTABLE_RE = re.compile(r"^[\w@.+:-]{1,128}$")
@@ -125,6 +142,15 @@ def mask_url(value: str, *, keep_path: bool = True) -> str:
         port = parts.port
     except ValueError:
         return REDACTED
+    if "@" in text.split("://", 1)[1] and not (
+        "@" in parts.netloc or _HOST_ONLY_RE.fullmatch(parts.netloc)
+    ):
+        # A raw ``#``, ``?`` or ``/`` in the userinfo ended the authority early,
+        # so the parsed host is part of the token (scan V4-03): keep nothing.
+        # When the authority reads as a plain host the ``@`` is in the path,
+        # query or fragment (``/@scope/pkg``, ``?email=a@b``) and the URL is
+        # kept as any other (V4-15).
+        return REDACTED
     scheme = parts.scheme.lower()
     if not scheme or not re.fullmatch(r"[a-z][a-z0-9+.-]*", scheme):
         return REDACTED
@@ -137,14 +163,37 @@ def mask_url(value: str, *, keep_path: bool = True) -> str:
     return f"{scheme}://{netloc}{path}"
 
 
+def _cap(text: str) -> str:
+    """Why: a remote or a project file controls this text's length, and masking
+    runs on every request (scan V4-14). What: ``text`` up to
+    :data:`MAX_TEXT_CHARS`; past that, cut back to the last whitespace (so no
+    half of a URL or token is left to parse) plus :data:`TRUNCATED`.
+    Test: _cap("a " * 9000) ends with TRUNCATED and is at most 8192 + 12 chars.
+    """
+    if len(text) <= MAX_TEXT_CHARS:
+        return text
+    head = text[:MAX_TEXT_CHARS]
+    if not text[MAX_TEXT_CHARS].isspace():
+        head = head[: max(head.rfind(ch) for ch in " \t\r\n") + 1]
+    return head + TRUNCATED
+
+
+def _scp_view(match: re.Match[str]) -> str:
+    """What: ``[key=]host:path`` for one scp-like match (a secret-shaped key is dropped)."""
+    key = match.group(1) or ""
+    key = "" if _secret_shaped(key[:-1]) else key
+    return f"{key}{match.group(2)}:{_mask_path(match.group(3))}"
+
+
 def url_text(text: str) -> str:
     """Why: git and HTTP errors embed the full URL, token included (DN-e3.10).
-    What: ``text`` with every URL substring replaced by :func:`mask_url`, and
-    every scp-like ``user@host:path`` by ``host:path`` (path segments masked).
+    What: ``text`` (cut by :func:`_cap` first) with every URL substring
+    replaced by :func:`mask_url`, and every scp-like ``user@host:path`` by
+    ``host:path`` (path segments masked; a leading ``key=`` kept).
     Test: "fatal: unable to access 'https://TOKEN@h/x.git/'" keeps "https://h/x.git/".
     """
-    text = _URL_IN_TEXT_RE.sub(lambda m: mask_url(m.group(0)), text)
-    return _SCP_IN_TEXT_RE.sub(lambda m: f"{m.group(1)}:{_mask_path(m.group(2))}", text)
+    text = _URL_IN_TEXT_RE.sub(lambda m: mask_url(m.group(0)), _cap(text))
+    return _SCP_IN_TEXT_RE.sub(_scp_view, text)
 
 
 def mask_text(text: str) -> str:
@@ -265,9 +314,11 @@ def mask_mcp_config(config: Mapping[str, Any] | None) -> list[McpServerView]:
 
 __all__ = [
     "INVALID_NAME",
+    "MAX_TEXT_CHARS",
     "NOT_AN_ENV_NAME",
     "PATH_HIDDEN",
     "REDACTED",
+    "TRUNCATED",
     "ApiKeyEnvView",
     "McpServerView",
     "mask_api_key_env",

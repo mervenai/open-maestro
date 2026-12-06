@@ -182,7 +182,12 @@ async def test_mcp_flags_a_file_changed_since_start(project: Path, tmp_path: Pat
 async def test_mcp_without_a_file(project: Path) -> None:
     async with console_client(project) as (client, _app):
         body = (await client.get("/api/admin/mcp")).json()
-    assert body == {"file": None, "servers": [], "differs_from_running": False}
+    assert body == {
+        "file": None,
+        "servers": [],
+        "differs_from_running": False,
+        "config_error": None,
+    }
 
 
 async def test_home_file_is_shown_with_a_tilde(project: Path) -> None:
@@ -221,3 +226,127 @@ async def test_admin_gets_need_a_console(project: Path, url: str) -> None:
         await c.post("/api/auth", json={"token": "t"})
         resp = await c.get(url)
     assert resp.status_code == 503
+
+
+@pytest.mark.parametrize("unit", ["a=", "a,", "a:", "a= b, c: "])
+async def test_a_huge_agent_description_does_not_stall_the_agents_view(
+    project: Path, unit: str
+) -> None:
+    """Scan V4-14 (critique #1): an 80 KB description of ``a=`` made one
+    ``GET /api/admin/agents`` take 4.7 s on the event loop; now well under 0.5 s."""
+    import time
+
+    from open_maestro.agents.definition import AgentDefinition
+    from open_maestro.agents.registry import AgentRegistry
+    from open_maestro.ui.masking import MAX_TEXT_CHARS
+
+    ctx = console_context(project)
+    description = unit * (80_000 // len(unit))
+    ctx.registry = AgentRegistry(
+        {"x": AgentDefinition(id="x", name="X", role="qa", description=description)}
+    )
+    async with console_client(project, ctx) as (client, _app):
+        start = time.perf_counter()
+        resp = await client.get("/api/admin/agents")
+        elapsed = time.perf_counter() - start
+    assert resp.status_code == 200
+    assert elapsed < 0.5, elapsed
+    assert len(resp.json()["agents"][0]["description"]) <= MAX_TEXT_CHARS + 16
+
+
+@pytest.mark.parametrize("body", ["- 1\n", "sources: 5\n", "sources: [\n"])
+async def test_a_bad_sources_file_is_a_config_error_not_a_500(project: Path, body: str) -> None:
+    """Critique #3: a list root or ``sources: 5`` raised in ``SourceRegistry.load``."""
+    from open_maestro.sources.config import BAD_SHAPE, UNPARSABLE
+
+    path = Path.home() / ".open-maestro" / "sources.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body, encoding="utf-8")
+    async with console_client(project) as (client, _app):
+        resp = await client.get("/api/admin/sources")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["sources"] == []
+    assert resp.json()["config_error"] == {
+        "file": "~/.open-maestro/sources.yaml",
+        "line": None,
+        "message": UNPARSABLE if body.endswith("[\n") else BAD_SHAPE,
+    }
+    assert path.read_text(encoding="utf-8") == body
+
+
+async def test_skipped_sources_are_reported_and_kept(project: Path) -> None:
+    from open_maestro.sources.config import SKIPPED
+
+    path = _write_sources(
+        [
+            {"name": "team/../../x", "kind": "agents", "url": "https://h.example/x.git"},
+            {"name": "ok", "kind": "agents", "url": "https://h.example/ok.git"},
+        ]
+    )
+    async with console_client(project) as (client, _app):
+        body = (await client.get("/api/admin/sources")).json()
+    assert [row["name"] for row in body["sources"]] == ["ok"]
+    assert body["config_error"]["message"] == SKIPPED.format(count=1)
+    assert "team/../../x" in path.read_text(encoding="utf-8")
+
+
+async def test_a_malformed_mcp_file_is_named_and_not_replaced(project: Path) -> None:
+    """Critique #10: a broken ``.open-maestro/mcp.json`` answered ``servers: []``
+    with no reason, and the resolver used ``.mcp.json`` instead."""
+    from open_maestro.mcp.config import NOT_PARSABLE
+
+    (project / ".mcp.json").write_text('{"fallback": {"command": "uvx"}}', encoding="utf-8")
+    broken = project / ".open-maestro" / "mcp.json"
+    broken.parent.mkdir(exist_ok=True)
+    broken.write_text('{\n "srv": {nope', encoding="utf-8")
+    async with console_client(project) as (client, _app):
+        body = (await client.get("/api/admin/mcp")).json()
+    assert body["servers"] == []
+    assert body["file"] == str(broken)
+    assert body["config_error"] == {"file": str(broken), "line": 2, "message": NOT_PARSABLE}
+    assert "fallback" not in json.dumps(body)
+
+
+async def test_a_valid_mcp_file_has_no_config_error(project: Path) -> None:
+    (project / ".mcp.json").write_text('{"fetch": {"command": "uvx"}}', encoding="utf-8")
+    async with console_client(project) as (client, _app):
+        body = (await client.get("/api/admin/mcp")).json()
+    assert body["config_error"] is None and [s["name"] for s in body["servers"]] == ["fetch"]
+
+
+@pytest.mark.parametrize(
+    "name", ["team%2F..%2F..%2F..%2Fvictim", "%2E%2E", "team%5C..%5Cvictim", "team"]
+)
+async def test_sync_now_of_a_traversing_source_removes_nothing(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """Critique #6: route-level V4-02. A traversing entry in ``sources.yaml`` is
+    skipped at load and kept in the file; Sync now of it (any encoding) is 404 or
+    405, and of the valid neighbour it never touches the victim directory."""
+    import os
+
+    bin_dir = tmp_path / "fakebin"
+    bin_dir.mkdir()
+    (bin_dir / "git").write_text("#!/bin/sh\necho 'fatal: offline' >&2\nexit 128\n")
+    (bin_dir / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    home = Path.home()
+    (home / ".open-maestro" / "sources" / "agents-team" / ".git").mkdir(parents=True)
+    victim = home / "victim"
+    victim.mkdir()
+    (victim / "keep.txt").write_text("precious")
+    path = _write_sources(
+        [
+            {"name": "team/../../../victim", "kind": "agents", "url": "https://h.invalid/x.git"},
+            {"name": "team", "kind": "agents", "url": "https://h.invalid/team.git"},
+        ]
+    )
+    async with console_client(project) as (client, app):
+        resp = await client.post(f"/api/admin/sources/agents/{name}/sync")
+        if name == "team":
+            assert resp.status_code == 202, resp.text
+            await app.state.source_sync.wait()
+        else:
+            assert resp.status_code in (404, 405), resp.text
+    assert (victim / "keep.txt").read_text() == "precious"
+    assert "team/../../../victim" in path.read_text(encoding="utf-8")

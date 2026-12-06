@@ -19,8 +19,8 @@ from fastapi.responses import JSONResponse
 
 from open_maestro.agents.definition import AgentDefinition
 from open_maestro.agents.registry import agent_is_read_only
-from open_maestro.mcp.config import resolve_mcp_config
-from open_maestro.sources.config import SourceRegistry
+from open_maestro.mcp.config import resolve_mcp_config_checked
+from open_maestro.sources.config import SourceRegistry, sources_file
 from open_maestro.sources.sync import GitSource
 from open_maestro.timeutil import iso_z
 from open_maestro.ui.auth import error_response
@@ -122,12 +122,14 @@ def admin_sources(request: Request) -> dict[str, Any] | JSONResponse:
     if console is None:
         return console_unavailable()
     syncer = _syncer(request)
-    rows = [_source_row(s, syncer.status(s.kind, s.name)) for s in SourceRegistry.load().sources]
+    registry = SourceRegistry.load()
+    rows = [_source_row(s, syncer.status(s.kind, s.name)) for s in registry.sources]
     return {
         "sources": rows,
         "sync_enabled": not console.demo,
         "sync_disabled_reason": DEMO_REASON if console.demo else None,
         "deadline_seconds": syncer.deadline,
+        "config_error": _file_error(sources_file(), registry.config_error),
     }
 
 
@@ -147,6 +149,14 @@ def admin_skills(request: Request) -> dict[str, Any] | JSONResponse:
             for s in skills
         ]
     }
+
+
+def _file_error(path: Path | None, message: str | None, line: int | None = None) -> Any:
+    """What: a ``CapabilityConfigError``-shaped dict naming ``path`` (home as
+    ``~``) with a fixed ``message``; None when ``message`` is None."""
+    if message is None:
+        return None
+    return {"file": _home_relative(path), "line": line, "message": message}
 
 
 def _home_relative(path: Path | None) -> str | None:
@@ -170,12 +180,13 @@ def admin_mcp(request: Request) -> dict[str, Any] | JSONResponse:
     console = _console(request)
     if console is None:
         return console_unavailable()
-    path, config = resolve_mcp_config(console.mcp_config_path)
+    found = resolve_mcp_config_checked(console.mcp_config_path)
     return {
-        "file": _home_relative(path),
-        "servers": mask_mcp_config(config),
-        "differs_from_running": path != console.mcp_config_path
-        or config != console.settings.mcp_servers,
+        "file": _home_relative(found.path),
+        "servers": mask_mcp_config(found.config),
+        "differs_from_running": found.path != console.mcp_config_path
+        or found.config != console.settings.mcp_servers,
+        "config_error": _file_error(found.path, found.error, found.line),
     }
 
 

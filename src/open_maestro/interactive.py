@@ -61,8 +61,7 @@ from open_maestro.runtime.factory import (
 )
 from open_maestro.search.vector_client import VectorSearchClient
 from open_maestro.session.store import SessionRecord, SessionStore
-from open_maestro.sources.config import SourceRegistry
-from open_maestro.sources.sync import sync_source
+from open_maestro.sources.config import SourceRegistry, sync_registry
 from open_maestro.todos.commands import handle_todo_command
 from open_maestro.turns.models import (
     ConversationState,
@@ -1399,15 +1398,11 @@ async def run_interactive(args: Any) -> int:
 
     source_registry = SourceRegistry.load()
     if not args.skip_sync:
-        for source in source_registry.sources:
-            try:
-                sync_source(source, force=args.sync_sources)
-            except Exception as exc:
-                print(
-                    f"Warning: failed to sync source '{source.name}': {exc}",
-                    file=sys.stderr,
-                )
-        source_registry.save()
+        sync_registry(
+            source_registry,
+            force=args.sync_sources,
+            warn=lambda msg: print(f"Warning: {msg}", file=sys.stderr),
+        )
 
     project_dir, user_dir, bundled_dir = _resolve_agent_tiers(args.agents_dir)
     registry = AgentLoader.load_tiered_dirs(

@@ -593,3 +593,300 @@ def test_registry_save_is_atomic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         SourceRegistry([GitSource(name="b", kind="agents", url="https://h/b")]).save(path)
     assert path.read_text() == before
     assert [p.name for p in tmp_path.iterdir()] == ["sources.yaml"]
+
+
+# --- e3 S6 scan V4-02: a source name or kind is one path segment --------------------
+
+
+def _failing_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    bin_dir = tmp_path / "fakebin"
+    bin_dir.mkdir(exist_ok=True)
+    (bin_dir / "git").write_text("#!/bin/sh\necho 'fatal: offline' >&2\nexit 128\n")
+    (bin_dir / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+
+@pytest.mark.parametrize(
+    ("name", "kind"),
+    [
+        ("team/../../../victim", "agents"),
+        ("..", "agents"),
+        ("team\\..\\victim", "agents"),
+        ("team", "../../../victim"),
+        ("a\x00b", "agents"),
+        ("", "agents"),
+        ("a\nb", "agents"),
+        ("-rf", "agents"),
+        ("x" * 65, "agents"),
+        ("team", "ag ents"),
+    ],
+    ids=[
+        "name-dotdot",
+        "name-is-dotdot",
+        "name-backslash",
+        "kind-dotdot",
+        "nul",
+        "empty",
+        "newline",
+        "leading-dash",
+        "too-long",
+        "kind-space",
+    ],
+)
+def test_a_source_name_or_kind_that_is_not_one_segment_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, kind: str
+) -> None:
+    """Scan V4-02: ``checkout_path`` is ``sources/<kind>-<name>``; a name such as
+    ``team/../../../victim`` (with ``agents-team`` checked out) resolved to
+    ``~/victim``, and a sync of a directory without ``.git`` removes it."""
+    with pytest.raises(ValueError, match="one path segment"):
+        GitSource(name=name, url="https://h.example/x.git", kind=kind)
+
+
+def test_a_traversing_entry_in_sources_yaml_is_skipped_and_nothing_is_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = Path.home()
+    (home / ".open-maestro" / "sources" / "agents-team" / ".git").mkdir(parents=True)
+    victim = home / "victim"
+    victim.mkdir()
+    (victim / "keep.txt").write_text("precious")
+    registry_file = home / ".open-maestro" / "sources.yaml"
+    registry_file.write_text(
+        "sources:\n"
+        "  - {name: team, kind: agents, url: 'https://h.example/team.git'}\n"
+        "  - {name: 'team/../../../victim', kind: agents, url: 'https://h.example/x.git'}\n",
+        encoding="utf-8",
+    )
+    _failing_git(tmp_path, monkeypatch)
+    loaded = SourceRegistry.load()
+    assert [s.name for s in loaded.sources] == ["team"]
+    assert (victim / "keep.txt").read_text() == "precious"
+
+
+def test_sync_never_removes_outside_the_sources_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Defence in depth: even a source whose fields were changed after
+    construction cannot make ``sync_source`` remove a directory outside
+    ``~/.open-maestro/sources``."""
+    home = Path.home()
+    (home / ".open-maestro" / "sources" / "agents-team").mkdir(parents=True)
+    victim = home / "victim"
+    victim.mkdir()
+    (victim / "keep.txt").write_text("precious")
+    source = GitSource(name="team", url="https://h.example/x.git", kind="agents", ref="main")
+    source.name = "team/../../../victim"
+    _failing_git(tmp_path, monkeypatch)
+    with pytest.raises(ValueError, match="outside"):
+        sync_source(source, force=True)
+    assert (victim / "keep.txt").read_text() == "precious"
+
+
+# --- e3 S6 critique #6-#8: allowlist, realpath, symlinked checkout, subdir, CLI ------------
+
+
+@pytest.mark.parametrize("subdir", ["../../..", "/etc", "a/../../b", "a\x00b"])
+def test_a_subdir_outside_the_checkout_is_refused(subdir: str) -> None:
+    """Critique #8 (scan V4-08): ``content_path`` is ``checkout / subdir``."""
+    with pytest.raises(ValueError, match="subdir"):
+        GitSource(name="team", url="https://h.example/x.git", kind="agents", subdir=subdir)
+
+
+def test_a_nested_subdir_is_accepted() -> None:
+    source = GitSource(name="team", url="https://h.example/x.git", kind="agents", subdir="a/b")
+    assert source.content_path == source.checkout_path / "a" / "b"
+
+
+def test_a_symlinked_checkout_is_not_a_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Critique #6: ``sources/agents-team`` as a link to a repository elsewhere
+    was taken for a checkout, so git ran ``remote set-url`` / ``reset --hard``
+    in the link's target. Now the link is unlinked, never entered."""
+    target = tmp_path / "elsewhere"
+    (target / ".git").mkdir(parents=True)
+    (target / "keep.txt").write_text("precious")
+    sources = Path.home() / ".open-maestro" / "sources"
+    sources.mkdir(parents=True)
+    (sources / "agents-team").symlink_to(target)
+    source = GitSource(name="team", url="https://h.example/x.git", kind="agents", ref="main")
+    assert source.checked_out is False
+    _failing_git(tmp_path, monkeypatch)
+    with pytest.raises(RuntimeError, match="offline"):
+        sync_source(source, force=True)
+    assert not (sources / "agents-team").is_symlink()
+    assert (target / "keep.txt").read_text() == "precious"
+    assert (target / ".git").is_dir()
+
+
+def test_a_symlinked_sources_dir_parent_is_resolved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``_inside_sources`` compares realpaths: a sources dir reached through a
+    link is still the sources dir (no false refusal)."""
+    real = tmp_path / "real-om"
+    (real / "sources").mkdir(parents=True)
+    (Path.home() / ".open-maestro").symlink_to(real)
+    source = GitSource(name="team", url="https://h.example/x.git", kind="agents", ref="main")
+    _failing_git(tmp_path, monkeypatch)
+    with pytest.raises(RuntimeError, match="offline"):  # reached git: not refused as outside
+        sync_source(source, force=True)
+
+
+@pytest.mark.parametrize("url", ["https://h.example/x/..", "https://h.example/x/.", "https://h/"])
+def test_cli_add_with_a_url_that_names_no_segment_is_a_clean_error(
+    url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Critique #7: ``default_source_name`` gave ``..`` and the CLI printed a traceback."""
+    import asyncio
+    import sys
+
+    from open_maestro import cli
+
+    monkeypatch.setattr(sys, "argv", ["maestro", "--add-agent-source", url])
+    code = asyncio.run(cli.main_async())
+    err = capsys.readouterr().err
+    if url == "https://h/":
+        assert code == 0  # "h" is a valid name
+        return
+    assert code == 1
+    assert err.startswith("Cannot add agent source: source name must be one path segment")
+    assert "Traceback" not in err and len(err.strip().splitlines()) == 1
+    assert not (Path.home() / ".open-maestro" / "sources.yaml").exists()
+
+
+# --- e3 S6 critique #3/#4: sources.yaml shape guard and non-destructive save ----------
+
+
+class TestRegistryShape:
+    """A hand-edited ``sources.yaml`` never stops the console, and nothing the
+    loader could not read is erased by a later save."""
+
+    @pytest.mark.parametrize(
+        ("body", "error"),
+        [
+            ("- {name: a, kind: agents, url: 'https://h/a'}\n", "BAD_SHAPE"),
+            ("sources: 5\n", "BAD_SHAPE"),
+            ("sources: {a: 1}\n", "BAD_SHAPE"),
+            ("just a string\n", "BAD_SHAPE"),
+            ("sources: [\n", "UNPARSABLE"),
+        ],
+        ids=["list-root", "int", "mapping", "scalar-root", "unparsable"],
+    )
+    def test_a_bad_shape_loads_empty_with_an_error_and_is_never_rewritten(
+        self, body: str, error: str
+    ) -> None:
+        from open_maestro.sources import config as source_config
+
+        path = Path.home() / ".open-maestro" / "sources.yaml"
+        path.parent.mkdir(parents=True)
+        path.write_text(body, encoding="utf-8")
+        registry = SourceRegistry.load()
+        assert registry.sources == [] and registry.rejected == []
+        assert registry.load_error == getattr(source_config, error)
+        assert registry.config_error == registry.load_error
+        with pytest.raises(source_config.SourceConfigError):
+            registry.save()
+        source_config.sync_registry(registry, force=False, warn=lambda _m: None)
+        assert path.read_text(encoding="utf-8") == body
+
+    @pytest.mark.parametrize("body", ["sources:\n", "", "sources: []\n"])
+    def test_an_empty_sources_key_is_an_empty_registry(self, body: str) -> None:
+        """Bare ``sources:`` (left after deleting every entry) is no error."""
+        path = Path.home() / ".open-maestro" / "sources.yaml"
+        path.parent.mkdir(parents=True)
+        path.write_text(body, encoding="utf-8")
+        registry = SourceRegistry.load()
+        assert (registry.sources, registry.config_error) == ([], None)
+
+    def test_console_start_warns_and_continues_on_a_bad_shape(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """``bootstrap.load_agent_registry`` (the console start path) used to
+        raise ``AttributeError`` on a list root."""
+        import argparse
+
+        from open_maestro.ui.bootstrap import load_agent_registry
+
+        path = Path.home() / ".open-maestro" / "sources.yaml"
+        path.parent.mkdir(parents=True)
+        path.write_text("- 1\n- 2\n", encoding="utf-8")
+        agents = tmp_path / "agents"
+        agents.mkdir()
+        (agents / "a.md").write_text("---\nid: a\nname: A\nrole: qa\n---\nx\n")
+        args = argparse.Namespace(skip_sync=False, sync_sources=False, agents_dir=agents)
+        with caplog.at_level("WARNING"):
+            registry = load_agent_registry(args)
+        assert "a" in {agent.id for agent in registry.list()}
+        assert "sources not synced" in caplog.text
+        assert path.read_text(encoding="utf-8") == "- 1\n- 2\n"
+
+    def test_a_rejected_entry_survives_a_console_start(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Critique #4: V4-02's skip erased the skipped entry on the first save
+        (start-up sync, Sync now, CLI add). Now the file keeps it as written and
+        only the valid entry's sync fields change."""
+        import argparse
+        import datetime as dt
+
+        import yaml
+
+        from open_maestro.sources import config as source_config
+        from open_maestro.ui.bootstrap import load_agent_registry
+
+        path = Path.home() / ".open-maestro" / "sources.yaml"
+        path.parent.mkdir(parents=True)
+        rejected = {"name": "org/repo", "kind": "agents", "url": "https://h/org/repo", "x": [1]}
+        before = {
+            "note": "hand-written",
+            "sources": [
+                rejected,
+                {"name": "team", "kind": "agents", "url": "https://h/team.git"},
+                "not-a-mapping",
+            ],
+        }
+        path.write_text(yaml.safe_dump(before, sort_keys=False), encoding="utf-8")
+        stamp = dt.datetime(2026, 12, 7, tzinfo=dt.UTC)
+
+        def fake_sync(source: GitSource, *, force: bool) -> GitSource:
+            source.last_sync, source.last_remote_head = stamp, "abc123"
+            return source
+
+        monkeypatch.setattr(source_config, "sync_source", fake_sync)
+        agents = tmp_path / "agents"
+        agents.mkdir()
+        (agents / "a.md").write_text("---\nid: a\nname: A\nrole: qa\n---\nx\n")
+        load_agent_registry(
+            argparse.Namespace(skip_sync=False, sync_sources=False, agents_dir=agents)
+        )
+
+        after = yaml.safe_load(path.read_text(encoding="utf-8"))
+        assert after["note"] == "hand-written"
+        assert after["sources"][0] == rejected
+        assert after["sources"][2] == "not-a-mapping"
+        assert after["sources"][1] == {
+            "name": "team",
+            "kind": "agents",
+            "url": "https://h/team.git",
+            "last_sync": stamp.isoformat(),
+            "last_remote_head": "abc123",
+        }
+        reloaded = SourceRegistry.load()
+        assert [s.name for s in reloaded.sources] == ["team"]
+        assert reloaded.config_error == source_config.SKIPPED.format(count=2)
+
+    def test_cli_add_keeps_rejected_entries(self) -> None:
+        path = Path.home() / ".open-maestro" / "sources.yaml"
+        path.parent.mkdir(parents=True)
+        path.write_text("sources:\n- {name: '../x', kind: agents, url: u}\n", encoding="utf-8")
+        registry = SourceRegistry.load()
+        registry.add(GitSource(name="b", kind="agents", url="https://h/b"))
+        registry.save()
+        import yaml
+
+        assert yaml.safe_load(path.read_text())["sources"] == [
+            {"name": "../x", "kind": "agents", "url": "u"},
+            {"name": "b", "url": "https://h/b", "kind": "agents"},
+        ]

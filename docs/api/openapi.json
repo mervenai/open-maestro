@@ -205,8 +205,18 @@
       },
       "AdminMcp": {
         "additionalProperties": false,
-        "description": "``GET /api/admin/mcp`` (DN-e3.8): the MCP file as it reads now (``file``\nwith the home directory as ``~``; null when none is found) and whether it\ndiffers from what the console loaded at start.",
+        "description": "``GET /api/admin/mcp`` (DN-e3.8): the MCP file as it reads now (``file``\nwith the home directory as ``~``; null when none is found) and whether it\ndiffers from what the console loaded at start. ``config_error`` (e3 S6)\nsays why that file gives no servers (it does not parse or is not a mapping);\na lower-priority file is then not used.",
         "properties": {
+          "config_error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapabilityConfigError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "differs_from_running": {
             "title": "Differs From Running",
             "type": "boolean"
@@ -233,7 +243,8 @@
         "required": [
           "file",
           "servers",
-          "differs_from_running"
+          "differs_from_running",
+          "config_error"
         ],
         "title": "AdminMcp",
         "type": "object"
@@ -756,8 +767,18 @@
       },
       "AdminSources": {
         "additionalProperties": false,
-        "description": "``GET /api/admin/sources``. ``sync_enabled`` is false on the demo\n(``sync_disabled_reason`` says why); ``deadline_seconds`` bounds a whole sync.",
+        "description": "``GET /api/admin/sources``. ``sync_enabled`` is false on the demo\n(``sync_disabled_reason`` says why); ``deadline_seconds`` bounds a whole sync.\n``config_error`` (e3 S6) names ``sources.yaml`` when it could not be loaded\nor some entries were skipped (they stay in the file as written).",
         "properties": {
+          "config_error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapabilityConfigError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "deadline_seconds": {
             "title": "Deadline Seconds",
             "type": "number"
@@ -789,7 +810,8 @@
           "sources",
           "sync_enabled",
           "sync_disabled_reason",
-          "deadline_seconds"
+          "deadline_seconds",
+          "config_error"
         ],
         "title": "AdminSources",
         "type": "object"
