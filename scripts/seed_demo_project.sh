@@ -140,7 +140,14 @@ stop_console() {
   fi
   CONSOLE_PID=""
 }
-trap stop_console EXIT
+# The secret header file, the cookie jar and the last response body (the token
+# exchange returns the secret) are credential-shaped: remove them on any exit.
+# The console log stays for the messages that point to it (critique L-7).
+on_exit() {
+  stop_console
+  rm -f "$WORK/session.hdr" "$JAR" "$WORK/body"
+}
+trap on_exit EXIT
 trap 'exit 130' INT TERM
 
 (
