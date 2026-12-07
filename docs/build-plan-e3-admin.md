@@ -1,15 +1,16 @@
 # e3 Admin Build Plan
 
-- **Date:** 2026-12-06
-- **Version:** 0.2.0
-- **Status:** Draft. DN-e3.1..10 and the OQ-e3 recommendations are **decided-pending-PM** (OQ-e3-1 ratifies them); no slice has started. Critique verdict BLOCKED on v0.1.0; every finding is folded below (§10).
-- **Epic / story:** Phase 3 "Admin" of the operator console; parent story MAE-136 (stays the epic-level story); slice stories MAE-288..MAE-298; follow-up MAE-299
+- **Date:** 2026-12-06 (v0.2.0); 2026-12-07 (v1.0.0)
+- **Version:** 1.0.0
+- **Status:** **Delivered.** Slices S0–S7 merged (#122..#129; outcome §11); exit criteria X-1a..X-8 PASS (`docs/qa/e3-admin-qa-report.md`); release v4.4.0 pending. DN-e3.1..10 were built as recommended; a formal OQ-e3-1 ratification is not recorded in the repository. The v0.2.0 text below is kept as planned; corrections are in §12.
+- **Epic / story:** Phase 3 "Admin" of the operator console; parent story MAE-136 (stays the epic-level story); slice stories MAE-288..MAE-298, MAE-179 (S7); follow-ups MAE-299, MAE-300, MAE-301..306
 - **Baseline:** `main` at `ff2c232` (v4.3.0, e2.1 live-session readiness)
 - **Related:** `docs/findings/e3-admin-research-2026-12-06.md` (research; line numbers corrected in v0.2.0), `docs/findings/e3-admin-plan-critique-2026-12-06.md` (critique of v0.1.0, findings #1–#20; its `path:line` claims override v0.1.0), `docs/findings/e2.1-live-readiness-retrospective-2026-12-06.md` (lessons 1–5), `docs/ui-operator-console-design-2026-11-26.md` §6 (Ask row line 115, Admin row line 122), §7.3 (line 146-150), roadmap Phase 3 (line 286), D-5 (line 316), `docs/DEPLOY.md:363-368`, `docs/traceability-e3-admin.md`, `docs/maestro-user-stories.csv`
 
 | Version | Date | Change |
 |---|---|---|
 | 0.1.0 | 2026-12-06 | First draft. Seven slices S0–S6, DN-e3.1..10, OQ-e3-1..7, exit criteria X-1..X-8. MAE-288..MAE-299 filed (Backlog). |
+| 1.0.0 | 2026-12-07 | Delivered. §11 per-slice outcome (PR, merge SHA, critique verdict and fixes, QA result) and §12 plan corrections added; §3.1 adds S7 (MAE-179, after OQ-e3-3 made it a release condition); §5 OQ-e3-3 and OQ-e3-7 closed; §8 statuses Done; §9 gaps closed (G-6 carried). Evidence: `docs/traceability-e3-admin.md` v1.0.0, `docs/qa/e3-admin-qa-report.md`, `docs/findings/e3-admin-retrospective-2026-12-07.md`. |
 | 0.2.0 | 2026-12-06 | Critique #1–#20 folded (§10). X-1 split (demo pin, scratch-console restart); X-2/X-3/X-5 restated and moved to a scratch scripted console (§1.2); `load_checked()` and a project-override parameter on `CapabilityRegistry.load` (S2); PATCH writes only `default_model`, ids only, `409 pinned_by_flag`; shared writer safety module (S0); one 60 s sync deadline with process-group kill; masking by `urlsplit` and allowlists; `cost_basis` per step with a `scripted` basis; `relative_cost` editable; S0 becomes the scaffolding slice with a file-ownership table (§3.2); Resume protocol and Merge-title check (§3.3, §3.4); live check at ≤ $3.00 with `--no-memory`; OQ-e3-2/3/5 decided-pending-PM; MAE-290/292/293/294/295/296/298/299 AC updated in place. |
 
 ---
@@ -38,6 +39,8 @@ What `main` has (research §A–§H; critique corrections applied):
 **Out of scope (explicit).** Per-agent model pins that bind (DN-e3.4, MAE-299); router preferences such as "max cost level"; adding or removing sources from the UI; editing `mcp.json`, agents or skills; MCP health probes; hub mode code (DN-e3.9); a usage ledger file; MAE-179 implementation (a release dependency, OQ-e3-3) and the other security carry-overs MAE-166, 169, 170, 172, 173, 180 (MAE-172/173 are inputs to S5); MAE-276, MAE-285.
 
 ### 1.1 e3 exit criteria
+
+**Status (2026-12-07):** X-1a..X-8 PASS; X-1b, X-2 and X-5 with notes (one clause each covered by pytest only). Quoted evidence per criterion: `docs/qa/e3-admin-qa-report.md` §3.
 
 | # | Criterion | Check | Slice |
 |---|---|---|---|
@@ -91,6 +94,7 @@ Sizes as in e2.1 (S ≈ ≤1 day, M ≈ 2–3 days, L ≈ 4–6 days). One branc
 | S4 Usage rollups and record attribution | MAE-295, MAE-296 | M | S0 merged; `ui/src/api/normalize.ts`/`runTypes.ts` hunks (if any) after S2 | S1, S2, S3, S5 |
 | S5 Hub-mode investigation | MAE-297 | S | — | all |
 | S6 Security pass + release gate | MAE-298 | S | S1–S4 merged; MAE-179 on `main` (OQ-e3-3) | S5 |
+| S7 Per-session secret (added in v1.0.0, §12 C-3) | MAE-179 | M | S6 merged | — |
 
 Merge order: S0 → (S1, S2, S3, S4 in any order) → S6. S5 any time. Traceability evidence is written **once at close-out** by QA, not per slice.
 
@@ -207,11 +211,11 @@ A placeholder squash title reached `main` in e2.1. Before every merge the mergin
 |---|---|---|---|---|
 | OQ-e3-1 | Ratify DN-e3.1..10 (or override per row) | Product owner via PM | before S1 starts | Open |
 | OQ-e3-2 | Change the default while a run is active? | PM | S1 | **Decided-pending-PM:** refuse with `409 run_in_progress` (the existing code for "a run holds the lock"); a queued follow-up and an Inbox answer read the default when they start (`ui/runs.py:431-432`, `awaiting.py:146`), so refusing keeps a conversation on one model. |
-| OQ-e3-3 | Must MAE-179 merge before v4.4.0 ships the first config-writing routes? | PM / security | before S6 | **Decided-pending-PM:** yes. S6 checks it as a release dependency; e3 does not implement it. |
+| OQ-e3-3 | Must MAE-179 merge before v4.4.0 ships the first config-writing routes? | PM / security | before S6 | **Closed:** yes. The S6 scan sized it (~350–450 lines, ~25 files) and made it a release condition; delivered in e3 as S7 (#129). |
 | OQ-e3-4 | Comments in project `capabilities.yaml`: rewrite with backups and a warning (A) or an overlay (B)? | PM | S2 | Open (recommended A; the first `.bak` now keeps the commented original) |
 | OQ-e3-5 | Demo console writes land in the temp copy, deleted at exit. Allow? | PM | S1, S2 | **Decided-pending-PM:** yes; persistence is shown on the scratch console (X-1b). |
 | OQ-e3-6 | Is the child env plus `apiKeySource` a good enough `notional` signal? | PM | S4 | Open (recommended yes after the S4 step 0 capture; label "notional (login)") |
-| OQ-e3-7 | Who takes the hub-mode go/no-go, and by when? | PM / tech lead | after S5 | Open |
+| OQ-e3-7 | Who takes the hub-mode go/no-go, and by when? | PM / tech lead | after S5 | **Closed 2026-12-07:** no-go on an in-process hub, D-5 reaffirmed, picker polish MAE-300; recorded as D-10 in the design doc §13.1. |
 
 ## 6. Verification plan
 
@@ -243,7 +247,7 @@ A placeholder squash title reached `main` in e2.1. Before every merge the mergin
 | Per-agent model pins that bind | DN-e3.4 | MAE-299 (Backlog) |
 | Router preference / max cost level | DN-e3.1 C | new story when asked |
 | Usage ledger beyond 200 runs | DN-e3.6 B | new story when coverage proves short |
-| Latency writer keys by identifier, router reads by id (`pm.py:1570` vs `factory.py:408`) | DN-e3.5 | new story, filed at close-out |
+| Latency writer keys by identifier, router reads by id (`pm.py:1570` vs `factory.py:408`) | DN-e3.5 | MAE-306 (Backlog) |
 | Model `enabled` flag; endpoint and alias editing | DN-e3.3 | new story |
 | Add/remove sources from the UI; MCP probe | DN-e3.7, 3.8 | new stories |
 | Hub mode code | DN-e3.9 | after the S5 go/no-go |
@@ -254,29 +258,33 @@ A placeholder squash title reached `main` in e2.1. Before every merge the mergin
 
 | Story | Summary | Slice | Status |
 |---|---|---|---|
-| MAE-136 | Models, agents, sources and usage admin (epic-level) | all | Backlog |
-| MAE-288 | Admin shell, masking, writer safety, demo fixtures, shared scaffolding | S0 | Backlog |
-| MAE-289 | Delete the dead `models.yaml` loader and correct the docs | S0 | Backlog |
-| MAE-290 | Console default model persisted in `console.yaml` and used by the next run | S1 | Backlog |
-| MAE-291 | Admin › Models table: availability, quota and latency | S2 | Backlog |
-| MAE-292 | Safe capability editing incl. routing order; config errors degrade to the packaged catalogue | S2 | Backlog |
-| MAE-293 | Admin views for agents, sources, skills and MCP (read-only, masked) | S3 | Backlog |
-| MAE-294 | Sync now: bounded source sync with in-process agents reload | S3 | Backlog |
-| MAE-295 | Run records attribute spend: follow-ups inherit epic/milestone; per-step `cost_basis` | S4 | Backlog |
-| MAE-296 | Usage rollups, Admin › Usage and Dashboard per-milestone spend | S4 | Backlog |
-| MAE-297 | Hub-mode investigation write-up with a go/no-go | S5 | Backlog |
-| MAE-298 | Admin security pass and release gate | S6 | Backlog |
+| MAE-136 | Models, agents, sources and usage admin (epic-level) | all | Done |
+| MAE-288 | Admin shell, masking, writer safety, demo fixtures, shared scaffolding | S0 | Done |
+| MAE-289 | Delete the dead `models.yaml` loader and correct the docs | S0 | Done |
+| MAE-290 | Console default model persisted in `console.yaml` and used by the next run | S1 | Done |
+| MAE-291 | Admin › Models table: availability, quota and latency | S2 | Done |
+| MAE-292 | Safe capability editing incl. routing order; config errors degrade to the packaged catalogue | S2 | Done |
+| MAE-293 | Admin views for agents, sources, skills and MCP (read-only, masked) | S3 | Done |
+| MAE-294 | Sync now: bounded source sync with in-process agents reload | S3 | Done |
+| MAE-295 | Run records attribute spend: follow-ups inherit epic/milestone; per-step `cost_basis` | S4 | Done |
+| MAE-296 | Usage rollups, Admin › Usage and Dashboard per-milestone spend | S4 | Done |
+| MAE-297 | Hub-mode investigation write-up with a go/no-go | S5 | Done |
+| MAE-298 | Admin security pass and release gate | S6 | Done |
+| MAE-179 | Bind the console session to its own port (per-session secret, SSE tickets) | S7 | Done |
 | MAE-299 | Per-agent model pins bind (follow-up, not e3) | — | Backlog |
+| MAE-300 | Projects picker polish (MAE-297 follow-up) | — | Backlog |
+| MAE-301..306 | Close-out follow-ups (QA report §7) | — | Backlog |
 
 ## 9. Traceability gaps (status)
 
 | ID | Gap | Status |
 |---|---|---|
-| G-1 | Per-agent pins do not bind | DN-e3.4; MAE-299 |
-| G-2 | Rollups cannot cover runs older than the newest 200 | DN-e3.6 coverage line |
-| G-3 | Quota has no persisted state | DN-e3.5 per-console, labelled |
-| G-4 | MAE-179 open while e3 adds config writers | OQ-e3-3: release dependency checked in S6 |
+| G-1 | Per-agent pins do not bind | Closed: DN-e3.4; MAE-299 |
+| G-2 | Rollups cannot cover runs older than the newest 200 | Closed: DN-e3.6 coverage line |
+| G-3 | Quota has no persisted state | Closed: DN-e3.5 per-console, labelled; Clear observed live (S2 QA) |
+| G-4 | MAE-179 open while e3 adds config writers | Closed: S7 (#129) |
 | G-5 | Pin reaching the record on the scripted runtime | **Resolved:** `turns/service.py:592` `outcome.model=turn_model`, `turns/records.py:738`; `_drive` keeps the model (`ui/runs.py:641-646`) |
+| G-6 | Latency writer/router key mismatch (§7.1) | Carried: shown honestly in Admin › Models; follow-up MAE-306 (Backlog) |
 
 ## 10. Critique response
 
@@ -304,3 +312,36 @@ Critique: `docs/findings/e3-admin-plan-critique-2026-12-06.md`. All 20 accepted;
 | 18 Three wrong line numbers | `quota.py:31`, `bootstrap.py:178`, `claude_cli.py:531` fixed in plan, research and MAE-291. |
 | 19 Story contradictions | MAE-290 (`--model` vs PATCH, demo), MAE-292 (launch on a non-demo console), MAE-293 (`origin` source), MAE-288/293 `[REDACTED]`, MAE-294 (overall deadline), MAE-299 ("design decided before In Progress"); MAE-297's PM-decision clause kept last and non-gating. |
 | 20 No resume protocol or merge-title check | §3.3 Resume protocol; §3.4 Merge-title check; both cited in §6. |
+
+## 11. Outcome (v1.0.0)
+
+Merge order on `main`: S5, S0, S1, S3, S4, S2, S6, S7 (§3.1 allowed S1–S4 in any order). Critique files: `docs/findings/e3-s<n>-critique-*.md` (response table at the top); QA files: `docs/qa/e3-s<n>-qa-report-*.md`.
+
+| Slice | Stories | PR | Merge SHA | Critique verdict → response | QA result |
+|---|---|---|---|---|---|
+| Plan v0.2.0 | MAE-288..299 filed | #121 | `2ae7add` | BLOCKED (20 findings on v0.1.0) → all 20 folded (§10) | — |
+| S5 Hub-mode investigation | MAE-297 | #122 | `47aca54` | — (docs only) | X-7 PASS (no-go, D-10) |
+| S0 Scaffolding | MAE-288, 289 | #123 | `2a59db8` | WARN (0 C, 2 H, 7 M, 5 L) → 13 fixed, 1 documented (LOW 10) | PASS with notes |
+| S1 Console default model | MAE-290 | #124 | `0693d65` | WARN (0 C, 2 H, 8 M, 4 L) → 14 fixed | PASS (picker clause pytest only) |
+| S3 Registry views + Sync now | MAE-293, 294 | #125 | `70255e7` | BLOCK (1 C, 1 H, 5 M, 10 L) → 17 fixed | PASS, CRITICAL/HIGH re-observed (addendum) |
+| S4 Usage rollups | MAE-295, 296 | #127 | `3ee0bae` | APPROVE (5 M, 9 L) → 14 fixed | PASS (F-1 test wait fixed) |
+| S2 Models + capability editing | MAE-291, 292 | #126 | `4ce85b3` | APPROVE (6 M, 13 L) → 16 fixed, 2 deferred to close-out (L11, L12), 1 resolved by QA F-1 (L13) | PASS with findings (F-1, F-3 fixed; F-6 pre-existing) |
+| S6 Security pass | MAE-298 | #128 | `88ab28f` | WARN (0 C, 1 H, 4 M, 9 L) → 14 fixed | scan report + 122 security / 29-sentinel redaction tests; integration QA 0 defects (`main` at `4ce85b3`) |
+| S7 Per-session secret | MAE-179 | #129 | `e318f63` | APPROVE (0 C/H/M; 7 L, 2 Info) → 7 fixed, 2 Info accepted | PASS with one note (N-2) |
+
+## 12. Plan corrections
+
+| # | Plan said (v0.2.0) | What happened | Source |
+|---|---|---|---|
+| C-1 | MAE-289/AC3: `grep -rn 'models.yaml' …` lists only the warning and `shell_match.py:60` | The literal pattern also matches `default_models.yaml`; the AC and S0 artifact were narrowed to `'\(^\|[^_]\)models\.yaml'` | S0 QA note 4; #123 |
+| C-2 | S6 creates `docs/security/scan-report-e3-<date>.md` | First written as `scan-report-v4.4.0-2026-12-07.md`; renamed with `git mv` to `scan-report-e3-2026-12-07.md` before merge | S6 critique MED 5 |
+| C-3 | MAE-179 out of scope (e2.2); S6 only checks it | The S6 scan (§10, ~350–450 lines, ~25 files) made it a release condition under OQ-e3-3; it became slice **S7** (#129) inside e3 | scan report §10; #129 |
+| C-4 | §3.2: `ui/runs.py` owned by S4 | S2 extracted the seeded follow-up helpers to `ui/followup_seed.py` (814 → 744 lines) and S4 the follow-up attribution to `ui/run_attribution.py`; S2 also extracted `config/capability_files.py` | S2 critique (file-size note), S4 critique LOW 12 |
+| C-5 | §3.2 lists the files each slice touches | S2 also edited S0- and S1-owned files (`config/models.py`, `ui/console_settings.py`, `ui/routes/settings.py`) and unlisted ones; S1 split the shared `REFUSAL_422` literal into per-slice sets; full list in traceability v1.0.0 §5 | S2 critique L11, M5; S1 critique MED 8 |
+| C-6 | DN-e3.7: "Demo HOME has no `sources.yaml`" | Held: S3 QA note 3 ("the demo reads the real `sources.yaml`") was withdrawn after re-observation; the demo reads `<tmp>/home` | S3 QA addendum (d) |
+| C-7 | S2 scope: `ui/launch.py` warns when cwd ≠ project root | Dropped: it fired on every `--demo` start and could never fire otherwise | S2 critique L1 |
+| C-8 | X-2: `GET /api/project` 200 | Also carries `config_error` (MAE-292/AC5 wording), added after QA F-1 | S2 QA F-1 |
+| C-9 | X-3 Clear quota "else pytest only" | S2 step 0 found a scripted quota producer; Clear was observed on a scratch console | S2 QA MAE-291 row 6 |
+| C-10 | MAE-292/AC4: the sheet warns comments "will be removed" | The in-place writer keeps comments when it can; the sheet says so (OQ-e3-4 stays open) | S2 QA F-4 |
+| C-11 | §6.3 live check (≤ $3.00) | Not run; every QA pass was zero-token. `notional` rests on captured init frames and pytest | QA report §6 |
+| C-12 | §7.1: latency key mismatch "filed at close-out" | Missed in the first close-out draft, filed in its review as MAE-306 (Backlog); carried as G-6 | traceability v1.0.0 §4 |
