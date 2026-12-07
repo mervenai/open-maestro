@@ -77,7 +77,7 @@ QA found one product gap the critic had not (S2 F-1, `/api/project` without `con
 
 ## 6. Carried forward
 
-- **New Backlog:** MAE-301 (`followup.spec.ts:44` wait), MAE-302 (one availability source of truth, F-6), MAE-303 (Models table marks the default and refetches, N-1), MAE-304 (default-model card and unavailable models in demo, N-2), MAE-305 (URL masking and non-credential queries, V4-15).
-- **Deferred:** MAE-299 (agent pins), MAE-300 (picker polish, D-10), latency key mismatch (G-6, not yet filed).
+- **New Backlog:** MAE-301 (`followup.spec.ts:44` wait), MAE-302 (one availability source of truth, F-6), MAE-303 (Models table marks the default and refetches, N-1), MAE-304 (default-model card and unavailable models in demo, N-2), MAE-305 (URL masking and non-credential queries, V4-15), MAE-306 (latency keys match the catalogue id, G-6).
+- **Deferred:** MAE-299 (agent pins), MAE-300 (picker polish, D-10), latency key mismatch (G-6, MAE-306).
 - **Open questions:** OQ-e3-4 (comments in `capabilities.yaml`), OQ-e3-6 (`notional` signal, pending a live check).
 - **Security:** MAE-166 remains a carried user action; MAE-180 Backlog (scan report).

@@ -113,7 +113,7 @@ Verdicts and quotes: `docs/qa/e3-admin-qa-report.md` §3.
 | G-3 | MAE-136 AC1 "quota" has no persisted state; the demo never exhausts a model | **Closed** by DN-e3.5: per-console state labelled "this console since <start>"; S2 step 0 proved the scripted producer, so Clear was observed on a scratch console (S2 QA MAE-291 row 6) |
 | G-4 | MAE-179 still open while e3 adds config-writing routes | **Closed** by OQ-e3-3: MAE-179 delivered as S7 (#129, `e318f63`) before the v4.4.0 tag |
 | G-5 | MAE-290/AC1 on the demo depends on the scripted runtime keeping `req.model` | **Closed** (critique #1); observed: demo record `runtime: scripted` / `model: claude-haiku` (S1 QA row 2) |
-| G-6 | Latency writer keys by identifier, router reads by id | **Carried.** Shown honestly (MAE-291/AC2: "router reads the id key"); the follow-up story the plan §7.1 names was not filed in this close-out |
+| G-6 | Latency writer keys by identifier, router reads by id | **Carried.** Shown honestly (MAE-291/AC2: "router reads the id key"); fix filed as MAE-306 (Backlog; plan §7.1, C-12) |
 
 ## 5. As-built deviations from the planned files
 

@@ -3,7 +3,7 @@
 - **Date:** 2026-12-06 (v0.2.0); 2026-12-07 (v1.0.0)
 - **Version:** 1.0.0
 - **Status:** **Delivered.** Slices S0–S7 merged (#122..#129; outcome §11); exit criteria X-1a..X-8 PASS (`docs/qa/e3-admin-qa-report.md`); release v4.4.0 pending. DN-e3.1..10 were built as recommended; a formal OQ-e3-1 ratification is not recorded in the repository. The v0.2.0 text below is kept as planned; corrections are in §12.
-- **Epic / story:** Phase 3 "Admin" of the operator console; parent story MAE-136 (stays the epic-level story); slice stories MAE-288..MAE-298, MAE-179 (S7); follow-ups MAE-299, MAE-300, MAE-301..305
+- **Epic / story:** Phase 3 "Admin" of the operator console; parent story MAE-136 (stays the epic-level story); slice stories MAE-288..MAE-298, MAE-179 (S7); follow-ups MAE-299, MAE-300, MAE-301..306
 - **Baseline:** `main` at `ff2c232` (v4.3.0, e2.1 live-session readiness)
 - **Related:** `docs/findings/e3-admin-research-2026-12-06.md` (research; line numbers corrected in v0.2.0), `docs/findings/e3-admin-plan-critique-2026-12-06.md` (critique of v0.1.0, findings #1–#20; its `path:line` claims override v0.1.0), `docs/findings/e2.1-live-readiness-retrospective-2026-12-06.md` (lessons 1–5), `docs/ui-operator-console-design-2026-11-26.md` §6 (Ask row line 115, Admin row line 122), §7.3 (line 146-150), roadmap Phase 3 (line 286), D-5 (line 316), `docs/DEPLOY.md:363-368`, `docs/traceability-e3-admin.md`, `docs/maestro-user-stories.csv`
 
@@ -247,7 +247,7 @@ A placeholder squash title reached `main` in e2.1. Before every merge the mergin
 | Per-agent model pins that bind | DN-e3.4 | MAE-299 (Backlog) |
 | Router preference / max cost level | DN-e3.1 C | new story when asked |
 | Usage ledger beyond 200 runs | DN-e3.6 B | new story when coverage proves short |
-| Latency writer keys by identifier, router reads by id (`pm.py:1570` vs `factory.py:408`) | DN-e3.5 | new story, filed at close-out |
+| Latency writer keys by identifier, router reads by id (`pm.py:1570` vs `factory.py:408`) | DN-e3.5 | MAE-306 (Backlog) |
 | Model `enabled` flag; endpoint and alias editing | DN-e3.3 | new story |
 | Add/remove sources from the UI; MCP probe | DN-e3.7, 3.8 | new stories |
 | Hub mode code | DN-e3.9 | after the S5 go/no-go |
@@ -273,7 +273,7 @@ A placeholder squash title reached `main` in e2.1. Before every merge the mergin
 | MAE-179 | Bind the console session to its own port (per-session secret, SSE tickets) | S7 | Done |
 | MAE-299 | Per-agent model pins bind (follow-up, not e3) | — | Backlog |
 | MAE-300 | Projects picker polish (MAE-297 follow-up) | — | Backlog |
-| MAE-301..305 | Close-out follow-ups (QA report §7) | — | Backlog |
+| MAE-301..306 | Close-out follow-ups (QA report §7) | — | Backlog |
 
 ## 9. Traceability gaps (status)
 
@@ -284,7 +284,7 @@ A placeholder squash title reached `main` in e2.1. Before every merge the mergin
 | G-3 | Quota has no persisted state | Closed: DN-e3.5 per-console, labelled; Clear observed live (S2 QA) |
 | G-4 | MAE-179 open while e3 adds config writers | Closed: S7 (#129) |
 | G-5 | Pin reaching the record on the scripted runtime | **Resolved:** `turns/service.py:592` `outcome.model=turn_model`, `turns/records.py:738`; `_drive` keeps the model (`ui/runs.py:641-646`) |
-| G-6 | Latency writer/router key mismatch (§7.1) | Carried: shown honestly in Admin › Models; follow-up story not yet filed |
+| G-6 | Latency writer/router key mismatch (§7.1) | Carried: shown honestly in Admin › Models; follow-up MAE-306 (Backlog) |
 
 ## 10. Critique response
 
@@ -344,4 +344,4 @@ Merge order on `main`: S5, S0, S1, S3, S4, S2, S6, S7 (§3.1 allowed S1–S4 in 
 | C-9 | X-3 Clear quota "else pytest only" | S2 step 0 found a scripted quota producer; Clear was observed on a scratch console | S2 QA MAE-291 row 6 |
 | C-10 | MAE-292/AC4: the sheet warns comments "will be removed" | The in-place writer keeps comments when it can; the sheet says so (OQ-e3-4 stays open) | S2 QA F-4 |
 | C-11 | §6.3 live check (≤ $3.00) | Not run; every QA pass was zero-token. `notional` rests on captured init frames and pytest | QA report §6 |
-| C-12 | §7.1: latency key mismatch "filed at close-out" | Not filed in the close-out PR; carried as G-6 | traceability v1.0.0 §4 |
+| C-12 | §7.1: latency key mismatch "filed at close-out" | Missed in the first close-out draft, filed in its review as MAE-306 (Backlog); carried as G-6 | traceability v1.0.0 §4 |

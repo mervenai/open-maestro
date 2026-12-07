@@ -100,7 +100,7 @@ None blocks an exit criterion.
 | 4 | Demo default-model card lists models the Models table marks unavailable (the scripted demo serves any model, DN-e3.1). | integration N-2 | MAE-304 |
 | 5 | Model picker (`/api/models`, per runtime) and Admin › Models (per model) disagree on availability, e.g. `openai-gpt4o-mini`. Pre-existing. | S2 QA F-6 | MAE-302 |
 | 6 | URL masking drops query and fragment, so `?email=a@b` and `#frag@x` lose the query. | S6 critique MED 2 / scan V4-15 | MAE-305 |
-| 7 | Latency writer keys by identifier, router reads by id; shown honestly in Admin › Models ("router reads the id key"). | plan §7.1, G-6 | not filed in this close-out |
+| 7 | Latency writer keys by identifier, router reads by id; shown honestly in Admin › Models ("router reads the id key"). | plan §7.1, G-6 | MAE-306 |
 | 8 | The session secret is readable by script in `sessionStorage` (the cookie is `HttpOnly`), so an XSS could exfiltrate it; accepted because the AC mandates `sessionStorage` and the CSP allows no inline script. | S7 critique I-2 (accepted) | design §7.10 |
 
 ## 6. Not run
@@ -110,4 +110,4 @@ None blocks an exit criterion.
 
 ## 7. Follow-ups filed
 
-MAE-301 (`followup.spec.ts:44` wait), MAE-302 (one availability source of truth, F-6), MAE-303 (Models table marks the default and refetches after an S1 save, N-1), MAE-304 (default-model card and unavailable models in demo, N-2), MAE-305 (URL masking keeps non-credential query, V4-15). Deferred from the plan: MAE-299 (per-agent pins), MAE-300 (picker polish).
+MAE-301 (`followup.spec.ts:44` wait), MAE-302 (one availability source of truth, F-6), MAE-303 (Models table marks the default and refetches after an S1 save, N-1), MAE-304 (default-model card and unavailable models in demo, N-2), MAE-305 (URL masking keeps non-credential query, V4-15), MAE-306 (latency keys match the catalogue id, G-6). Deferred from the plan: MAE-299 (per-agent pins), MAE-300 (picker polish).
