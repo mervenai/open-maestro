@@ -31,6 +31,7 @@ from typing import Any
 
 import httpx
 import pytest
+from console_session import sign_in
 
 pytest.importorskip("fastapi")
 pytest.importorskip("sse_starlette")
@@ -41,7 +42,7 @@ from open_maestro.mcp.config import SERVERS_NOT_AN_OBJECT  # noqa: E402
 from open_maestro.runtime import availability  # noqa: E402
 from open_maestro.runtime import quota as quota_mod  # noqa: E402
 from open_maestro.ui.app import close_console, create_app  # noqa: E402
-from open_maestro.ui.auth import MAX_BODY_BYTES  # noqa: E402
+from open_maestro.ui.auth import MAX_BODY_BYTES, SESSION_HEADER  # noqa: E402
 
 #: (method, path as sent, JSON body) for every route e3 added.
 E3_ROUTES: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
@@ -119,7 +120,7 @@ def _client(app: Any) -> httpx.AsyncClient:
 @contextlib.asynccontextmanager
 async def _authed(app: Any) -> AsyncIterator[httpx.AsyncClient]:
     async with _client(app) as client:
-        assert (await client.post("/api/auth", json={"token": TOKEN})).status_code == 204
+        await sign_in(client, TOKEN)
         yield client
 
 
@@ -224,17 +225,22 @@ async def test_a_chunked_body_without_a_length_is_413(
 
 
 @pytest.mark.parametrize(("method", "path", "body"), MUTATIONS, ids=MUTATION_IDS)
-async def test_a_mutation_without_origin_reaches_the_route_until_mae_179(
+async def test_a_mutation_without_origin_needs_the_session_header(
     app: Any, method: str, path: str, body: Any
 ) -> None:
-    """Scan V4-13 (Medium, carried CS-01): with a valid cookie and no ``Origin``
-    the guard lets a mutation through (``ui/auth.py``: Origin is checked only
-    when present), which is how a cookie replayed by another local process
-    reaches the e3 writers. Pinned so MAE-179 flips this test to 401/403."""
+    """Scan V4-13 (Medium, carried CS-01), fixed by MAE-179 (#129): a valid
+    cookie with no ``Origin`` and no ``X-Maestro-Session`` (a cookie replayed by
+    another local process) is refused 401 ``session_mismatch``; with the secret
+    and no ``Origin`` the mutation reaches the route, as the AC allows."""
     headers = {"If-Match": '"x"'}
     async with _authed(app) as client:
-        resp = await client.request(method, path, json=body, headers=headers)
-    assert resp.status_code not in (401, 403, 413), resp.text
+        secret = client.headers.pop(SESSION_HEADER)
+        replay = await client.request(method, path, json=body, headers=headers)
+        assert (replay.status_code, replay.json()["error"]) == (401, "session_mismatch")
+        owner = await client.request(
+            method, path, json=body, headers={**headers, SESSION_HEADER: secret}
+        )
+    assert owner.status_code not in (401, 403, 413), owner.text
 
 
 # --- (6) path ids are registry keys, never file paths -------------------------------

@@ -39,6 +39,7 @@ from typing import Any
 import httpx
 import pytest
 import yaml
+from console_session import sign_in
 
 pytest.importorskip("fastapi")
 pytest.importorskip("sse_starlette")
@@ -468,7 +469,7 @@ async def test_a_failing_sync_on_the_live_event_stream_carries_no_secret(
     raw = ""
     try:
         async with httpx.AsyncClient(base_url=base) as client:
-            assert (await client.post("/api/auth", json={"token": TOKEN})).status_code == 204
+            await sign_in(client, TOKEN)
             async with client.stream("GET", "/api/events", params={"since": 0}) as stream:
                 for kind, name in (("agents", "priv"), ("skills", "scp")):
                     started = await client.post(

@@ -11,6 +11,7 @@ import pytest
 pytest.importorskip("fastapi")
 
 import httpx  # noqa: E402
+from console_session import sign_in  # noqa: E402
 
 from open_maestro.milestones.store import MilestoneStore  # noqa: E402
 from open_maestro.turns.lock import RunLock  # noqa: E402
@@ -53,8 +54,7 @@ async def client(project: Path, static_dir: Path) -> AsyncIterator[httpx.AsyncCl
 @pytest.fixture
 async def authed(client: httpx.AsyncClient) -> httpx.AsyncClient:
     """Why/What: client after the token -> cookie exchange. Test: fixture."""
-    resp = await client.post("/api/auth", json={"token": TOKEN})
-    assert resp.status_code == 204
+    await sign_in(client, TOKEN)
     return client
 
 
@@ -93,25 +93,28 @@ async def test_auth_with_right_token_sets_strict_httponly_cookie(
     client: httpx.AsyncClient,
 ) -> None:
     resp = await client.post("/api/auth", json={"token": TOKEN})
-    assert resp.status_code == 204
+    assert resp.status_code == 200
+    assert resp.headers["cache-control"] == "no-store"
+    secret = resp.json()["session_secret"]
     cookie = resp.headers["set-cookie"]
     assert cookie.startswith(f"{cookie_name(PORT)}=")
     lowered = cookie.lower()
     assert "httponly" in lowered
     assert "samesite=strict" in lowered
     assert "path=/" in lowered
-    # The cookie is a fresh session id, never the token itself.
-    assert TOKEN not in cookie
-    assert (await client.get("/api/project")).status_code == 200
+    # The cookie is a fresh session id, never the token itself, nor the secret.
+    assert TOKEN not in cookie and secret not in cookie and len(secret) >= 32
+    assert (
+        await client.get("/api/project", headers={"X-Maestro-Session": secret})
+    ).status_code == 200
 
 
 async def test_token_is_single_use(client: httpx.AsyncClient) -> None:
     """Why: design §7.10 calls the launch token one-time; a token that leaks
     after the browser used it (shell history, screen share) must be worthless.
-    What: the first exchange -> 204; a second exchange with the same token ->
+    What: the first exchange -> 200; a second exchange with the same token ->
     401 bad_token and no new cookie; the first session keeps working."""
-    first = await client.post("/api/auth", json={"token": TOKEN})
-    assert first.status_code == 204
+    await sign_in(client, TOKEN)
     second = await client.post("/api/auth", json={"token": TOKEN})
     assert second.status_code == 401
     assert second.json()["error"] == "bad_token"
@@ -132,7 +135,7 @@ async def test_spent_token_from_a_fresh_client_gets_no_session(
         httpx.AsyncClient(transport=transport, base_url=BASE) as a,
         httpx.AsyncClient(transport=transport, base_url=BASE) as b,
     ):
-        assert (await a.post("/api/auth", json={"token": TOKEN})).status_code == 204
+        await sign_in(a, TOKEN)
         replay = await b.post("/api/auth", json={"token": TOKEN})
         assert replay.status_code == 401
         assert "relaunch" in replay.json()["detail"].lower()
@@ -142,9 +145,9 @@ async def test_spent_token_from_a_fresh_client_gets_no_session(
 
 async def test_wrong_token_does_not_spend_the_real_one(client: httpx.AsyncClient) -> None:
     """Why: a failed guess must not burn the launch token (that would let any
-    local page lock the operator out). What: wrong -> 401, then right -> 204."""
+    local page lock the operator out). What: wrong -> 401, then right -> 200."""
     assert (await client.post("/api/auth", json={"token": "wrong"})).status_code == 401
-    assert (await client.post("/api/auth", json={"token": TOKEN})).status_code == 204
+    await sign_in(client, TOKEN)
 
 
 async def test_forged_cookie_is_401(client: httpx.AsyncClient) -> None:
@@ -184,7 +187,7 @@ async def test_mismatched_origin_on_post_is_403(client: httpx.AsyncClient, origi
 @pytest.mark.parametrize("origin", [BASE, f"http://localhost:{PORT}"])
 async def test_matching_origin_on_post_is_allowed(client: httpx.AsyncClient, origin: str) -> None:
     resp = await client.post("/api/auth", json={"token": TOKEN}, headers={"Origin": origin})
-    assert resp.status_code == 204
+    assert resp.status_code == 200
 
 
 async def test_milestones_on_empty_project_is_404_and_creates_nothing(
@@ -285,8 +288,7 @@ async def test_spa_served_when_built(project: Path, static_dir: Path) -> None:
         assert deep.status_code == 200 and "SPA" in deep.text
         traversal = await c.get("/%2e%2e/secret.txt")
         assert "nope" not in traversal.text
-        api404 = await c.post("/api/auth", json={"token": TOKEN})
-        assert api404.status_code == 204
+        await sign_in(c, TOKEN)
         unknown = await c.get("/api/does-not-exist")
         assert unknown.status_code == 404
         assert unknown.json()["error"] == "not_found"

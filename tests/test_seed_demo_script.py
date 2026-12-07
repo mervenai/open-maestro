@@ -41,6 +41,22 @@ def test_seed_script_parses_with_bash_n() -> None:
     assert result.returncode == 0, result.stderr
 
 
+def test_seed_script_exit_handler_deletes_the_credential_files(tmp_path: Path) -> None:
+    """e3 S7 critique L-7: the EXIT trap removes the secret header file, the
+    cookie jar and the last body, and keeps the log. The paid path cannot run
+    here, so the trap's handler is run alone against a scratch ``$WORK``."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert "trap on_exit EXIT" in text and "trap stop_console EXIT" not in text
+    stop = text[text.index("stop_console() {") : text.index("on_exit() {")]
+    handler = text[text.index("on_exit() {") : text.index("trap on_exit EXIT")]
+    for name in ("session.hdr", "cookies", "body", "console.log"):
+        (tmp_path / name).write_text("x")
+    script = f'WORK="{tmp_path}"; JAR="$WORK/cookies"; CONSOLE_PID=""\n{stop}\n{handler}\non_exit\n'
+    result = subprocess.run([BASH, "-c", script], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["console.log"]
+
+
 def test_seed_script_refuses_a_non_empty_directory(tmp_path: Path) -> None:
     target = tmp_path / "client-repo"
     target.mkdir()

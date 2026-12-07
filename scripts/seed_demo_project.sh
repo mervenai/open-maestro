@@ -140,7 +140,14 @@ stop_console() {
   fi
   CONSOLE_PID=""
 }
-trap stop_console EXIT
+# The secret header file, the cookie jar and the last response body (the token
+# exchange returns the secret) are credential-shaped: remove them on any exit.
+# The console log stays for the messages that point to it (critique L-7).
+on_exit() {
+  stop_console
+  rm -f "$WORK/session.hdr" "$JAR" "$WORK/body"
+}
+trap on_exit EXIT
 trap 'exit 130' INT TERM
 
 (
@@ -166,6 +173,8 @@ say "console: $BASE (pid $CONSOLE_PID, log $LOG)"
 api() { # api METHOD PATH [JSON-BODY] -> body on stdout, HTTP status in $WORK/status
   local method="$1" path="$2" body="${3:-}"
   local args=(-sS -b "$JAR" -c "$JAR" -X "$method" -o "$WORK/body" -w '%{http_code}')
+  # MAE-179: the secret header comes from a 0600 file, never argv (visible in ps).
+  [[ -f "$WORK/session.hdr" ]] && args+=(-H @"$WORK/session.hdr")
   [[ -n "$body" ]] && args+=(-H 'Content-Type: application/json' --data "$body")
   curl "${args[@]}" "$BASE$path" >"$WORK/status"
   cat "$WORK/body"
@@ -177,8 +186,9 @@ for k in sys.argv[1].split("."):
     d = d.get(k) if isinstance(d, dict) else None
 print("" if d is None else (json.dumps(d) if isinstance(d,(dict,list)) else d))' "$1"; }
 
-api POST /api/auth "{\"token\":\"$TOKEN\"}" >/dev/null
-[[ "$(status)" == "204" ]] || die 3 "token exchange failed (HTTP $(status))"
+SESSION_SECRET="$(api POST /api/auth "{\"token\":\"$TOKEN\"}" | jget session_secret)"
+[[ "$(status)" == "200" && -n "$SESSION_SECRET" ]] || die 3 "token exchange failed (HTTP $(status))"
+(umask 077 && printf 'X-Maestro-Session: %s\n' "$SESSION_SECRET" >"$WORK/session.hdr")
 api GET /api/project >/dev/null
 [[ "$(status)" == "200" ]] || die 3 "GET /api/project failed (HTTP $(status))"
 

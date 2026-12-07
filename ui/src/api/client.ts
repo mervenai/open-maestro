@@ -52,6 +52,84 @@ export function errorDetail(err: unknown): string {
   return err instanceof Error ? err.message : "Unexpected error";
 }
 
+/** MAE-179: the header carrying the per-session secret (`ui/auth.py` `SESSION_HEADER`). */
+export const SESSION_HEADER = "X-Maestro-Session";
+/**
+ * `sessionStorage` key of that secret: origin-scoped (so per console port,
+ * never readable by another 127.0.0.1 service) and per tab; it survives a
+ * reload, unlike module memory, and dies with the tab, unlike `localStorage`.
+ */
+export const SESSION_SECRET_KEY = "maestro.sessionSecret";
+/** Used only when `sessionStorage` is unavailable (blocked site data). */
+let memorySecret: string | null = null;
+/** The secret the server last accepted (a 2xx with it); only that one is lent to sibling tabs. */
+let confirmedSecret: string | null = null;
+/** Asks sibling tabs for a secret (`auth.ts` registers `askPeers`); resolves true when one was stored. */
+let recoverSecret: () => Promise<boolean> = () => Promise.resolve(false);
+
+/**
+ * Why: the session cookie alone no longer authorises (MAE-179): every
+ * `/api/*` call must prove it comes from this console's own page.
+ * What: the secret `POST /api/auth` returned to this tab (or a sibling tab,
+ * see `auth.ts`), or null.
+ * Test: `client.test.ts` "sends the session secret".
+ */
+export function sessionSecret(): string | null {
+  try {
+    return window.sessionStorage.getItem(SESSION_SECRET_KEY) ?? memorySecret;
+  } catch {
+    return memorySecret;
+  }
+}
+
+/** What: stores the secret for this tab (see `SESSION_SECRET_KEY`). Test: as `sessionSecret`. */
+export function setSessionSecret(secret: string): void {
+  try {
+    window.sessionStorage.setItem(SESSION_SECRET_KEY, secret);
+  } catch {
+    memorySecret = secret;
+  }
+}
+
+/**
+ * Why: critique L-2: a secret the server rejected must not linger in the tab
+ * (a reload would keep it) nor be lent to siblings.
+ * What: forgets this tab's secret and its confirmation. Test: `auth.test.ts`.
+ */
+export function clearSessionSecret(): void {
+  try {
+    window.sessionStorage.removeItem(SESSION_SECRET_KEY);
+  } catch {
+    // storage blocked: only the memory copy exists
+  }
+  memorySecret = null;
+  confirmedSecret = null;
+}
+
+/** What: this tab's secret if the server has accepted it, else null (`answerPeers`). Test: `auth.test.ts`. */
+export function confirmedSessionSecret(): string | null {
+  const secret = sessionSecret();
+  return secret !== null && secret === confirmedSecret ? secret : null;
+}
+
+/** What: registers how `apiFetch` asks sibling tabs for a secret after a `session_mismatch`. Test: `auth.test.ts`. */
+export function setSecretRecovery(recover: () => Promise<boolean>): void {
+  recoverSecret = recover;
+}
+
+/**
+ * Why: critique L-2: a stale secret (console restarted on a fixed port, or a
+ * new launch URL in another tab) must not show Session expired while a
+ * sibling tab holds the live one.
+ * What: clears `sent` if it is still this tab's secret, then true when a
+ * secret is available again: already replaced by a concurrent recovery, or
+ * borrowed now from a sibling.
+ */
+async function recoverFrom(sent: string): Promise<boolean> {
+  if (sessionSecret() === sent) clearSessionSecret();
+  return sessionSecret() !== null || (await recoverSecret());
+}
+
 type UnauthorizedHandler = () => void;
 let onUnauthorized: UnauthorizedHandler = () => undefined;
 
@@ -77,7 +155,8 @@ async function readJson(res: Response): Promise<unknown> {
 
 /**
  * Why: typed fetch wrapper so screens never touch `Response`.
- * What: sends same-origin credentials, encodes a JSON body, adds any extra
+ * What: sends same-origin credentials and the session secret header (when
+ * this tab has one, MAE-179), encodes a JSON body, adds any extra
  * `headers` (e.g. `If-Match`), returns the parsed JSON (or `undefined` for
  * 204), throws `ApiError` for non-2xx and calls the unauthorized handler on
  * 401 unless `onUnauthorized: false` (MAE-274: the token exchange, whose 401
@@ -88,9 +167,11 @@ async function readJson(res: Response): Promise<unknown> {
  */
 export async function apiFetch<T>(
   path: string,
-  init: { method?: string; json?: unknown; signal?: AbortSignal; headers?: Record<string, string>; onUnauthorized?: false } = {},
+  init: { method?: string; json?: unknown; signal?: AbortSignal; headers?: Record<string, string>; onUnauthorized?: false; retried?: true } = {},
 ): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json", ...init.headers };
+  const secret = sessionSecret();
+  if (secret) headers[SESSION_HEADER] = secret;
   const req: RequestInit = {
     method: init.method ?? "GET",
     credentials: "same-origin",
@@ -102,9 +183,16 @@ export async function apiFetch<T>(
     req.body = JSON.stringify(init.json);
   }
   const res = await fetch(path, req);
-  if (res.status === 401 && init.onUnauthorized !== false) onUnauthorized();
+  if (res.ok && secret) confirmedSecret = secret;
   if (!res.ok) {
     const body = (await readJson(res)) as ApiErrorBody | null;
+    if (res.status === 401 && init.onUnauthorized !== false) {
+      // Critique L-2: drop a rejected secret and ask the sibling tabs once more.
+      if (secret && body?.error === "session_mismatch" && !init.retried && (await recoverFrom(secret))) {
+        return apiFetch<T>(path, { ...init, retried: true });
+      }
+      onUnauthorized();
+    }
     throw new ApiError(res.status, body);
   }
   if (res.status === 204) return undefined as T;

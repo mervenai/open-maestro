@@ -17,7 +17,7 @@
  * record is final.
  */
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
-import { collectErrors, OwnConsole, RUN_URL, sessionCookie } from "./fixtures";
+import { collectErrors, OwnConsole, pageSessionHeaders, RUN_URL, sessionCookie } from "./fixtures";
 
 test.describe.configure({ mode: "serial" });
 
@@ -64,7 +64,7 @@ test.describe("Admin usage: per-milestone spend with coverage (X-6)", () => {
   });
 
   async function rollup(): Promise<Rollup> {
-    const response = await page.request.get(`${origin}/api/usage?group_by=milestone`);
+    const response = await page.request.get(`${origin}/api/usage?group_by=milestone`, { headers: await pageSessionHeaders(page) });
     expect(response.status()).toBe(200);
     return (await response.json()) as Rollup;
   }
@@ -75,7 +75,7 @@ test.describe("Admin usage: per-milestone spend with coverage (X-6)", () => {
     await expect
       .poll(
         async () => {
-          record = (await (await page.request.get(`${origin}/api/runs/${id}`)).json()) as Record<string, unknown>;
+          record = (await (await page.request.get(`${origin}/api/runs/${id}`, { headers: await pageSessionHeaders(page) })).json()) as Record<string, unknown>;
           return record.status;
         },
         { timeout: 30_000 },
@@ -86,7 +86,7 @@ test.describe("Admin usage: per-milestone spend with coverage (X-6)", () => {
 
   /** Why/What: starts a follow-up of `source` over the API, so the open screen is not navigated. Test: this spec. */
   async function followUpByApi(source: string, text: string): Promise<string> {
-    const response = await page.request.post(`${origin}/api/runs/${source}/follow-up`, { data: { text } });
+    const response = await page.request.post(`${origin}/api/runs/${source}/follow-up`, { data: { text }, headers: await pageSessionHeaders(page) });
     expect(response.status()).toBe(202);
     return ((await response.json()) as { run_id: string }).run_id;
   }

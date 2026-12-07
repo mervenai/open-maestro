@@ -144,32 +144,47 @@ export async function stopConsole(handle: ConsoleHandle): Promise<number | null>
   return result;
 }
 
+/** MAE-179: the per-session secret header (ui/auth.py SESSION_HEADER) and its SPA storage key (ui/src/api/client.ts). */
+export const SESSION_HEADER = "X-Maestro-Session";
+export const SESSION_SECRET_KEY = "maestro.sessionSecret";
+
+/** A console session as the SPA holds it: the HttpOnly cookie plus the secret (MAE-179). */
+export interface ConsoleSession {
+  name: string;
+  value: string;
+  secret: string;
+}
+
 /**
  * Why: tests that do not drive the browser's own `#t=` handoff still need a
  * session, and the token is single-use (design §7.10).
- * What: POST /api/auth like the SPA does, returns the session cookie pair.
+ * What: POST /api/auth like the SPA does, returns the session cookie pair and
+ * the secret from the 200 body (MAE-179).
  * Test: a second call with the same token fails with 401 bad_token.
  */
-export async function exchangeToken(handle: ConsoleHandle): Promise<{ name: string; value: string }> {
+export async function exchangeToken(handle: ConsoleHandle): Promise<ConsoleSession> {
   const res = await fetch(`${handle.origin}/api/auth`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Origin: handle.origin },
     body: JSON.stringify({ token: handle.token }),
   });
-  if (res.status !== 204) throw new Error(`POST /api/auth -> ${res.status} ${await res.text()}`);
+  if (res.status !== 200) throw new Error(`POST /api/auth -> ${res.status} ${await res.text()}`);
+  const { session_secret: secret } = (await res.json()) as { session_secret: string };
   const cookie = res.headers.get("set-cookie") ?? "";
   const m = /^([^=;\s]+)=([^;]*)/.exec(cookie);
   if (!m?.[1] || m[2] === undefined) throw new Error(`no session cookie in: ${cookie}`);
-  return { name: m[1], value: m[2] };
+  return { name: m[1], value: m[2], secret };
 }
 
 /**
  * Why: teardown must prove the demo removed its temporary project.
- * What: GET /api/project with the session cookie; returns the project path.
+ * What: GET /api/project with the session cookie and secret; returns the project path.
  * Test: the path ends with `/acme-claims-portal` and exists while serving.
  */
-export async function projectPath(origin: string, cookie: { name: string; value: string }): Promise<string> {
-  const res = await fetch(`${origin}/api/project`, { headers: { Cookie: `${cookie.name}=${cookie.value}` } });
+export async function projectPath(origin: string, session: ConsoleSession): Promise<string> {
+  const res = await fetch(`${origin}/api/project`, {
+    headers: { Cookie: `${session.name}=${session.value}`, [SESSION_HEADER]: session.secret },
+  });
   if (!res.ok) throw new Error(`GET /api/project -> ${res.status}`);
   const body = (await res.json()) as { path: string; demo: boolean };
   if (!body.demo) throw new Error("console is not in demo mode");

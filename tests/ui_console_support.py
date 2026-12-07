@@ -18,6 +18,7 @@ from typing import Any
 
 import httpx
 import yaml
+from console_session import sign_in
 from test_interactive_golden import AGENTS
 
 from open_maestro.agents.loader import AgentLoader
@@ -211,8 +212,7 @@ async def console_client(
         async with httpx.AsyncClient(
             transport=transport, base_url=f"http://127.0.0.1:{port}"
         ) as client:
-            resp = await client.post("/api/auth", json={"token": TOKEN})
-            assert resp.status_code == 204
+            await sign_in(client, TOKEN)
             yield client, app
     finally:
         await close_console(app)

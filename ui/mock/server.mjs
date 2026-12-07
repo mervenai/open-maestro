@@ -406,9 +406,11 @@ async function route(req, res) {
 
   if (m === "GET" && p === "/api/health") return json(res, 200, { status: "ok", version: "mock" });
   if (m === "POST" && p === "/api/auth") {
-    res.writeHead(204, { "Set-Cookie": `om_session_${PORT}=mock; HttpOnly; SameSite=Strict; Path=/` });
-    return res.end();
+    // MAE-179: the real console also checks the secret on every call; the mock does not.
+    res.writeHead(200, { "Content-Type": "application/json", "Set-Cookie": `om_session_${PORT}=mock; HttpOnly; SameSite=Strict; Path=/` });
+    return res.end(JSON.stringify({ session_secret: "mock-session-secret" }));
   }
+  if (m === "POST" && p === "/api/events/ticket") return json(res, 200, { ticket: "mock-ticket", expires_in: 30 });
   if (m === "GET" && p === "/api/project") {
     const holder = lockHolder();
     return json(res, 200, { ...fixtureProject, lock: holder ? { held: true, run_id: state.active, ...holder } : null, active_run_id: state.active });

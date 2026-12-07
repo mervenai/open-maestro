@@ -15,6 +15,7 @@ from typing import Any
 import httpx
 import pytest
 import yaml
+from console_session import sign_in
 
 pytest.importorskip("fastapi")
 
@@ -43,7 +44,7 @@ async def client(root: Path) -> AsyncIterator[httpx.AsyncClient]:
     app = create_app(root, token=TOKEN, port=PORT, static_dir=root)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url=f"http://127.0.0.1:{PORT}") as c:
-        await c.post("/api/auth", json={"token": TOKEN})
+        await sign_in(c, TOKEN)
         yield c
 
 

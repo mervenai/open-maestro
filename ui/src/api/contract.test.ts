@@ -58,6 +58,9 @@ const E3_S3_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = {
 // --- e3-S4 --- usage rollups (MAE-295/296); owner S4.
 const E3_S4_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = { "usage-milestone": "UsageRollup" };
 // --- end e3-S4 ---
+// --- e3-S7 --- per-session secret, SSE tickets (MAE-179); owner S7.
+const E3_S7_EXAMPLE_SCHEMAS: Record<string, keyof Schemas> = { "auth-session": "AuthSession", "event-ticket": "EventTicket" };
+// --- end e3-S7 ---
 
 /** Example file stem -> the component schema it must satisfy (mirrors `contract.response_examples()`). */
 const EXAMPLE_SCHEMAS: Record<string, keyof Schemas | "ApiError"> = {
@@ -120,6 +123,7 @@ const EXAMPLE_SCHEMAS: Record<string, keyof Schemas | "ApiError"> = {
   ...E3_S2_EXAMPLE_SCHEMAS,
   ...E3_S3_EXAMPLE_SCHEMAS,
   ...E3_S4_EXAMPLE_SCHEMAS,
+  ...E3_S7_EXAMPLE_SCHEMAS,
 };
 
 /** `ApiError` is open and not referenced by any route, so it is not in the document. */
@@ -359,3 +363,17 @@ describe("e3 S4 usage rollup (MAE-296)", () => {
   });
 });
 // --- end e3-S4 ---
+// --- e3-S7 --- per-session secret, SSE tickets (MAE-179); owner S7.
+describe("e3 S7: the auth and ticket bodies the SPA reads", () => {
+  it("POST /api/auth answers 200 with session_secret; POST /api/events/ticket with ticket and expires_in", () => {
+    const paths = (openapi as unknown as { paths: Record<string, Record<string, { responses: Record<string, unknown> }>> }).paths;
+    expect(Object.keys(paths["/api/auth"]?.post?.responses ?? {})).toContain("200");
+    expect(Object.keys(paths["/api/auth"]?.post?.responses ?? {})).not.toContain("204");
+    expect(Object.keys(paths["/api/events/ticket"]?.post?.responses ?? {})).toContain("200");
+    const auth = load("auth-session") as Schemas["AuthSession"];
+    const ticket = load("event-ticket") as Schemas["EventTicket"];
+    expect(Object.keys(auth)).toEqual(["session_secret"]);
+    expect(ticket.expires_in).toBeGreaterThan(0);
+  });
+});
+// --- end e3-S7 ---

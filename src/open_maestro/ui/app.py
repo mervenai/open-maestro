@@ -69,9 +69,43 @@ def _drop_422_without_input(app: Any) -> None:
                     if not operation.get("parameters") and "requestBody" not in operation:
                         operation.get("responses", {}).pop("422", None)
             _add_event_payloads(schema)
+            _add_session_security(schema)
         return app.openapi_schema  # type: ignore[no-any-return]
 
     app.openapi = openapi
+
+
+def _add_session_security(schema: dict[str, Any]) -> None:
+    """Why: every guarded ``/api`` call needs ``X-Maestro-Session`` (MAE-179),
+    but the guard is middleware, so FastAPI cannot see it (critique L-5).
+    What: declares the ``MaestroSession`` apiKey header scheme, applies it
+    globally, and opts out health, auth and the SSE stream (``?ticket=``).
+    Test: tests/test_api_contract_e2.py::test_the_session_header_is_a_global_security_scheme.
+    """
+    from open_maestro.ui.auth import (
+        AUTH_PATH,
+        EVENTS_PATH,
+        HEALTH_PATH,
+        SESSION_HEADER,
+        TICKET_PATH,
+    )
+
+    schema.setdefault("components", {})["securitySchemes"] = {
+        "MaestroSession": {
+            "type": "apiKey",
+            "in": "header",
+            "name": SESSION_HEADER,
+            "description": (
+                "Per-session secret from POST /api/auth. Without it a valid cookie "
+                "answers 401 session_mismatch; GET /api/events may send a single-use "
+                f"ticket from POST {TICKET_PATH} instead."
+            ),
+        }
+    }
+    schema["security"] = [{"MaestroSession": []}]
+    for path in (AUTH_PATH, HEALTH_PATH, EVENTS_PATH):
+        for operation in schema.get("paths", {}).get(path, {}).values():
+            operation["security"] = []
 
 
 def _add_event_payloads(schema: dict[str, Any]) -> None:
@@ -124,8 +158,20 @@ def create_app(
     from starlette.responses import JSONResponse
 
     import open_maestro
-    from open_maestro.ui.auth import AUTH_PATH, AuthState, GuardMiddleware, exchange_token
-    from open_maestro.ui.contract import ERROR_RESPONSES, VALIDATION_RESPONSES
+    from open_maestro.ui.auth import (
+        AUTH_PATH,
+        TICKET_PATH,
+        AuthState,
+        GuardMiddleware,
+        exchange_token,
+        issue_event_ticket,
+    )
+    from open_maestro.ui.contract import (
+        ERROR_RESPONSES,
+        VALIDATION_RESPONSES,
+        AuthSession,
+        EventTicket,
+    )
     from open_maestro.ui.routes import (
         admin_models,
         admin_registry,
@@ -196,8 +242,15 @@ def create_app(
         AUTH_PATH,
         exchange_token,
         methods=["POST"],
-        status_code=204,
+        response_model=AuthSession,
         responses={**ERROR_RESPONSES, **VALIDATION_RESPONSES},
+    )
+    app.add_api_route(  # MAE-179: EventSource cannot send the secret header
+        TICKET_PATH,
+        issue_event_ticket,
+        methods=["POST"],
+        response_model=EventTicket,
+        responses=ERROR_RESPONSES,
     )
     for module in (
         project,

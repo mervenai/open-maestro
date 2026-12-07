@@ -284,10 +284,12 @@ export interface paths {
         /**
          * Exchange Token
          * @description Why: turns the single-use URL token into an HttpOnly cookie the SPA cannot read.
-         *     What: ``POST /api/auth {"token": ...}`` -> 204 + Set-Cookie the first time;
-         *     a wrong or already-spent token -> 401 bad_token (existing sessions stay valid).
-         *     Test: wrong token -> 401 without Set-Cookie; right token -> 204 and later 200s;
-         *     the same token again -> 401.
+         *     MAE-179: the body carries the per-session secret the SPA sends back.
+         *     What: ``POST /api/auth {"token": ...}`` -> 200 ``{"session_secret": ...}`` +
+         *     Set-Cookie the first time; a wrong or already-spent token -> 401 bad_token
+         *     (existing sessions stay valid).
+         *     Test: wrong token -> 401 without Set-Cookie; right token -> 200 and later 200s
+         *     with the header; the same token again -> 401.
          */
         post: operations["exchange_token_api_auth_post"];
         delete?: never;
@@ -378,11 +380,36 @@ export interface paths {
          * @description Why: the live log, the Inbox badge and query invalidation (MAE-125).
          *     What: SSE frames from the EventFeed; ``Last-Event-ID`` wins over ``since``.
          *     A ``since`` that is not a non-negative integer is 422 ``invalid_since``.
+         *     The guard admits the request with ``X-Maestro-Session`` or a valid
+         *     ``ticket`` (MAE-179); the route itself never reads the ticket.
          *     Test: tests/test_ui_sse.py, tests/test_ui_hardening.py.
          */
         get: operations["events_api_events_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/events/ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue Event Ticket
+         * @description Why: ``EventSource`` cannot send the secret header (MAE-179).
+         *     What: ``POST /api/events/ticket`` (the guard already checked cookie and
+         *     secret) -> 200 ``{"ticket", "expires_in"}`` for ``GET /api/events?ticket=``.
+         *     Test: tests/test_ui_session_secret.py (single use, expiry, other session).
+         */
+        post: operations["issue_event_ticket_api_events_ticket_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1847,6 +1874,17 @@ export interface components {
             truncated: boolean;
         };
         /**
+         * AuthSession
+         * @description ``POST /api/auth`` (MAE-179): besides the ``HttpOnly`` cookie, the
+         *     per-session secret the SPA keeps in ``sessionStorage`` and sends as
+         *     ``X-Maestro-Session`` on every ``/api/*`` call; the cookie alone answers
+         *     401 ``session_mismatch``.
+         */
+        AuthSession: {
+            /** Session Secret */
+            session_secret: string;
+        };
+        /**
          * AwaitingBatch
          * @description The open awaiting-input marker (``id`` = ``created`` = the marker's ``created_at``).
          */
@@ -2378,6 +2416,18 @@ export interface components {
             order: number;
             /** @default not_started */
             status: components["schemas"]["MilestoneStatus"];
+        };
+        /**
+         * EventTicket
+         * @description ``POST /api/events/ticket`` (MAE-179): a single-use ticket for
+         *     ``GET /api/events?ticket=`` (``EventSource`` cannot send headers), bound
+         *     to this session and valid for ``expires_in`` seconds.
+         */
+        EventTicket: {
+            /** Expires In */
+            expires_in: number;
+            /** Ticket */
+            ticket: string;
         };
         /**
          * FieldError
@@ -4492,11 +4542,13 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AuthSession"];
+                };
             };
             /** @description Refused: ``{error, detail, ...}``. */
             "4XX": {
@@ -4702,6 +4754,8 @@ export interface operations {
         parameters: {
             query?: {
                 since?: string | null;
+                /** @description Single-use ticket from POST /api/events/ticket (MAE-179). */
+                ticket?: string | null;
             };
             header?: never;
             path?: never;
@@ -4726,6 +4780,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvalidRequest"] | components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Refused: ``{error, detail, ...}``. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Failed: ``{error, detail, ...}``. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    issue_event_ticket_api_events_ticket_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventTicket"];
                 };
             };
             /** @description Refused: ``{error, detail, ...}``. */

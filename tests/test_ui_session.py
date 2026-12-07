@@ -99,6 +99,7 @@ async def test_reset_while_a_run_is_active_is_409(
 
 async def test_reset_without_turn_support_is_503(tmp_path: Path) -> None:
     import httpx
+    from console_session import sign_in
 
     from open_maestro.ui.app import create_app
 
@@ -106,5 +107,5 @@ async def test_reset_without_turn_support_is_503(tmp_path: Path) -> None:
     app = create_app(tmp_path, token="t", port=8799)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8799") as c:
-        assert (await c.post("/api/auth", json={"token": "t"})).status_code == 204
+        await sign_in(c, "t")
         assert (await c.post("/api/session/reset")).status_code == 503

@@ -1585,6 +1585,36 @@ _E3_S4_EVENTS: dict[str, type[BaseModel]] = {
 }
 # --- end e3-S4 ---
 
+# --- e3-S7 --- per-session secret and SSE tickets (MAE-179); owner S7.
+
+
+class AuthSession(_Contract):
+    """``POST /api/auth`` (MAE-179): besides the ``HttpOnly`` cookie, the
+    per-session secret the SPA keeps in ``sessionStorage`` and sends as
+    ``X-Maestro-Session`` on every ``/api/*`` call; the cookie alone answers
+    401 ``session_mismatch``."""
+
+    session_secret: str
+
+
+class EventTicket(_Contract):
+    """``POST /api/events/ticket`` (MAE-179): a single-use ticket for
+    ``GET /api/events?ticket=`` (``EventSource`` cannot send headers), bound
+    to this session and valid for ``expires_in`` seconds."""
+
+    ticket: str
+    expires_in: int
+
+
+_E3_S7_EXAMPLES: dict[str, type[BaseModel]] = {
+    "auth-session": AuthSession,
+    "event-ticket": EventTicket,
+}
+_E3_S7_EVENTS: dict[str, type[BaseModel]] = {
+    # "event.name": EventModel,
+}
+# --- end e3-S7 ---
+
 
 def response_examples() -> dict[str, type[BaseModel]]:
     """Why: the shared example files (``tests/fixtures/api/<name>.json``) are the
@@ -1617,6 +1647,7 @@ _EVENT_PAYLOADS: dict[str, type[BaseModel]] = {
     **_E3_S2_EVENTS,
     **_E3_S3_EVENTS,
     **_E3_S4_EVENTS,
+    **_E3_S7_EVENTS,
 }
 
 _EXAMPLES: dict[str, type[BaseModel]] = {
@@ -1678,4 +1709,5 @@ _EXAMPLES: dict[str, type[BaseModel]] = {
     **_E3_S2_EXAMPLES,
     **_E3_S3_EXAMPLES,
     **_E3_S4_EXAMPLES,
+    **_E3_S7_EXAMPLES,
 }

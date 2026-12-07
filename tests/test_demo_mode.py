@@ -26,6 +26,7 @@ from typing import Any
 import httpx
 import pytest
 import yaml
+from console_session import sign_in
 
 from open_maestro import cli
 from open_maestro.milestones.store import MilestoneStore
@@ -95,7 +96,7 @@ async def demo_console(fast: None) -> AsyncIterator[tuple[httpx.AsyncClient, Any
             async with httpx.AsyncClient(
                 transport=transport, base_url=f"http://127.0.0.1:{PORT}"
             ) as client:
-                assert (await client.post("/api/auth", json={"token": TOKEN})).status_code == 204
+                await sign_in(client, TOKEN)
                 yield client, app, project.root
         finally:
             await close_console(app)
@@ -403,7 +404,7 @@ async def test_project_is_not_demo_without_the_flag(tmp_path: Path) -> None:
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url=f"http://127.0.0.1:{PORT}"
     ) as client:
-        await client.post("/api/auth", json={"token": TOKEN})
+        await sign_in(client, TOKEN)
         assert (await client.get("/api/project")).json()["demo"] is False
 
 
@@ -778,7 +779,7 @@ async def test_no_git_artifacts_show_the_notice(
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url=f"http://127.0.0.1:{PORT}"
         ) as client:
-            await client.post("/api/auth", json={"token": TOKEN})
+            await sign_in(client, TOKEN)
             body = (await client.get("/api/artifacts?milestone=default/design-blueprint")).json()
     assert body["git"] is False and "not a git repository" in body["notice"]
 

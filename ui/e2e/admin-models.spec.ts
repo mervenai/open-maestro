@@ -7,11 +7,11 @@
  * `claude-haiku`'s routing order stays 2.0 so the scripted demo is unaffected.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { collectErrors, expect, test } from "./fixtures";
+import { collectErrors, expect, sharedSessionHeaders, test } from "./fixtures";
 
 test("Admin models: table, a price edit written with comments kept, and the backup", async ({ page }) => {
   const errors = collectErrors(page);
-  const listed = await page.request.get("/api/admin/models");
+  const listed = await page.request.get("/api/admin/models", { headers: sharedSessionHeaders() });
   expect(listed.ok()).toBe(true);
   const file = ((await listed.json()) as { project_file: { path: string } }).project_file.path;
   const original = readFileSync(file, "utf8");

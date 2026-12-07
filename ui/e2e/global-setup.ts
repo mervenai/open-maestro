@@ -6,6 +6,8 @@
  *
  * - MAESTRO_E2E_URL      the console origin, e.g. http://127.0.0.1:54321
  * - MAESTRO_E2E_STORAGE  a Playwright storageState file holding the cookie
+ * - MAESTRO_E2E_SECRET   the session's secret (MAE-179); `fixtures.ts` puts it
+ *                        in each page's sessionStorage, as the SPA keeps it
  *
  * Specs that need a fresh token (auth) or pristine demo state (the
  * walkthrough, which launches runs and completes a milestone) start their own
@@ -13,7 +15,7 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { exchangeToken, projectPath, startConsole, STATE_DIR, stopConsole, type ConsoleHandle } from "./console";
+import { exchangeToken, projectPath, startConsole, STATE_DIR, stopConsole, type ConsoleHandle, type ConsoleSession } from "./console";
 
 export const GLOBAL_KEY = Symbol.for("maestro.e2e.globalConsole");
 export const GLOBAL_STATE = join(STATE_DIR, "global.json");
@@ -30,7 +32,7 @@ export interface GlobalConsoleState {
 export default async function globalSetup(): Promise<void> {
   const handle = await startConsole("global");
   (globalThis as Record<symbol, ConsoleHandle | undefined>)[GLOBAL_KEY] = handle;
-  let cookie: { name: string; value: string };
+  let cookie: ConsoleSession;
   let root: string;
   try {
     cookie = await exchangeToken(handle);
@@ -53,4 +55,5 @@ export default async function globalSetup(): Promise<void> {
   writeFileSync(GLOBAL_STATE, JSON.stringify(state, null, 2));
   process.env.MAESTRO_E2E_URL = handle.origin;
   process.env.MAESTRO_E2E_STORAGE = STORAGE_STATE;
+  process.env.MAESTRO_E2E_SECRET = cookie.secret;
 }

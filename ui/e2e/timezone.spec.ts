@@ -8,7 +8,7 @@
  * digits or a naive value read in the wrong zone, hours off. Expected strings
  * are computed here with Intl from the API's values, not with the app's code.
  */
-import { expect, test } from "./fixtures";
+import { expect, sharedSessionHeaders, test } from "./fixtures";
 
 const ZONE = "Australia/Brisbane";
 const TEMPLATE_SPEC = "docs/template-spec.md";
@@ -65,16 +65,17 @@ test("the browser zone is not UTC", async ({ page }) => {
 
 test("Projects, Launch, Runs and the persona review rows show local wall time", async ({ page }) => {
   const api = page.request;
-  const { projects } = (await (await api.get("/api/projects")).json()) as { projects: { name: string; last_opened: string }[] };
+  const headers = sharedSessionHeaders(); // MAE-179
+  const { projects } = (await (await api.get("/api/projects", { headers })).json()) as { projects: { name: string; last_opened: string }[] };
   const [project] = projects;
   expect(project?.last_opened).toMatch(/Z$/);
-  const { runs } = (await (await api.get("/api/runs?limit=50")).json()) as { runs: RunRow[] };
+  const { runs } = (await (await api.get("/api/runs?limit=50", { headers })).json()) as { runs: RunRow[] };
   const design004 = runs.find((r) => r.prompt_id === "design-004");
   expect(design004).toBeDefined();
   const run = design004 as RunRow;
-  const { prompts } = (await (await api.get("/api/prompts")).json()) as { prompts: { id: string; history: { last_run_at: string } | null }[] };
+  const { prompts } = (await (await api.get("/api/prompts", { headers })).json()) as { prompts: { id: string; history: { last_run_at: string } | null }[] };
   const lastRun = prompts.find((p) => p.id === "design-004")?.history?.last_run_at ?? "";
-  const gates = (await (await api.get(`/api/gates?doc=${encodeURIComponent(TEMPLATE_SPEC)}`)).json()) as { rows: { gate: string; at: string | null }[] };
+  const gates = (await (await api.get(`/api/gates?doc=${encodeURIComponent(TEMPLATE_SPEC)}`, { headers })).json()) as { rows: { gate: string; at: string | null }[] };
   const reviewedAt = gates.rows.find((r) => r.gate === "persona:blind-reader")?.at ?? "";
 
   // The server sends UTC Z, and the seeded history names the run's own instants.

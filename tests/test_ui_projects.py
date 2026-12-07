@@ -19,6 +19,7 @@ pytest.importorskip("fastapi")
 
 import httpx  # noqa: E402
 import yaml  # noqa: E402
+from console_session import sign_in  # noqa: E402
 
 from open_maestro.milestones.store import MilestoneStore  # noqa: E402
 from open_maestro.ui import consoles  # noqa: E402
@@ -50,7 +51,7 @@ async def client(served: Path, tmp_path: Path) -> AsyncIterator[httpx.AsyncClien
 @pytest.fixture
 async def authed(client: httpx.AsyncClient) -> httpx.AsyncClient:
     """Why/What: client after the token -> cookie exchange. Test: fixture."""
-    assert (await client.post("/api/auth", json={"token": TOKEN})).status_code == 204
+    await sign_in(client, TOKEN)
     return client
 
 

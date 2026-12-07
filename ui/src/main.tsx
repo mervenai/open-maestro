@@ -3,7 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createQueryClient } from "./api/queries";
 import { App } from "./App";
-import { bootstrapAuth } from "./auth";
+import { answerPeers, bootstrapAuth } from "./auth";
 import { applyTheme, readStoredTheme } from "./ds/theme";
 // Geist and Geist Mono are bundled (latin subset, only the weights the design
 // uses) so the console never fetches anything from outside 127.0.0.1 (design
@@ -27,6 +27,7 @@ const root = createRoot(rootEl);
 // Exchange the launch token (if any) before the first API read, so queries
 // never race the cookie.
 void bootstrapAuth().finally(() => {
+  answerPeers(); // MAE-179: share this tab's session secret with sibling tabs
   root.render(
     <StrictMode>
       <QueryClientProvider client={createQueryClient()}>

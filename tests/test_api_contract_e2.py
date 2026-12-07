@@ -48,7 +48,6 @@ OPENAPI = REPO / "docs" / "api" / "openapi.json"
 PACKAGE = REPO / "src" / "open_maestro"
 #: Routes that answer no JSON body: 204s and the SSE stream.
 NO_JSON_BODY = {
-    ("POST", "/api/auth"),
     ("POST", "/api/interactions/{interaction_id}"),
     ("GET", "/api/events"),
     ("DELETE", "/api/todos/{todo_id}"),  # 204 (e2 B3.1)
@@ -486,6 +485,27 @@ def test_every_route_documents_the_error_envelope() -> None:
                 path,
                 key,
             )
+
+
+def test_the_session_header_is_a_global_security_scheme() -> None:
+    """Why: critique L-5 (e3 S7): generated clients must know every ``/api`` call
+    needs ``X-Maestro-Session`` (MAE-179). What: an ``apiKey`` header scheme
+    applied globally; only health, auth and the ticketed SSE stream opt out, and
+    the stream documents its ``ticket`` query."""
+    from open_maestro.ui.auth import SESSION_HEADER
+
+    document = json.loads(OPENAPI.read_text(encoding="utf-8"))
+    scheme = document["components"]["securitySchemes"]["MaestroSession"]
+    assert (scheme["type"], scheme["in"], scheme["name"]) == ("apiKey", "header", SESSION_HEADER)
+    assert document["security"] == [{"MaestroSession": []}]
+    exempt = {("get", "/api/health"), ("post", "/api/auth"), ("get", "/api/events")}
+    for method, path, op in _operations():
+        assert ("security" in op) == ((method, path) in exempt), (method, path)
+    assert all(document["paths"][p][m]["security"] == [] for m, p in exempt)
+    events = document["paths"]["/api/events"]["get"]["parameters"]
+    assert {"in": "query", "name": "ticket"}.items() <= next(
+        q for q in events if q["name"] == "ticket"
+    ).items()
 
 
 async def test_refusal_422_bodies_match_api_error(tmp_path: Path) -> None:

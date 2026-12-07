@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
+import { clearSessionSecret } from "../api/client";
 import { resetConsoleStore } from "../state/store";
 
 // e2.1 S4 (MAE-273, X-5): every Vitest run renders times in a non-UTC zone
@@ -34,4 +35,5 @@ afterEach(() => {
   document.documentElement.removeAttribute("data-theme");
   window.localStorage.clear();
   window.sessionStorage.clear();
+  clearSessionSecret();
 });

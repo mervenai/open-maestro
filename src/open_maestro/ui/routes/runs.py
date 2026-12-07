@@ -522,10 +522,18 @@ async def cancel_run(run_id: str, request: Request) -> dict[str, str] | JSONResp
         **REFUSAL_RESPONSES,
     },
 )
-async def events(request: Request, since: str | None = None) -> Any:
+async def events(
+    request: Request,
+    since: str | None = None,
+    ticket: str | None = Query(  # noqa: ARG001 - spent by ui.auth's guard
+        None, description="Single-use ticket from POST /api/events/ticket (MAE-179)."
+    ),
+) -> Any:
     """Why: the live log, the Inbox badge and query invalidation (MAE-125).
     What: SSE frames from the EventFeed; ``Last-Event-ID`` wins over ``since``.
     A ``since`` that is not a non-negative integer is 422 ``invalid_since``.
+    The guard admits the request with ``X-Maestro-Session`` or a valid
+    ``ticket`` (MAE-179); the route itself never reads the ticket.
     Test: tests/test_ui_sse.py, tests/test_ui_hardening.py."""
     if since is not None and parse_since(since, None) is None:
         return error_response(422, INVALID_SINCE, "'since' must be a non-negative integer.")

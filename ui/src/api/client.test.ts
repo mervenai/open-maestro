@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { mockFetch } from "../test/render";
-import { ApiError, apiFetch, setUnauthorizedHandler } from "./client";
+import { ApiError, apiFetch, SESSION_HEADER, SESSION_SECRET_KEY, sessionSecret, setSessionSecret, setUnauthorizedHandler } from "./client";
 import { shouldRetry } from "./queries";
 
 describe("apiFetch", () => {
   it("returns parsed JSON and undefined for 204", async () => {
-    mockFetch({ "GET /api/health": { status: 200, body: { status: "ok", version: "3.9.0" } }, "POST /api/auth": { status: 204 } });
+    mockFetch({ "GET /api/health": { status: 200, body: { status: "ok", version: "3.9.0" } }, "DELETE /api/todos/t1": { status: 204 } });
     await expect(apiFetch("/api/health")).resolves.toEqual({ status: "ok", version: "3.9.0" });
-    await expect(apiFetch("/api/auth", { method: "POST", json: { token: "x" } })).resolves.toBeUndefined();
+    await expect(apiFetch("/api/todos/t1", { method: "DELETE" })).resolves.toBeUndefined();
   });
 
   it.each([
@@ -39,6 +39,33 @@ describe("apiFetch", () => {
     expect(err).toBeInstanceOf(ApiError);
     expect((err as ApiError).code).toBe("bad_token");
     expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("sends the session secret on every call once this tab has one (MAE-179)", async () => {
+    const spy = mockFetch({ "GET /api/project": { status: 200, body: {} }, "PATCH /api/console/settings": { status: 200, body: {} } });
+    await apiFetch("/api/project");
+    expect(new Headers(spy.mock.calls[0]?.[1]?.headers).has(SESSION_HEADER)).toBe(false);
+
+    setSessionSecret("tab-secret");
+    expect(window.sessionStorage.getItem(SESSION_SECRET_KEY)).toBe("tab-secret");
+    expect(window.localStorage.length).toBe(0);
+    await apiFetch("/api/project");
+    await apiFetch("/api/console/settings", { method: "PATCH", json: {}, headers: { "If-Match": "e1" } });
+    for (const call of spy.mock.calls.slice(1)) {
+      const headers = new Headers(call[1]?.headers);
+      expect(headers.get(SESSION_HEADER)).toBe("tab-secret");
+    }
+    expect(new Headers(spy.mock.calls[2]?.[1]?.headers).get("If-Match")).toBe("e1");
+    expect(sessionSecret()).toBe("tab-secret");
+  });
+
+  it("treats a session_mismatch 401 like any 401: the session-expired path", async () => {
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    mockFetch({ "GET /api/project": { status: 401, body: { error: "session_mismatch" } } });
+    const err = await apiFetch("/api/project").catch((e: unknown) => e);
+    expect((err as ApiError).code).toBe("session_mismatch");
+    expect(handler).toHaveBeenCalledTimes(1);
   });
 });
 
