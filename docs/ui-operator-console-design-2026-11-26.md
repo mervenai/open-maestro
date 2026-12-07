@@ -1,7 +1,7 @@
 # Operator Console UI Wrapper Design for Open Maestro
 
-- **Date:** 2026-11-26 (v0.1); revised 2026-11-27 (v0.2), 2026-11-28 (v0.3, v0.3.1), 2026-11-29 (v0.3.2, v0.3.3, v0.3.4), 2026-11-30 (v0.4, v0.4.1, v0.4.2), 2026-12-01 (v0.4.3)
-- **Status:** Draft v0.4.3 (decisions locked; open items listed in §13.1)
+- **Date:** 2026-11-26 (v0.1); revised 2026-11-27 (v0.2), 2026-11-28 (v0.3, v0.3.1), 2026-11-29 (v0.3.2, v0.3.3, v0.3.4), 2026-11-30 (v0.4, v0.4.1, v0.4.2), 2026-12-01 (v0.4.3), 2026-12-07 (v0.4.4)
+- **Status:** Draft v0.4.4 (decisions locked; open items listed in §13.1)
 - **Related:** `docs/milestone-guided-experience-design.md`, `docs/DASHBOARD.md`, `docs/code-critic-gate-plan.md`, `docs/requirements/Merven platform prototype.html` and `docs/requirements/AutonomyAI.png` (both tracked since PR #12)
 
 > The two `docs/requirements/` inputs are directional material. They are now tracked in the repository (PR #12).
@@ -9,7 +9,7 @@
 ### Document status (read this first)
 
 - **Verdict:** build the Operator Console as a local, single-user wrapper (`maestro --ui`, FastAPI + React) over Maestro's existing milestone, playbook, awaiting-input and critic machinery, after a Phase 0 backend refactor that leaves the REPL's terminal output and prompt/milestone side effects unchanged; REPL turns additionally write run records under `.open-maestro/runs/`.
-- **Draft vs locked:** "Draft" describes the document; the decisions D-1 … D-9 in §13.1 are locked. What remains open is the open questions (OQ-n) and risks (R-n) in the same register.
+- **Draft vs locked:** "Draft" describes the document; the decisions D-1 … D-10 in §13.1 are locked. What remains open is the open questions (OQ-n) and risks (R-n) in the same register.
 - **Unresolved items by severity (§13.1):** 11 non-decision items (4 with Status Open: OQ-1, OQ-2, OQ-3, R-1; 7 with Mitigation planned). By severity: Critical 0, High 4 (OQ-3, R-1, R-3, R-8), Medium 4 (OQ-1, R-2, R-5, R-7), Low 3 (OQ-2, R-4, R-6).
 - **Design-freeze blockers:** none. No item is Critical. Each High item must be closed before the phase named in its "Target phase" column exits; that is a phase-exit condition, not a design-freeze blocker. The first High **risk**, R-1, remains Open (§13.1); MAE-126 owns the mitigation: verifying cancel on `kimi-acp`/`openai-sdk` and recording partial artifacts in the run record.
 - **Owners:** decisions and open items are owned by role, not by name: **Product owner (Operator Console)**, **Tech lead (Operator Console)** and **Security reviewer**. The owner of each item is in §13.1.
@@ -145,7 +145,7 @@ Phase 4 note: binding to a non-loopback interface needs the hosted trust model (
 
 ### 7.3 One project per process
 
-The 80 `Path.cwd()` call sites and the singleton bus mean each process serves one project. The Projects picker either spawns `maestro --ui --no-browser` with `cwd=<path>` or reuses a live server from `ui-servers.yaml`. A multi-project hub mode is a Phase 3 question.
+The 80 `Path.cwd()` call sites and the singleton bus mean each process serves one project. The Projects picker either spawns `maestro --ui --no-browser` with `cwd=<path>` or reuses a live server from `ui-servers.yaml`. A multi-project hub mode was the Phase 3 question; D-10 (2026-12-07) answers it: no in-process hub, D-5 stands.
 
 `MilestoneStore.load()` gains a `create_if_missing` parameter whose default, `True`, keeps today's REPL behaviour. API GET handlers pass `False`, so an uninitialised project returns `404 not_initialized` and the UI shows an "Initialize project" button. (`exists()` already exists.)
 
@@ -320,6 +320,7 @@ Severity: **Critical** blocks the design; **High** must be closed before its tar
 | D-7 | Phase 0 delivers dependency declaration (deps part of MAE-131) and the scripted runtime with a minimal unit-test script (runtime part of MAE-130; demo fixture and `demo/script.yaml` are Phase 1) first, before the golden test and the TurnService extraction (§11). | Medium | Tech lead | 0 | Locked (v0.2) |
 | D-8 | No numeric critic confidence: show `PASS/WARN/BLOCK`; do not invent a score (§5.1). | Low | Product owner | 2 | Locked |
 | D-9 | Deliverable of this design round: this document plus backlog stories MAE-110 … MAE-141 (MAE-138–141 added during review-gate remediation); no code (§1). | Low | Product owner | — | Locked |
+| D-10 | D-5 reaffirmed — one project per process; hub = no-go; picker polish MAE-300. Decided 2026-12-07 on the MAE-297 investigation (e3 S5, PR #122, `docs/findings/hub-mode-investigation.md` §Recommendation): an in-process hub would touch 92 `Path.cwd()` sites, cwd-inheriting agent subprocesses and the process-wide `EventBus` and quota set; the Projects picker stays the multi-project surface (§7.3). Reopen only if the per-process cost is measured as a problem or an operator routinely needs more than 5 concurrent projects. | Medium | Tech lead | 3 | Locked |
 | OQ-1 | Should a permission denial become a "re-run with widened allowlist" Interaction? | Medium | Product owner + Security reviewer | 2 | Closed 2026-12-01: not in v1 (accepted); denials stay listed on Run detail (D-6). e2 DN-e2-13 |
 | OQ-2 | Interactions time out after 30 minutes and cancel. Should the console also raise an OS notification? | Low | Product owner | 2 | Closed 2026-12-01: no OS notification; a pending interaction shows in the Inbox badge, a `document.title` count and a toast, and the card states the timeout. e2 DN-e2-14 |
 | OQ-3 | `--permission-mode` values are forwarded to `claude` unmapped (`claude_cli.py:222-223`). The `claude --help` text on the review machine lists `acceptEdits, auto, bypassPermissions, manual, dontAsk, plan`, so of Maestro's `allow\|auto\|yolo\|read-only` only `auto` appears valid there (not exercised). Map or validate per runtime; tracked by MAE-141. Until then v1 sends only `auto` (D-6). | High | Tech lead | 0 (MAE-141) | Open |
@@ -470,3 +471,4 @@ The server formats the answers with `format_answers_message`, clears the marker,
 | 2026-11-30 | v0.4.1 | Slice B backend implemented: §7.4, §7.5, §7.7, §7.8 and §7.9 gain implemented notes. Build plan §4.3 drift resolved as planned, except: SSE frames are flat `{seq, run_id, ts, event, …payload}` (not `{type, payload}`); a refused run is `409 run_in_progress` with `holder` (not `run_active`/`run_locked`); list endpoints are wrapped (`{runs}`, `{events}`, `{pending}`, `{models}`, `{agents}`); the notify event is `notice` (not `run.notice`). |
 | 2026-11-30 | v0.4.2 | §12 Frontend (Playwright) and Packaging bullets marked implemented (MAE-131) |
 | 2026-12-01 | v0.4.3 | e2 decisions (build plan e2 v0.3): OQ-1 closed (not in v1); OQ-2 closed (no OS notification; Inbox badge + title count + toast); §7.5 amended: Esc or timeout at the `critic.gate` confirm counts as reject (DN-e2-2). |
+| 2026-12-07 | v0.4.4 | e3 close-out: D-10 records the MAE-297 outcome (D-5 reaffirmed, hub no-go, picker polish MAE-300; PR #122); §7.3 points to it. The §7.10 per-session secret paragraph (MAE-179) was added by e3 S7 (#129) and is referenced, not repeated. |
