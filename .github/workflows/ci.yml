@@ -26,6 +26,11 @@ jobs:
       - run: uv sync --all-extras
       - run: uv run ruff check .
       - run: uv run ruff format --check .
+      # Secret-shape guard (h1 DN-h1.9, MAE-312): tracked .env, .secrets, *.pem, id_*;
+      # Hetzner-shaped tokens; real values for HCLOUD_TOKEN or DEMO_PASSWORD(_HASH).
+      # Prints path, line and rule only, never the value.
+      - name: Secret-shape guard
+        run: uv run python scripts/check_no_secrets.py
       - run: uv run pytest -q
 
   ui:
