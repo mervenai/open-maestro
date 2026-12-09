@@ -27,7 +27,9 @@ MAX_PASSWORD_CHARS = 256
 #: Bounds on operator-supplied scrypt parameters (memory = 128 * n * r bytes).
 _MIN_N, _MAX_N, _MAX_R, _MAX_P = 2**14, 2**17, 16, 4
 _MIN_SALT_BYTES, _MIN_DIGEST_BYTES, _MAX_DIGEST_BYTES = 16, 32, 64
-#: Size cap of every rate-limit map (plan §8 row 7).
+#: Size cap of every rate-limit map (plan §8 row 7). Sound only because the service
+#: is IPv4-only (DN-h1.10): evicting needs 10,000 addresses. If IPv6 is ever opened,
+#: key it by /48, not /64 (critique F8).
 MAX_LIMITER_KEYS = 10_000
 
 Clock = Callable[[], float]

@@ -3,8 +3,10 @@
 Routes (everything else is proxied to the visitor's console by sid):
 
 - ``GET /_demo/``        password page, or "Continue your demo" with a live sid
-- ``POST /_demo/start``  password -> reserve a slot -> spawn -> 303 ``/_demo/wait``
-- ``POST /_demo/resume`` live sid -> fresh console in the same slot (no password)
+- ``POST /_demo/start``  password -> reserve a slot -> spawn -> 303 ``/_demo/wait``;
+  with a live sid it is a resume and nothing is hashed
+- ``POST /_demo/resume`` live sid -> fresh console in the same slot (no password); with
+  the demo's event stream open in another tab, a confirm page first
 - ``GET /_demo/wait``    refreshes until ready, then 303 ``/#t=<token>`` exactly once
 - ``GET /_demo/healthz`` liveness for Docker's HEALTHCHECK
 - ``GET /_demo/style.css``
@@ -20,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import html
 import time
 import urllib.parse
@@ -34,9 +37,10 @@ from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, R
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .auth import SlidingWindow, client_key, verify_password
-from .instances import CapacityError, Registry, State
+from .instances import CapacityError, Instance, Registry, State
 from .logs import configure_logging, fingerprint, log_event, silence_http_client_logs
 from .proxy import (
+    AUTH_PATH,
     EVENTS_PATH,
     BodyTooLargeError,
     Proxy,
@@ -55,8 +59,18 @@ STARTS_PER_MIN = 3
 GLOBAL_FAILURES_PER_MIN = 30
 #: scrypt (n=2**14, r=8) needs 16 MiB per hash; bound concurrent hashes (memory, CPU).
 MAX_CONCURRENT_HASHES = 2
+#: Password checks admitted at once (hashing or waiting to); beyond it a request gets
+#: 429 with Retry-After before its body is read, so a flood cannot queue without
+#: bound ahead of the correct password (critique F1).
+MAX_HASH_QUEUE = 8
+#: Global hashes per second, spent before hashing (critique F1).
+HASHES_PER_SECOND = 20
+BUSY_RETRY_AFTER_S = 5
 #: Open event streams per visitor; the SPA needs one (a few with extra tabs).
 MAX_STREAMS_PER_SID = 4
+#: In-flight proxied requests per visitor, streams included; the upstream pool holds
+#: this many per instance, so no visitor can starve another (critique F3).
+MAX_REQUESTS_PER_SID = 16
 MAX_FORM_BYTES = 4096
 #: DN-h1.8 headers on every response the launcher itself produces.
 SECURITY_HEADERS = {
@@ -77,6 +91,7 @@ class Messages:
 
     WRONG_PASSWORD = "That password is not right."
     TOO_MANY_ATTEMPTS = "Too many attempts. Please wait a minute and try again."
+    BUSY = "The demo is busy. Please try again in a few seconds."
     TOO_MANY_STARTS = "Too many starts from your network. Please wait a minute."
     ALREADY_RUNNING = (
         "A demo is already running from your network. Close it, or wait until it stops "
@@ -174,16 +189,20 @@ def create_app(
     check_console(settings.console_cmd)
     settings.instance_root.mkdir(mode=0o700, parents=True, exist_ok=True)
     registry = Registry(settings, clock=clock, environ=environ)
-    proxy = proxy or Proxy()
+    proxy = proxy or Proxy(settings.max_instances * MAX_REQUESTS_PER_SID)
     attempts = SlidingWindow(PASSWORD_ATTEMPTS_PER_MIN, clock=clock)
     failures = SlidingWindow(GLOBAL_FAILURES_PER_MIN, clock=clock)
     starts = SlidingWindow(STARTS_PER_MIN, clock=clock)
+    hash_budget = SlidingWindow(HASHES_PER_SECOND, window=1.0, clock=clock)
     hashing = asyncio.Semaphore(MAX_CONCURRENT_HASHES)
+    hash_admitted = 0
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         reaper = asyncio.create_task(registry.run_reaper())
         log_event("launcher_ready", max_instances=settings.max_instances)
+        if settings.qa_password:  # critique F7: visible until it is rotated away (DN-h1.9)
+            log_event("qa_password_enabled")
         try:
             yield
         finally:
@@ -194,7 +213,7 @@ def create_app(
             await proxy.aclose()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
-    app.state.registry, app.state.settings = registry, settings
+    app.state.registry, app.state.settings, app.state.proxy = registry, settings, proxy
     app.add_middleware(FrontDoorGuard, settings=settings)
 
     def password_page(message: str = "", status: int = 200) -> HTMLResponse:
@@ -207,14 +226,31 @@ def create_app(
             max=settings.max_minutes,
         )
 
-    def refused(kind: str, key: str, message: str) -> HTMLResponse:
+    def refused(kind: str, key: str, message: str, retry_after: int = 60) -> HTMLResponse:
         log_event("ratelimit", kind=kind, ip=fingerprint(key))
-        return page("message.html", "Please wait", 429, message=message)
+        response = page("message.html", "Please wait", 429, message=message)
+        response.headers["Retry-After"] = str(retry_after)
+        return response
+
+    async def form(request: Request) -> dict[str, list[str]]:
+        body = await read_body(request, MAX_FORM_BYTES)
+        return urllib.parse.parse_qs(body.decode("utf-8", "replace"), max_num_fields=4)
+
+    async def resume_live(request: Request, key: str, inst: Instance) -> Response:
+        """A live sid restarts its console without a password (and without hashing,
+        critique F1); with the demo open in another tab it asks first (critique F12)."""
+        try:
+            confirmed = (await form(request)).get("confirm") == ["1"]
+        except (BodyTooLargeError, ValueError):
+            confirmed = False
+        if inst.state is State.READY and inst.streams > 0 and not confirmed:
+            return page("confirm.html", "Restart your demo?")
+        return start_or_resume(request, key, password=False)
 
     def start_or_resume(request: Request, key: str, *, password: bool) -> Response:
         """The start path after a correct password, and resume: no await inside, so the
-        cap check and the slot reservation are atomic. A resume without the password
-        keeps the slot's age (the 90-minute cap holds); with the password it is fresh."""
+        cap check and the slot reservation are atomic. A resume (a live sid, with or
+        without the password) keeps the slot's age, so the 90-minute cap holds."""
         if not starts.hit(key):
             return refused("start", key, Messages.TOO_MANY_STARTS)
         inst = registry.get(request.cookies.get(SID_COOKIE))
@@ -255,17 +291,28 @@ def create_app(
 
     @app.post("/_demo/start")
     async def start(request: Request) -> Response:
+        nonlocal hash_admitted
         key: str = request.state.client_key
-        try:
-            body = await read_body(request, MAX_FORM_BYTES)
-            fields = urllib.parse.parse_qs(body.decode("utf-8", "replace"), max_num_fields=4)
-        except (BodyTooLargeError, ValueError):
-            return password_page(Messages.WRONG_PASSWORD, 400)
+        inst = registry.get(request.cookies.get(SID_COOKIE))
+        if inst is not None and inst.state is not State.FAILED:
+            if not registry.expired(inst):
+                return await resume_live(request, key, inst)
+            await registry.stop(inst, "max_age")
+        # Admission (critique F1): no await between these checks and the increment.
+        if hash_admitted >= MAX_HASH_QUEUE or not hash_budget.allow(_GLOBAL):
+            return refused("busy", key, Messages.BUSY, BUSY_RETRY_AFTER_S)
         if not attempts.hit(key):
             return refused("password", key, Messages.TOO_MANY_ATTEMPTS)
-        password = fields.get("password", [""])[0]
-        async with hashing:
-            ok = await asyncio.to_thread(verify_password, password, settings.password_hashes)
+        hash_budget.record(_GLOBAL)
+        hash_admitted += 1
+        try:
+            password = (await form(request)).get("password", [""])[0]
+            async with hashing:
+                ok = await asyncio.to_thread(verify_password, password, settings.password_hashes)
+        except (BodyTooLargeError, ValueError):
+            return password_page(Messages.WRONG_PASSWORD, 400)
+        finally:
+            hash_admitted -= 1
         if ok:  # never refused by the global rate: no lockout (DN-h1.8, critique 4)
             return start_or_resume(request, key, password=True)
         if not failures.hit(_GLOBAL):  # above the global rate: 429 for this request only
@@ -281,7 +328,7 @@ def create_app(
         if registry.expired(inst):
             await registry.stop(inst, "max_age")
             return password_page(Messages.EXPIRED)
-        return start_or_resume(request, request.state.client_key, password=False)
+        return await resume_live(request, request.state.client_key, inst)
 
     @app.get("/_demo/wait")
     async def wait(request: Request) -> Response:
@@ -310,12 +357,30 @@ def create_app(
                 return redirect(PREFIX)
             return JSONResponse({"error": "no_demo_session"}, 401, headers=SECURITY_HEADERS)
         stream = (request.method, request.url.path) == ("GET", EVENTS_PATH)
-        if stream and inst.streams >= MAX_STREAMS_PER_SID:
-            return JSONResponse({"error": "too_many_streams"}, 429, headers=SECURITY_HEADERS)
-        response = await proxy.forward(request, inst.port)
-        if stream and isinstance(response, StreamedResponse):
-            inst.streams += 1
-            response.on_close = inst.stream_closed
+        # Reserve before the upstream call, release when the response ends (critique F3).
+        if not inst.acquire(
+            stream=stream, max_requests=MAX_REQUESTS_PER_SID, max_streams=MAX_STREAMS_PER_SID
+        ):
+            full = stream and inst.streams >= MAX_STREAMS_PER_SID
+            return JSONResponse(
+                {"error": "too_many_streams" if full else "too_many_requests"},
+                429,
+                headers={**SECURITY_HEADERS, "Retry-After": str(BUSY_RETRY_AFTER_S)},
+            )
+        release = functools.partial(inst.release, stream=stream)
+        try:
+            response = await proxy.forward(request, inst.port)
+        except BaseException:
+            release()
+            raise
+        if isinstance(response, StreamedResponse):
+            response.on_close = release
+        else:
+            release()
+        if (request.method, request.url.path) == ("POST", AUTH_PATH) and (
+            response.status_code == 200
+        ):
+            inst.session_opened = True  # the one-shot token is spent (critique F5)
         if counts_as_activity(request.method, request.url.path, response.status_code):
             registry.touch(inst)
         return response

@@ -196,9 +196,16 @@ class Proxy:
     Test: tests/test_demo_launcher.py proxy cases against the fake console.
     """
 
-    def __init__(self, client: httpx.AsyncClient | None = None) -> None:
-        self.client = client or httpx.AsyncClient(
-            timeout=DEFAULT_TIMEOUT, trust_env=False, limits=httpx.Limits(max_connections=200)
+    def __init__(self, max_connections: int) -> None:
+        """Why: the pool must hold every visitor's per-sid cap at once, so no visitor
+        can queue another behind the pool timeout (critique F3).
+        What: one client to 127.0.0.1 with ``max_connections`` connections.
+        Test: Proxy(32).max_connections == 32."""
+        self.max_connections = max_connections
+        self.client = httpx.AsyncClient(
+            timeout=DEFAULT_TIMEOUT,
+            trust_env=False,
+            limits=httpx.Limits(max_connections=max_connections),
         )
 
     async def forward(self, request: Request, port: int) -> Response:

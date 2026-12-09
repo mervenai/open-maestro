@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import resource
 import secrets
 import shutil
 import signal
@@ -43,6 +44,9 @@ FAILED_TTL_S = 120.0
 #: A console's log is truncated once it is ready (the line carries the launch token)
 #: and again by the reaper above this size, so no console can fill the shared tmpfs.
 LOG_CAP_BYTES = 1 << 20
+#: The OOM killer's preference for a console over the launcher (0): one visitor's
+#: memory spike kills a console, never the process holding every sid (critique F6).
+CONSOLE_OOM_SCORE_ADJ = 500
 _POLL_S = 0.1
 
 Clock = Callable[[], float]
@@ -88,6 +92,13 @@ class Instance:
     port: int | None = None
     directory: Path | None = None
     token: str | None = None
+    #: When the current console became READY, and whether its token was redeemed
+    #: through the proxy (``POST /api/auth`` 200); unredeemed past the spawn timeout,
+    #: the console is stopped so the token does not linger (critique F5).
+    ready_at: float | None = None
+    session_opened: bool = False
+    #: In-flight proxied requests and open event streams (critique F3).
+    requests: int = 0
     streams: int = 0
     task: asyncio.Task[None] | None = field(default=None, repr=False)
 
@@ -96,10 +107,22 @@ class Instance:
         """Why/What: the sid as a log-safe fingerprint. Test: 8 hex chars."""
         return fingerprint(self.sid)
 
-    def stream_closed(self) -> None:
-        """Why/What: the proxy's close callback for an event stream (per-sid cap).
-        Test: open then close a stream -> streams back to 0."""
-        self.streams = max(0, self.streams - 1)
+    def acquire(self, *, stream: bool, max_requests: int, max_streams: int) -> bool:
+        """Why: the per-visitor caps hold under concurrency only if the slot is taken
+        before the first ``await`` (critique F3).
+        What: False at a cap; otherwise counts the request (and stream).
+        Test: 10 concurrent stream opens with max_streams 4 -> exactly 4 admitted."""
+        if self.requests >= max_requests or (stream and self.streams >= max_streams):
+            return False
+        self.requests += 1
+        self.streams += stream
+        return True
+
+    def release(self, *, stream: bool) -> None:
+        """Why/What: undo :meth:`acquire` once the response is finished.
+        Test: open then close a stream -> requests and streams back to 0."""
+        self.requests = max(0, self.requests - 1)
+        self.streams = max(0, self.streams - stream)
 
 
 def child_env(home: Path, tmp: Path, token: str, source: Mapping[str, str]) -> dict[str, str]:
@@ -110,6 +133,30 @@ def child_env(home: Path, tmp: Path, token: str, source: Mapping[str, str]) -> d
     env = {key: source[key] for key in CHILD_ENV_PASSTHROUGH if key in source}
     env.update({"HOME": str(home), "TMPDIR": str(tmp), TOKEN_ENV: token})
     return env
+
+
+def confine(pid: int, max_bytes: int, *, proc_root: Path = Path("/proc")) -> None:
+    """Why: consoles share the launcher's cgroup and tmpfs (critique F6).
+    What: raises the console's ``oom_score_adj`` to :data:`CONSOLE_OOM_SCORE_ADJ`
+    (raising needs no privilege) and caps one file at ``max_bytes`` (RLIMIT_FSIZE);
+    both are inherited by the console's children. A no-op where unsupported (macOS).
+    Test: a fake proc root gets "500"; on Linux prlimit reads back the cap."""
+    with contextlib.suppress(OSError):
+        (proc_root / str(pid) / "oom_score_adj").write_text(str(CONSOLE_OOM_SCORE_ADJ))
+    if hasattr(resource, "prlimit"):
+        with contextlib.suppress(OSError, ValueError):
+            resource.prlimit(pid, resource.RLIMIT_FSIZE, (max_bytes, max_bytes))
+
+
+def _disk_bytes(directory: Path) -> int:
+    """Why/What: bytes held under an instance directory (tmpfs pages are memory).
+    Test: a 300 KiB file -> at least 300 KiB."""
+    total = 0
+    for root, _, files in os.walk(directory):
+        for name in files:
+            with contextlib.suppress(OSError):
+                total += os.lstat(os.path.join(root, name)).st_size
+    return total
 
 
 def _signal(proc: subprocess.Popen[bytes], sig: signal.Signals) -> None:
@@ -228,6 +275,7 @@ class Registry:
         if inst.state in (State.STARTING, State.STOPPING):
             return False
         inst.state, inst.port, inst.token = State.STARTING, None, None
+        inst.ready_at, inst.session_opened = None, False
         inst.last_seen = self.clock()
         if fresh:
             inst.started = inst.last_seen
@@ -294,6 +342,7 @@ class Registry:
             finally:
                 os.close(fd)
             inst.proc, inst.directory = proc, directory
+            confine(proc.pid, self.settings.instance_max_bytes)
             log_event("spawn", sid=inst.tag, ip=fingerprint(inst.ip_key), pid=proc.pid)
             port = await self._await_console_line(proc, log_path, token)
         except OSError as exc:
@@ -306,7 +355,7 @@ class Registry:
         with contextlib.suppress(OSError):
             os.truncate(directory / "console.log", 0)  # drop the line with the token
         inst.port, inst.token, inst.state = port, token, State.READY
-        inst.last_seen = self.clock()
+        inst.last_seen = inst.ready_at = self.clock()
         log_event(
             "ready",
             sid=inst.tag,
@@ -366,14 +415,21 @@ class Registry:
             del self._by_sid[inst.sid]
 
     async def reap(self) -> None:
-        """Why: abandoned consoles must not hold slots or memory (DN-h1.4, OQ-h1-4).
-        What: stops READY entries idle for ``idle_minutes`` or older than
-        ``max_minutes`` and drops dead ones; forgets FAILED entries after a while.
+        """Why: abandoned consoles must not hold slots, memory or a live token
+        (DN-h1.4, OQ-h1-4, critique F5/F6).
+        What: stops READY entries that are dead, older than ``max_minutes``, idle for
+        ``idle_minutes``, unredeemed ``spawn_timeout`` after ready, or over
+        ``instance_max_bytes`` on disk; caps the console log; forgets FAILED entries.
         Test: advance the fake clock 30 min -> the console gets SIGTERM, dir removed.
         """
         now = self.clock()
         idle_s = self.settings.idle_minutes * 60
         stops = []
+        measured = [i for i in self._by_sid.values() if i.state is State.READY and i.directory]
+        sizes = await asyncio.gather(
+            *(asyncio.to_thread(_disk_bytes, i.directory) for i in measured if i.directory)
+        )
+        size_of = {i.sid: size for i, size in zip(measured, sizes, strict=True)}
         for inst in list(self._by_sid.values()):
             if inst.state is State.FAILED:
                 if now - inst.started >= FAILED_TTL_S:
@@ -387,6 +443,12 @@ class Registry:
                 stops.append(self.stop(inst, "max_age"))
             elif now - inst.last_seen >= idle_s:
                 stops.append(self.stop(inst, "idle"))
+            elif not inst.session_opened and now - (inst.ready_at or now) >= (
+                self.settings.spawn_timeout
+            ):
+                stops.append(self.stop(inst, "token_unused"))
+            elif size_of.get(inst.sid, 0) > self.settings.instance_max_bytes:
+                stops.append(self.stop(inst, "quota"))
             elif inst.directory is not None:
                 log = inst.directory / "console.log"
                 with contextlib.suppress(OSError):
