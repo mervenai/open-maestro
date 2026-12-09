@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
 # Shared settings and helpers for the hcloud scripts (h1 H3, MAE-312).
-# Sourced, not executed. Every hcloud call goes through with-token.sh.
+# Sourced, not executed. Every hcloud call goes through hc() below.
+#
+# Credentials, one of:
+#   - default: with-token.sh reads the single token line of `.secrets` and
+#     exports it as HCLOUD_TOKEN for that one command;
+#   - MAESTRO_HCLOUD_CONTEXT=<name>: use an hcloud context the operator
+#     already has in ~/.config/hcloud/cli.toml. Every call then runs as
+#     `hcloud --context "$MAESTRO_HCLOUD_CONTEXT" ...`, with-token.sh and
+#     `.secrets` are not touched, and any HCLOUD_TOKEN in the environment is
+#     dropped for the call (it would otherwise override the context's token).
+#     Never run `hcloud context create` from an agent session: the token would
+#     be typed into a persisted log.
 # shellcheck disable=SC2034  # variables are used by the sourcing scripts
 
 HCLOUD_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,7 +25,15 @@ REBOOT_UTC="${REBOOT_UTC:-18:00}"
 MIN_MEMORY_GB="${MIN_MEMORY_GB:-2}"
 LABELS="${LABELS:-app=maestro-demo}"
 
-hc() { "$HCLOUD_DIR/with-token.sh" hcloud "$@"; }
+MAESTRO_HCLOUD_CONTEXT="${MAESTRO_HCLOUD_CONTEXT:-}"
+
+hc() {
+  if [[ -n "$MAESTRO_HCLOUD_CONTEXT" ]]; then
+    env -u HCLOUD_TOKEN hcloud --context "$MAESTRO_HCLOUD_CONTEXT" "$@"
+  else
+    "$HCLOUD_DIR/with-token.sh" hcloud "$@"
+  fi
+}
 
 die() {
   printf '%s: %s\n' "${0##*/}" "$*" >&2
@@ -23,7 +42,7 @@ die() {
 
 # Fail fast on a bad token or no network, so a later `describe` failure can
 # safely mean "not found".
-hc_preflight() { hc server list -o noheader >/dev/null || die "hcloud API call failed (token or network)"; }
+hc_preflight() { hc server list -o noheader >/dev/null || die "hcloud API call failed (token, context ${MAESTRO_HCLOUD_CONTEXT:-<.secrets>} or network)"; }
 
 # Operator's current public IPv4 (the one allowed outbound lookup).
 operator_ip() {

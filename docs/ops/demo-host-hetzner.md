@@ -12,7 +12,7 @@
 | `hcloud` CLI (tested with v1.67.0) | `hcloud version`; install with `brew install hcloud` |
 | `jq`, `curl`, `ssh`, `dig` | `command -v jq curl ssh dig` |
 | Operator SSH key | `~/.ssh/id_ed25519.pub` (used as is). If absent, `create-server.sh` generates `~/.ssh/maestro-demo-host` (ed25519) and says so. |
-| Hetzner Cloud API token | Read/write token of the project that will own the VM, in `.secrets` (below) |
+| Hetzner Cloud API credentials | Read/write token of the project that will own the VM: in `.secrets` (§1.1), or an existing hcloud context (§1.2) |
 
 ### 1.1 `.secrets` and the with-token rule
 
@@ -33,6 +33,18 @@ Rules:
 - A missing file, or zero or several token lines, exits 2 with `expected one token line in <path>, found <n>`: the count, never the content.
 - Override the location with `MAESTRO_SECRETS_FILE=/path/to/file` (alias `OM_SECRETS_FILE`).
 - Rotate the token in the Hetzner Console (Security > API tokens) and replace line 5. After rotation, `scripts/check_no_secrets.py --local-secrets` confirms no tracked file contains the new token (it prints paths only).
+- **Current state (2026-12-10):** the token in `.secrets` is revoked (the API answers `unauthorized`). H3a provisioned with an existing hcloud context instead (§1.2). Replace line 5 with a valid token before using the `.secrets` path again.
+
+### 1.2 Using an existing hcloud context
+
+If the operator already has a context in `~/.config/hcloud/cli.toml` (created by hand, in their own terminal), point the scripts at it:
+
+```bash
+export MAESTRO_HCLOUD_CONTEXT=merven     # any context name from `hcloud context list`
+./status.sh                              # every call runs as: hcloud --context merven ...
+```
+
+With `MAESTRO_HCLOUD_CONTEXT` set, `lib.sh`'s `hc()` runs `hcloud --context "$MAESTRO_HCLOUD_CONTEXT" …` with any `HCLOUD_TOKEN` dropped from the environment, and skips `with-token.sh` and `.secrets` entirely. Unset it to return to the `.secrets` default. Do not print the token: no `cat ~/.config/hcloud/cli.toml`, and never run `hcloud context create` from an agent session (the token would land in a persisted log).
 
 ## 2. What gets created
 
