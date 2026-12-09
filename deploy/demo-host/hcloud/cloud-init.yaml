@@ -1,0 +1,79 @@
+#cloud-config
+# Maestro hosted demo VM (h1 H3, MAE-312; DN-h1.9, DN-h1.10).
+#
+# NO SECRETS IN THIS FILE. User-data stays readable from the metadata service
+# and the Hetzner API for the server's whole life. The demo password and .env
+# are created later on the VM by new-password.sh over SSH.
+#
+# Template placeholders, filled by create-server.sh into a temporary copy:
+#   __SSH_PUBKEY__   operator's public key (public, not a secret)
+#   __REBOOT_UTC__   unattended-upgrades reboot time, HH:MM UTC (default 18:00
+#                    = 04:00 Brisbane, which has no daylight saving)
+
+timezone: Etc/UTC
+
+# Root gets no SSH login; the operator logs in as `demo` with the key below.
+disable_root: true
+ssh_pwauth: false
+
+users:
+  - name: demo
+    gecos: Maestro demo operator
+    shell: /bin/bash
+    lock_passwd: true
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    ssh_authorized_keys:
+      - "__SSH_PUBKEY__"
+
+package_update: true
+package_upgrade: true
+packages:
+  - ca-certificates
+  - curl
+  - unattended-upgrades
+
+write_files:
+  # Sorts before Ubuntu's 50-cloud-init.conf: sshd keeps the FIRST value it reads.
+  - path: /etc/ssh/sshd_config.d/10-maestro-demo.conf
+    permissions: "0644"
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+      PubkeyAuthentication yes
+  - path: /etc/apt/apt.conf.d/20auto-upgrades
+    permissions: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+  # Reboot window (critique 3): the compose stack comes back by itself
+  # (systemctl enable docker + restart: unless-stopped in H2's compose file).
+  - path: /etc/apt/apt.conf.d/52maestro-demo-reboot
+    permissions: "0644"
+    content: |
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-WithUsers "false";
+      Unattended-Upgrade::Automatic-Reboot-Time "__REBOOT_UTC__";
+
+runcmd:
+  # Docker Engine + compose plugin from Docker's apt repository (docs.docker.com/engine/install/ubuntu).
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - >-
+    sh -c '. /etc/os-release && echo "deb [arch=$(dpkg --print-architecture)
+    signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu
+    $VERSION_CODENAME stable" > /etc/apt/sources.list.d/docker.list'
+  - apt-get update
+  - >-
+    DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io
+    docker-buildx-plugin docker-compose-plugin
+  - systemctl enable --now docker
+  - usermod -aG docker demo
+  # Deploy root (H3b scp's deploy/demo-host/ here).
+  - install -d -o demo -g demo -m 0750 /opt/maestro-demo
+  # The Hetzner Cloud Firewall is the network control (DN-h1.10); Docker
+  # publishes ports past ufw anyway, so keep ufw off.
+  - ufw disable || true
+  - systemctl enable unattended-upgrades
+  - systemctl restart ssh
