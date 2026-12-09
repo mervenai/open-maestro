@@ -1,8 +1,8 @@
-# Time, quality, visibility: the 10-minute client pitch (v4.2.0)
+# Time, quality, visibility: the 10-minute client pitch (v4.4.0)
 
 - **Who reads this:** the presenter only. Audience: a prospective client's CPO, head of engineering or delivery lead, weighing us against the way they buy software today. One presenter, screen-share, **10:00 hard stop**.
 - **The pitch:** three pains the client already has, each paid off by something on screen and one contrast line against their current process: Act 1 **Time**, Act 2 **Quality**, Act 3 **Visibility**, then the close and the ask. Show, don't label: no "superior", "revolutionary", "seamless". Never quote a speed multiplier, a competitor or a price we can't source; the "weeks" side of every contrast is a question to the client, not a statistic.
-- **Build:** v4.2.1 (or later) as installed: `~/.open-maestro/venv/bin/maestro --version` prints `maestro 4.2.1` (or later). The wheel ships the console; there is nothing to build.
+- **Build:** v4.4.0 (or later) as installed: `~/.open-maestro/venv/bin/maestro --version` prints `maestro 4.4.0` (or later). The wheel ships the console; there is nothing to build.
 - **Runtime:** `~/.open-maestro/venv/bin/maestro --ui --demo` replays a recorded run on a throw-away copy of the fictional "Acme Claims Portal (demo)". No model is called, no tokens are spent, and every replay is identical. Say so aloud once (step 1).
 - **Ground truth:** every label and number in the Do text is asserted in `ui/e2e/demo-walkthrough.spec.ts` (steps 01-10) or comes from `src/open_maestro/ui/demo/` (story MAE-130, demo-001), rehearsed on the installed build on 2026-12-03. Proof points cite their source in §5.
 - **Reading the run sheet:** only the `>` lines are said aloud. Everything else is for you.
@@ -12,13 +12,15 @@
 
 | # | Check | How | Pass |
 |---|---|---|---|
-| 1 | Version | `~/.open-maestro/venv/bin/maestro --version` | `maestro 4.2.1` (or later) |
+| 1 | Version | `~/.open-maestro/venv/bin/maestro --version` | `maestro 4.4.0` (or later) |
 | 2 | git | `git --version` | A version prints (step 11's diff needs it) |
 | 3 | Browser | Chrome, window **≥ 1440 px**, zoom 100%, notifications off. Share the **window**, not a tab. | Run detail tables fit with no sideways scroll (D-35) |
 | 4 | Console | `~/.open-maestro/venv/bin/maestro --ui --demo` in a spare terminal | Prints `Maestro console: http://127.0.0.1:<port>/#t=<token>` and opens a tab on Dashboard with the banner "Scripted runtime · no tokens used · fixture project" |
 | 5 | Clean state | Nothing clicked since start | Dashboard: Overall **26%**, Inbox pending **0** |
 
-The token is single-use. Reloading that tab is fine (the session cookie survives), but never open the printed URL a second time: another browser or a private window cannot get in. If a tab shows "Session expired", load `http://127.0.0.1:<port>/` without the `#t=` part in the same browser: it recovers immediately; restart only if that fails. To reset, press Ctrl+C and start again; the replay is the same every time.
+The token is single-use. Reloading that tab is fine (the tab keeps its session), but never open the printed URL a second time: another browser or a private window cannot get in. If a tab shows "Session expired" while another console tab is still open, load `http://127.0.0.1:<port>/` without the `#t=` part in the same browser: it recovers immediately. Since 4.4.0 (MAE-179), closing *every* console tab ends the session: press Ctrl+C and relaunch `maestro --ui --demo` for a fresh link. To reset, press Ctrl+C and start again; the replay is the same every time.
+
+The sidebar has an **Admin** entry, new in 4.4.0 and not part of this script. Leave it alone during the walkthrough. If you're asked about cost, Admin › Usage shows spend per milestone, with its coverage stated.
 
 ## 2. Run sheet
 
@@ -130,7 +132,7 @@ Scroll to the top, click the Document picker (a native select), choose `docs/tem
 
 Stay on Dashboard. Stop sharing by 9:45.
 
-> That's one engagement. Eight milestones, each with exit criteria and artifact checks, and every run you saw had a person's approval and a review, and it's all on the record. We build this product the same way. In the two days before this release we merged eleven changes. The last five each got an independent critic review and a separate QA pass, and that caught one critical and three high-severity defects before any of them reached the main line. What I'd like to do next is run this same flow live, on your own credentials. Our latest live rehearsal, on the sixth, ran a whole session — two runs and a follow-up, on Claude Haiku 4.5 — for about two dollars. Would you be up for that, and when would suit you?
+> That's one engagement. Eight milestones, each with exit criteria and artifact checks, and every run you saw had a person's approval and a review, and it's all on the record. We build this product the same way. In the two days before this release we merged ten changes. The seven that changed code each got an independent critic review and a separate QA or security pass, and the critic caught one critical and six high-severity defects before any of them reached the main line. What I'd like to do next is run this same flow live, on your own credentials. Our latest live rehearsal, on the sixth, ran a whole session — two runs and a follow-up, on Claude Haiku 4.5 — for about two dollars. Would you be up for that, and when would suit you?
 
 ## 3. Anticipated questions
 
@@ -172,7 +174,7 @@ Stay on Dashboard. Stop sharing by 9:45.
 | "Live, it's minutes" (step 5) | Rehearsal 1 ran design-001 to completion in 2.5-8.7 min (`docs/demo/live-rehearsal-script.md` §5). Don't promise a tighter figure. |
 | The "weeks" side | Ask the client; never answer for them. If they give a figure, repeat theirs, not ours. |
 | Ahead of time at 8:30 | 20 s on **Todos & Notes**: three seeded todos, tick **Done** on one, then the "Memory not available" notice: "project memory plugs in when it's installed; here it's off, and the screen says so." |
-| Never claim | A live BLOCK pause, reviews started from the console, a pull request: none of them is in the replay. Also never: a speed multiplier, a competitor's name or price, a "clean" security scan (the v4.2.0 verdict was go-with-conditions), or that every e2 change had the full critic-and-QA loop (the QA report covers the last five). |
+| Never claim | A live BLOCK pause, reviews started from the console, a pull request: none of them is in the replay. Also never: a speed multiplier, a competitor's name or price, a "clean" security scan (the v4.4.0 verdict was GO with one carried owner action, MAE-166), or that every e3 change had the full critic-and-QA loop (#121, #122 and #130 are docs; #128 had a security scan instead of a QA pass). |
 
 ## 5. Proof points (drop in at the close or in Q&A)
 
@@ -184,22 +186,22 @@ Stay on Dashboard. Stop sharing by 9:45.
 
   Backing: `src/open_maestro/review/personas.py:47-57`, `:75-81`
 
-- > In the two days before v4.2.0 we merged eleven changes to this product.
+- > In the two days before v4.4.0 we merged ten changes to this product.
 
-  Backing: `docs/findings/e2-gates-review-retrospective-2026-12-03.md:14-26` (#77-#103, merged 2026-12-02 to 12-03)
+  Backing: `git log --oneline v4.3.0..v4.4.0` (#121-#130, merged 2026-12-06 to 12-07 UTC); `docs/findings/e3-admin-retrospective-2026-12-07.md:16-24`
 
-- > The last five each had an independent critic review, a fix pass, and a QA pass on the real output.
+- > The seven that changed code each had an independent critic review, a fix pass, and then a QA pass on the real output. The security slice got a scan report and its tests instead of the QA pass.
 
-  Backing: `docs/qa/e2-gates-review-qa-report-2026-12-03.md:7`, `:13-19`
+  Backing: `docs/qa/e3-admin-qa-report.md:7`, `:17-23`, `:56-59` (#123-#129)
 
-- > That loop caught one critical and three high-severity defects before merge. None of them reached the main line.
+- > The critic caught one critical and six high-severity defects before merge. None of them reached the main line.
 
-  Backing: QA report `:21`; retrospective `:32`; the third HIGH is in the B1.2 review follow-up, commit `ab0f463` (#86)
+  Backing: critique response tables `docs/findings/e3-s0-critique-2026-12-06.md:7-8` (2 HIGH), `e3-s1-critique-2026-12-06.md:9-10` (2 HIGH), `e3-s3-critique-2026-12-06.md:9-10` (1 CRITICAL, 1 HIGH), `e3-s6-critique-2026-12-07.md:9` (1 HIGH); S2, S4 and S7 had none; retrospective `:52`
 
-- > We security-scanned the release the same day. There was one medium finding, and we fixed it before we tagged.
+- > We security-scanned the release the same day. There were two new medium findings, and we fixed both before we tagged.
 
-  Backing: `docs/security/scan-report-v4.2.0-2026-12-03.md:3`, `:9`; `CHANGELOG.md:30-31`; fix `95cb25d` (#106) precedes release `8ac08ba`
+  Backing: `docs/security/scan-report-e3-2026-12-07.md:3`, `:10`, `:144-146`, `:253`, `:261`; `CHANGELOG.md:8`; fixes in #128 (`88ab28f`) precede release `2d10d5a`
 
-- > At release, 2,895 automated tests passed, plus 32 browser tests, and the ten-step walkthrough is one of them.
+- > At release, 4,152 automated tests passed, plus 52 browser tests, and the ten-step walkthrough is one of them.
 
-  Backing: release commit `8ac08ba` message; `docs/build-plan-e2-gates-review.md:272`
+  Backing: commit `e318f63` (#129, the last code change before release `2d10d5a`) message: "pytest 4152 passed, 1 skipped; Vitest 470 passed; Playwright 52 passed"; `docs/qa/e3-admin-qa-report.md:78`. The release commit, tag message and CHANGELOG record no counts.
