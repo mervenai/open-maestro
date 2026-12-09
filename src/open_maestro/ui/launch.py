@@ -21,6 +21,7 @@ import argparse
 import contextlib
 import logging
 import os
+import re
 import secrets
 import signal
 import socket
@@ -32,6 +33,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -47,6 +49,11 @@ DEFAULT_HOST = "127.0.0.1"
 #: A spawning parent (the Projects picker) passes the token here, never in argv.
 TOKEN_ENV = "OPEN_MAESTRO_UI_TOKEN"
 SERVERS_FILENAME = "ui-servers.yaml"
+#: Fallback for ``--ui-public-origin``, read only under ``--demo`` (h1 DN-h1.1).
+PUBLIC_ORIGIN_ENV = "OPEN_MAESTRO_UI_PUBLIC_ORIGIN"
+#: ``--ui-idle-exit`` counts minutes of this many seconds.
+IDLE_MINUTE_SECONDS = 60
+_HOSTNAME_RE = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)*")
 
 
 class UINotInstalledError(ImportError):
@@ -69,6 +76,59 @@ def ensure_ui_extra() -> None:
         import uvicorn  # noqa: F401
     except ImportError as exc:
         raise UINotInstalledError() from exc
+
+
+def parse_public_origin(value: str) -> str:
+    """Why: the guard compares Host and Origin exactly, so the one public origin
+    must be canonical or it locks every visitor out (h1 DN-h1.2, critique 18).
+    What: ``https://<host>[:<port>]`` with the host lower-cased and ``:443``
+    dropped; anything else (http, userinfo, a path other than ``/``, a query or
+    fragment, a bad or zero port, a trailing dot, an IP literal with ``:``)
+    raises ValueError starting "invalid public origin".
+    Test: parse_public_origin("https://Demo.Test:443") == "https://demo.test".
+    """
+    reason = f"invalid public origin {value!r}: expected https://<host>[:<port>]"
+    try:
+        parts = urlsplit(value.strip())
+        host, port = parts.hostname, parts.port
+    except ValueError as exc:
+        raise ValueError(f"{reason} ({exc})") from exc
+    if (
+        parts.scheme.lower() != "https"
+        or host is None
+        or not _HOSTNAME_RE.fullmatch(host)
+        or port == 0
+        or "@" in parts.netloc
+        or parts.path not in ("", "/")
+        or "?" in value
+        or "#" in value
+    ):
+        raise ValueError(reason)
+    return f"https://{host}" if port in (None, 443) else f"https://{host}:{port}"
+
+
+def resolve_public_origin(args: argparse.Namespace) -> str | None:
+    """Why: only the demo may be exposed (h1 DN-h1.1): a stale variable must
+    neither block nor expose a local console.
+    What: the canonical ``--ui-public-origin`` (argparse already refused it
+    without ``--demo``), else under ``--demo`` the :data:`PUBLIC_ORIGIN_ENV`
+    fallback (ValueError when invalid); without ``--demo`` the variable is
+    ignored with one stderr warning and the result is None.
+    Test: tests/test_ui_public_origin.py::test_env_fallback_is_read_only_under_demo.
+    """
+    flag = getattr(args, "ui_public_origin", None)
+    if flag is not None:
+        return parse_public_origin(flag)
+    env = os.environ.get(PUBLIC_ORIGIN_ENV)
+    if not env:
+        return None
+    if not getattr(args, "demo", False):
+        print(
+            f"Warning: {PUBLIC_ORIGIN_ENV} is ignored without --demo; serving loopback only.",
+            file=sys.stderr,
+        )
+        return None
+    return parse_public_origin(env)
 
 
 def servers_file() -> Path:
@@ -186,6 +246,7 @@ def _build_server(app: Any) -> Any:
         app,
         log_level="warning",
         access_log=False,
+        proxy_headers=False,  # h1 DN-h1.2: never trust X-Forwarded-* for client or scheme
         lifespan="on",
         timeout_graceful_shutdown=3,
     )
@@ -199,8 +260,10 @@ async def serve_ui(args: argparse.Namespace) -> int:
     exit 1 with no agents), binds the loopback socket, prints
     ``Maestro console: <url>#t=<token>`` to stderr, records the server, registers
     an initialised project in ``projects.yaml`` (best effort), opens the
-    browser unless ``--no-browser``, and serves until Ctrl+C. Returns 0, or 1
-    when uvicorn fails to start (e.g. a lifespan error).
+    browser unless ``--no-browser``, and serves until Ctrl+C (or until
+    ``--ui-idle-exit`` minutes without activity). Returns 0, 1 when uvicorn
+    fails to start (e.g. a lifespan error), or 2 for an invalid
+    ``OPEN_MAESTRO_UI_PUBLIC_ORIGIN`` under ``--demo`` (h1 DN-h1.2).
     Raises :class:`UINotInstalledError` without the extra. With ``--demo``
     (MAE-130) it serves a temporary copy of the demo fixture instead of the
     current directory (``ui.demo.prepare_demo_project``) and deletes it on exit.
@@ -208,17 +271,24 @@ async def serve_ui(args: argparse.Namespace) -> int:
     tests/test_demo_mode.py for --demo.
     """
     ensure_ui_extra()
+    try:
+        public_origin = resolve_public_origin(args)
+    except ValueError as exc:  # only the env fallback gets here; argparse checks the flag
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
     if not getattr(args, "demo", False):
-        return await _serve(args, Path.cwd().resolve())
+        return await _serve(args, Path.cwd().resolve(), public_origin)
     from open_maestro.ui.demo import prepare_demo_project
 
     with prepare_demo_project(args) as demo:
-        return await _serve(args, demo.root)
+        return await _serve(args, demo.root, public_origin)
 
 
-async def _serve(args: argparse.Namespace, project_root: Path) -> int:
+async def _serve(args: argparse.Namespace, project_root: Path, public_origin: str | None) -> int:
     """Why/What: the body of :func:`serve_ui` for one project root.
-    Test: see serve_ui."""
+    ``--ui-idle-exit`` (MAE-308) sets the server's ``should_exit`` once the
+    console has been idle that long (``app.watch_idle``): a graceful exit 0.
+    Test: see serve_ui; tests/test_ui_idle_exit.py."""
     from open_maestro.ui.app import create_app
     from open_maestro.ui.bootstrap import NoAgentsError, build_console_context
     from open_maestro.ui.registry import register_cwd_if_initialized
@@ -234,7 +304,20 @@ async def _serve(args: argparse.Namespace, project_root: Path) -> int:
     with bind_loopback(host, args.ui_port or 0) as sock:
         port = int(sock.getsockname()[1])
         url = f"http://{host}:{port}/#t={token}"
-        app = create_app(project_root, token=token, port=port, console=console)
+        idle_minutes = getattr(args, "ui_idle_exit", None)
+
+        def stop() -> None:
+            server.should_exit = True
+
+        app = create_app(
+            project_root,
+            token=token,
+            port=port,
+            console=console,
+            public_origin=public_origin,
+            idle_exit_seconds=idle_minutes * IDLE_MINUTE_SECONDS if idle_minutes else None,
+            on_idle=stop,
+        )
         server = _build_server(app)
         print(f"Maestro console: {url}", file=sys.stderr, flush=True)
         entry = record_server(port, project_root)

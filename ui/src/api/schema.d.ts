@@ -948,10 +948,11 @@ export interface paths {
          *     What: ``existing`` with ``http://127.0.0.1:<port>/`` when a live console serves
          *     the path (no token: see the module docstring, OQ-e1-2); otherwise spawns one and
          *     returns its URL with the token (``spawned``). Opens are serialised per process so
-         *     a double click cannot start two consoles. Errors: 404 ``unknown_project``, 409
-         *     ``project_missing`` (directory gone), 502 ``spawn_failed``, 504 ``spawn_timeout``
-         *     (both with ``log_tail``).
-         *     Test: tests/test_ui_projects.py (live entry, patched Popen, timeout).
+         *     a double click cannot start two consoles. Errors: 409 ``disabled_in_demo`` on
+         *     the demo, for any id, before any lookup and with nothing spawned (h1 MAE-309);
+         *     404 ``unknown_project``, 409 ``project_missing`` (directory gone), 502
+         *     ``spawn_failed``, 504 ``spawn_timeout`` (both with ``log_tail``).
+         *     Test: tests/test_ui_projects.py (live entry, patched Popen, timeout, demo 409).
          */
         post: operations["open_project_api_projects__project_id__open_post"];
         delete?: never;
