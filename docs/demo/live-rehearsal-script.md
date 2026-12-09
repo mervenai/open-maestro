@@ -69,7 +69,7 @@ The demo tab carries the banner "Scripted runtime · no tokens used". Say so: it
 
 | # | Time | Do | Say |
 |---|---|---|---|
-| A1 | 1:00 | **Projects** → Acme row (Design Blueprint, 26%) → **Open** | "Same product, a project that is further along." |
+| A1 | 1:00 | **Projects** → point at the Acme row (Design Blueprint, 26%); Open is not offered on the demo | "Same product, a project that is further along." |
 | A2 | 1:15 | **Dashboard**: 26%, Current / Next, 1 active blocker on Build Planning, Inbox 0 | "One screen tells the client where we are and what is blocked." |
 | A3 | 1:35 | **Milestones**: 8 columns, two complete, Design Blueprint current, the "staging DB access" blocker | "Blockers sit on the milestone they hold up, with an owner." |
 | A4 | 1:55 | **Launch** → design-001: inputs remembered from last time, confirm sheet, **Launch** | "Inputs are remembered per project, so a re-run is one click." |
