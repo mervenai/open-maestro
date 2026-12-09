@@ -2,8 +2,13 @@
 
 A password-gated front door that gives each visitor their own `maestro --ui --demo`
 console behind one HTTPS hostname. Design: `docs/build-plan-h1-hosted-demo.md`
-(DN-h1.3..12). Provisioning the Hetzner VM and day-2 operations are H3's runbook
+(DN-h1.3..12). The host and day-2 operations are H3b's runbook
 (`docs/ops/demo-host-hetzner.md`).
+
+The stack assumes nothing about the machine beyond Docker Engine >= 26.0 with
+Compose v2, host ports 80/443 free for Caddy, and no other Docker network on
+172.30.0.0/24 (`demo`). It runs unchanged on a fresh VM or on an existing host
+that already runs other containers, provided nothing else binds 80/443.
 
 ```
 internet ──80/443──▶ caddy (TLS, HSTS, h1/h2) ──▶ launcher :8080 ──▶ console per visitor
