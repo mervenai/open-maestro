@@ -117,3 +117,15 @@ jobs:
         run: python3 scripts/check_wheel.py dist/*.whl
       - name: Install the wheel with and without [ui]
         run: scripts/smoke_wheel.sh dist/*.whl
+      # h1 DN-h1.12 (MAE-314): the demo image is built from this exact wheel,
+      # verified with `sha256sum -c SHA256SUMS` after `gh run download -n wheel`.
+      - name: Checksum the wheel
+        run: cd dist && sha256sum *.whl > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel
+          path: |
+            dist/*.whl
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
