@@ -35,4 +35,27 @@ describe("SessionExpired (MAE-274)", () => {
     render(<SessionExpired />);
     expect(screen.getByRole("link", { name: "Reopen console" })).toBeInTheDocument();
   });
+
+  it("over https (the hosted demo) offers only Resume your demo at /_demo/ (MAE-309)", () => {
+    render(<SessionExpired protocol="https:" />);
+    expect(screen.getByRole("heading", { name: "Session expired", level: 1 })).toBeInTheDocument();
+    const links = screen.getAllByRole("link");
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAccessibleName("Resume your demo");
+    expect(links[0]).toHaveAttribute("href", "/_demo/");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("maestro --ui");
+  });
+
+  it("over https ignores a recent reopen click (no relaunch advice either)", () => {
+    window.sessionStorage.setItem(REOPEN_KEY, String(Date.now() - 1_000));
+    render(<SessionExpired protocol="https:" />);
+    expect(screen.getByRole("link", { name: "Resume your demo" })).toHaveAttribute("href", "/_demo/");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("maestro --ui");
+  });
+
+  it("over http (loopback) is unchanged", () => {
+    render(<SessionExpired protocol="http:" />);
+    expect(screen.getByRole("link", { name: "Reopen console" })).toHaveAttribute("href", "/");
+    expect(screen.queryByRole("link", { name: "Resume your demo" })).toBeNull();
+  });
 });

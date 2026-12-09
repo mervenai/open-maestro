@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -17,6 +18,10 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
 
     from open_maestro.ui.bootstrap import ConsoleContext
+
+logger = logging.getLogger(__name__)
+#: How often the ``--ui-idle-exit`` watcher looks at the idle clock (h1 DN-h1.4).
+IDLE_CHECK_SECONDS = 15.0
 
 
 def _attach_console(app: Any, console: ConsoleContext) -> None:
@@ -48,6 +53,49 @@ async def close_console(app: Any) -> None:
     feed = getattr(app.state, "feed", None)
     if feed is not None:
         feed.close()
+
+
+async def watch_idle(
+    app: Any,
+    limit_seconds: float,
+    on_idle: Callable[[], None],
+    *,
+    interval: float = IDLE_CHECK_SECONDS,
+    sleep: Callable[[float], Awaitable[object]] = asyncio.sleep,
+) -> None:
+    """Why: an abandoned console must free its memory and temp copy even when
+    the front door dies (MAE-308, h1 DN-h1.4).
+    What: every ``interval`` seconds, once ``app.state.auth`` has been idle for
+    ``limit_seconds`` and no run holds the slot (``runs.holder()``; a running
+    run defers the exit), logs one warning, calls ``on_idle`` once and returns.
+    A failing ``holder()`` (an unreadable ``run.lock``) is logged once and
+    counts as busy, so the watch goes on (critique F4). The deferral is not
+    bounded here: a scripted run waiting on a question holds the slot up to
+    ``INTERACTION_TIMEOUT_SECONDS`` per interaction; the front door's hard cap
+    is the guarantee (DN-h1.4, critique F5).
+    Test: tests/test_ui_idle_exit.py (fake clock and sleep).
+    """
+    auth = app.state.auth
+    holder_failed = False
+    while True:
+        await sleep(interval)
+        if auth.idle_seconds() < limit_seconds:
+            continue
+        runs = getattr(app.state, "runs", None)
+        try:
+            busy = runs is not None and runs.holder() is not None
+        except Exception:
+            if not holder_failed:
+                logger.exception("Idle check could not read the run slot; will retry.")
+            holder_failed = True
+            continue
+        if busy:
+            continue
+        logger.warning(
+            "Console idle for %d s (--ui-idle-exit); shutting down.", int(auth.idle_seconds())
+        )
+        on_idle()
+        return
 
 
 def _drop_422_without_input(app: Any) -> None:
@@ -134,6 +182,9 @@ def create_app(
     port: int,
     static_dir: Path | None = None,
     console: ConsoleContext | None = None,
+    public_origin: str | None = None,
+    idle_exit_seconds: float | None = None,
+    on_idle: Callable[[], None] | None = None,
 ) -> FastAPI:
     """Why: one factory for the launcher and the tests, serving one project per process.
     What: a FastAPI app with the Host/Origin/cookie guard, ``POST /api/auth``,
@@ -146,6 +197,9 @@ def create_app(
     name); ``static_dir`` defaults to the packaged SPA build directory.
     ``console`` (built by ``ui.bootstrap``) enables turns; without it the run,
     event, interaction and agent routes answer 503 ``console_unavailable``.
+    ``public_origin`` (demo only, h1 DN-h1.2) joins the guard's allowlists and
+    makes the session cookie ``Secure``. With ``idle_exit_seconds`` and
+    ``on_idle`` the lifespan runs :func:`watch_idle` (MAE-308).
     The lifespan shutdown calls :func:`close_console`. FastAPI's native
     telemetry is disabled (no spans, metrics, logs or OTLP auto-configuration).
     Test: tests/test_ui_app.py drives it through httpx.ASGITransport;
@@ -197,7 +251,16 @@ def create_app(
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        watcher = None
+        if idle_exit_seconds is not None and on_idle is not None:
+            watcher = asyncio.create_task(
+                watch_idle(app, idle_exit_seconds, on_idle, interval=IDLE_CHECK_SECONDS)
+            )
         yield
+        if watcher is not None:
+            watcher.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await watcher
         await close_console(app)
 
     app = FastAPI(
@@ -214,7 +277,7 @@ def create_app(
         telemetry={"tracing": False, "metrics": False, "logs": False, "auto_configure": False},
     )
     app.state.project_root = Path(project_root).resolve()
-    app.state.auth = AuthState(token=token, port=port)
+    app.state.auth = AuthState(token=token, port=port, public_origin=public_origin)
     app.state.projects_open_lock = asyncio.Lock()  # one spawn at a time (routes.projects)
     if console is not None:
         _attach_console(app, console)

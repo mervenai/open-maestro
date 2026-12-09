@@ -258,7 +258,7 @@ In the Phase 1 demo, steps 8-9 are skipped: the fixture's persona reviews and ca
 
 **Walkthrough (10 steps)**
 
-1. Open the Projects picker and open Acme.
+1. Open the Projects picker and point at the Acme row; Open is not offered on the demo (h1 MAE-309).
 2. Dashboard: overall %, current and next milestone, blockers, Inbox count.
 3. Milestones board: 8 columns, two milestones complete, one blocker visible.
 4. Launch "Design Blueprint" with remembered inputs. The confirm sheet is the "left-hand side" approval before any code.

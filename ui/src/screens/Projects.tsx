@@ -38,8 +38,11 @@ function PinButton({ project, onToggle }: { project: RegistryProject; onToggle: 
  * API to find or spawn that project's console and hands the browser to it.
  * What: a `spawned` URL carries a single-use token in its fragment, so it is
  * only passed to `window.open` (and to the fallback link), never logged. An
- * `existing` URL is token-less.
- * Test: Projects.test (spawned → window.open + toast, existing → note, 504 → detail).
+ * `existing` URL is token-less. The demo refuses to open other consoles (409
+ * `disabled_in_demo`, h1 MAE-309), so it shows no Open at all, and Open
+ * waits for `/api/project` so it never flashes there.
+ * Test: Projects.test (spawned → window.open + toast, existing → note, 504 → detail,
+ * no Open on the demo, none while /api/project is pending).
  */
 export function Projects() {
   const list = useProjects();
@@ -51,6 +54,8 @@ export function Projects() {
 
   const currentId = current.data?.registry_id;
   const isDemo = current.data?.demo === true;
+  // No Open until /api/project has said whether this is the demo (no flash; critique F12).
+  const offerOpen = current.data !== undefined && !isDemo;
 
   const onOpen = (p: RegistryProject) => {
     setErrors((e) => ({ ...e, [p.id]: "" }));
@@ -146,17 +151,19 @@ export function Projects() {
         return (
           <>
             <div className="row">
-              <Button
-                size="sm"
-                variant={p.id === currentId ? "primary" : "default"}
-                disabled={p.missing || busy}
-                aria-label={`Open ${p.name}`}
-                onClick={() => {
-                  onOpen(p);
-                }}
-              >
-                {busy ? "Opening…" : "Open"}
-              </Button>
+              {offerOpen && (
+                <Button
+                  size="sm"
+                  variant={p.id === currentId ? "primary" : "default"}
+                  disabled={p.missing || busy}
+                  aria-label={`Open ${p.name}`}
+                  onClick={() => {
+                    onOpen(p);
+                  }}
+                >
+                  {busy ? "Opening…" : "Open"}
+                </Button>
+              )}
               {!p.missing && !p.initialized && (
                 <span title={PROJECT_STRINGS.INIT_HINT}>
                   <Button size="sm" disabled aria-label={`Initialize ${p.name}`}>

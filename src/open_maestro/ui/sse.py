@@ -238,16 +238,36 @@ def to_sse(frame: Frame) -> dict[str, str]:
 def event_stream_response(feed: EventFeed, since: int | None) -> Any:
     """Why: the route stays a one-liner; framing details live here.
     What: an ``EventSourceResponse`` over ``feed.subscribe(since)`` with a
-    ``: hb`` comment every 15 s and no proxy buffering.
-    Test: tests/test_ui_sse.py real-socket test reads ``id:``/``event:``/``data:``.
+    ``: hb`` comment every 15 s and no proxy buffering. On server shutdown
+    sse_starlette 2.x stops the stream without the final empty body, so uvicorn
+    logs "ASGI callable returned without completing response"; the subclass
+    sends it (h1 QA F-1).
+    Test: tests/test_ui_sse.py real-socket test reads ``id:``/``event:``/``data:``;
+    tests/test_ui_idle_exit.py idle exit with an open stream logs no ERROR.
     """
     from sse_starlette.sse import EventSourceResponse, ServerSentEvent
+
+    class _EndingEventSourceResponse(EventSourceResponse):
+        async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+            started = ended = False
+
+            async def tracking_send(message: Any) -> None:
+                nonlocal started, ended
+                started = started or message["type"] == "http.response.start"
+                ended = ended or (
+                    message["type"] == "http.response.body" and not message.get("more_body")
+                )
+                await send(message)
+
+            await super().__call__(scope, receive, tracking_send)
+            if started and not ended:  # a no-op once the client has gone
+                await send({"type": "http.response.body", "body": b"", "more_body": False})
 
     async def frames() -> AsyncIterator[dict[str, str]]:
         async for frame in feed.subscribe(since):
             yield to_sse(frame)
 
-    return EventSourceResponse(
+    return _EndingEventSourceResponse(
         frames(),
         ping=HEARTBEAT_SECONDS,
         ping_message_factory=lambda: ServerSentEvent(comment="hb"),

@@ -10,6 +10,10 @@ browser already holds that console's session cookie; a fresh browser context nee
 that console's own launch URL, and launch tokens are single-use (#45), so once it
 has been redeemed the remedy is to stop that console and open the project again.
 A spawned console's URL carries its fresh, unredeemed token.
+
+On the demo (``--ui --demo``) ``open`` is refused with 409 ``disabled_in_demo``
+(h1 MAE-309, DN-h1.5): a hosted visitor must never get a 127.0.0.1 link or a
+non-demo console. Listing and pinning stay (pins write the demo's temp HOME).
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ from open_maestro.ui.auth import error_response
 from open_maestro.ui.consoles import SpawnError, live_servers, spawn_console
 from open_maestro.ui.contract import OpenResult, PinRequest, ProjectItem, ProjectList
 from open_maestro.ui.registry import ProjectEntry, ProjectRegistry
+from open_maestro.ui.routes.admin_registry import DISABLED_IN_DEMO
 
 logger = logging.getLogger(__name__)
 
@@ -81,11 +86,15 @@ async def open_project(project_id: str, request: Request) -> OpenResult | JSONRe
     What: ``existing`` with ``http://127.0.0.1:<port>/`` when a live console serves
     the path (no token: see the module docstring, OQ-e1-2); otherwise spawns one and
     returns its URL with the token (``spawned``). Opens are serialised per process so
-    a double click cannot start two consoles. Errors: 404 ``unknown_project``, 409
-    ``project_missing`` (directory gone), 502 ``spawn_failed``, 504 ``spawn_timeout``
-    (both with ``log_tail``).
-    Test: tests/test_ui_projects.py (live entry, patched Popen, timeout).
+    a double click cannot start two consoles. Errors: 409 ``disabled_in_demo`` on
+    the demo, for any id, before any lookup and with nothing spawned (h1 MAE-309);
+    404 ``unknown_project``, 409 ``project_missing`` (directory gone), 502
+    ``spawn_failed``, 504 ``spawn_timeout`` (both with ``log_tail``).
+    Test: tests/test_ui_projects.py (live entry, patched Popen, timeout, demo 409).
     """
+    console = getattr(request.app.state, "console", None)
+    if console is not None and console.demo:
+        return error_response(409, DISABLED_IN_DEMO, "Opening other projects is disabled in demo.")
     lock: asyncio.Lock = request.app.state.projects_open_lock
     async with lock:
         entry = _find(project_id)

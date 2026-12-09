@@ -22,6 +22,12 @@
 - Every request needs a ``Host`` of ``127.0.0.1:<port>`` or
   ``localhost:<port>`` (403; blocks DNS rebinding). State-changing requests whose
   ``Origin`` is present and is not this console are refused (403; blocks CSRF).
+  A demo console behind the hosted front door also accepts its one public
+  origin (``--ui-public-origin``, h1 DN-h1.2): that exact Host and https
+  Origin, and the session cookie gets ``Secure``. ``X-Forwarded-*`` is never read.
+- Each request the guard lets through to a non-public ``/api/*`` path other
+  than the SSE stream and its ticket stamps the idle clock that
+  ``--ui-idle-exit`` reads (h1 DN-h1.4).
 - No CORS headers are ever sent. Every response carries ``SECURITY_HEADERS``
   (no framing, nosniff, no referrer, a same-origin CSP), and a mutation body
   over 64 KiB (or without a length) is refused with 413 (e1 scan CS-04/CS-05).
@@ -55,6 +61,9 @@ SESSION_HEADER = "X-Maestro-Session"
 TICKET_TTL_SECONDS = 30
 _MAX_TICKETS = 256
 _PUBLIC_API_PATHS = frozenset({AUTH_PATH, HEALTH_PATH})
+#: Requests that do not count as activity for ``--ui-idle-exit`` (h1 DN-h1.4):
+#: an open stream and its reconnect tickets keep no abandoned tab alive.
+_IDLE_EXEMPT_PATHS = _PUBLIC_API_PATHS | {EVENTS_PATH, TICKET_PATH}
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _MAX_SESSIONS = 64
 #: Request bodies above this are refused with 413 (e1 scan CS-05); the largest
@@ -95,6 +104,11 @@ def cookie_name(port: int) -> str:
     return f"om_session_{port}"
 
 
+def is_api_path(path: str) -> bool:
+    """What: True for ``/api`` and anything under ``/api/``. Test: is_api_path("/apix") is False."""
+    return path == "/api" or path.startswith("/api/")
+
+
 def error_response(status: int, error: str, detail: str, **extra: object) -> JSONResponse:
     """Why: one error shape for the whole API (build plan §4.2).
     What: ``{"error": error, "detail": detail, **extra}`` with ``status``.
@@ -111,6 +125,8 @@ class AuthState:
     the refusal (status, code) for a request or None when it may proceed.
     Each session (cookie value) has its own secret (MAE-179); both live only in
     this object, so a secret from another console instance or port never matches.
+    ``public_origin`` is the canonical ``https://<host>[:<port>]`` from
+    ``launch.parse_public_origin`` (demo only, h1 DN-h1.2), else None.
     Test: AuthState("t", 1).check("GET", "/api/project", "127.0.0.1:1", None, None)
     == (401, "unauthorized").
     """
@@ -118,19 +134,47 @@ class AuthState:
     token: str
     port: int
     clock: Callable[[], float] = time.monotonic
+    public_origin: str | None = None
     _sessions: OrderedDict[str, str] = field(default_factory=OrderedDict)
     _tickets: OrderedDict[str, tuple[str, float]] = field(default_factory=OrderedDict)
     _token_spent: bool = False
+    _last_activity: float = field(init=False)
+
+    def __post_init__(self) -> None:
+        self._last_activity = self.clock()
 
     @property
-    def allowed_hosts(self) -> frozenset[str]:
-        """What: the Host header values this console answers. Test: contains localhost:<port>."""
+    def _loopback_hosts(self) -> frozenset[str]:
         return frozenset({f"127.0.0.1:{self.port}", f"localhost:{self.port}"})
 
     @property
+    def allowed_hosts(self) -> frozenset[str]:
+        """What: the Host header values this console answers: loopback plus the
+        public origin's host. Test: contains localhost:<port>."""
+        public = {self.public_origin.removeprefix("https://")} if self.public_origin else set()
+        return self._loopback_hosts | public
+
+    @property
     def allowed_origins(self) -> frozenset[str]:
-        """What: the Origin values accepted on mutations. Test: contains http://127.0.0.1:<port>."""
-        return frozenset(f"http://{host}" for host in self.allowed_hosts)
+        """What: the Origin values accepted on mutations: ``http://`` loopback plus
+        the https public origin. Test: contains http://127.0.0.1:<port>."""
+        public = {self.public_origin} if self.public_origin else set()
+        return frozenset(f"http://{host}" for host in self._loopback_hosts) | public
+
+    def note_activity(self, path: str) -> None:
+        """Why: ``--ui-idle-exit`` needs one definition of activity (h1 DN-h1.4).
+        What: stamps the idle clock for a non-public ``/api/*`` path other than
+        ``GET /api/events`` and ``POST /api/events/ticket``; the guard calls it
+        only for requests it lets through.
+        Test: tests/test_ui_idle_exit.py (stream and ticket do not count).
+        """
+        if is_api_path(path) and path not in _IDLE_EXEMPT_PATHS:
+            self._last_activity = self.clock()
+
+    def idle_seconds(self) -> float:
+        """What: seconds since the last activity (or since start-up).
+        Test: with a fake clock advanced by 60 after a request, 60."""
+        return self.clock() - self._last_activity
 
     @property
     def cookie_name(self) -> str:
@@ -235,8 +279,7 @@ class AuthState:
         if method.upper() not in _SAFE_METHODS and origin is not None:
             if origin.lower() not in self.allowed_origins:
                 return 403, ErrorCode.FORBIDDEN_ORIGIN
-        is_api = path == "/api" or path.startswith("/api/")
-        if not is_api or path in _PUBLIC_API_PATHS:
+        if not is_api_path(path) or path in _PUBLIC_API_PATHS:
             return None
         if not self.is_session(session):
             return 401, ErrorCode.UNAUTHORIZED
@@ -252,7 +295,7 @@ class AuthState:
 
 
 _DETAILS = {
-    ErrorCode.FORBIDDEN_HOST: "Host header is not this console's loopback address.",
+    ErrorCode.FORBIDDEN_HOST: "Host header is not this console's address.",
     ErrorCode.FORBIDDEN_ORIGIN: "Origin does not match this console.",
     ErrorCode.PAYLOAD_TOO_LARGE: f"Request body over {MAX_BODY_BYTES} bytes or without a length.",
     ErrorCode.UNAUTHORIZED: (
@@ -301,9 +344,10 @@ class GuardMiddleware:
         headers = Headers(scope=scope)
         request = Request(scope)
         method = scope.get("method", "GET")
+        path = get_route_path(scope)  # the path the router matches (root_path stripped)
         refusal = self.auth.check(
             method,
-            get_route_path(scope),  # the path the router matches (root_path stripped)
+            path,
             headers.get("host"),
             headers.get("origin"),
             request.cookies.get(self.auth.cookie_name),
@@ -319,6 +363,7 @@ class GuardMiddleware:
             await send(message)
 
         if refusal is None:
+            self.auth.note_activity(path)
             await self.app(scope, receive, send_secured)
             return
         status, code = refusal
@@ -352,6 +397,7 @@ async def exchange_token(request: Request) -> Response:
         session,
         httponly=True,
         samesite="strict",
+        secure=auth.public_origin is not None,  # served over https by the front door
         path="/",
     )
     return response

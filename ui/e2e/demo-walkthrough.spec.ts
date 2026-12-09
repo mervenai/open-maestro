@@ -59,21 +59,16 @@ test.describe("demo walkthrough (design §9)", () => {
     }
   });
 
-  test("step 01 open the Projects picker and open Acme", async () => {
+  test("step 01 open the Projects picker: Acme is listed, with no Open on the demo", async () => {
     await expect(page.getByText("Scripted runtime · no tokens used")).toBeVisible(); // demo banner
     await page.getByRole("link", { name: "Projects", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
     const row = page.getByRole("row").filter({ hasText: ACME });
     await expect(row).toContainText("Design Blueprint");
     await expect(row).toContainText("26%");
-    const popupPromise = page.waitForEvent("popup");
-    await row.getByRole("button", { name: `Open ${ACME}` }).click();
-    const popup = await popupPromise;
-    // The project is already served here, so Open points at this console.
-    expect(new URL(popup.url()).origin).toBe(origin);
-    await expect(popup.getByRole("heading", { name: "Dashboard", level: 1 })).toBeVisible();
-    await expect(popup.getByRole("banner")).toContainText(ACME);
-    await popup.close();
+    // h1 MAE-309: the demo never opens or spawns another console (409 disabled_in_demo).
+    await expect(row.getByRole("button", { name: `Open ${ACME}` })).toHaveCount(0);
+    await expect(page.getByRole("banner")).toContainText(ACME);
   });
 
   test("step 02 Dashboard KPIs: 26%, current and next milestone, blockers, Inbox", async () => {

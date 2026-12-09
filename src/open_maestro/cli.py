@@ -65,7 +65,11 @@ from open_maestro.turns.critic_gates import (
 from open_maestro.turns.lock import RunLock, RunLockHeld
 from open_maestro.turns.models import TurnOutcome
 from open_maestro.turns.records import RunRecord, RunRecorder, RunRecordStore, RunStatus
-from open_maestro.ui.launch import LOOPBACK_HOSTS  # no FastAPI import (MAE-131)
+from open_maestro.ui.launch import (  # no FastAPI import (MAE-131)
+    LOOPBACK_HOSTS,
+    PUBLIC_ORIGIN_ENV,
+    parse_public_origin,
+)
 
 if TYPE_CHECKING:
     from open_maestro.review.blueprint import DeepReviewResult
@@ -102,6 +106,24 @@ def _resolve_agent_tiers(explicit: Path | None) -> tuple[Path | None, Path | Non
         user_dir = None
 
     return project_dir, user_dir, bundled_dir
+
+
+def _public_origin_arg(value: str) -> str:
+    """Why: an origin the guard cannot match exactly would lock every visitor out
+    (h1 DN-h1.2). What: the canonical origin, or an argparse error (exit 2)
+    "invalid public origin ...". Test: tests/test_ui_public_origin.py."""
+    try:
+        return parse_public_origin(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _positive_int_arg(value: str) -> int:
+    """What: ``value`` as an int >= 1, else an argparse error (exit 2).
+    Test: tests/test_ui_idle_exit.py (0, -1 and "x" exit 2)."""
+    if not value.isdigit() or int(value) < 1:
+        raise argparse.ArgumentTypeError(f"expected a positive whole number, got {value!r}")
+    return int(value)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -381,6 +403,23 @@ def _build_parser() -> argparse.ArgumentParser:
             "With --ui: serve a temporary copy of the Acme Claims Portal demo project "
             "on the scripted runtime (no network, no tokens; removed on exit)"
         ),
+    )
+    parser.add_argument(
+        "--ui-public-origin",
+        type=_public_origin_arg,
+        default=None,
+        metavar="ORIGIN",
+        help=(
+            "With --ui --demo only: also accept this one https origin (the hosted "
+            f"front door) and mark the session cookie Secure; env {PUBLIC_ORIGIN_ENV}"
+        ),
+    )
+    parser.add_argument(
+        "--ui-idle-exit",
+        type=_positive_int_arg,
+        default=None,
+        metavar="MINUTES",
+        help="With --ui: exit 0 after MINUTES without console activity (default: never)",
     )
     parser.add_argument(
         "--add-agent-source",
@@ -672,6 +711,11 @@ async def main_async() -> int:
         parser.error("--no-browser, --ui-port and --ui-host require --ui")
     if args.demo and not args.ui:
         parser.error("--demo requires --ui")
+    if not args.ui and (args.ui_public_origin is not None or args.ui_idle_exit is not None):
+        parser.error("--ui-public-origin and --ui-idle-exit require --ui")
+    if args.ui_public_origin is not None and not args.demo:
+        # h1 DN-h1.1: only the demo may be exposed; there is no override.
+        parser.error("--ui-public-origin requires --demo: only the demo may be exposed")
     if args.ui:
         clashing = [
             flag

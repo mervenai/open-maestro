@@ -66,6 +66,41 @@ describe("Projects", () => {
     expect(within(await rowOf("Acme Claims Portal")).getByText("demo")).toBeInTheDocument();
   });
 
+  it("shows no Open button on the demo, which refuses to open other consoles (MAE-309)", async () => {
+    mockFetch({ ...base, "GET /api/project": { status: 200, body: { ...fixtureProject, registry_id: "acme-1", demo: true } } });
+    renderApp("/projects");
+
+    const acmeRow = await rowOf("Acme Claims Portal");
+    expect(await within(acmeRow).findByText("demo")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Open / })).not.toBeInTheDocument();
+    // Pinning stays: it writes the demo's temporary HOME.
+    expect(within(acmeRow).getByRole("button", { name: "Unpin Acme Claims Portal" })).toBeInTheDocument();
+  });
+
+  it("offers no Open until /api/project has said whether this is the demo (no flash)", async () => {
+    const spy = mockFetch(base);
+    let release = () => {};
+    const projectHeld = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
+      return url.split("?")[0] === "/api/project" ? projectHeld.then(() => spy(input, init)) : spy(input, init);
+    });
+    renderApp("/projects");
+    expect(await rowOf("Beta Billing")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Open / })).not.toBeInTheDocument();
+    release();
+    expect(await within(await rowOf("Beta Billing")).findByRole("button", { name: "Open Beta Billing" })).toBeEnabled();
+  });
+
+  it("keeps Open on a non-demo console", async () => {
+    mockFetch(base);
+    renderApp("/projects");
+
+    expect(within(await rowOf("Beta Billing")).getByRole("button", { name: "Open Beta Billing" })).toBeEnabled();
+  });
+
   it("shows the empty state when nothing is registered", async () => {
     mockFetch({ ...base, "GET /api/projects": { status: 200, body: { projects: [] } } });
     renderApp("/projects");

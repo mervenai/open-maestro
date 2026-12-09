@@ -96,18 +96,20 @@ jobs:
   package:
     # Wheel gate (MAE-131, build plan X-4..X-6): SPA bundled, size limits, and the
     # bare and [ui] installs. Uses the SPA built by `ui`, so no Node here.
-    needs: ui
+    # Needs `test` too (h1 critique F1): no wheel is published from a red run.
+    # Actions here are pinned by commit SHA (F3): this job builds the deployed wheel.
+    needs: [test, ui]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       CI: "1"
       UV_PYTHON: "3.12"
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           python-version: "3.12"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: console-spa
           path: src/open_maestro/ui/static/
@@ -117,3 +119,18 @@ jobs:
         run: python3 scripts/check_wheel.py dist/*.whl
       - name: Install the wheel with and without [ui]
         run: scripts/smoke_wheel.sh dist/*.whl
+      # h1 DN-h1.12 (MAE-314): the demo image is built from this exact wheel,
+      # verified with `sha256sum -c SHA256SUMS` after `gh run download -n wheel`.
+      - name: Checksum the wheel
+        run: cd dist && sha256sum *.whl > SHA256SUMS && cat SHA256SUMS
+      # Uploaded only from a push to main (F1); PR runs still build and check it.
+      - name: Upload the wheel artifact (push to main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: wheel
+          path: |
+            dist/*.whl
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14

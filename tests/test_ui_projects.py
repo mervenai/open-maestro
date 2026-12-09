@@ -308,3 +308,32 @@ async def test_serve_ui_registers_initialised_project_at_startup(
     args = argparse.Namespace(ui_host=None, ui_port=0, no_browser=True)
     assert await launch.serve_ui(args) == 0
     assert fake.seen == ([str(root)] if initialized else [])
+
+
+@pytest.mark.parametrize("which", ["registered", "unknown"])
+async def test_demo_refuses_open_before_any_lookup(
+    served: Path,
+    tmp_path: Path,
+    fake_popen: type[FakePopen],
+    monkeypatch: pytest.MonkeyPatch,
+    which: str,
+) -> None:
+    """Why: a hosted visitor must never get a 127.0.0.1 link or a non-demo console
+    (h1 MAE-309, DN-h1.5). What: on the demo, open answers 409 ``disabled_in_demo``
+    for any id, without reading the registry or spawning anything."""
+    from types import SimpleNamespace
+
+    app = create_app(served, token=TOKEN, port=PORT, static_dir=tmp_path / "static")
+    app.state.console = SimpleNamespace(demo=True)  # the route reads only .demo
+    pid = project_id_for(_project(tmp_path, "proj")) if which == "registered" else "nope"
+    lookups: list[str] = []
+    monkeypatch.setattr(
+        "open_maestro.ui.routes.projects._find", lambda i: lookups.append(i) or None
+    )
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE) as c:
+        await sign_in(c, TOKEN)
+        resp = await c.post(f"/api/projects/{pid}/open")
+    assert resp.status_code == 409
+    assert resp.json()["error"] == "disabled_in_demo"
+    assert lookups == []
+    assert fake_popen.calls == []

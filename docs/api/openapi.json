@@ -8913,7 +8913,7 @@
     },
     "/api/projects/{project_id}/open": {
       "post": {
-        "description": "Why: open another project's console without a terminal (MAE-119 AC 2).\nWhat: ``existing`` with ``http://127.0.0.1:<port>/`` when a live console serves\nthe path (no token: see the module docstring, OQ-e1-2); otherwise spawns one and\nreturns its URL with the token (``spawned``). Opens are serialised per process so\na double click cannot start two consoles. Errors: 404 ``unknown_project``, 409\n``project_missing`` (directory gone), 502 ``spawn_failed``, 504 ``spawn_timeout``\n(both with ``log_tail``).\nTest: tests/test_ui_projects.py (live entry, patched Popen, timeout).",
+        "description": "Why: open another project's console without a terminal (MAE-119 AC 2).\nWhat: ``existing`` with ``http://127.0.0.1:<port>/`` when a live console serves\nthe path (no token: see the module docstring, OQ-e1-2); otherwise spawns one and\nreturns its URL with the token (``spawned``). Opens are serialised per process so\na double click cannot start two consoles. Errors: 409 ``disabled_in_demo`` on\nthe demo, for any id, before any lookup and with nothing spawned (h1 MAE-309);\n404 ``unknown_project``, 409 ``project_missing`` (directory gone), 502\n``spawn_failed``, 504 ``spawn_timeout`` (both with ``log_tail``).\nTest: tests/test_ui_projects.py (live entry, patched Popen, timeout, demo 409).",
         "operationId": "open_project_api_projects__project_id__open_post",
         "parameters": [
           {
