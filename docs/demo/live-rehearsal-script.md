@@ -25,7 +25,7 @@ Run these in a terminal **before** the audience joins.
 
 | # | Check | Command / how | Pass |
 |---|---|---|---|
-| 1 | Console version | `maestro --version` | ≥ **4.1.0 (pending release)**. Until 4.1.0 ships, a build of `main` at or after `db536e3` (it reports `4.0.2`) has the rehearsed behaviour; an older 4.0.2 does not (it lacks MAE-239/240/241/244). |
+| 1 | Console version | `maestro --version` | `maestro 4.4.0` (or later). |
 | 2 | SPA built (source checkout only) | `cd ui && npm ci && npm run build` | `/` shows the console, not the fallback page |
 | 3 | Claude Code logged in, or `ANTHROPIC_API_KEY` set | `claude --version`; `claude -p hi` answers | A reply, no login prompt |
 | 4 | Operator settings | none | **No longer matters** (MAE-241): every Maestro agent runs with `--setting-sources=`, so `~/.claude/settings.json` (output style, hooks, permissions) does not reach it. Rehearsal 2 ran with `outputStyle: claude_mpm` still set and no agent refused to write. |
@@ -49,7 +49,7 @@ maestro --ui --runtime claude-cli --model claude-haiku --no-memory --no-llm-rout
 maestro --ui --demo
 ```
 
-Each prints `Maestro console: http://127.0.0.1:<port>/#t=<token>` and opens a tab. The token works once; keep both tabs open and do not reload them from the address bar of a new window. Put the live tab first and the demo tab second.
+Each prints `Maestro console: http://127.0.0.1:<port>/#t=<token>` and opens a tab. The token works once; keep both tabs open and do not reload them from the address bar of a new window. Reloading a tab is fine. Since 4.4.0 (MAE-179), closing *every* tab of a console ends its session: relaunch that console for a fresh link. Put the live tab first and the demo tab second.
 
 ## 3. The script
 
