@@ -27,3 +27,8 @@ ui/coverage/
 ui/playwright-report/
 ui/e2e/test-results/
 ui/e2e/.state/
+
+# local credentials, never committed
+.secrets
+.secrets.*
+.env.local
