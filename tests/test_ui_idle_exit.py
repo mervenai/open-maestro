@@ -8,9 +8,13 @@ A running run defers the exit; the exit is graceful (exit 0, demo temp removed).
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
+import re
 import subprocess
 import sys
+import threading
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -180,6 +184,31 @@ async def test_a_running_run_defers_the_exit() -> None:
     assert calls == [start + 210]  # first tick after the run ended
 
 
+async def test_a_failing_holder_is_logged_once_and_the_watch_goes_on(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Why: an unreadable run.lock must not kill the watcher silently (critique F4)."""
+    clock = FakeClock()
+    start = clock.now
+    app = _state(clock)
+    failures = iter([True, True, True])
+
+    class Runs:
+        def holder(self) -> object:
+            if next(failures, False):
+                raise OSError("run.lock unreadable")
+            return None
+
+    app.state.runs = Runs()
+    calls: list[float] = []
+    with caplog.at_level(logging.WARNING, logger="open_maestro.ui.app"):
+        await watch_idle(app, 60, lambda: calls.append(clock.now), interval=15, sleep=clock.sleep)
+    assert calls == [start + 105]  # three failing ticks (60, 75, 90), then it fires
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert len(errors) == 1
+    assert "run.lock unreadable" in (errors[0].exc_text or "")
+
+
 async def test_no_flag_means_no_watcher(tmp_path: Path) -> None:
     """What: without idle_exit_seconds the lifespan starts no watcher."""
     started: list[object] = []
@@ -225,6 +254,107 @@ def test_idle_exit_is_off_by_default() -> None:
     assert args.ui_public_origin is None
 
 
+def _idle_demo_argv(minute_seconds: float) -> list[str]:
+    """What: ``maestro --ui --demo --ui-idle-exit 1`` in a fresh interpreter with
+    the minute and the check interval shortened in-process (the production path
+    is otherwise unchanged)."""
+    prelude = (
+        "import sys; import open_maestro.ui.app as a, open_maestro.ui.launch as l; "
+        f"a.IDLE_CHECK_SECONDS = 0.2; l.IDLE_MINUTE_SECONDS = {minute_seconds}; "
+        "from open_maestro.cli import main; sys.exit(main())"
+    )
+    return [
+        sys.executable,
+        "-c",
+        prelude,
+        "--ui",
+        "--demo",
+        "--no-browser",
+        "--ui-port",
+        "0",
+        "--ui-idle-exit",
+        "1",
+    ]
+
+
+def test_idle_exit_closes_an_open_event_stream_cleanly(tmp_path: Path) -> None:
+    """Why: the abandoned hosted tab usually holds ``GET /api/events`` open; the
+    idle exit must stop it through the same path as SIGTERM (sse_starlette hooks
+    ``Server.handle_exit``), not wait out the graceful timeout and cancel it with
+    an ERROR and a traceback (h1 QA F-1).
+    What: a real console subprocess with a stream held open exits 0 well inside
+    ``timeout_graceful_shutdown`` (3 s) after its idle warning, with no ERROR."""
+    tmp = tmp_path / "tmp"
+    tmp.mkdir()
+    proc = subprocess.Popen(
+        _idle_demo_argv(3),
+        cwd=tmp_path,
+        stderr=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        text=True,
+        env={**os.environ, "HOME": str(Path.home()), "TMPDIR": str(tmp)},
+    )
+    lines: list[tuple[float, str]] = []
+    url_seen = threading.Event()
+
+    def read_stderr() -> None:
+        assert proc.stderr is not None
+        for line in proc.stderr:
+            lines.append((time.monotonic(), line))
+            if "Maestro console: " in line:
+                url_seen.set()
+
+    reader = threading.Thread(target=read_stderr, daemon=True)
+    reader.start()
+    stream: dict[str, object] = {}
+
+    def stderr_text() -> str:
+        return "".join(line for _, line in lines)
+
+    try:
+        assert url_seen.wait(60), stderr_text()
+        match = re.search(r"http://127\.0\.0\.1:(\d+)/#t=(\S+)", stderr_text())
+        assert match is not None
+        base, token = f"http://127.0.0.1:{match.group(1)}", match.group(2)
+        from open_maestro.ui.auth import SESSION_HEADER
+
+        with httpx.Client(base_url=base, timeout=10) as client:
+            auth = client.post("/api/auth", json={"token": token})
+            assert auth.status_code == 200, auth.text
+            client.headers[SESSION_HEADER] = auth.json()["session_secret"]
+            ticket = client.post("/api/events/ticket").json()["ticket"]
+            with httpx.Client(base_url=base, cookies=client.cookies, timeout=None) as es:
+
+                def hold_stream() -> None:
+                    try:
+                        with es.stream("GET", "/api/events", params={"ticket": ticket}) as r:
+                            stream["status"] = r.status_code
+                            for _ in r.iter_bytes():
+                                pass
+                    except httpx.HTTPError as exc:  # a cut stream is the failure mode
+                        stream["error"] = repr(exc)
+
+                holder = threading.Thread(target=hold_stream, daemon=True)
+                holder.start()
+                assert proc.wait(timeout=60) == 0, stderr_text()
+                exited = time.monotonic()
+                holder.join(10)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+    reader.join(10)
+    stderr = stderr_text()
+    assert stream.get("status") == 200, (stream, stderr)
+    warned = [t for t, line in lines if "(--ui-idle-exit); shutting down" in line]
+    assert len(warned) == 1, stderr
+    assert exited - warned[0] < 2.0, stderr  # no 3 s graceful-timeout wait
+    for bad in ("ERROR", "CancelledError", "Traceback"):
+        assert bad not in stderr, stderr
+    assert "error" not in stream, stream
+    assert list(tmp.glob("maestro-demo-*")) == []
+
+
 def test_idle_demo_console_exits_0_and_removes_its_temp_copy(tmp_path: Path) -> None:
     """Why: the real path end to end: flag -> watcher -> should_exit -> graceful
     shutdown -> exit 0 -> demo temp removed (MAE-308 AC1).
@@ -233,24 +363,8 @@ def test_idle_demo_console_exits_0_and_removes_its_temp_copy(tmp_path: Path) -> 
     unchanged); the operator's 60 s run is the PR's observable."""
     tmp = tmp_path / "tmp"
     tmp.mkdir()
-    prelude = (
-        "import sys; import open_maestro.ui.app as a, open_maestro.ui.launch as l; "
-        "a.IDLE_CHECK_SECONDS = 0.2; l.IDLE_MINUTE_SECONDS = 1; "
-        "from open_maestro.cli import main; sys.exit(main())"
-    )
     proc = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            prelude,
-            "--ui",
-            "--demo",
-            "--no-browser",
-            "--ui-port",
-            "0",
-            "--ui-idle-exit",
-            "1",
-        ],
+        _idle_demo_argv(1),
         cwd=tmp_path,
         capture_output=True,
         text=True,

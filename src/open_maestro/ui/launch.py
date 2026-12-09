@@ -53,7 +53,7 @@ SERVERS_FILENAME = "ui-servers.yaml"
 PUBLIC_ORIGIN_ENV = "OPEN_MAESTRO_UI_PUBLIC_ORIGIN"
 #: ``--ui-idle-exit`` counts minutes of this many seconds.
 IDLE_MINUTE_SECONDS = 60
-_HOSTNAME_RE = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)*")
+_DNS_LABEL_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?")
 
 
 class UINotInstalledError(ImportError):
@@ -78,13 +78,28 @@ def ensure_ui_extra() -> None:
         raise UINotInstalledError() from exc
 
 
+def _is_dns_name(host: str) -> bool:
+    """Why: a public origin is always a DNS name (critique F6).
+    What: True for two or more valid labels whose last one is not all digits.
+    Test: True for "demo.test"; False for "localhost", "10.0.0.5", "-x-.test".
+    """
+    labels = host.split(".")
+    return (
+        len(labels) >= 2
+        and all(_DNS_LABEL_RE.fullmatch(label) for label in labels)
+        and not labels[-1].isdigit()
+    )
+
+
 def parse_public_origin(value: str) -> str:
     """Why: the guard compares Host and Origin exactly, so the one public origin
     must be canonical or it locks every visitor out (h1 DN-h1.2, critique 18).
     What: ``https://<host>[:<port>]`` with the host lower-cased and ``:443``
-    dropped; anything else (http, userinfo, a path other than ``/``, a query or
-    fragment, a bad or zero port, a trailing dot, an IP literal with ``:``)
-    raises ValueError starting "invalid public origin".
+    dropped. The host must be a DNS name of two or more labels, none starting
+    or ending with ``-``, and not an all-digit last label; so IP literals,
+    ``localhost`` and single labels are refused (critique F6), as are http,
+    userinfo, a path other than ``/``, a query or fragment, a bad or zero port
+    and a trailing dot: ValueError starting "invalid public origin".
     Test: parse_public_origin("https://Demo.Test:443") == "https://demo.test".
     """
     reason = f"invalid public origin {value!r}: expected https://<host>[:<port>]"
@@ -96,7 +111,7 @@ def parse_public_origin(value: str) -> str:
     if (
         parts.scheme.lower() != "https"
         or host is None
-        or not _HOSTNAME_RE.fullmatch(host)
+        or not _is_dns_name(host)
         or port == 0
         or "@" in parts.netloc
         or parts.path not in ("", "/")
@@ -286,8 +301,9 @@ async def serve_ui(args: argparse.Namespace) -> int:
 
 async def _serve(args: argparse.Namespace, project_root: Path, public_origin: str | None) -> int:
     """Why/What: the body of :func:`serve_ui` for one project root.
-    ``--ui-idle-exit`` (MAE-308) sets the server's ``should_exit`` once the
+    ``--ui-idle-exit`` (MAE-308) stops the server as SIGTERM does once the
     console has been idle that long (``app.watch_idle``): a graceful exit 0.
+    A public origin is announced on stderr and forces ``--no-browser``.
     Test: see serve_ui; tests/test_ui_idle_exit.py."""
     from open_maestro.ui.app import create_app
     from open_maestro.ui.bootstrap import NoAgentsError, build_console_context
@@ -307,7 +323,9 @@ async def _serve(args: argparse.Namespace, project_root: Path, public_origin: st
         idle_minutes = getattr(args, "ui_idle_exit", None)
 
         def stop() -> None:
-            server.should_exit = True
+            # The SIGTERM path, not ``should_exit`` alone: sse_starlette hooks
+            # ``Server.handle_exit`` to end open event streams (h1 QA F-1).
+            server.handle_exit(signal.SIGTERM, None)
 
         app = create_app(
             project_root,
@@ -319,6 +337,16 @@ async def _serve(args: argparse.Namespace, project_root: Path, public_origin: st
             on_idle=stop,
         )
         server = _build_server(app)
+        if public_origin is not None:  # critique F7/F8: visible, and never a local browser
+            print(
+                f"INFO: public origin {public_origin} (Host allowlist + Secure cookie)",
+                file=sys.stderr,
+            )
+            if not args.no_browser:
+                print(
+                    "INFO: --no-browser forced: this console is publicly exposed.", file=sys.stderr
+                )
+                args.no_browser = True
         print(f"Maestro console: {url}", file=sys.stderr, flush=True)
         entry = record_server(port, project_root)
         register_cwd_if_initialized(project_root)  # feeds the Projects picker (MAE-119)

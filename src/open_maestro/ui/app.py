@@ -68,15 +68,28 @@ async def watch_idle(
     What: every ``interval`` seconds, once ``app.state.auth`` has been idle for
     ``limit_seconds`` and no run holds the slot (``runs.holder()``; a running
     run defers the exit), logs one warning, calls ``on_idle`` once and returns.
+    A failing ``holder()`` (an unreadable ``run.lock``) is logged once and
+    counts as busy, so the watch goes on (critique F4). The deferral is not
+    bounded here: a scripted run waiting on a question holds the slot up to
+    ``INTERACTION_TIMEOUT_SECONDS`` per interaction; the front door's hard cap
+    is the guarantee (DN-h1.4, critique F5).
     Test: tests/test_ui_idle_exit.py (fake clock and sleep).
     """
     auth = app.state.auth
+    holder_failed = False
     while True:
         await sleep(interval)
         if auth.idle_seconds() < limit_seconds:
             continue
         runs = getattr(app.state, "runs", None)
-        if runs is not None and runs.holder() is not None:
+        try:
+            busy = runs is not None and runs.holder() is not None
+        except Exception:
+            if not holder_failed:
+                logger.exception("Idle check could not read the run slot; will retry.")
+            holder_failed = True
+            continue
+        if busy:
             continue
         logger.warning(
             "Console idle for %d s (--ui-idle-exit); shutting down.", int(auth.idle_seconds())

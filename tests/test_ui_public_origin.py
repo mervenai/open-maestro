@@ -61,6 +61,14 @@ def test_origin_is_canonicalised(raw: str, canonical: str) -> None:
         "https://demo.test.",
         "https://[::1]",
         "https://",
+        # critique F6: a public origin is a DNS name of two or more labels
+        "https://127.0.0.1",
+        "https://10.0.0.5:8443",
+        "https://localhost",
+        "https://demo",
+        "https://1",
+        "https://-x-.test",
+        "https://demo-.test",
         "demo.test",
         "",
     ],
@@ -157,6 +165,39 @@ def test_env_without_demo_serves_loopback_only(
     assert PUBLIC_ORIGIN_ENV in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("source", ["flag", "env"])
+def test_public_origin_is_announced_and_forces_no_browser(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], source: str
+) -> None:
+    """Why: a stale env var must not change a local demo silently (critique F7), and
+    an exposed console must never hand its tokened URL to a browser (F8).
+    What: with the origin from the flag or the env, stderr names it and the forced
+    --no-browser, and webbrowser.open is never called."""
+    pytest.importorskip("fastapi")
+    import uvicorn
+
+    opened: list[str] = []
+    seen: list[object] = []
+    monkeypatch.setattr("webbrowser.open", lambda url, *a, **k: opened.append(url) or True)
+
+    async def fake_serve(self: uvicorn.Server, sockets: list[object] | None = None) -> None:
+        self.started = True
+        seen.append(self.config.app)
+
+    monkeypatch.setattr(uvicorn.Server, "serve", fake_serve)
+    argv = ["--ui", "--demo"]
+    if source == "flag":
+        argv += ["--ui-public-origin", "https://Demo.Test:443"]
+    else:
+        monkeypatch.setenv(PUBLIC_ORIGIN_ENV, "https://Demo.Test:443")
+    assert _run_cli(monkeypatch, *argv) == 0
+    err = capsys.readouterr().err
+    assert f"INFO: public origin {ORIGIN} (Host allowlist + Secure cookie)" in err
+    assert "--no-browser forced" in err
+    assert opened == []
+    assert seen[0].state.auth.public_origin == ORIGIN  # type: ignore[attr-defined]
+
+
 def test_server_never_reads_proxy_headers() -> None:
     """Why: the console needs neither the client IP nor the scheme (DN-h1.2).
     What: the only uvicorn.Config has proxy_headers False."""
@@ -201,6 +242,8 @@ async def test_public_and_loopback_hosts_pass(public: httpx.AsyncClient, host: s
         {"Host": "evil.test"},
         {"Host": "demo.test:443"},  # browsers never send :443; only the canonical form
         {"Host": "demo.test:8443"},
+        {"Host": "demo.test."},  # trailing dot (critique F11)
+        {"Host": ""},
         {"Host": "evil.test", "X-Forwarded-Host": "demo.test"},
     ],
 )
@@ -222,7 +265,15 @@ async def test_public_origin_and_loopback_origin_pass_on_mutations(
 
 
 @pytest.mark.parametrize(
-    "origin", ["http://demo.test", "https://evil.test", "https://demo.test:8443", "null"]
+    "origin",
+    [
+        "http://demo.test",
+        "https://evil.test",
+        "https://demo.test:8443",
+        "https://demo.test:443",  # critique F11: only the canonical form
+        "https://demo.test/",
+        "null",
+    ],
 )
 async def test_other_origins_are_forbidden_on_mutations(
     public: httpx.AsyncClient, origin: str
