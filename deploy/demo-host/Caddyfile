@@ -40,8 +40,10 @@
 		-Server
 	}
 
-	# The event stream bypasses compression and is flushed immediately.
-	handle /api/events* {
+	# The event stream bypasses compression and is flushed immediately; the response
+	# that carries the per-session secret is not compressed either (no BREACH oracle).
+	@uncompressed path /api/events* /api/auth
+	handle @uncompressed {
 		reverse_proxy launcher:8080 {
 			flush_interval -1
 		}

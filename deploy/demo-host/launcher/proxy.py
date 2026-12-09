@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 import httpx
 from starlette.requests import Request
@@ -86,15 +86,32 @@ def only_cookie(header_values: Iterable[str], keep: str) -> str | None:
     return "; ".join(kept) or None
 
 
+def _without(
+    raw: Iterable[tuple[bytes, bytes]], drop: frozenset[str] | set[str]
+) -> list[tuple[bytes, bytes]]:
+    """Why: RFC 9110 §7.6.1: headers named in ``Connection`` are hop-by-hop too.
+    What: ``raw`` minus ``drop``, ``X-Forwarded-*`` and every header ``Connection`` names.
+    Test: "Connection: x-secret" drops an X-Secret header."""
+    raw = list(raw)
+    named = {
+        token.strip().lower()
+        for name, value in raw
+        if name.lower() == b"connection"
+        for token in value.decode("latin-1").split(",")
+    }
+    return [
+        (name, value)
+        for name, value in raw
+        if (key := name.decode("latin-1").lower()) not in drop
+        and key not in named
+        and not key.startswith("x-forwarded-")
+    ]
+
+
 def upstream_headers(request: Request, port: int) -> list[tuple[bytes, bytes]]:
     """Why/What: the request headers sent to the console per the module rules.
     Test: X-Forwarded-For and Transfer-Encoding dropped; Host and Origin verbatim."""
-    headers = [
-        (name, value)
-        for name, value in request.headers.raw
-        if name.decode("latin-1").lower() not in _DROP_REQUEST
-        and not name.lower().startswith(b"x-forwarded-")
-    ]
+    headers = _without(request.headers.raw, _DROP_REQUEST)
     cookie = only_cookie(request.headers.getlist("cookie"), cookie_name(port))
     if cookie:
         headers.append((b"cookie", cookie.encode("latin-1")))
@@ -135,10 +152,9 @@ class StreamedResponse(Response):
     def __init__(self, upstream: httpx.Response) -> None:
         super().__init__(status_code=upstream.status_code)
         self.upstream = upstream
+        self.on_close: Callable[[], None] | None = None
         self.raw_headers = [
-            (name.lower(), value)
-            for name, value in upstream.headers.raw
-            if name.decode("latin-1").lower() not in _DROP_RESPONSE
+            (name.lower(), value) for name, value in _without(upstream.headers.raw, _DROP_RESPONSE)
         ]
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -168,6 +184,8 @@ class StreamedResponse(Response):
                 with contextlib.suppress(asyncio.CancelledError, OSError, httpx.HTTPError):
                     await task
             await self.upstream.aclose()
+            if self.on_close is not None:
+                self.on_close()
 
 
 class Proxy:
@@ -179,7 +197,9 @@ class Proxy:
     """
 
     def __init__(self, client: httpx.AsyncClient | None = None) -> None:
-        self.client = client or httpx.AsyncClient(timeout=DEFAULT_TIMEOUT, trust_env=False)
+        self.client = client or httpx.AsyncClient(
+            timeout=DEFAULT_TIMEOUT, trust_env=False, limits=httpx.Limits(max_connections=200)
+        )
 
     async def forward(self, request: Request, port: int) -> Response:
         """Why/What: see the class. Errors before a response -> 502 JSON (no detail).

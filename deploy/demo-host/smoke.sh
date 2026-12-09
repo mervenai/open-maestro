@@ -58,13 +58,13 @@ wheel_name="$(basename "$wheel")"
 compose=(docker compose -p om-demo-smoke --project-directory "$here"
 	-f "$here/docker-compose.yml" -f "$here/docker-compose.local.yml" --env-file "$work/.env")
 cleanup() {
+	rm -f "$here/wheels/$wheel_name"
 	if [ "$keep" = 1 ]; then
-		echo "stack left running: ${compose[*]} down -v"
+		echo "stack left running; stop it with: DEMO_ENV_FILE=$work/.env ${compose[*]} down -v && rm -rf $work"
 	else
 		"${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+		rm -rf "$work"
 	fi
-	rm -f "$here/wheels/$wheel_name"
-	rm -rf "$work"
 }
 trap cleanup EXIT
 

@@ -53,11 +53,17 @@ import secrets
 import sys
 
 out, env_file, var = sys.argv[1:]
+def write_private(path, text):
+    """Create a fresh 0600 file (O_EXCL: never an old mode or a symlink), then rename."""
+    tmp = f"{path}.tmp-{os.getpid()}"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(text)
+    os.replace(tmp, path)
+
+
 password = secrets.token_hex(16)
-fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-with os.fdopen(fd, "w") as fh:
-    fh.write(password + "\n")
-os.chmod(out, 0o600)
+write_private(out, password + "\n")
 
 salt = secrets.token_bytes(16)
 digest = hashlib.scrypt(password.encode(), salt=salt, n=16384, r=8, p=1, dklen=32)
@@ -68,11 +74,7 @@ if os.path.exists(env_file):
     with open(env_file) as fh:
         lines = fh.read().splitlines()
 lines = [x for x in lines if not x.startswith(f"{var}=")] + [line]
-tmp = f"{env_file}.tmp-{os.getpid()}"
-fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-with os.fdopen(fd, "w") as fh:
-    fh.write("\n".join(lines) + "\n")
-os.replace(tmp, env_file)
+write_private(env_file, "\n".join(lines) + "\n")
 PY
 
 echo "password written to ${out}; read it in your own terminal"

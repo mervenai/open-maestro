@@ -5,7 +5,7 @@
 Starts N demo consoles at once with the launcher's argv and env allowlist, records
 each cold start, authenticates to each and GETs every parameter-free API route
 (a scripted stand-in for the walkthrough's reads), then samples per-console RSS
-(process tree, from /proc), per-instance disk and the launcher's RSS (PID 1), prints
+(process tree, from /proc), per-instance disk and the launcher RSS (uvicorn), prints
 one JSON object and removes everything it started. It never prints a token.
 """
 
@@ -51,6 +51,19 @@ def rss_kib(pid: int, *, tree: bool = True) -> int:
         match = re.search(r"VmRSS:\s+(\d+)", status)
         total += int(match.group(1)) if match else 0
     return total
+
+
+def launcher_pid() -> int:
+    """The uvicorn launcher (PID 1 is tini under compose ``init: true``)."""
+    for entry in Path("/proc").iterdir():
+        if entry.name.isdigit():
+            try:
+                cmdline = (entry / "cmdline").read_bytes()
+            except OSError:
+                continue
+            if b"demo_launcher.app:create_app" in cmdline:
+                return int(entry.name)
+    return 1
 
 
 def du_kib(path: Path) -> int:
@@ -126,7 +139,7 @@ def main() -> None:
             "routes_exercised": routes,
             "console_rss_mib": [round(rss_kib(c["proc"].pid) / 1024, 1) for c in consoles],
             "instance_disk_kib": [du_kib(c["dir"]) for c in consoles],
-            "launcher_rss_mib": round(rss_kib(1, tree=False) / 1024, 1),
+            "launcher_rss_mib": round(rss_kib(launcher_pid(), tree=False) / 1024, 1),
         }
         print(json.dumps(result))
     finally:

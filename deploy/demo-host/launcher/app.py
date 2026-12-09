@@ -36,7 +36,14 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from .auth import SlidingWindow, client_key, verify_password
 from .instances import CapacityError, Registry, State
 from .logs import configure_logging, fingerprint, log_event, silence_http_client_logs
-from .proxy import BodyTooLargeError, Proxy, counts_as_activity, read_body
+from .proxy import (
+    EVENTS_PATH,
+    BodyTooLargeError,
+    Proxy,
+    StreamedResponse,
+    counts_as_activity,
+    read_body,
+)
 from .settings import Settings, check_console
 
 SID_COOKIE = "__Host-demo_sid"
@@ -46,6 +53,10 @@ HEALTHZ = "/_demo/healthz"
 PASSWORD_ATTEMPTS_PER_MIN = 5
 STARTS_PER_MIN = 3
 GLOBAL_FAILURES_PER_MIN = 30
+#: scrypt (n=2**14, r=8) needs 16 MiB per hash; bound concurrent hashes (memory, CPU).
+MAX_CONCURRENT_HASHES = 2
+#: Open event streams per visitor; the SPA needs one (a few with extra tabs).
+MAX_STREAMS_PER_SID = 4
 MAX_FORM_BYTES = 4096
 #: DN-h1.8 headers on every response the launcher itself produces.
 SECURITY_HEADERS = {
@@ -73,6 +84,7 @@ class Messages:
     )
     FULL = "The demo is full; try again in a few minutes."
     FAILED = "Your demo console did not start. Please try again in a minute."
+    EXPIRED = "Your demo reached its time limit. Enter the password to start a fresh one."
 
 
 @cache
@@ -113,6 +125,9 @@ class FrontDoorGuard:
         self._hosts = {settings.host, f"{settings.host}:443"}
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "websocket":  # no websocket routes: refuse before routing
+            await send({"type": "websocket.close", "code": 1008})
+            return
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
@@ -163,6 +178,7 @@ def create_app(
     attempts = SlidingWindow(PASSWORD_ATTEMPTS_PER_MIN, clock=clock)
     failures = SlidingWindow(GLOBAL_FAILURES_PER_MIN, clock=clock)
     starts = SlidingWindow(STARTS_PER_MIN, clock=clock)
+    hashing = asyncio.Semaphore(MAX_CONCURRENT_HASHES)
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -195,13 +211,15 @@ def create_app(
         log_event("ratelimit", kind=kind, ip=fingerprint(key))
         return page("message.html", "Please wait", 429, message=message)
 
-    def start_or_resume(request: Request, key: str) -> Response:
-        """The start path after a correct password, and resume: no await inside."""
+    def start_or_resume(request: Request, key: str, *, password: bool) -> Response:
+        """The start path after a correct password, and resume: no await inside, so the
+        cap check and the slot reservation are atomic. A resume without the password
+        keeps the slot's age (the 90-minute cap holds); with the password it is fresh."""
         if not starts.hit(key):
             return refused("start", key, Messages.TOO_MANY_STARTS)
         inst = registry.get(request.cookies.get(SID_COOKIE))
         if inst is not None and inst.state is not State.FAILED:
-            if registry.restart(inst):
+            if registry.restart(inst, fresh=password):
                 log_event("resume", sid=inst.tag, ip=fingerprint(key))
             return redirect("/_demo/wait")
         try:
@@ -243,24 +261,27 @@ def create_app(
             fields = urllib.parse.parse_qs(body.decode("utf-8", "replace"), max_num_fields=4)
         except (BodyTooLargeError, ValueError):
             return password_page(Messages.WRONG_PASSWORD, 400)
-        if not attempts.allow(key):
+        if not attempts.hit(key):
             return refused("password", key, Messages.TOO_MANY_ATTEMPTS)
-        if not failures.allow(_GLOBAL):
-            return refused("global", key, Messages.TOO_MANY_ATTEMPTS)
-        attempts.record(key)
         password = fields.get("password", [""])[0]
-        if not await asyncio.to_thread(verify_password, password, settings.password_hashes):
-            failures.record(_GLOBAL)
-            log_event("login_failed", ip=fingerprint(key))
-            return password_page(Messages.WRONG_PASSWORD, 401)
-        return start_or_resume(request, key)
+        async with hashing:
+            ok = await asyncio.to_thread(verify_password, password, settings.password_hashes)
+        if ok:  # never refused by the global rate: no lockout (DN-h1.8, critique 4)
+            return start_or_resume(request, key, password=True)
+        if not failures.hit(_GLOBAL):  # above the global rate: 429 for this request only
+            return refused("global", key, Messages.TOO_MANY_ATTEMPTS)
+        log_event("login_failed", ip=fingerprint(key))
+        return password_page(Messages.WRONG_PASSWORD, 401)
 
     @app.post("/_demo/resume")
     async def resume(request: Request) -> Response:
         inst = registry.get(request.cookies.get(SID_COOKIE))
         if inst is None or inst.state is State.FAILED:
             return redirect(PREFIX)
-        return start_or_resume(request, request.state.client_key)
+        if registry.expired(inst):
+            await registry.stop(inst, "max_age")
+            return password_page(Messages.EXPIRED)
+        return start_or_resume(request, request.state.client_key, password=False)
 
     @app.get("/_demo/wait")
     async def wait(request: Request) -> Response:
@@ -288,7 +309,13 @@ def create_app(
             if request.method in ("GET", "HEAD") and not path.startswith("api/"):
                 return redirect(PREFIX)
             return JSONResponse({"error": "no_demo_session"}, 401, headers=SECURITY_HEADERS)
+        stream = (request.method, request.url.path) == ("GET", EVENTS_PATH)
+        if stream and inst.streams >= MAX_STREAMS_PER_SID:
+            return JSONResponse({"error": "too_many_streams"}, 429, headers=SECURITY_HEADERS)
         response = await proxy.forward(request, inst.port)
+        if stream and isinstance(response, StreamedResponse):
+            inst.streams += 1
+            response.on_close = inst.stream_closed
         if counts_as_activity(request.method, request.url.path, response.status_code):
             registry.touch(inst)
         return response

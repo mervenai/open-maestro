@@ -40,6 +40,9 @@ from .settings import Settings
 CHILD_ENV_PASSTHROUGH = ("PATH", "LANG")
 #: How long a failed entry is kept so ``/_demo/wait`` can show the failed page.
 FAILED_TTL_S = 120.0
+#: A console's log is truncated once it is ready (the line carries the launch token)
+#: and again by the reaper above this size, so no console can fill the shared tmpfs.
+LOG_CAP_BYTES = 1 << 20
 _POLL_S = 0.1
 
 Clock = Callable[[], float]
@@ -85,12 +88,18 @@ class Instance:
     port: int | None = None
     directory: Path | None = None
     token: str | None = None
+    streams: int = 0
     task: asyncio.Task[None] | None = field(default=None, repr=False)
 
     @property
     def tag(self) -> str:
         """Why/What: the sid as a log-safe fingerprint. Test: 8 hex chars."""
         return fingerprint(self.sid)
+
+    def stream_closed(self) -> None:
+        """Why/What: the proxy's close callback for an event stream (per-sid cap).
+        Test: open then close a stream -> streams back to 0."""
+        self.streams = max(0, self.streams - 1)
 
 
 def child_env(home: Path, tmp: Path, token: str, source: Mapping[str, str]) -> dict[str, str]:
@@ -171,6 +180,11 @@ class Registry:
             return None
         return inst
 
+    def expired(self, inst: Instance) -> bool:
+        """Why/What: True once the slot is older than ``max_minutes`` (OQ-h1-4).
+        Test: advance the clock 90 min -> True."""
+        return self.clock() - inst.started >= self.settings.max_minutes * 60
+
     def touch(self, inst: Instance) -> None:
         """Why/What: stamp activity per DN-h1.4 (the caller applies the rule).
         Test: after touch, last_seen equals the clock."""
@@ -201,28 +215,27 @@ class Registry:
         """
         inst.task = asyncio.create_task(self._spawn(inst))
 
-    def restart(self, inst: Instance) -> bool:
+    def restart(self, inst: Instance, *, fresh: bool) -> bool:
         """Why: a returning visitor cannot recover a one-shot token, so resume gives a
         fresh console in the same slot (DN-h1.11).
         What: False when the entry is already starting or stopping; otherwise marks it
-        STARTING, resets its clocks and replaces the console in a background task.
+        STARTING (not routable) and replaces the console in a background task. The old
+        process stays on the entry until it is gone, so a cancelled restart cannot leak
+        it. ``fresh`` (the password was given) restarts the 90-minute clock; a
+        password-less resume keeps it.
         Test: restart a READY entry -> new pid, same sid, same slot count, new token.
         """
         if inst.state in (State.STARTING, State.STOPPING):
             return False
-        old_proc, old_dir = inst.proc, inst.directory
-        inst.state, inst.proc, inst.port, inst.directory, inst.token = (
-            State.STARTING,
-            None,
-            None,
-            None,
-            None,
-        )
-        inst.started = inst.last_seen = self.clock()
+        inst.state, inst.port, inst.token = State.STARTING, None, None
+        inst.last_seen = self.clock()
+        if fresh:
+            inst.started = inst.last_seen
 
         async def _replace() -> None:
-            log_event("stop", sid=inst.tag, reason="resume", pid=old_proc and old_proc.pid)
-            await self._terminate(old_proc, old_dir)
+            log_event("stop", sid=inst.tag, reason="resume", pid=inst.proc and inst.proc.pid)
+            await self._terminate(inst.proc, inst.directory)
+            inst.proc, inst.directory = None, None
             await self._spawn(inst)
 
         inst.task = asyncio.create_task(_replace())
@@ -265,7 +278,8 @@ class Registry:
             for path in (directory, home, tmp):
                 path.mkdir(mode=0o700, parents=path is directory)
             log_path = directory / "console.log"
-            fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_APPEND
+            fd = os.open(log_path, flags, 0o600)
             try:
                 proc = subprocess.Popen(
                     self._argv(),
@@ -289,6 +303,8 @@ class Registry:
             await self._terminate(proc, directory)
             inst.state, inst.proc, inst.directory = State.FAILED, None, None
             return
+        with contextlib.suppress(OSError):
+            os.truncate(directory / "console.log", 0)  # drop the line with the token
         inst.port, inst.token, inst.state = port, token, State.READY
         inst.last_seen = self.clock()
         log_event(
@@ -356,7 +372,7 @@ class Registry:
         Test: advance the fake clock 30 min -> the console gets SIGTERM, dir removed.
         """
         now = self.clock()
-        idle_s, max_s = self.settings.idle_minutes * 60, self.settings.max_minutes * 60
+        idle_s = self.settings.idle_minutes * 60
         stops = []
         for inst in list(self._by_sid.values()):
             if inst.state is State.FAILED:
@@ -367,10 +383,15 @@ class Registry:
                 continue
             if inst.proc is None or inst.proc.poll() is not None:
                 stops.append(self.stop(inst, "exited"))
-            elif now - inst.started >= max_s:
+            elif self.expired(inst):
                 stops.append(self.stop(inst, "max_age"))
             elif now - inst.last_seen >= idle_s:
                 stops.append(self.stop(inst, "idle"))
+            elif inst.directory is not None:
+                log = inst.directory / "console.log"
+                with contextlib.suppress(OSError):
+                    if log.stat().st_size > LOG_CAP_BYTES:
+                        os.truncate(log, 0)
         await asyncio.gather(*stops)
 
     async def run_reaper(self) -> None:
@@ -387,7 +408,7 @@ class Registry:
         """Why: a launcher restart drops every sid, so its consoles must die with it.
         What: cancels pending spawns and stops every entry.
         Test: after shutdown no child is alive and the instance root is empty."""
-        for inst in self._by_sid.values():
+        for inst in list(self._by_sid.values()):
             if inst.task and not inst.task.done():
                 inst.task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):

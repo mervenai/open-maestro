@@ -453,14 +453,19 @@ def test_ipv6_clients_in_one_slash64_share_a_key(launcher: Launcher) -> None:
 def test_global_rate_refuses_single_requests_without_a_lockout(
     launcher: Launcher, clock: FakeClock
 ) -> None:
+    """DN-h1.8 / critique 4: a sustained wrong-password flood from many IPs keeps the
+    global window full, yet a correct password is never refused by it."""
     for i in range(30):  # 30 failures from 6 IPs (5 each, the per-IP limit)
         with launcher.client(f"192.0.2.{i // 5 + 1}") as client:
             assert login(client, "nope").status_code == 401
+    with launcher.client("203.0.113.98") as other:
+        assert login(other, "nope").status_code == 429  # above the global rate
+        assert login(other, "nope").status_code == 429  # refusals are not counted
     with launcher.client("203.0.113.99") as fresh:
-        assert login(fresh, PASSWORD).status_code == 429  # this request only
-        assert login(fresh, PASSWORD).status_code == 429  # refusals are not counted
-        clock.advance(61)  # the window drains: no lockout
-        assert login(fresh, PASSWORD).status_code == 303
+        assert login(fresh, PASSWORD).status_code == 303  # no lockout, even now
+    clock.advance(61)  # the window drains
+    with launcher.client("203.0.113.97") as later:
+        assert login(later, "nope").status_code == 401
 
 
 def test_limiter_map_is_capped_and_evicts_the_stalest_key(clock: FakeClock) -> None:
@@ -580,6 +585,13 @@ def test_child_env_is_an_allowlist(launcher: Launcher, records: Records, tmp_pat
     assert oct((inst_dir / "console.log").stat().st_mode & 0o777) == "0o600"
 
 
+def test_console_log_no_longer_holds_the_token_once_ready(launcher: Launcher) -> None:
+    sid, token, inst = start_demo(launcher)
+    log = inst.directory / "console.log"
+    assert token not in log.read_text()
+    assert log.stat().st_size == 0
+
+
 def test_logs_hold_no_secret(
     launcher: Launcher, records: Records, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -632,6 +644,39 @@ def test_proxy_routes_by_cookie_and_forwards_only_the_target_console_cookie(
         "x-real-ip",
     ):
         assert name not in seen
+
+
+def test_headers_named_by_connection_are_hop_by_hop() -> None:
+    raw = [
+        (b"Connection", b"keep-alive, X-Secret-Hop"),
+        (b"X-Secret-Hop", b"v"),
+        (b"X-Forwarded-For", b"1.2.3.4"),
+        (b"Host", b"demo.test"),
+    ]
+    assert proxy_mod._without(raw, proxy_mod._DROP_REQUEST) == [(b"Host", b"demo.test")]
+
+
+def test_event_streams_are_capped_per_sid(launcher: Launcher) -> None:
+    sid, _, inst = start_demo(launcher)
+    cap = launcher_app.MAX_STREAMS_PER_SID
+    with launcher.client() as client:
+        streams = [
+            client.stream("GET", "/api/events?tick=0.2", headers=cookie(sid)) for _ in range(cap)
+        ]
+        readers = []  # keep each iterator alive: a dropped one closes its response
+        for stream in streams:
+            response = stream.__enter__()
+            assert response.status_code == 200
+            readers.append(response.iter_raw())
+            next(readers[-1])
+        assert inst.streams == cap
+        refused = client.get("/api/events?tick=0.2", headers=cookie(sid))
+        assert refused.status_code == 429 and refused.json() == {"error": "too_many_streams"}
+        streams[0].__exit__(None, None, None)
+        wait_for(lambda: inst.streams == cap - 1)
+        for stream in streams[1:]:
+            stream.__exit__(None, None, None)
+    wait_for(lambda: inst.streams == 0)
 
 
 def test_request_without_a_live_sid(launcher: Launcher) -> None:
@@ -862,6 +907,23 @@ def test_resume_replaces_the_console_in_the_same_slot(
     ]
 
 
+def test_password_less_resume_keeps_the_90_minute_clock(
+    launcher: Launcher, clock: FakeClock
+) -> None:
+    sid, _, inst = start_demo(launcher)
+    started = inst.started
+    with launcher.client() as client:
+        clock.advance(60 * 60)
+        client.post("/_demo/resume", headers={**cookie(sid), "Origin": ORIGIN})
+        wait_ready(client, sid)
+        assert inst.started == started  # resume did not extend the session
+        clock.advance(30 * 60)
+        response = client.post("/_demo/resume", headers={**cookie(sid), "Origin": ORIGIN})
+        assert response.status_code == 200 and "time limit" in response.text
+        assert launcher.registry.get(sid) is None
+        assert login(client, sid=sid).status_code == 303  # the password starts afresh
+
+
 def sid_from_or_none(response: httpx.Response) -> str | None:
     return sid_from(response) if "set-cookie" in response.headers else None
 
@@ -1013,6 +1075,9 @@ def test_new_password_script_never_prints_the_password(tmp_path: Path) -> None:
     script = DEMO_HOST_DIR / "new-password.sh"
     env_file, secret = tmp_path / ".env", tmp_path / "out" / ".demo-password"
     env_file.write_text("DEMO_HOST=demo.test\nDEMO_PASSWORD_HASH=\nDEMO_MAX_INSTANCES=4\n")
+    secret.parent.mkdir()
+    secret.write_text("old\n")
+    secret.chmod(0o644)  # an old, readable file is replaced, never rewritten in place
     run = subprocess.run(
         ["bash", str(script), "--env-file", str(env_file), str(secret)],
         capture_output=True, text=True, check=True,
