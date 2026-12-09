@@ -281,6 +281,7 @@ def test_full_demo_is_503(start_launcher: Callable[..., Launcher]) -> None:
     with launcher.client("203.0.113.3") as client:
         response = login(client)
     assert response.status_code == 503
+    assert response.headers["Retry-After"] == "60"  # QA F-1
     assert "The demo is full; try again in a few minutes." in response.text
 
 

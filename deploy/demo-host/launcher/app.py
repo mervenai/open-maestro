@@ -66,6 +66,8 @@ MAX_HASH_QUEUE = 8
 #: Global hashes per second, spent before hashing (critique F1).
 HASHES_PER_SECOND = 20
 BUSY_RETRY_AFTER_S = 5
+#: Retry-After on rate-limit 429s and the 503 "demo is full" page (QA F-1).
+RETRY_AFTER_S = 60
 #: Open event streams per visitor; the SPA needs one (a few with extra tabs).
 MAX_STREAMS_PER_SID = 4
 #: In-flight proxied requests per visitor, streams included; the upstream pool holds
@@ -226,7 +228,9 @@ def create_app(
             max=settings.max_minutes,
         )
 
-    def refused(kind: str, key: str, message: str, retry_after: int = 60) -> HTMLResponse:
+    def refused(
+        kind: str, key: str, message: str, retry_after: int = RETRY_AFTER_S
+    ) -> HTMLResponse:
         log_event("ratelimit", kind=kind, ip=fingerprint(key))
         response = page("message.html", "Please wait", 429, message=message)
         response.headers["Retry-After"] = str(retry_after)
@@ -264,7 +268,9 @@ def create_app(
             if exc.per_ip:
                 return refused("per_ip", key, Messages.ALREADY_RUNNING)
             log_event("full", ip=fingerprint(key))
-            return page("message.html", "Full", 503, message=Messages.FULL)
+            full = page("message.html", "Full", 503, message=Messages.FULL)
+            full.headers["Retry-After"] = str(RETRY_AFTER_S)
+            return full
         registry.launch(inst)
         log_event("start", sid=inst.tag, ip=fingerprint(key))
         response = redirect("/_demo/wait")
