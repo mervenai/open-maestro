@@ -1,0 +1,296 @@
+"""Front-door routes, request guard and the uvicorn factory (MAE-310; DN-h1.3/6/8/11).
+
+Routes (everything else is proxied to the visitor's console by sid):
+
+- ``GET /_demo/``        password page, or "Continue your demo" with a live sid
+- ``POST /_demo/start``  password -> reserve a slot -> spawn -> 303 ``/_demo/wait``
+- ``POST /_demo/resume`` live sid -> fresh console in the same slot (no password)
+- ``GET /_demo/wait``    refreshes until ready, then 303 ``/#t=<token>`` exactly once
+- ``GET /_demo/healthz`` liveness for Docker's HEALTHCHECK
+- ``GET /_demo/style.css``
+
+Every request must come from Caddy (``DEMO_TRUSTED_PROXY``) with
+``Host == $DEMO_HOST``; every ``POST /_demo/*`` must carry
+``Origin == https://$DEMO_HOST``; otherwise 403.
+
+Run: ``uvicorn --factory demo_launcher.app:create_app`` (see the Dockerfile CMD).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import html
+import time
+import urllib.parse
+from collections.abc import AsyncIterator, Callable, Mapping
+from functools import cache
+from pathlib import Path
+from string import Template
+
+from fastapi import FastAPI, Request
+from starlette.datastructures import Headers
+from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+from .auth import SlidingWindow, client_key, verify_password
+from .instances import CapacityError, Registry, State
+from .logs import configure_logging, fingerprint, log_event, silence_http_client_logs
+from .proxy import BodyTooLargeError, Proxy, counts_as_activity, read_body
+from .settings import Settings, check_console
+
+SID_COOKIE = "__Host-demo_sid"
+PREFIX = "/_demo/"
+HEALTHZ = "/_demo/healthz"
+#: DN-h1.8 limits.
+PASSWORD_ATTEMPTS_PER_MIN = 5
+STARTS_PER_MIN = 3
+GLOBAL_FAILURES_PER_MIN = 30
+MAX_FORM_BYTES = 4096
+#: DN-h1.8 headers on every response the launcher itself produces.
+SECURITY_HEADERS = {
+    "Cache-Control": "no-store",
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; form-action 'self'",
+}
+PAGES = Path(__file__).resolve().parent / "pages"
+_LOOPBACK = ("127.0.0.1", "::1")
+_GLOBAL = "*"
+
+
+class Messages:
+    """Why: user-facing strings live in one place (no magic strings in routes).
+    What: the texts of the 401/429/503 pages. Test: the 503 page contains FULL."""
+
+    WRONG_PASSWORD = "That password is not right."
+    TOO_MANY_ATTEMPTS = "Too many attempts. Please wait a minute and try again."
+    TOO_MANY_STARTS = "Too many starts from your network. Please wait a minute."
+    ALREADY_RUNNING = (
+        "A demo is already running from your network. Close it, or wait until it stops "
+        "(after a few idle minutes), then try again."
+    )
+    FULL = "The demo is full; try again in a few minutes."
+    FAILED = "Your demo console did not start. Please try again in a minute."
+
+
+@cache
+def _template(name: str) -> Template:
+    return Template((PAGES / name).read_text())
+
+
+def page(
+    name: str, title: str, status: int = 200, *, head: str = "", **values: object
+) -> HTMLResponse:
+    """Why: every launcher page shares one layout and the DN-h1.8 headers.
+    What: renders ``pages/<name>`` (values HTML-escaped) inside ``layout.html``.
+    Test: page("message.html", "x", 503, message="<b>") escapes the tag, has the CSP.
+    """
+    body = _template(name).safe_substitute({k: html.escape(str(v)) for k, v in values.items()})
+    text = _template("layout.html").substitute(head=head, title=html.escape(title), body=body)
+    return HTMLResponse(text, status_code=status, headers=SECURITY_HEADERS)
+
+
+def redirect(location: str) -> Response:
+    """Why/What: a 303 carrying the DN-h1.8 headers. Test: Location and no-store set."""
+    return Response(status_code=303, headers={**SECURITY_HEADERS, "Location": location})
+
+
+class FrontDoorGuard:
+    """Pure-ASGI request guard (no BaseHTTPMiddleware: it would buffer SSE).
+
+    Why: defence in depth behind Caddy, and CSRF protection for ``/_demo/*`` (DN-h1.8).
+    What: 403 unless the peer is ``DEMO_TRUSTED_PROXY`` with a usable
+    ``X-Forwarded-For``, ``Host`` is ``$DEMO_HOST`` and, for ``POST /_demo/*``,
+    ``Origin`` is ``https://$DEMO_HOST``. Stores the client key in ``scope["state"]``.
+    ``/_demo/healthz`` from loopback (Docker's HEALTHCHECK) skips the checks.
+    Test: wrong Host, foreign peer, missing Origin -> 403 each.
+    """
+
+    def __init__(self, app: ASGIApp, settings: Settings) -> None:
+        self.app, self.settings = app, settings
+        self._hosts = {settings.host, f"{settings.host}:443"}
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        peer = (scope.get("client") or (None,))[0]
+        if scope["path"] == HEALTHZ and peer in _LOOPBACK:
+            await self.app(scope, receive, send)
+            return
+        headers = Headers(scope=scope)
+        key = client_key(peer, headers.get("x-forwarded-for"), self.settings.trusted_proxy)
+        refused = key is None or headers.get("host", "").lower() not in self._hosts
+        if (
+            not refused
+            and scope["method"] == "POST"
+            and scope["path"].startswith(PREFIX)
+            and headers.get("origin", "").lower() != self.settings.origin
+        ):
+            refused = True
+        if refused:
+            log_event("forbidden", path_prefix=scope["path"][:7])
+            response = PlainTextResponse("Forbidden", status_code=403, headers=SECURITY_HEADERS)
+            await response(scope, receive, send)
+            return
+        scope.setdefault("state", {})["client_key"] = key
+        await self.app(scope, receive, send)
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    clock: Callable[[], float] = time.monotonic,
+    environ: Mapping[str, str] | None = None,
+    proxy: Proxy | None = None,
+) -> FastAPI:
+    """Why: one factory for uvicorn (no arguments: env, logging, console gate) and tests
+    (injected settings, clock and environment).
+    What: the FastAPI app with ``app.state.registry`` and the guard installed. Refuses to
+    start (ConfigError) on bad settings or a console without the h1 flags.
+    Test: create_app(settings with a fake console) serves /_demo/.
+    """
+    if settings is None:
+        configure_logging()
+        settings = Settings.from_env()
+    silence_http_client_logs()
+    check_console(settings.console_cmd)
+    settings.instance_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    registry = Registry(settings, clock=clock, environ=environ)
+    proxy = proxy or Proxy()
+    attempts = SlidingWindow(PASSWORD_ATTEMPTS_PER_MIN, clock=clock)
+    failures = SlidingWindow(GLOBAL_FAILURES_PER_MIN, clock=clock)
+    starts = SlidingWindow(STARTS_PER_MIN, clock=clock)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        reaper = asyncio.create_task(registry.run_reaper())
+        log_event("launcher_ready", max_instances=settings.max_instances)
+        try:
+            yield
+        finally:
+            reaper.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await reaper
+            await registry.shutdown()
+            await proxy.aclose()
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.registry, app.state.settings = registry, settings
+    app.add_middleware(FrontDoorGuard, settings=settings)
+
+    def password_page(message: str = "", status: int = 200) -> HTMLResponse:
+        return page(
+            "password.html",
+            "Password",
+            status,
+            message=message,
+            idle=settings.idle_minutes,
+            max=settings.max_minutes,
+        )
+
+    def refused(kind: str, key: str, message: str) -> HTMLResponse:
+        log_event("ratelimit", kind=kind, ip=fingerprint(key))
+        return page("message.html", "Please wait", 429, message=message)
+
+    def start_or_resume(request: Request, key: str) -> Response:
+        """The start path after a correct password, and resume: no await inside."""
+        if not starts.hit(key):
+            return refused("start", key, Messages.TOO_MANY_STARTS)
+        inst = registry.get(request.cookies.get(SID_COOKIE))
+        if inst is not None and inst.state is not State.FAILED:
+            if registry.restart(inst):
+                log_event("resume", sid=inst.tag, ip=fingerprint(key))
+            return redirect("/_demo/wait")
+        try:
+            inst = registry.reserve(key)
+        except CapacityError as exc:
+            if exc.per_ip:
+                return refused("per_ip", key, Messages.ALREADY_RUNNING)
+            log_event("full", ip=fingerprint(key))
+            return page("message.html", "Full", 503, message=Messages.FULL)
+        registry.launch(inst)
+        log_event("start", sid=inst.tag, ip=fingerprint(key))
+        response = redirect("/_demo/wait")
+        response.set_cookie(
+            SID_COOKIE, inst.sid, path="/", secure=True, httponly=True, samesite="strict"
+        )
+        return response
+
+    @app.get(HEALTHZ)
+    async def healthz() -> Response:
+        return JSONResponse({"status": "ok"}, headers=SECURITY_HEADERS)
+
+    @app.get("/_demo/style.css")
+    async def stylesheet() -> Response:
+        css = (PAGES / "style.css").read_text()
+        return Response(css, media_type="text/css", headers=SECURITY_HEADERS)
+
+    @app.get(PREFIX)
+    async def front(request: Request) -> Response:
+        inst = registry.get(request.cookies.get(SID_COOKIE))
+        if inst is not None and inst.state in (State.READY, State.STARTING):
+            return page("continue.html", "Continue")
+        return password_page()
+
+    @app.post("/_demo/start")
+    async def start(request: Request) -> Response:
+        key: str = request.state.client_key
+        try:
+            body = await read_body(request, MAX_FORM_BYTES)
+            fields = urllib.parse.parse_qs(body.decode("utf-8", "replace"), max_num_fields=4)
+        except (BodyTooLargeError, ValueError):
+            return password_page(Messages.WRONG_PASSWORD, 400)
+        if not attempts.allow(key):
+            return refused("password", key, Messages.TOO_MANY_ATTEMPTS)
+        if not failures.allow(_GLOBAL):
+            return refused("global", key, Messages.TOO_MANY_ATTEMPTS)
+        attempts.record(key)
+        password = fields.get("password", [""])[0]
+        if not await asyncio.to_thread(verify_password, password, settings.password_hashes):
+            failures.record(_GLOBAL)
+            log_event("login_failed", ip=fingerprint(key))
+            return password_page(Messages.WRONG_PASSWORD, 401)
+        return start_or_resume(request, key)
+
+    @app.post("/_demo/resume")
+    async def resume(request: Request) -> Response:
+        inst = registry.get(request.cookies.get(SID_COOKIE))
+        if inst is None or inst.state is State.FAILED:
+            return redirect(PREFIX)
+        return start_or_resume(request, request.state.client_key)
+
+    @app.get("/_demo/wait")
+    async def wait(request: Request) -> Response:
+        inst = registry.get(request.cookies.get(SID_COOKIE))
+        if inst is None:
+            return redirect(PREFIX)
+        if inst.state is State.FAILED:
+            return page("message.html", "Not started", 503, message=Messages.FAILED)
+        if inst.state is not State.READY:
+            refresh = '<meta http-equiv="refresh" content="1">\n'
+            return page("wait.html", "Starting", head=refresh)
+        token, inst.token = inst.token, None  # handed out exactly once
+        return redirect(f"/#t={token}" if token else "/")
+
+    @app.api_route(
+        "/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+    )
+    async def forward(request: Request, path: str) -> Response:
+        if path == "_demo":
+            return redirect(PREFIX)
+        if path.startswith("_demo/"):
+            return PlainTextResponse("Not found", status_code=404, headers=SECURITY_HEADERS)
+        inst = await registry.routable(request.cookies.get(SID_COOKIE))
+        if inst is None or inst.port is None:
+            if request.method in ("GET", "HEAD") and not path.startswith("api/"):
+                return redirect(PREFIX)
+            return JSONResponse({"error": "no_demo_session"}, 401, headers=SECURITY_HEADERS)
+        response = await proxy.forward(request, inst.port)
+        if counts_as_activity(request.method, request.url.path, response.status_code):
+            registry.touch(inst)
+        return response
+
+    return app
