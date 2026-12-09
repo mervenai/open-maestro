@@ -12,8 +12,9 @@
 # also drops any DEMO_QA_PASSWORD_HASH line, so rotating to a client password
 # retires the QA password (DN-h1.9). Prints NEITHER the password NOR the hash: the
 # operator reads the file in their own terminal and shares it out of band.
-# The new hash becomes active on `docker compose up -d launcher` (ends live
-# sessions).
+# deploy.sh (first run, --qa) and rotate-password.sh (client) call this and
+# apply the hash; by hand, recreate the launcher (ends live sessions) with
+# `docker compose --env-file .env --env-file dist/release.env up -d launcher`.
 set +x
 set -euo pipefail
 umask 077
@@ -76,4 +77,4 @@ PY
 
 shown="~${USER:-demo}/${pw_file##*/}"
 echo "password written to $shown; read it in your own terminal"
-echo "$hash_key updated in $demo_root/.env; apply with: cd $demo_root && docker compose up -d launcher"
+echo "$hash_key updated in $demo_root/.env; apply with: cd $demo_root && docker compose --env-file .env --env-file dist/release.env up -d launcher"
