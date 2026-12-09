@@ -5,12 +5,19 @@
 # - `edge` has egress (Caddy needs it for ACME). `demo` is `internal: true`: the
 #   launcher and its consoles have no route to the internet, DNS or the metadata
 #   service. The host gateway is reachable (sshd there is accepted, DN-h1.10).
-# - Caddy has a fixed address on `demo`; the launcher trusts X-Forwarded-For only
-#   from that address (DEMO_TRUSTED_PROXY) and answers 403 to any other peer.
+# - Both services have fixed addresses on `demo`, outside `ip_range` (the only
+#   range Docker assigns dynamically), so start order and reboots cannot hand
+#   Caddy's address to anyone else. The launcher trusts X-Forwarded-For only from
+#   Caddy's address (DEMO_PROXY_ADDR, default 172.30.0.2) and answers 403 to any
+#   other peer (critique F2).
 # - Sizing below is the plan's starting value for a 2 GB VM; step 0 (measured in
 #   the image) replaces it. tmpfs counts against mem_limit:
 #   mem_limit >= launcher RSS + N x console RSS + tmpfs + 64 MiB.
-# - Secrets: .env (0600, from new-password.sh) holds only the scrypt hash(es).
+# - Secrets: .env (0600, from hcloud/new-password.sh) holds only the scrypt hash(es).
+#   It is read only for interpolation: the launcher gets the named DEMO_* variables
+#   below, never the whole file (critique F5).
+# - Needs Docker Engine >= 26.0 (CVE-2024-29018: DNS exfiltration from `internal`
+#   networks through the embedded resolver); smoke.sh refuses older engines.
 #
 # Local run: docker compose -f docker-compose.yml -f docker-compose.local.yml up (see smoke.sh).
 
@@ -47,7 +54,7 @@ services:
     networks:
       edge: {}
       demo:
-        ipv4_address: 172.30.0.2
+        ipv4_address: ${DEMO_PROXY_ADDR:-172.30.0.2}
     depends_on: [launcher]
 
   launcher:
@@ -66,18 +73,29 @@ services:
     # (SIGTERM, SIGKILL after 10 s); Docker's own SIGKILL comes after this.
     stop_grace_period: 30s
     user: "10001:10001"
-    env_file:
-      - path: ${DEMO_ENV_FILE:-.env}
-        required: true
     environment:
-      DEMO_TRUSTED_PROXY: 172.30.0.2
+      DEMO_HOST: ${DEMO_HOST:?set DEMO_HOST in .env}
+      DEMO_PASSWORD_HASH: ${DEMO_PASSWORD_HASH:-}
+      DEMO_QA_PASSWORD_HASH: ${DEMO_QA_PASSWORD_HASH:-}
+      DEMO_MAX_INSTANCES: ${DEMO_MAX_INSTANCES:-}
+      DEMO_MAX_PER_IP: ${DEMO_MAX_PER_IP:-}
+      DEMO_IDLE_MINUTES: ${DEMO_IDLE_MINUTES:-}
+      DEMO_MAX_MINUTES: ${DEMO_MAX_MINUTES:-}
+      DEMO_SPAWN_TIMEOUT: ${DEMO_SPAWN_TIMEOUT:-}
+      DEMO_INSTANCE_MAX_MB: ${DEMO_INSTANCE_MAX_MB:-}
+      DEMO_TRUSTED_PROXY: ${DEMO_PROXY_ADDR:-172.30.0.2}
       DEMO_INSTANCE_ROOT: /run/demo
+    # The launcher stops any console whose instance dir exceeds DEMO_INSTANCE_MAX_MB
+    # (default 12; keep max_instances x that under this size) and caps each file at
+    # the same size; consoles get oom_score_adj 500, the launcher keeps 0 (critique F6).
     tmpfs:
       - /run/demo:size=64m,mode=0700,uid=10001,gid=10001
       - /tmp:size=8m,mode=1777
     mem_limit: 1200m
     pids_limit: 256
-    networks: [demo]
+    networks:
+      demo:
+        ipv4_address: 172.30.0.3
 
 networks:
   edge: {}
@@ -86,6 +104,7 @@ networks:
     ipam:
       config:
         - subnet: 172.30.0.0/24
+          ip_range: 172.30.0.128/25
 
 volumes:
   caddy_data: {}

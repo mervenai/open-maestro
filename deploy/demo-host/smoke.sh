@@ -5,11 +5,14 @@
 #
 # Builds the launcher image from a local wheel (default: the newest dist/*.whl;
 # it must include the SPA and the h1 console flags), starts Caddy + launcher with
-# DEMO_HOST=localhost and Caddy's internal CA, then checks through Caddy:
+# DEMO_HOST=demo.localhost (the console refuses a single-label host such as
+# localhost) and Caddy's internal CA, then checks through Caddy:
 #   GET / -> 303 /_demo/; wrong password -> 401; right password -> /_demo/wait ->
 #   303 /#t=...; /api/health through the proxy; an SSE stream stays open 25 s with
 #   >= 1 heartbeat; the launcher and Caddy logs hold no password, hash, token,
-#   session secret or ticket; docker inspect hardening; the egress probe.
+#   session secret or ticket; docker inspect hardening; the egress gate
+#   (egress_probe.py: any reachable target fails the smoke).
+# Requires Docker Engine >= 26.0 (CVE-2024-29018) and refuses older engines.
 # --measure N also runs step 0 (measure.py: N simultaneous consoles, RSS, disk).
 # The password, token and session secret are never printed or put in argv.
 # Ports 80 and 443 on this machine must be free. --keep leaves the stack running.
@@ -51,6 +54,8 @@ if [ -z "$wheel" ]; then
 fi
 [ -f "$wheel" ] || fail "no wheel: run 'npm --prefix ui ci && npm --prefix ui run build && uv build' or pass --wheel"
 command -v docker >/dev/null || fail "docker is required"
+engine="$(docker version --format '{{.Server.Version}}')" || fail "docker engine not reachable"
+[ "${engine%%.*}" -ge 26 ] || fail "Docker Engine $engine < 26.0 (CVE-2024-29018: DNS exfiltration from internal networks)"
 
 work="$(mktemp -d)"
 chmod 700 "$work"
@@ -60,7 +65,7 @@ compose=(docker compose -p om-demo-smoke --project-directory "$here"
 cleanup() {
 	rm -f "$here/wheels/$wheel_name"
 	if [ "$keep" = 1 ]; then
-		echo "stack left running; stop it with: DEMO_ENV_FILE=$work/.env ${compose[*]} down -v && rm -rf $work"
+		echo "stack left running; stop it with: ${compose[*]} down -v && rm -rf $work"
 	else
 		"${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
 		rm -rf "$work"
@@ -68,11 +73,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-step "environment (DEMO_HOST=localhost, generated password, hash only in a temp .env)"
-printf 'DEMO_HOST=localhost\nDEMO_MAX_INSTANCES=4\nDEMO_MAX_PER_IP=1\n' >"$work/.env"
-"$here/new-password.sh" --env-file "$work/.env" "$work/password" >/dev/null
-tr -d '\n' <"$work/password" >"$work/password.raw"
-export DEMO_ENV_FILE="$work/.env"
+step "environment (DEMO_HOST=demo.localhost, generated password, hash only in a temp .env)"
+printf 'DEMO_HOST=demo.localhost\nDEMO_MAX_INSTANCES=4\nDEMO_MAX_PER_IP=1\n' >"$work/.env"
+# H3a's script, as on the VM: the QA password only (the first deploy's shape).
+DEMO_ROOT="$work" HOME="$work" bash "$here/hcloud/new-password.sh" --qa >/dev/null
+tr -d '\n' <"$work/.demo-password-qa" >"$work/password.raw"
 
 step "build the launcher image from $wheel_name"
 cp "$wheel" "$here/wheels/"
@@ -85,15 +90,15 @@ export WHEEL_FILE WHEEL_SHA256 GIT_SHA
 
 step "validate the Caddyfile in the caddy image"
 caddy_image="$("${compose[@]}" config --images | grep '^caddy')"
-docker run --rm -e DEMO_HOST=localhost -e DEMO_TLS_MODE=internal \
+docker run --rm -e DEMO_HOST=demo.localhost -e DEMO_TLS_MODE=internal \
 	-v "$here/Caddyfile:/etc/caddy/Caddyfile:ro" "$caddy_image" \
 	caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile >/dev/null 2>&1 ||
 	fail "caddy validate"
 
 step "start the stack"
 "${compose[@]}" up -d --quiet-pull
-base="https://localhost"
-c=(curl -ks --max-time 30 -b "$work/jar" -c "$work/jar")
+base="https://demo.localhost"
+c=(curl -ks --max-time 30 --resolve demo.localhost:443:127.0.0.1 -b "$work/jar" -c "$work/jar")
 for _ in $(seq 1 90); do
 	"${c[@]}" -o /dev/null -f "$base/_demo/healthz" && break
 	sleep 2
@@ -143,7 +148,7 @@ python3 -c 'import json,sys; print(json.dumps({"token": open(sys.argv[1]).read()
 "${c[@]}" -f -H "Origin: $base" -H 'Content-Type: application/json' --data-binary "@$work/auth.json" \
 	"$base/api/auth" | python3 -c 'import json,sys; print("X-Maestro-Session: " + json.load(sys.stdin)["session_secret"])' >"$work/session.hdr"
 "${c[@]}" -f -H "Origin: $base" -H "@$work/session.hdr" --data-binary '' "$base/api/events/ticket" |
-	python3 -c 'import json,sys; print("url = \"https://localhost/api/events?ticket=" + json.load(sys.stdin)["ticket"] + "\"")' >"$work/sse.cfg"
+	python3 -c 'import json,sys; print("url = \"https://demo.localhost/api/events?ticket=" + json.load(sys.stdin)["ticket"] + "\"")' >"$work/sse.cfg"
 
 step "SSE stays open 25 s through both proxies with >= 1 heartbeat"
 set +e
@@ -174,25 +179,20 @@ docker inspect "$cid" --format '{{json .HostConfig.CapDrop}} {{.HostConfig.Reado
 docker image inspect "open-maestro-demo-launcher:$GIT_SHA" --format \
 	'   labels: revision={{index .Config.Labels "org.opencontainers.image.revision"}} wheel.sha256={{index .Config.Labels "org.openmaestro.wheel.sha256"}}'
 
-step "egress probe from the launcher container (expect: all blocked except the gateway)"
-"${compose[@]}" exec -T launcher python - <<'PY'
-import socket
-def probe(label, fn):
-    try:
-        fn()
-        print(f"   {label}: REACHABLE")
-    except OSError as exc:
-        print(f"   {label}: blocked ({type(exc).__name__})")
-probe("DNS example.com", lambda: socket.getaddrinfo("example.com", 443))
-probe("https 1.1.1.1:443", lambda: socket.create_connection(("1.1.1.1", 443), 3).close())
-probe("metadata 169.254.169.254:80", lambda: socket.create_connection(("169.254.169.254", 80), 3).close())
-probe("gateway 172.30.0.1:22 (sshd on the VM is accepted, DN-h1.10)",
-      lambda: socket.create_connection(("172.30.0.1", 22), 3).close())
-PY
+step "egress gate from the launcher container (any reachable target fails)"
+"${compose[@]}" exec -T launcher python - <"$here/egress_probe.py" || fail "egress gate"
+
+step "restart both services (fixed addresses survive any start order, critique F2)"
+"${compose[@]}" restart >/dev/null
+for _ in $(seq 1 60); do
+	"${c[@]}" -o /dev/null -f "$base/_demo/healthz" && break
+	sleep 2
+done
+"${c[@]}" -o /dev/null -f "$base/_demo/healthz" || fail "not healthy after restart"
 
 step "logs hold no secret (launcher and Caddy)"
 "${compose[@]}" logs --no-color >"$work/logs.txt" 2>&1
-grep -h '^DEMO_PASSWORD_HASH=' "$work/.env" | cut -d= -f2- >"$work/hash"
+grep -h '^DEMO_QA_PASSWORD_HASH=' "$work/.env" | cut -d= -f2- >"$work/hash"
 tr -d '\n' <"$work/session.hdr" | sed 's/^X-Maestro-Session: //' >"$work/secret"
 python3 - "$work" <<'PY'
 import sys

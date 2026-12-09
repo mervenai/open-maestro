@@ -5,9 +5,18 @@
 # account kept on the named /data volume) or "internal" (Caddy's local CA, used
 # by docker-compose.local.yml and smoke.sh so a local run never contacts Let's Encrypt).
 {
+	# No admin API: changing the config needs a container restart (critique F10).
+	admin off
 	# HTTP/1.1 and HTTP/2 only: no HTTP/3, so no Alt-Svc is advertised (plan §8 row 13).
+	# A header timeout against slowloris. Deliberately no body-read or write timeout:
+	# Go's ReadTimeout and WriteTimeout also bound a long-running response, so either
+	# would cut the event stream (bodies are capped by request_body below instead).
 	servers {
 		protocols h1 h2
+		timeouts {
+			read_header 10s
+			idle 2m
+		}
 	}
 	# No access log anywhere. Error logs can carry the request URI, so the SSE
 	# ticket query parameter is deleted before anything is written (plan §8 row 12).
@@ -35,9 +44,17 @@
 {$DEMO_HOST} {
 	import tls_{$DEMO_TLS_MODE:acme}
 
+	# The launcher refuses bodies over 64 KiB; the edge refuses anything over 1 MB.
+	request_body {
+		max_size 1MB
+	}
+
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		-Server
+		# Defaults only: the console's and the launcher's own values win.
+		?X-Content-Type-Options nosniff
+		?Referrer-Policy no-referrer
 	}
 
 	# The event stream bypasses compression and is flushed immediately; the response

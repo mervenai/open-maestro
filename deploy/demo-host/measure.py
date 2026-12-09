@@ -25,7 +25,7 @@ import urllib.request
 from pathlib import Path
 
 LINE = re.compile(r"Maestro console: http://[^\s/]+:(\d+)/#t=")
-HOST = os.environ.get("DEMO_HOST", "localhost")
+HOST = os.environ.get("DEMO_HOST", "demo.localhost")
 ROOT = Path(os.environ.get("DEMO_INSTANCE_ROOT", "/run/demo")) / "measure"
 
 

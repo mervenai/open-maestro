@@ -1,5 +1,11 @@
 .env
+.env.*
+*.env
+!.env.example
+*.hdr
 **/__pycache__
 *.md
 smoke.sh
-new-password.sh
+measure.py
+egress_probe.py
+hcloud/

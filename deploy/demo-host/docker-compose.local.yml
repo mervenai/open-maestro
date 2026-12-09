@@ -1,4 +1,4 @@
-# Local override for smoke.sh and development: DEMO_HOST=localhost with Caddy's
+# Local override for smoke.sh and development: DEMO_HOST=demo.localhost with Caddy's
 # internal CA (never Let's Encrypt). Everything else is the production stack.
 services:
   caddy:
