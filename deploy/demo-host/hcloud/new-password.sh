@@ -6,9 +6,11 @@
 #
 # Writes the plaintext (32 hex chars) only to ~/.demo-password (or
 # ~/.demo-password-qa with --qa), mode 0600, and the scrypt hash as
-# DEMO_PASSWORD_HASH=scrypt:16384:8:1:<salt hex>:<hash hex> into
-# $DEMO_ROOT/.env (0600), replacing any previous DEMO_PASSWORD_HASH line and
-# keeping every other line. Prints NEITHER the password NOR the hash: the
+# DEMO_PASSWORD_HASH=scrypt:16384:8:1:<salt hex>:<hash hex> (with --qa:
+# DEMO_QA_PASSWORD_HASH=...) into $DEMO_ROOT/.env (0600), replacing the
+# previous line of that name and keeping every other line. The client form
+# also drops any DEMO_QA_PASSWORD_HASH line, so rotating to a client password
+# retires the QA password (DN-h1.9). Prints NEITHER the password NOR the hash: the
 # operator reads the file in their own terminal and shares it out of band.
 # The new hash becomes active on `docker compose up -d launcher` (ends live
 # sessions).
@@ -28,19 +30,23 @@ esac
 
 demo_root="${DEMO_ROOT:-/opt/maestro-demo}"
 pw_file="$HOME/.demo-password"
-[[ "$mode" == qa ]] && pw_file="$HOME/.demo-password-qa"
+hash_key=DEMO_PASSWORD_HASH
+if [[ "$mode" == qa ]]; then
+  pw_file="$HOME/.demo-password-qa"
+  hash_key=DEMO_QA_PASSWORD_HASH
+fi
 [[ -d "$demo_root" ]] || {
   echo "new-password: $demo_root does not exist" >&2
   exit 1
 }
 
-python3 - "$pw_file" "$demo_root/.env" <<'PY'
+python3 - "$pw_file" "$demo_root/.env" "$hash_key" <<'PY'
 import hashlib
 import os
 import secrets
 import sys
 
-pw_file, env_file = sys.argv[1], sys.argv[2]
+pw_file, env_file, key = sys.argv[1:4]
 N, R, P = 16384, 8, 1
 
 
@@ -56,16 +62,18 @@ def write_0600(path: str, text: str) -> None:
 password = secrets.token_hex(16)  # 32 chars, no +/=
 salt = secrets.token_bytes(16)
 digest = hashlib.scrypt(password.encode(), salt=salt, n=N, r=R, p=P, dklen=32)
-line = f"DEMO_PASSWORD_HASH=scrypt:{N}:{R}:{P}:{salt.hex()}:{digest.hex()}\n"
+line = f"{key}=scrypt:{N}:{R}:{P}:{salt.hex()}:{digest.hex()}\n"
+# A client rotation also retires the QA password; --qa leaves the client hash.
+drop = (f"{key}=", "DEMO_QA_PASSWORD_HASH=") if key == "DEMO_PASSWORD_HASH" else (f"{key}=",)
 
 kept = []
 if os.path.exists(env_file):
     with open(env_file) as fh:
-        kept = [ln for ln in fh if not ln.startswith("DEMO_PASSWORD_HASH=")]
+        kept = [ln for ln in fh if not ln.startswith(drop)]
 write_0600(pw_file, password + "\n")
 write_0600(env_file, "".join(kept) + line)
 PY
 
 shown="~${USER:-demo}/${pw_file##*/}"
 echo "password written to $shown; read it in your own terminal"
-echo "hash updated in $demo_root/.env; apply with: cd $demo_root && docker compose up -d launcher"
+echo "$hash_key updated in $demo_root/.env; apply with: cd $demo_root && docker compose up -d launcher"

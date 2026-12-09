@@ -182,7 +182,9 @@ def test_real_password_hash_fails() -> None:
     assert _rules(cns.scan_text(".env.example", line + "\n")) == ["C"]
 
 
-@pytest.mark.parametrize("name", ["HCLOUD_TOKEN", "DEMO_PASSWORD"])
+@pytest.mark.parametrize(
+    "name", ["HCLOUD_TOKEN", "DEMO_PASSWORD", "DEMO_QA_PASSWORD", "DEMO_QA_PASSWORD_HASH"]
+)
 def test_real_values_fail(name: str) -> None:
     assert _rules(cns.scan_text("x.sh", f"export {name}=s3cretValue42\n")) == ["C"]
 
@@ -192,6 +194,7 @@ def test_real_values_fail(name: str) -> None:
     [
         "DEMO_PASSWORD_HASH=",
         "DEMO_PASSWORD_HASH=<hash>",
+        "DEMO_QA_PASSWORD_HASH=scrypt:16384:8:1:<salt hex>:<hash hex>",
         "DEMO_PASSWORD_HASH=scrypt:16384:8:1:<salt hex>:<hash hex>",
         'f"DEMO_PASSWORD_HASH=scrypt:{N}:{R}:{P}"',
         'HCLOUD_TOKEN="$(tr -d x)"',

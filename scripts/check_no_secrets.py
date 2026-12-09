@@ -16,8 +16,8 @@ prints the matched value, so the report itself is safe to paste and to log.
   integrity context (``integrity``, ``sha512-``, ``sha256``, ``base64,``,
   ``data:image/``) and in lockfiles, minified files, ``docs/requirements/**``
   and the prototype HTML (embedded fonts and images).
-- **C**: ``HCLOUD_TOKEN=``, ``DEMO_PASSWORD=`` or ``DEMO_PASSWORD_HASH=`` with a
-  real-looking value. Placeholders pass: empty or punctuation only,
+- **C**: ``HCLOUD_TOKEN=``, ``DEMO_PASSWORD=``, ``DEMO_PASSWORD_HASH=`` or their
+  ``DEMO_QA_`` forms with a real-looking value. Placeholders pass: empty or punctuation only,
   ``$VAR``/``$(...)``, anything containing ``<``, ``{`` or an ellipsis, and
   ``changeme``.
 - **D** (``--local-secrets``): reads the token line of the untracked
@@ -62,7 +62,7 @@ PATH_SKIPS = (
 )
 
 # Rule C.
-ASSIGN_RE = re.compile(r"(?<![A-Za-z0-9_])(HCLOUD_TOKEN|DEMO_PASSWORD|DEMO_PASSWORD_HASH)=(\S*)")
+ASSIGN_RE = re.compile(r"(?<![A-Za-z0-9_])(HCLOUD_TOKEN|DEMO_(?:QA_)?PASSWORD(?:_HASH)?)=(\S*)")
 PLACEHOLDER_WORDS = {"changeme"}
 
 MAX_BYTES = 5 * 1024 * 1024

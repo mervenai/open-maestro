@@ -81,7 +81,7 @@ ssh demo@<IPv4> 'docker --version && docker compose version && cat /etc/timezone
 
 The reboot settings are in `52maestro-demo-reboot`; a `*unattended*` glob only finds Ubuntu's `50unattended-upgrades`, whose `Automatic-Reboot` lines are commented defaults.
 
-and prints the host key fingerprints and the Cost line. If `~/.ssh/id_ed25519.pub` is already registered in the project under another name, `create-server.sh` references that key (Hetzner rejects a duplicate fingerprint) and leaves it unmodified; `destroy.sh` only ever deletes `maestro-demo-host`. Overrides (`lib.sh`): `MAESTRO_HCLOUD_CONTEXT`, `LOCATION`, `FALLBACK_LOCATION`, `REBOOT_UTC`, `SSH_PUBKEY_FILE`, `SERVER_NAME`, `FIREWALL_NAME`, `SSH_KEY_NAME`, `MIN_MEMORY_GB`.
+and prints the host key fingerprints and the Cost line. If `~/.ssh/id_ed25519.pub` is already registered in the project under another name, `create-server.sh` references that key (Hetzner rejects a duplicate fingerprint) and leaves it unmodified; `destroy.sh` deletes only resources labelled `app=maestro-demo`, so that key (and `mervenops`, `firewall-1`) is never deleted, whatever the name overrides say. Overrides (`lib.sh`): `MAESTRO_HCLOUD_CONTEXT`, `LOCATION`, `FALLBACK_LOCATION`, `REBOOT_UTC`, `SSH_PUBKEY_FILE`, `SERVER_NAME`, `FIREWALL_NAME`, `SSH_KEY_NAME`, `MIN_MEMORY_GB`.
 
 Before stopping work (build plan §3.3), record what exists so a resumed agent neither duplicates nor orphans billable resources:
 
@@ -161,7 +161,7 @@ H2 owns `deploy/demo-host/{Dockerfile,launcher,Caddyfile,docker-compose.yml,…}
 
 1. `deploy.sh <run-id|latest-main>`: `rm -rf dist`, `gh run download <run> -n wheel -D dist`, `sha256sum -c SHA256SUMS` in `dist/`, print the run id, git SHA and build time.
 2. `scp -r deploy/demo-host/ dist/ demo@<IPv4>:/opt/maestro-demo/`.
-3. On the VM, once: `bash -s -- --qa < new-password.sh` (writes `.env` with the QA password hash, see §6), and `DEMO_HOST=demo.merven.ai` in `/opt/maestro-demo/.env`.
+3. On the VM, once: `bash -s -- --qa < new-password.sh` (writes `DEMO_QA_PASSWORD_HASH` to `.env`, see §6), and `DEMO_HOST=demo.merven.ai` in `/opt/maestro-demo/.env`.
 4. `ssh demo@<IPv4> 'cd /opt/maestro-demo && docker compose build --label org.opencontainers.image.revision=<sha> && docker compose up -d'`.
 5. Check: `curl -sI https://demo.merven.ai/_demo/healthz` → 200 with a Let's Encrypt chain.
 
@@ -176,10 +176,11 @@ ssh demo@<IPv4> 'cd /opt/maestro-demo && docker compose up -d launcher'      # a
 ```
 
 - Plaintext (32 hex chars) only in `~demo/.demo-password` or `~demo/.demo-password-qa` (0600).
-- `DEMO_PASSWORD_HASH=scrypt:16384:8:1:<salt hex>:<hash hex>` (32-byte key; no `$`, so compose does not interpolate it) replaces the previous hash line in `/opt/maestro-demo/.env` (0600); other lines are kept.
+- `DEMO_PASSWORD_HASH=scrypt:16384:8:1:<salt hex>:<hash hex>` (32-byte key; no `$`, so compose does not interpolate it), or `DEMO_QA_PASSWORD_HASH=…` with `--qa`, replaces the previous line of that name in `/opt/maestro-demo/.env` (0600); other lines are kept.
+- The client form (no `--qa`) also removes any `DEMO_QA_PASSWORD_HASH` line, so rotating to a client password retires the QA password; `--qa` leaves the client hash alone.
 - The operator reads the file **in their own terminal** (`ssh -t demo@<IPv4> cat ~/.demo-password`), never through an agent session.
 
-**Distribution rule:** the password goes out of band (phone, a separate message channel), **never in the same message as the link**. The **QA password** is separate: it is the active password only during H3/H4 and is handed only to the QA agents. After H4, and **after each client engagement**, rotate to a fresh client password and record "QA password rotated" in the close-out.
+**Distribution rule:** the password goes out of band (phone, a separate message channel), **never in the same message as the link**. The **QA password** is separate: it is the active password only during H3/H4 and is handed only to the QA agents. After H4, and **after each client engagement**, rotate to a fresh client password (`new-password.sh` without `--qa`, which also drops `DEMO_QA_PASSWORD_HASH`), apply it, and record "QA password rotated" in the close-out.
 
 ## 7. Day-2 operations
 
@@ -189,7 +190,7 @@ ssh demo@<IPv4> 'cd /opt/maestro-demo && docker compose up -d launcher'      # a
 | Rotate the password | §6, then `docker compose up -d launcher` |
 | Logs | `ssh demo@<IPv4> 'cd /opt/maestro-demo && docker compose logs --since 1h launcher caddy'` |
 | Update the wheel | `deploy.sh` with a newer `main` CI run (H3b; verifies `SHA256SUMS` first) |
-| Operator IP changed | `./update-ssh-ip.sh` (uses `api.ipify.org`) or `./update-ssh-ip.sh <IPv4>`; replaces the rule set with `firewall.json` rendered for the new `/32` |
+| Operator IP changed | `./update-ssh-ip.sh` (uses `api.ipify.org`) or `./update-ssh-ip.sh <IPv4>`; changes only the source of the inbound 22/tcp rule to the new `/32`; 80/443 and any other rule are sent back unchanged |
 | Change the reboot window | edit `Automatic-Reboot-Time` in `/etc/apt/apt.conf.d/52maestro-demo-reboot` (UTC) |
 | Pending security updates | `ssh demo@<IPv4> 'sudo unattended-upgrade --dry-run -d \| tail'` |
 
@@ -198,11 +199,13 @@ If SSH stops answering after the operator's network changes, the firewall is sti
 ## 8. Destroy
 
 ```bash
-./destroy.sh        # asks you to type "maestro-demo"; deletes server, firewall, ssh-key
+./destroy.sh        # asks you to type "maestro-demo"; deletes server, firewall, ssh-key labelled app=maestro-demo
 ```
+
+Anything without the `app=maestro-demo` label is reported as "left alone": the operator's `ranjeet@merven.ai` key (which this VM references), `mervenops` and `firewall-1` are never deleted.
 
 Then remove the `demo.merven.ai` A record at the DNS provider. The Caddy data volume (certificate and ACME account) goes with the server; a redeploy issues a new certificate (Let's Encrypt allows 5 duplicate certificates a week).
 
 ## 9. Repository secret guard
 
-`scripts/check_no_secrets.py` runs in the CI `test` job and in pytest (`tests/test_check_no_secrets.py`, including a clean run over the real repo). Rules: **A** tracked `.env`, `.env.*` (except `.env.example`), `.secrets*`, `*.pem`, `id_*`; **B** a line-bounded 64-character non-hex alphanumeric token outside lockfile, integrity, minified, prototype-HTML and base64-image contexts; **C** a real value after `HCLOUD_TOKEN=`, `DEMO_PASSWORD=` or `DEMO_PASSWORD_HASH=`; **D** (`--local-secrets`, operator machine only, never CI) any tracked file containing the real `.secrets` token. Findings print path, line and rule, never the value. A synthetic token in a test carries the marker `secret-guard: test-sentinel` on its own line or the line above.
+`scripts/check_no_secrets.py` runs in the CI `test` job and in pytest (`tests/test_check_no_secrets.py`, including a clean run over the real repo). Rules: **A** tracked `.env`, `.env.*` (except `.env.example`), `.secrets*`, `*.pem`, `id_*`; **B** a line-bounded 64-character non-hex alphanumeric token outside lockfile, integrity, minified, prototype-HTML and base64-image contexts; **C** a real value after `HCLOUD_TOKEN=`, `DEMO_PASSWORD=`, `DEMO_PASSWORD_HASH=` or their `DEMO_QA_` forms; **D** (`--local-secrets`, operator machine only, never CI) any tracked file containing the real `.secrets` token. Findings print path, line and rule, never the value. A synthetic token in a test carries the marker `secret-guard: test-sentinel` on its own line or the line above.

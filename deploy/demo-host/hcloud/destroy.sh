@@ -17,20 +17,20 @@ if [[ "${1:-}" != "--yes-delete-$SERVER_NAME" ]]; then
   [[ "$answer" == "$SERVER_NAME" ]] || die "not confirmed; nothing deleted"
 fi
 
-if hc server describe "$SERVER_NAME" >/dev/null 2>&1; then
-  hc server delete "$SERVER_NAME"
-else
-  echo "server $SERVER_NAME: not found"
-fi
-# The firewall can only be deleted once no server uses it.
-if hc firewall describe "$FIREWALL_NAME" >/dev/null 2>&1; then
-  hc firewall delete "$FIREWALL_NAME"
-else
-  echo "firewall $FIREWALL_NAME: not found"
-fi
-if hc ssh-key describe "$SSH_KEY_NAME" >/dev/null 2>&1; then
-  hc ssh-key delete "$SSH_KEY_NAME"
-else
-  echo "ssh-key $SSH_KEY_NAME: not found"
-fi
+# Delete only what carries our label: a pre-existing resource (another server,
+# firewall or the operator's own key, which create-server.sh may reference) is
+# never ours to delete, whatever the name overrides say.
+delete_owned() { # <kind> <name>
+  local json
+  if ! json="$(hc "$1" describe "$2" -o json 2>/dev/null)"; then
+    echo "$1 $2: not found"
+  elif jq -e --arg k "${LABELS%%=*}" --arg v "${LABELS#*=}" '.labels[$k] == $v' <<<"$json" >/dev/null; then
+    hc "$1" delete "$2"
+  else
+    echo "$1 $2: no label $LABELS, not created by these scripts; left alone"
+  fi
+}
+delete_owned server "$SERVER_NAME"
+delete_owned firewall "$FIREWALL_NAME" # only deletable once no server uses it
+delete_owned ssh-key "$SSH_KEY_NAME"
 echo "Done. Remove the DEMO_HOST A record at your DNS provider."
