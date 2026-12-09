@@ -1,0 +1,64 @@
+# Hosted demo TLS front (h1 H2, MAE-311; docs/build-plan-h1-hosted-demo.md DN-h1.10).
+#
+# DEMO_HOST is a deploy parameter (never hard-coded). DEMO_TLS_MODE selects the
+# certificate issuer: "acme" (default; Let's Encrypt via HTTP-01, certificate and
+# account kept on the named /data volume) or "internal" (Caddy's local CA, used
+# by docker-compose.local.yml and smoke.sh so a local run never contacts Let's Encrypt).
+{
+	# HTTP/1.1 and HTTP/2 only: no HTTP/3, so no Alt-Svc is advertised (plan §8 row 13).
+	servers {
+		protocols h1 h2
+	}
+	# No access log anywhere. Error logs can carry the request URI, so the SSE
+	# ticket query parameter is deleted before anything is written (plan §8 row 12).
+	log default {
+		output stderr
+		format filter {
+			fields {
+				request>uri query {
+					delete ticket
+				}
+				request>headers>Cookie delete
+				request>headers>X-Maestro-Session delete
+			}
+		}
+	}
+}
+
+(tls_acme) {
+}
+
+(tls_internal) {
+	tls internal
+}
+
+{$DEMO_HOST} {
+	import tls_{$DEMO_TLS_MODE:acme}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# The event stream bypasses compression and is flushed immediately.
+	handle /api/events* {
+		reverse_proxy launcher:8080 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		encode {
+			zstd
+			gzip
+			match {
+				header Content-Type text/html*
+				header Content-Type text/css*
+				header Content-Type application/javascript*
+				header Content-Type application/json*
+				header Content-Type image/svg+xml*
+			}
+		}
+		reverse_proxy launcher:8080
+	}
+}

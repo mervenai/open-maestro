@@ -1,0 +1,5 @@
+.env
+**/__pycache__
+*.md
+smoke.sh
+new-password.sh

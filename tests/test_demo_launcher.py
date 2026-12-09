@@ -44,6 +44,9 @@ import uvicorn
 ROOT = Path(__file__).resolve().parents[1]
 DEMO_HOST_DIR = ROOT / "deploy" / "demo-host"
 LAUNCHER_DIR = DEMO_HOST_DIR / "launcher"
+# conftest points HOME at a per-test dir; the Docker CLI finds its compose plugin
+# under the real ~/.docker, so docker subprocesses get the HOME seen at import.
+REAL_HOME = os.environ.get("HOME", "")
 
 
 def _load() -> ModuleType:
@@ -1047,7 +1050,12 @@ def test_shell_scripts_parse(script: str) -> None:
 def _docker_compose() -> list[str] | None:
     if shutil.which("docker") is None:
         return None
-    probe = subprocess.run(["docker", "compose", "version"], capture_output=True, check=False)
+    probe = subprocess.run(
+        ["docker", "compose", "version"],
+        capture_output=True,
+        check=False,
+        env={**os.environ, "HOME": REAL_HOME},
+    )
     return ["docker", "compose"] if probe.returncode == 0 else None
 
 
@@ -1055,11 +1063,12 @@ def test_compose_config_validates() -> None:
     compose = _docker_compose()
     if compose is None:
         pytest.skip("docker compose is not installed here; H3/H4 validate on the VM")
-    env = {**os.environ, "DEMO_ENV_FILE": str(DEMO_HOST_DIR / ".env.example")}
+    example = DEMO_HOST_DIR / ".env.example"
+    env = {**os.environ, "HOME": REAL_HOME, "DEMO_ENV_FILE": str(example)}
     for files in (["docker-compose.yml"], ["docker-compose.yml", "docker-compose.local.yml"]):
         args = [arg for f in files for arg in ("-f", str(DEMO_HOST_DIR / f))]
         result = subprocess.run(
-            [*compose, *args, "config", "--format", "json"],
+            [*compose, "--env-file", str(example), *args, "config", "--format", "json"],
             capture_output=True, text=True, env=env, check=False, cwd=DEMO_HOST_DIR,
         )  # fmt: skip
         assert result.returncode == 0, result.stderr
@@ -1071,20 +1080,59 @@ def test_compose_config_validates() -> None:
             assert service["cap_drop"] == ["ALL"]
             assert "no-new-privileges:true" in service["security_opt"]
             assert service["read_only"] is True
-        assert set(services["launcher"]["networks"]) == {"demo"}
-        assert "ports" not in services["launcher"]
+            assert service["pids_limit"] and service["mem_limit"]
+        launcher, caddy = services["launcher"], services["caddy"]
+        assert set(launcher["networks"]) == {"demo"} and "ports" not in launcher
+        assert launcher["user"] == "10001:10001"
+        assert any(t.startswith("/run/demo:") for t in launcher["tmpfs"])
+        assert (
+            launcher["environment"]["DEMO_TRUSTED_PROXY"]
+            == (caddy["networks"]["demo"]["ipv4_address"])
+        )
         assert config["networks"]["demo"]["internal"] is True
-        assert services["caddy"]["cap_add"] == ["NET_BIND_SERVICE"]
+        assert caddy["cap_add"] == ["NET_BIND_SERVICE"]
+        assert {p["target"] for p in caddy["ports"]} == {80, 443}
+        assert all(p["protocol"] == "tcp" for p in caddy["ports"])
+        assert "@sha256:" in caddy["image"]
+        mode = "internal" if len(files) == 2 else "acme"
+        assert caddy["environment"]["DEMO_TLS_MODE"] == mode
 
 
-def test_caddyfile_validates() -> None:
+@pytest.mark.parametrize("tls_mode", ["acme", "internal"])
+def test_caddyfile_validates(tls_mode: str) -> None:
     caddy = shutil.which("caddy")
     if caddy is None:
         pytest.skip("caddy is not installed here; smoke.sh validates it inside the caddy image")
-    for name in ("Caddyfile", "Caddyfile.local"):
-        result = subprocess.run(
-            [caddy, "validate", "--adapter", "caddyfile", "--config", str(DEMO_HOST_DIR / name)],
-            capture_output=True, text=True, check=False,
-            env={**os.environ, "DEMO_HOST": "localhost"},
-        )  # fmt: skip
-        assert result.returncode == 0, result.stderr
+    env = {**os.environ, "DEMO_HOST": "demo.example.com", "DEMO_TLS_MODE": tls_mode}
+    config = str(DEMO_HOST_DIR / "Caddyfile")
+    result = subprocess.run(
+        [caddy, "validate", "--adapter", "caddyfile", "--config", config],
+        capture_output=True, text=True, check=False, env=env,
+    )  # fmt: skip
+    assert result.returncode == 0, result.stderr
+    adapted = subprocess.run(
+        [caddy, "adapt", "--adapter", "caddyfile", "--config", config],
+        capture_output=True, text=True, check=True, env=env,
+    )  # fmt: skip
+    text = adapted.stdout
+    assert '"protocols":["h1","h2"]' in text
+    assert '"parameter":"ticket","type":"delete"' in text
+    assert '"flush_interval":-1' in text
+    assert "max-age=31536000" in text
+    assert ('"module":"internal"' in text) is (tls_mode == "internal")
+
+
+def test_dockerfile_pins_and_hardening() -> None:
+    text = (DEMO_HOST_DIR / "Dockerfile").read_text()
+    assert "python:3.12-slim@sha256:" in text
+    assert "--require-hashes" in text and "sha256sum -c" in text and "--no-deps" in text
+    assert "USER demo" in text and "--uid 10001" in text
+    for flag in ("--no-access-log", "--no-server-header", "--no-proxy-headers"):
+        assert flag in text
+    assert "HEALTHCHECK" in text and "/_demo/healthz" in text
+    requirements = (DEMO_HOST_DIR / "requirements.txt").read_text()
+    assert "--hash=sha256:" in requirements
+    for package in ("fastapi==", "uvicorn==", "httpx==", "sse-starlette=="):
+        assert package in requirements
+    pins = [line for line in requirements.splitlines() if line and line[0].isalnum()]
+    assert not [line for line in pins if line.startswith(("open-maestro", "-e", "."))]

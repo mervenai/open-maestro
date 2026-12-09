@@ -28,10 +28,15 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import Receive, Scope, Send
 
-from open_maestro.ui.auth import AUTH_PATH, HEALTH_PATH, MAX_BODY_BYTES, cookie_name
+from open_maestro.ui.auth import (
+    AUTH_PATH,
+    EVENTS_PATH,
+    HEALTH_PATH,
+    MAX_BODY_BYTES,
+    TICKET_PATH,
+    cookie_name,
+)
 
-EVENTS_PATH = "/api/events"
-TICKET_PATH = "/api/events/ticket"
 HOP_BY_HOP = frozenset(
     {
         "connection",
