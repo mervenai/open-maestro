@@ -39,8 +39,16 @@ if [[ -z "${SSH_PUBKEY_FILE:-}" ]]; then
 fi
 SSH_IDENTITY="${SSH_PUBKEY_FILE%.pub}"
 echo "== ssh key: $SSH_PUBKEY_FILE"
+# Hetzner rejects a second key with the same fingerprint: if the operator's
+# key is already in the project under another name, reference that one (it is
+# not modified, and destroy.sh only deletes $SSH_KEY_NAME).
+fp="$(ssh-keygen -E md5 -lf "$SSH_PUBKEY_FILE" | awk '{ sub(/^MD5:/, "", $2); print $2 }')"
+same_fp="$(hc ssh-key list -o json | jq -r --arg fp "$fp" '[.[] | select(.fingerprint == $fp)][0].name // empty')"
 if hc ssh-key describe "$SSH_KEY_NAME" >/dev/null 2>&1; then
   echo "   $SSH_KEY_NAME already registered, reusing"
+elif [[ -n "$same_fp" ]]; then
+  echo "   same key already registered as '$same_fp', referencing it (not modified)"
+  SSH_KEY_NAME="$same_fp"
 else
   hc ssh-key create --name "$SSH_KEY_NAME" --public-key-from-file "$SSH_PUBKEY_FILE" \
     --label "$LABELS"
@@ -60,7 +68,7 @@ else
   IFS=$'\t' read -r TYPE CORES MEM HNET HGROSS MNET MGROSS TRAFFIC LOC <<<"$pick"
   printf '== type %s: %s vCPU, %s GB, EUR %.4f/h net (%.4f gross), EUR %.2f/month net (%.2f gross), traffic %s TB, location %s\n' \
     "$TYPE" "$CORES" "$MEM" "$HNET" "$HGROSS" "$MNET" "$MGROSS" \
-    "$(awk -v b="$TRAFFIC" 'BEGIN { printf "%.0f", b / 1e12 }')" "$LOC"
+    "$(awk -v b="$TRAFFIC" 'BEGIN { printf "%.2f", b / 1e12 }')" "$LOC"
 fi
 
 # --- Firewall ------------------------------------------------------------
@@ -89,7 +97,7 @@ fi
 
 echo "== server"
 hc server describe "$SERVER_NAME" -o json |
-  jq -r '"name=\(.name) status=\(.status) ipv4=\(.public_net.ipv4.ip) ipv6=\(.public_net.ipv6.ip // "none") type=\(.server_type.name) location=\(.location.name)"'
+  jq -r '"name=\(.name) status=\(.status) ipv4=\(.public_net.ipv4.ip) ipv6=\(if (.public_net.ipv6.ip // "") == "" then "none" else .public_net.ipv6.ip end) type=\(.server_type.name) location=\(.location.name)"'
 IP="$(server_ipv4)"
 
 # --- Verify over SSH (cloud-init can take a few minutes) ------------------
@@ -113,6 +121,6 @@ ssh-keygen -F "$IP" -l | grep -v '^#' || true
 if [[ "$existing" == 0 ]]; then
   printf '== Cost line: %s (%s vCPU, %s GB) in %s, EUR %.4f/h net, EUR %.2f/month net (EUR %.2f gross) plus the primary IPv4 (billed separately, see Console > Pricing), %s TB traffic included, %s\n' \
     "$TYPE" "$CORES" "$MEM" "$LOC" "$HNET" "$MNET" "$MGROSS" \
-    "$(awk -v b="$TRAFFIC" 'BEGIN { printf "%.0f", b / 1e12 }')" "$(date -u +%F)"
+    "$(awk -v b="$TRAFFIC" 'BEGIN { printf "%.2f", b / 1e12 }')" "$(date -u +%F)"
 fi
 echo "== next: create the DNS A record DEMO_HOST -> $IP (TTL 300); see docs/ops/demo-host-hetzner.md"

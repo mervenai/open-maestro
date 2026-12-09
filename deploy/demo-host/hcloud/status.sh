@@ -30,5 +30,5 @@ hc server-type describe "$type" -o json | jq -r --arg loc "$loc" '
     "EUR \($p.price_hourly.net | tonumber * 10000 | round / 10000)/h net, " +
     "EUR \($p.price_monthly.net | tonumber * 100 | round / 100)/month net " +
     "(EUR \($p.price_monthly.gross | tonumber * 100 | round / 100) gross) " +
-    "plus the primary IPv4, \(($p.included_traffic // 0) / 1e12 | round) TB traffic included, " +
+    "plus the primary IPv4, \(($p.included_traffic // 0) / 1e10 | round / 100) TB traffic included, " +
     (now | strftime("%Y-%m-%d"))'

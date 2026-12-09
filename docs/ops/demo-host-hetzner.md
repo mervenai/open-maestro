@@ -3,7 +3,7 @@
 - **Story:** MAE-312 (h1 slice H3; `docs/build-plan-h1-hosted-demo.md` §H3, DN-h1.9, DN-h1.10)
 - **Scripts:** `deploy/demo-host/hcloud/`
 - **Worked example hostname:** `DEMO_HOST=demo.merven.ai` (the only place the real hostname appears; every script takes `DEMO_HOST` as a parameter)
-- **Status (2026-12-10, H3a):** scripts, cloud-init, firewall template and the CI secret guard are in the repo. **The VM is not provisioned yet:** the Hetzner API rejected the token in `.secrets` (`hcloud: the token you have provided is invalid (unauthorized)`, also with an empty hcloud config, so no local context interfered). Once the operator puts a valid token in `.secrets`, provisioning is one command (§3). The sections marked *pending* are filled from that run's output.
+- **Status (2026-12-10, H3a):** scripts, cloud-init, firewall template and the CI secret guard are in the repo. **The VM is provisioned** (`maestro-demo`, `cpx12` in `sin`, IPv4 `5.223.47.130`; §3.1). The token in `.secrets` is revoked, so provisioning used the operator's existing hcloud context `merven` (`MAESTRO_HCLOUD_CONTEXT=merven`, §1.2). Next: the DNS A record (§4), then H3b deploys.
 
 ## 1. Prerequisites
 
@@ -75,10 +75,13 @@ cd deploy/demo-host/hcloud
 `create-server.sh` does, in order: lists existing servers; picks the type (`pick-type.sh sin`, else `hil`) from `hcloud server-type list -o json` filtered to `cpu_type=shared`, `architecture=x86`, `memory >= 2`, not deprecated, in stock in the location, cheapest monthly price; registers the SSH key; gets the operator IPv4 from `https://api.ipify.org` (the one outbound lookup) and creates the firewall; creates the server with `--without-ipv6`; waits for SSH and `cloud-init status --wait` (≤ 5 min), then runs:
 
 ```bash
-ssh demo@<IPv4> 'docker --version && docker compose version && cat /etc/timezone && systemctl is-enabled docker'
+ssh demo@<IPv4> 'docker --version && docker compose version && cat /etc/timezone && systemctl is-enabled docker &&
+  grep -h Automatic-Reboot /etc/apt/apt.conf.d/52maestro-demo-reboot; cloud-init status'
 ```
 
-and prints the host key fingerprints and the Cost line. Overrides (`lib.sh`): `LOCATION`, `FALLBACK_LOCATION`, `REBOOT_UTC`, `SSH_PUBKEY_FILE`, `SERVER_NAME`, `FIREWALL_NAME`, `SSH_KEY_NAME`, `MIN_MEMORY_GB`.
+The reboot settings are in `52maestro-demo-reboot`; a `*unattended*` glob only finds Ubuntu's `50unattended-upgrades`, whose `Automatic-Reboot` lines are commented defaults.
+
+and prints the host key fingerprints and the Cost line. If `~/.ssh/id_ed25519.pub` is already registered in the project under another name, `create-server.sh` references that key (Hetzner rejects a duplicate fingerprint) and leaves it unmodified; `destroy.sh` only ever deletes `maestro-demo-host`. Overrides (`lib.sh`): `MAESTRO_HCLOUD_CONTEXT`, `LOCATION`, `FALLBACK_LOCATION`, `REBOOT_UTC`, `SSH_PUBKEY_FILE`, `SERVER_NAME`, `FIREWALL_NAME`, `SSH_KEY_NAME`, `MIN_MEMORY_GB`.
 
 Before stopping work (build plan §3.3), record what exists so a resumed agent neither duplicates nor orphans billable resources:
 
@@ -88,19 +91,49 @@ Before stopping work (build plan §3.3), record what exists so a resumed agent n
 ./with-token.sh hcloud ssh-key list -o noheader
 ```
 
-### 3.1 Provisioning record (*pending*)
+### 3.1 Provisioning record
 
 | Item | Value |
 |---|---|
-| Date | *pending a valid token* |
-| Server type | *pending* (vCPU / RAM from `pick-type.sh`) |
-| Location | *pending* (`sin`, or `hil` if no qualifying type in `sin`) |
-| Public IPv4 | *pending* |
-| IPv6 | none (`--without-ipv6`) |
-| Host key fingerprints | *pending* (`ssh-keygen -F <IPv4> -l`) |
-| Firewall rules | *pending* (`./status.sh`; operator IP masked to the first two octets) |
+| Date | 2026-12-10 (AEST; Hetzner `created` 2026-12-09T16:17:35Z) |
+| Credentials | hcloud context `merven` (`MAESTRO_HCLOUD_CONTEXT=merven`); `.secrets` token revoked |
+| Server | `maestro-demo`, id `179771768`, status `running`, image `ubuntu-24.04`, label `app=maestro-demo` |
+| Server type | `cpx12`: 1 vCPU (shared, x86), 2 GB RAM; cheapest qualifying type in `sin` per `pick-type.sh` |
+| Location | `sin` (Singapore). Datacenter: not reported (the API returns `datacenter: null`; Hetzner has deprecated datacenters in favour of locations) |
+| Public IPv4 | `5.223.47.130` |
+| IPv6 | none (`--without-ipv6`; no global inet6 address on the VM) |
+| SSH key | the operator's `~/.ssh/id_ed25519.pub`, already registered as `ranjeet@merven.ai` (referenced, not modified) |
+| Host key fingerprints | ED25519 `SHA256:c25Xi80Tu+UNMwC8ljX+ZyQIQrnH426kSC8Tee0zhus` (primary); RSA `SHA256:3ugjRZQdGJeaHdC+BwYhMOvM9HjTD7DXUfPbBKpjmS0`; ECDSA `SHA256:KaWMGxh6dJ4lCctZ8oPpIgKIfzYvpMhhLbHewnDylZY` (`ssh-keygen -F 5.223.47.130 -l`) |
+| Firewall | `maestro-demo-fw`, id `12305900`, applied to `maestro-demo` |
+| Unrelated resources | server `mervenops`, firewall `firewall-1`, ssh-keys `ranjeet@merven.ai` and `ranjeet-rsa-pubkey` exist in the project and were not touched |
 
-### 3.2 Cost line (*pending*)
+Firewall rules (`hcloud firewall describe maestro-demo-fw`, operator IP masked):
+
+| Direction | Protocol/port | Source | Description |
+|---|---|---|---|
+| in | tcp/22 | `174.220.x.x/32` (operator IPv4 at provisioning) | ssh from the operator only |
+| in | tcp/80 | `0.0.0.0/0` | http (ACME HTTP-01 and redirect) |
+| in | tcp/443 | `0.0.0.0/0` | https |
+
+No IPv6 rules, no other inbound rules; outbound is unrestricted (Hetzner default).
+
+Verification over SSH after cloud-init:
+
+```text
+Docker version 29.10.1, build c48360f
+Docker Compose version v5.8.1
+Etc/UTC
+enabled                                        # systemctl is-enabled docker
+demo 750 /opt/maestro-demo
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-WithUsers "false";
+Unattended-Upgrade::Automatic-Reboot-Time "18:00";
+status: done                                   # cloud-init status
+```
+
+### 3.2 Cost line
+
+> **Cost:** `cpx12` (1 vCPU, 2 GB) in `sin`, EUR 0.0288/h net, EUR 17.99/month net (EUR 17.99 gross) plus the primary IPv4 (billed separately), 0.55 TB (512 GiB) traffic included, 2026-12-10.
 
 Format, produced by `create-server.sh` and `status.sh` from the CLI's own price data:
 
@@ -113,13 +146,13 @@ Singapore (`sin`) and Hillsboro (`hil`) prices and included traffic differ from 
 After provisioning, create **one** record at the DNS provider:
 
 ```text
-A   demo.merven.ai   ->  <IPv4 from §3.1>   TTL 300
+A   demo.merven.ai   ->  5.223.47.130   TTL 300
 ```
 
 No AAAA record. Verify before the first deploy (Caddy's HTTP-01 challenge needs it):
 
 ```bash
-dig +short demo.merven.ai        # must print exactly the server IPv4
+dig +short demo.merven.ai        # must print exactly 5.223.47.130
 ```
 
 ## 5. Deploy (*filled by H3b after H2 merges*)
