@@ -4,7 +4,8 @@
 - **The pitch:** three pains the client already has, each paid off by something on screen and one contrast line against their current process: Act 1 **Time**, Act 2 **Quality**, Act 3 **Visibility**, then the close and the ask. Show, don't label: no "superior", "revolutionary", "seamless". Never quote a speed multiplier, a competitor or a price we can't source; the "weeks" side of every contrast is a question to the client, not a statistic.
 - **Build:** v4.4.0 (or later) as installed: `~/.open-maestro/venv/bin/maestro --version` prints `maestro 4.4.0` (or later). The wheel ships the console; there is nothing to build.
 - **Runtime:** `~/.open-maestro/venv/bin/maestro --ui --demo` replays a recorded run on a throw-away copy of the fictional "Acme Claims Portal (demo)". No model is called, no tokens are spent, and every replay is identical. Say so aloud once (step 1).
-- **Ground truth:** every label and number in the Do text is asserted in `ui/e2e/demo-walkthrough.spec.ts` (steps 01-10) or comes from `src/open_maestro/ui/demo/` (story MAE-130, demo-001), rehearsed on the installed build on 2026-12-03. Proof points cite their source in §5.
+- **Ground truth:** every label and number in the Do text is asserted in `ui/e2e/demo-walkthrough.spec.ts` (steps 01-10) or comes from `src/open_maestro/ui/demo/` (story MAE-130, demo-001), rehearsed on the installed build on 2026-12-03 and re-verified against the live hosted demo on 2026-12-10. Proof points cite their source in §5.
+- **Accuracy pass (2026-12-10):** steps 8–12 Do-text rewritten against the live UI after the presenter couldn't follow the original wording — the WARN badge lives in Run detail (not on the Runs list), Gates & Review is reached through it or the sidebar, and the Document/Model controls are named drop-downs; the mark-complete checklist is a sheet with a status line. Spoken lines and timings unchanged.
 - **Reading the run sheet:** only the `>` lines are said aloud. Everything else is for you.
 - **Next meeting:** a live run on the client's own credentials follows `docs/demo/live-rehearsal-script.md`.
 
@@ -88,13 +89,13 @@ Question 1 → **Rule** (the box pre-fills with the agent's recommendation): sel
 
 #### 4:45 · 8. Gates & Review
 
-**Runs** → the top row (Prompt "free-form") is the follow-up; click the row whose Prompt is **design-001** → click the **WARN** badge by Critic verdict. Gates & Review opens on `docs/blueprint-claims-intake.md`: "Gate passed"; Persona reviews blind-reader **pass**, fidelity **pass**, quote-context **skipped**. Open blind-reader **Report**, scroll inside the report box to the RESULT line: "RESULT correct=10 reconciles=0 blocking=0 confusions=1".
+**Runs** (sidebar) → the top row is the follow-up (Prompt column reads "free-form") — leave it. On the row whose Prompt column shows the `design-001` chip (the second row), click its **run id** link in the first column → **Run detail**. In Run detail, find the **Critic verdict** row and click the **WARN** badge — the badge is a link (there is no WARN badge on the Runs list itself). **Gates & Review** opens: a Document drop-down at the top, already set to `docs/blueprint-claims-intake.md`, and the design run's gates highlighted (its "Critic gates of run …" card is marked current). "Review gate": **Gate passed**. "Persona reviews": blind-reader **pass**, fidelity **pass**, quote-context **skipped**. On the blind-reader row, click **Report** (a button) — the report opens in a scrollable box below the row; scroll inside that box to the RESULT line: "RESULT correct=10 reconciles=0 blocking=0 confusions=1".
 
 > The second problem was quality turning up late — in pull-request review, or in testing. Here the document gets reviewed as soon as it's written. These are reviewer personas. The blind reader gets ten questions about it, cold, and in this replay it got all ten right. The fidelity one checks it says what its sources say. The reports are kept exactly as they were written.
 
 #### 5:30 · 9. Acknowledge the WARN
 
-Under the run's critic gates: the **WARN**, artifact-critic, tagged **current**, findings at `docs/blueprint-claims-intake.md:12` and `:20`. Type the note "Mechanism mismatch tracked for design-005." → **Acknowledge**. The decision reads "acknowledged · operator · ui".
+In the highlighted "Critic gates of run …" card: **Critic gate 1** shows the **WARN** badge, "artifact-critic", tagged **current**, and a Findings list naming `docs/blueprint-claims-intake.md:12` and `:20`. Type the note "Mechanism mismatch tracked for design-005." into the note box under that gate and click its **Acknowledge** button. The gate's Decisions list records "acknowledged · operator · ui" together with the note.
 
 > The critic points at two exact lines. Line 12 assumes the wrong idempotency mechanism. Line 20 leaves out a loss type the prototype shows. Another agent caught that before a human had to. I can't make the warning go away. I can acknowledge it with a note, and then it's on the record — acknowledged, by the operator, from the console. If that were a comment in a chat thread, nobody could tell you later who waived what.
 
@@ -102,7 +103,7 @@ Under the run's critic gates: the **WARN**, artifact-critic, tagged **current**,
 
 #### 6:30 · 10. An older warning, and Run review
 
-Scroll to the top, click the Document picker (a native select), choose `docs/template-spec.md`: an earlier run's WARN tagged **older bytes**, already acknowledged. Point at **Run review**: the command on screen is `maestro --review docs/template-spec.md --runtime claude-cli --model <model>`, and its cost note.
+Scroll back to the top of the view: above the "Review gate" card is the **Document** drop-down (each option reads "path · gate state · N critic gates"). Choose `docs/template-spec.md …`. The "Critic gates" card now shows an earlier run's WARN tagged **older bytes**, its decision already recorded ("acknowledged · operator · ui"). Below it, the **Run review** card carries a **Model** drop-down (it sets the `--runtime`/`--model` in the command; the default is the console's pinned model), the command in a box — `maestro --review docs/template-spec.md --runtime claude-cli --model <model>` — a **Copy** button, and the cost note ("seats three persona agents … up to 24 turns each … The console does not start reviews").
 
 > This one's from an earlier run, against an older version of the file, and it's still on the record. A review runs from a terminal with this exact command, and the box tells you the cost first. The console never spends money by itself.
 
@@ -110,7 +111,7 @@ Scroll to the top, click the Document picker (a native select), choose `docs/tem
 
 #### 7:00 · 11. View diff
 
-**Milestones** → Design Blueprint → **View diff**. "Changes since run …"; `docs/blueprint-claims-intake.md` **new**, **+40 −0**, tagged "new · untracked" and already expanded: green lines from "# Claims Intake Blueprint". Point at "## 2. Endpoints (REST + OpenAPI 3.1, D-7)" and at "view only · no Submit PR in v1".
+Sidebar **Milestones** → in the Design Blueprint column click **View diff** (the link's accessible name is "View diff of Design Blueprint"). This opens Gates & Review's **Artifacts** view — heading "Artifact diff", with the milestone set to Design Blueprint. Base line: "Changes since run …". **Changed artifacts**: `docs/blueprint-claims-intake.md` tagged **new · untracked**, **+40 −0**, already expanded — the first green line is "# Claims Intake Blueprint". Point at "## 2. Endpoints (REST + OpenAPI 3.1, D-7)" and at the corner note "view only · no Submit PR in v1".
 
 > This is exactly what got written, line by line, against the project as it was. Forty new lines. Section 2's already got the ruling I made three minutes ago. It's view only. Nothing's committed and there's no pull request. Your engineers still decide what merges.
 
@@ -120,7 +121,7 @@ Scroll to the top, click the Document picker (a native select), choose `docs/tem
 
 #### 7:45 · 12. Mark complete
 
-**Milestones** → Design Blueprint: "All required artifacts detected." → **Mark complete** → in the checklist tick "Jira stories with BDD acceptance criteria created" → **Confirm complete** → toast "Design Blueprint marked complete · overall 35% · 2 of 3 exit criteria unverified"; the column shows ✓ on the Jira criterion and "not verified" on the other two. **Dashboard**: **35%**, Current **Build Planning**.
+Sidebar **Milestones** → Design Blueprint column: "All required artifacts detected." → **Mark complete**. A sheet opens ("Mark Design Blueprint complete") listing the three exit criteria as unticked checkboxes. Tick only "Jira stories with BDD acceptance criteria created"; the sheet's status line updates to "2 of 3 exit criteria will be recorded as unverified." → **Confirm complete** → toast "Design Blueprint marked complete · overall 35% · 2 of 3 exit criteria unverified". The column now shows the Jira criterion ticked and the other two "· not verified" ("2 of 3 exit criteria not verified"). **Dashboard**: **35%**, Current **Build Planning**.
 
 > And the last one's status. The check found the document by itself, and that's what unlocked the button. I tick only what I can vouch for — the stories exist — and the other two stay "not verified" on the record. One click, and the number your stakeholders see goes from 26 to 35 percent, because the document exists. Nobody typed it into a status deck. That's how you stop a project sitting at ninety percent done for three weeks.
 
