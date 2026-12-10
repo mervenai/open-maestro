@@ -713,6 +713,10 @@ def _default_persona_kwargs(doc: Path, project_path: Path) -> dict[str, str]:
         "delta_diff": "(delta runs supply this)",
         "final_doc": str(doc),
         "sources": str(doc),
+        "screenshots": "(none provided)",
+        "dom_snapshot": "(none provided)",
+        "prototype_authority": "binding",
+        "common_components": "(none listed)",
     }
 
 

@@ -275,6 +275,42 @@ End with one line: RESULT problems=<n> blockers=<n>"""
 )
 
 
+PERSONAS["ui-conformance"] = Persona(
+    id="ui-conformance",
+    description=(
+        "Built-UI vs prototype/common-component audit: compares the rendered "
+        "screens and element map against the prototype frames and the "
+        "project's prototype authority."
+    ),
+    template=Template(
+        """You are an adversarial UI-conformance auditor. Be precise and evidence-bound; do not edit any file.
+Do not read code first: judge the rendered screens against the prototype and the element map.
+Do not search the web or call any external API.
+
+Target element-to-component map: $doc
+Prototype reference frame(s): $prototype
+Rendered screenshot(s): $screenshots
+DOM / accessibility snapshot: $dom_snapshot
+Project prototype authority: $prototype_authority ("binding" = prototype and spec must match; "vision" = departures need a recorded D-n ruling)
+Shared components that must be used where applicable: $common_components
+
+Audit every screen and state listed in $doc:
+1. Map coverage: every screen region and control has a prototype frame reference, a shared component, or is explicitly flagged as custom. Flag any unmapped control or a custom substitute where a shared component exists.
+2. Rendered fidelity: compare each screenshot against its prototype frame — layout structure, action-button order and labels, toggle/tab placement, alignment, and empty/loading/error states. Open any cited DOM snapshot to check accessible names, tooltips on icon-only buttons, and state wiring.
+3. Authority: under "binding", any unexplained visual or structural departure from the prototype is a blocker unless the map cites a D-n/CR-n ruling. Under "vision", a departure without a D-n/CR-n ruling is a should-fix.
+4. Missing evidence: if screenshots or reference frames are absent for a screen in the map, record it as missing_components (unverifiable), never as a pass.
+5. State completeness: populated, empty, error/modal-open, long-text and narrow-width renders exist where the map requires them.
+
+Output: numbered findings, each with severity (blocker / should-fix / nit), the screen and state, the prototype reference, what was rendered (or missing), and the required fix. Then a one-paragraph verdict.
+End with one line exactly:
+RESULT blockers=<n> should_fix=<n> missing_components=<n>
+(blockers includes unapproved divergences under binding authority; missing_components counts screens or states whose rendered evidence is missing or whose shared component was replaced without a ruling.)
+Write the RESULT line as plain text on its own line: no bold, backticks, quotes, bullet or heading marker."""
+    ),
+    result_keys=("blockers", "should_fix", "missing_components"),
+)
+
+
 def render(persona_id: str, **kwargs: str) -> str:
     """Render a persona prompt, substituting its ``$placeholders``."""
     persona = PERSONAS[persona_id]

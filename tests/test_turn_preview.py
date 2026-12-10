@@ -46,7 +46,7 @@ from test_demo_mode import _run, demo_console, fast  # noqa: E402,F401
 BUNDLED_AGENTS = Path(__file__).resolve().parents[1] / "agents"
 STUB = "stub"
 #: The bundled software-consulting playbook's prompt count (all decks).
-PLAYBOOK_PROMPTS = 33
+PLAYBOOK_PROMPTS = 34  # MAE-319: +impl-006 (UI conformance)
 
 
 def _registry() -> AgentRegistry:

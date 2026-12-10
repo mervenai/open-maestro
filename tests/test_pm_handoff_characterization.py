@@ -88,6 +88,7 @@ PLAYBOOK_HANDOFFS: dict[str, tuple[str, bool, bool, str | None]] = {
     "impl-003": ("engineer", False, True, None),
     "impl-004": ("engineer", False, True, None),
     "impl-005": ("security", False, True, None),
+    "impl-006": ("web-ui-engineer", False, True, None),
     "qa-001": ("qa", True, True, "java-engineer"),
     "qa-002": ("qa", True, True, "javascript-engineer"),
     "qa-003": ("qa", True, True, "ops"),
