@@ -45,6 +45,12 @@ from open_maestro.orchestrator.critic import snapshot_head
 from open_maestro.orchestrator.gate_hook import fail_closed_hook
 from open_maestro.orchestrator.pm import ProjectManager
 from open_maestro.orchestrator.router import LLMTaskRouter
+from open_maestro.project_config import (
+    ProjectConfigError,
+    format_project_config,
+    load_project_config,
+    save_project_config,
+)
 from open_maestro.runtime.base import AgentConfig
 from open_maestro.runtime.factory import (
     create_runtime,
@@ -311,6 +317,18 @@ def _build_parser() -> argparse.ArgumentParser:
             "Validate the intake/design verification ledger "
             f"(default: {DEFAULT_LEDGER_PATH}) and exit"
         ),
+    )
+    parser.add_argument(
+        "--project-config",
+        action="store_true",
+        help="Print the resolved .open-maestro/project.yaml governance config and exit",
+    )
+    parser.add_argument(
+        "--set-prototype-authority",
+        choices=["binding", "vision"],
+        default=None,
+        metavar="AUTHORITY",
+        help="Set prototype_authority (binding or vision) in .open-maestro/project.yaml and exit",
     )
     parser.add_argument(
         "--export-dashboard",
@@ -796,6 +814,22 @@ async def main_async() -> int:
         report = validate_ledger(Path.cwd(), ledger)
         print(report.format())
         return 0 if report.ok else 1
+
+    if args.project_config or args.set_prototype_authority is not None:
+        try:
+            config = load_project_config(Path.cwd())
+        except ProjectConfigError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
+        if args.set_prototype_authority is not None:
+            updated = config.model_copy(
+                update={"prototype_authority": args.set_prototype_authority}
+            )
+            path = save_project_config(Path.cwd(), updated)
+            print(f"Saved {path} (prototype_authority: {updated.prototype_authority})")
+        else:
+            print(format_project_config(Path.cwd(), config))
+        return 0
 
     if args.export_dashboard:
         store = MilestoneStore(Path.cwd())

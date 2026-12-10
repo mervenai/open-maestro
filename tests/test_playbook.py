@@ -680,3 +680,15 @@ def test_class_b_rules_in_critic_rubric_and_agent() -> None:
         assert phrase in rubric
     assert "Recurring Defect Checklist" in agent
     assert "docs/intake/verification-ledger.yaml" in agent
+
+
+@pytest.mark.parametrize("path", _PLAYBOOK_COPIES, ids=lambda p: p.name)
+def test_v2_prototype_authority_wired_into_prompts(path: Path) -> None:
+    """MAE-318: design-003 and impl-000 read prototype_authority from context
+    and require a D-n ruling for divergences (binding) or before UI work (vision)."""
+    by_id = {t.id: t for t in _templates(path)}
+    for prompt_id in ("design-003", "impl-000"):
+        assert "{prototype_authority}" in by_id[prompt_id].prompt
+        assert "{common_components}" in by_id[prompt_id].prompt
+        assert "D-n" in by_id[prompt_id].prompt
+    assert "blocks coding" in by_id["impl-000"].prompt

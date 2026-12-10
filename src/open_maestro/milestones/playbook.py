@@ -20,6 +20,7 @@ import yaml
 
 from open_maestro.milestones.detector import match_artifact
 from open_maestro.milestones.models import MilestonePlan
+from open_maestro.project_config import ProjectConfig, load_project_config
 
 
 @dataclass
@@ -100,13 +101,20 @@ class PromptPlaybook:
         return sorted(deck.prompts, key=lambda p: p.order)
 
 
-def _default_context(plan: MilestonePlan | None, epic_id: str | None = None) -> dict[str, str]:
-    """Build default placeholder values from the milestone plan."""
+def _default_context(
+    plan: MilestonePlan | None,
+    epic_id: str | None = None,
+    project_path: Path | None = None,
+) -> dict[str, str]:
+    """Build default placeholder values from the milestone plan and project config."""
     today = date.today().isoformat()
+    cfg = load_project_config(project_path) if project_path is not None else ProjectConfig()
     context: dict[str, str] = {
         "date": today,
         "epic_id": epic_id or "default",
         "epic_name": "Default Track",
+        "prototype_authority": cfg.prototype_authority,
+        "common_components": ", ".join(cfg.common_components) or "(none listed)",
     }
     if plan is not None:
         context["project_id"] = plan.project_id
@@ -232,7 +240,7 @@ def get_prompts_for_milestone(
     output. ``epic_id=None`` (no track context) keeps every prompt.
     """
     playbook = load_playbook(project_path, plan=plan)
-    context = _default_context(plan, epic_id=epic_id)
+    context = _default_context(plan, epic_id=epic_id, project_path=project_path)
     result: list[tuple[PromptTemplate, str]] = []
     for template in playbook.prompts_for(milestone_id):
         if template.default_track_only and epic_id not in (None, "default"):
@@ -269,7 +277,7 @@ def artifact_producers(
     """
     if not globs:
         return {}
-    context = _default_context(plan, epic_id=epic_id)
+    context = _default_context(plan, epic_id=epic_id, project_path=project_path)
     targets: dict[str, list[str]] = {}
     playbook = playbook or load_playbook(project_path, plan=plan)
     for template in playbook.prompts_for(milestone_id):

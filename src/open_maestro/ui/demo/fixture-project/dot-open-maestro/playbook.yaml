@@ -193,6 +193,12 @@ milestone_prompts:
         Follow the ux-template-spec skill for the per-screen state blocks, the
         validation-message table, the flow-branch rules, and the file/template
         format conventions.
+        Prototype authority: {prototype_authority}. Common components: {common_components}.
+        When prototype_authority is "binding", the prototype and template-spec are one
+        binding spec: map every screen region and control to a prototype frame and a
+        common component; any deliberate divergence needs a D-n ruling.
+        When "vision", the prototype is a direction reference: list every place the
+        template-spec departs from it as an explicit D-n row for sign-off.
 
     - id: design-004
       title: Generate Jira stories with BDD acceptance criteria
@@ -405,6 +411,11 @@ milestone_prompts:
         For bundles that add or change screens, also list every difference between the template-spec text and the prototype for those screens (counts, components, layout, states); each difference needs a named ruling or becomes a CR before coding starts — the prototype is the visual authority, and unlisted divergences become silently wrong screens.
         Also confirm the bundle's entry gate from the plan is met (answers received, dependencies merged, visual-target block and mock coverage for UI bundles); if it is not, stop and report instead of building.
         List the V-n ids from docs/intake/verification-ledger.yaml that this bundle covers (especially transaction, timezone, and state-sync risks). If any in-scope V-n row lacks a build task or a planned test, stop and report instead of starting code.
+        Project prototype authority: {prototype_authority}. Common components: {common_components}.
+        If prototype_authority is "binding", any screen difference from the prototype or
+        template-spec not covered by a D-n ruling blocks coding — stop and ask. If
+        "vision", record every prototype departure as a D-n row for sign-off before
+        starting the bundle's UI work.
 
     - id: impl-001
       title: Scaffold key endpoints and services
