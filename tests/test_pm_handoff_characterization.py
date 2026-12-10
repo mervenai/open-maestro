@@ -67,7 +67,9 @@ PLAYBOOK_HANDOFFS: dict[str, tuple[str, bool, bool, str | None]] = {
     "plan-002": ("research", True, True, "data-engineer"),
     "design-001": ("research", True, True, "data-engineer"),
     "design-002": ("documentation", False, True, None),
-    "design-003": ("research", True, True, "javascript-engineer"),
+    # MAE-318: prototype-frame / common-component wording makes design-003 a
+    # UI-spec write (web-ui-engineer) rather than a generic JS one.
+    "design-003": ("research", True, True, "web-ui-engineer"),
     "design-004": ("documentation", False, True, None),
     "design-005": ("research", True, True, "data-engineer"),
     "design-006": ("research", True, True, "data-engineer"),
