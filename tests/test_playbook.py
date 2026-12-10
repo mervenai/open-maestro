@@ -705,3 +705,20 @@ def test_v3_ui_conformance_step_wired(path: Path) -> None:
     assert "--review-ui" in step.prompt
     assert "missing_components" in step.prompt
     assert "Not applicable: no screens" in step.prompt
+
+
+@pytest.mark.parametrize("path", _PLAYBOOK_COPIES, ids=lambda p: p.name)
+def test_v4_demo_smoke_gate_wired(path: Path) -> None:
+    """MAE-320 (X-PV-4): qa-000 produces a commit-stamped smoke report;
+    demo-002 gates on --demo-readiness and demo-003 stamps Pre-QA waivers
+    (where the fork ships a demo-003 step)."""
+    by_id = {t.id: t for t in _templates(path)}
+    qa0 = by_id["qa-000"]
+    assert qa0.artifact_target == "docs/qa/{epic_id}-smoke-report.md"
+    assert "rev-parse HEAD" in qa0.prompt
+    assert "demo-002" in by_id
+    d2 = by_id["demo-002"].prompt
+    assert "--demo-readiness {epic_id}" in d2
+    assert "awaiting-input.yaml" in d2
+    if "demo-003" in by_id:
+        assert "Pre-QA demo — not UAT-tested" in by_id["demo-003"].prompt

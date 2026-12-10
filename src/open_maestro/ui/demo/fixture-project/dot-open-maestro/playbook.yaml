@@ -508,6 +508,23 @@ milestone_prompts:
         shape.
 
   qa-integration:
+    - id: qa-000
+      title: Run pre-demo E2E smoke suite
+      order: 0
+      agent_hint: qa
+      tags: [verify, frontend]
+      artifact_target: docs/qa/{epic_id}-smoke-report.md
+      prompt: |
+        Run the minimal pre-demo E2E smoke suite for the {epic_name} epic against
+        the deployed/demo build before any client walkthrough (follow the
+        dev-env-smoke-test skill for environment reachability).
+        Cover the main happy-path flow, one validation-error path, and one
+        rollback/state-commit check from docs/intake/verification-ledger.yaml.
+        Run the tests against the target environment and write the report with:
+        the target URL, the exact commit SHA (`git rev-parse HEAD`), and a summary
+        line `passed: <n>, failed: <n>` (any failed > 0 or missing SHA blocks
+        `maestro --demo-readiness {epic_id}`). Link failing specs and fixes.
+
     - id: qa-001
       title: Author backend unit tests
       order: 1
@@ -572,6 +589,15 @@ milestone_prompts:
       prompt: |
         Run through the demo script for {epic_name} and capture dry-run notes.
         Record any issues, timing, and fixes needed before the real demo.
+        First run `maestro --demo-readiness {epic_id}`. If it exits non-zero,
+        STOP: do not declare the build ready for a client. Ask the project lead
+        synchronously in your response (and write the question to
+        .open-maestro/awaiting-input.yaml with the Write tool, following
+        impl-000's format): either (a) run the qa-000 smoke pass and impl-006
+        UI conformance now, or (b) approve an early Pre-QA demo with a reason.
+        Only after the lead approves (b), the operator records
+        `maestro --demo-readiness {epic_id} --waive "<reason>"`; re-check
+        `maestro --demo-readiness {epic_id}` until it proceeds.
 
     - id: demo-003
       title: Create handoff and sign-off docs
@@ -582,6 +608,10 @@ milestone_prompts:
       prompt: |
         Create handoff documentation for the {epic_name} epic.
         Include: what was built, how to run it, known issues, support contacts, and sign-off checklist.
+        Run `maestro --demo-readiness {epic_id}` and include its output. If the
+        build is on a Pre-QA waiver, put the banner "Pre-QA demo — not UAT-tested"
+        at the top of the handoff, list every waived check, and list every open
+        V-n risk from docs/intake/verification-ledger.yaml.
 
   retrospective-findings:
     - id: retro-001
@@ -623,3 +653,7 @@ placeholders:
     description: Human-readable name of the current epic
   - name: artifact_target
     description: Target file path for the prompt's primary artifact
+  - name: prototype_authority
+    description: binding or vision (from .open-maestro/project.yaml)
+  - name: common_components
+    description: Shared UI components listed in .open-maestro/project.yaml
