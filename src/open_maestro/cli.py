@@ -23,6 +23,10 @@ from open_maestro.config.capabilities import (
 )
 from open_maestro.context.budget import ContextBudget
 from open_maestro.dashboard_server import serve_remote_dashboard
+from open_maestro.demo_readiness import (
+    check_demo_readiness,
+    waive_demo_readiness,
+)
 from open_maestro.events.bus import EventBus
 from open_maestro.events.stream import StreamingHandler
 from open_maestro.interactive import run_interactive
@@ -329,6 +333,18 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="AUTHORITY",
         help="Set prototype_authority (binding or vision) in .open-maestro/project.yaml and exit",
+    )
+    parser.add_argument(
+        "--demo-readiness",
+        default=None,
+        metavar="EPIC_ID",
+        help="Check smoke + UI-conformance readiness for a client demo and exit",
+    )
+    parser.add_argument(
+        "--waive",
+        default=None,
+        metavar="REASON",
+        help="With --demo-readiness: record an operator Pre-QA waiver and exit",
     )
     parser.add_argument(
         "--export-dashboard",
@@ -793,6 +809,8 @@ async def _run_review_command(args: argparse.Namespace) -> int:
 async def main_async() -> int:
     parser = _build_parser()
     args = parser.parse_args()
+    if args.waive is not None and not args.demo_readiness:
+        parser.error("--waive requires --demo-readiness <epic_id>")
     if not args.ui and (args.no_browser or args.ui_port is not None or args.ui_host is not None):
         parser.error("--no-browser, --ui-port and --ui-host require --ui")
     if args.demo and not args.ui:
@@ -881,6 +899,19 @@ async def main_async() -> int:
         else:
             print(format_project_config(Path.cwd(), config))
         return 0
+
+    if args.demo_readiness is not None:
+        try:
+            if args.waive is not None:
+                waive_demo_readiness(Path.cwd(), args.demo_readiness, args.waive)
+            report = check_demo_readiness(Path.cwd(), args.demo_readiness)
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
+        print(report.format(args.demo_readiness))
+        if report.open_risks:
+            print("Open verification risks: " + ", ".join(report.open_risks))
+        return 0 if report.proceeds else 1
 
     if args.export_dashboard:
         store = MilestoneStore(Path.cwd())

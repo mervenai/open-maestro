@@ -94,7 +94,10 @@ PLAYBOOK_HANDOFFS: dict[str, tuple[str, bool, bool, str | None]] = {
     "qa-003": ("qa", True, True, "ops"),
     "qa-004": ("qa", True, True, "javascript-engineer"),
     "demo-001": ("documentation", False, True, None),
-    "demo-002": ("qa", True, True, "gcp-ops"),
+    "qa-000": ("qa", True, True, "data-engineer"),
+    # MAE-320: the smoke/conformance readiness block shifts demo-002's
+    # keyword handoff from gcp-ops to golang-engineer.
+    "demo-002": ("qa", True, True, "golang-engineer"),
     "demo-003": ("documentation", False, True, None),
     "retro-001": ("documentation", False, True, None),
     "retro-002": ("documentation", False, True, None),
