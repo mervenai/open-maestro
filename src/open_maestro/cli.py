@@ -70,6 +70,12 @@ from open_maestro.ui.launch import (  # no FastAPI import (MAE-131)
     PUBLIC_ORIGIN_ENV,
     parse_public_origin,
 )
+from open_maestro.verification import (
+    DEFAULT_LEDGER_PATH,
+    LedgerError,
+    load_ledger,
+    validate_ledger,
+)
 
 if TYPE_CHECKING:
     from open_maestro.review.blueprint import DeepReviewResult
@@ -294,6 +300,17 @@ def _build_parser() -> argparse.ArgumentParser:
         "--discover-milestones",
         action="store_true",
         help="Scan project artifacts and suggest milestone statuses",
+    )
+    parser.add_argument(
+        "--verify-ledger",
+        nargs="?",
+        const=str(DEFAULT_LEDGER_PATH),
+        default=None,
+        metavar="PATH",
+        help=(
+            "Validate the intake/design verification ledger "
+            f"(default: {DEFAULT_LEDGER_PATH}) and exit"
+        ),
     )
     parser.add_argument(
         "--export-dashboard",
@@ -769,6 +786,16 @@ async def main_async() -> int:
         print(format_discovery_report(discover_milestones(Path.cwd())))
         _register_project(Path.cwd())  # the plan exists now (MAE-119, DN-15)
         return 0
+
+    if args.verify_ledger is not None:
+        try:
+            ledger = load_ledger(Path(args.verify_ledger))
+        except LedgerError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
+        report = validate_ledger(Path.cwd(), ledger)
+        print(report.format())
+        return 0 if report.ok else 1
 
     if args.export_dashboard:
         store = MilestoneStore(Path.cwd())

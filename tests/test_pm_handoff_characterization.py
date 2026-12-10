@@ -71,7 +71,11 @@ PLAYBOOK_HANDOFFS: dict[str, tuple[str, bool, bool, str | None]] = {
     "design-004": ("documentation", False, True, None),
     "design-005": ("research", True, True, "data-engineer"),
     "design-006": ("research", True, True, "data-engineer"),
-    "build-001": ("research", True, True, "data-engineer"),
+    # MAE-317 (2026-12-11): build-001 was a 29-29 keyword tie between data-engineer
+    # and java-engineer (broken by id); its verification-ledger block adds a keyword
+    # java-engineer matches. qa-002's E2E/m3-ui-checklist block makes it a JS task
+    # (javascript-engineer) instead of data-scientist.
+    "build-001": ("research", True, True, "java-engineer"),
     "build-002": ("documentation", False, True, None),
     "build-003": ("engineer", False, True, None),
     "build-004": ("local-ops", False, True, None),
@@ -83,7 +87,7 @@ PLAYBOOK_HANDOFFS: dict[str, tuple[str, bool, bool, str | None]] = {
     "impl-004": ("engineer", False, True, None),
     "impl-005": ("security", False, True, None),
     "qa-001": ("qa", True, True, "java-engineer"),
-    "qa-002": ("qa", True, True, "data-scientist"),
+    "qa-002": ("qa", True, True, "javascript-engineer"),
     "qa-003": ("qa", True, True, "ops"),
     "qa-004": ("qa", True, True, "javascript-engineer"),
     "demo-001": ("documentation", False, True, None),
