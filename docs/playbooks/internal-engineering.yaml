@@ -65,11 +65,9 @@ milestone_prompts:
         available, else a "## Milestone updates" section at the end of your
         output; never edit files under .open-maestro/).
         Also write the companion ledger docs/intake/verification-ledger.yaml
-        (version: 1, items: list) with one row per "verify X" risk:
-        {id: V-n, source: risk-register anchor, category (transaction | timezone |
-        state-sync | perf | contract | ui | other), statement, severity (high |
-        medium | low), task: "", test: "", status: planned}. Leave task and test
-        blank at intake; build planning must fill them.
+        with one row per "verify X" risk (id V-n, source anchor, statement,
+        severity, task and test left blank at intake). Build planning fills
+        task and test before coding starts.
 
     - id: intake-004
       title: Create the epic breakdown
