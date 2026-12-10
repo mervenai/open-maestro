@@ -10,7 +10,7 @@
 | Version | Date | Change |
 |---|---|---|
 | 0.1.0 | 2026-12-11 | First draft: four slices V1–V4, DN-PV-1..5, exit criteria X-PV-1..6. |
-| 1.0.0 | 2026-12-11 | **Ratified.** MAE-317..320 filed. Correction to DN-PV-2 after reading `tests/test_skills_state_dir_lint.py` (MAE-234): agent prompts are **forbidden** from writing `.open-maestro/`, so the verification ledger lives at **`docs/intake/verification-ledger.yaml`** (agent-writable doc artifact) and `verification.py` reads it from there; no agent step ever writes `.open-maestro/verification.yaml`. Merge titles start `feat(pv-V<n>)` / `fix(pv-V<n>)` / `docs(pv)` and name the story ID. **V1 merged** (PR #140, `d512234`; MAE-317 Done). **V2 merged** (PR #141, `dbdf050`; MAE-318 Done). |
+| 1.0.0 | 2026-12-11 | **Ratified.** MAE-317..320 filed. Correction to DN-PV-2 after reading `tests/test_skills_state_dir_lint.py` (MAE-234): agent prompts are **forbidden** from writing `.open-maestro/`, so the verification ledger lives at **`docs/intake/verification-ledger.yaml`** (agent-writable doc artifact) and `verification.py` reads it from there; no agent step ever writes `.open-maestro/verification.yaml`. Merge titles start `feat(pv-V<n>)` / `fix(pv-V<n>)` / `docs(pv)` and name the story ID. **V1 merged** (PR #140, `d512234`; MAE-317 Done). **V2 merged** (PR #141, `dbdf050`; MAE-318 Done). **V3 merged** (PR #142, `154957b`; MAE-319 Done; `impl-006` uses integer `order: 6` after the security scan since `PromptTemplate.order` is an `int`). |
 
 ---
 
