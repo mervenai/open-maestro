@@ -1,8 +1,8 @@
 # Pre-Demo Verification & UI Conformance Build Plan
 
 - **Date:** 2026-12-11
-- **Version:** 1.0.0
-- **Status:** **Ratified for build (2026-12-11).** Source: `/Users/jj/projects/M3RFP/bug-root-causes-2026-12-06.md` (26 bugs across ActivityMonitor, IntelInvoiceCoding, PMS2DR), scoped to safeguards 1–4. Safeguard 5 (fixture-data realism & scope-cut hygiene) is **descoped**.
+- **Version:** 1.1.0
+- **Status:** **Delivered (2026-12-11).** Source: `/Users/jj/projects/M3RFP/bug-root-causes-2026-12-06.md` (26 bugs across ActivityMonitor, IntelInvoiceCoding, PMS2DR), scoped to safeguards 1–4. Safeguard 5 (fixture-data realism & scope-cut hygiene) is **descoped**. All four slices merged (V1 #140 `d512234`, V2 #141 `dbdf050`, V3 #142 `154957b`, V4 #143 `b45828d`); X-PV-1..6 MET; MAE-317..320 Done.
 - **Baseline:** `main` at `79f54d8` (v4.4.0).
 - **Epic / stories:** MAE-317 (V1), MAE-318 (V2), MAE-319 (V3), MAE-320 (V4).
 - **Related:** `src/open_maestro/milestones/playbooks/software-consulting.yaml` (prompt deck), `src/open_maestro/milestones/playbook.py` (`apply_input_answers`, `artifact_producers`), `src/open_maestro/review/personas.py` (review personas), `src/open_maestro/review/gate.py` (`PROFILES`), `src/open_maestro/review/blueprint.py` (staged persona runner, `GATE_PROFILE = "deep-review"`), `src/open_maestro/milestones/detector.py` (artifact/exit-criteria detection)
@@ -10,7 +10,7 @@
 | Version | Date | Change |
 |---|---|---|
 | 0.1.0 | 2026-12-11 | First draft: four slices V1–V4, DN-PV-1..5, exit criteria X-PV-1..6. |
-| 1.0.0 | 2026-12-11 | **Ratified.** MAE-317..320 filed. Correction to DN-PV-2 after reading `tests/test_skills_state_dir_lint.py` (MAE-234): agent prompts are **forbidden** from writing `.open-maestro/`, so the verification ledger lives at **`docs/intake/verification-ledger.yaml`** (agent-writable doc artifact) and `verification.py` reads it from there; no agent step ever writes `.open-maestro/verification.yaml`. Merge titles start `feat(pv-V<n>)` / `fix(pv-V<n>)` / `docs(pv)` and name the story ID. **V1 merged** (PR #140, `d512234`; MAE-317 Done). **V2 merged** (PR #141, `dbdf050`; MAE-318 Done). **V3 merged** (PR #142, `154957b`; MAE-319 Done; `impl-006` uses integer `order: 6` after the security scan since `PromptTemplate.order` is an `int`). |
+| 1.0.0 | 2026-12-11 | **Ratified.** MAE-317..320 filed. Correction to DN-PV-2 after reading `tests/test_skills_state_dir_lint.py` (MAE-234): agent prompts are **forbidden** from writing `.open-maestro/`, so the verification ledger lives at **`docs/intake/verification-ledger.yaml`** (agent-writable doc artifact) and `verification.py` reads it from there; no agent step ever writes `.open-maestro/verification.yaml`. Merge titles start `feat(pv-V<n>)` / `fix(pv-V<n>)` / `docs(pv)` and name the story ID. **V1 merged** (PR #140, `d512234`; MAE-317 Done). **V2 merged** (PR #141, `dbdf050`; MAE-318 Done). **V3 merged** (PR #142, `154957b`; MAE-319 Done; `impl-006` uses integer `order: 6` after the security scan since `PromptTemplate.order` is an `int`). **V4 merged** (PR #143, `b45828d`; MAE-320 Done) — plan Delivered. |
 
 ---
 
