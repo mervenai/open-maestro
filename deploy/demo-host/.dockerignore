@@ -9,3 +9,4 @@ smoke.sh
 measure.py
 egress_probe.py
 hcloud/
+dist*/

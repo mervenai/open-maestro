@@ -1,7 +1,7 @@
 # h1 Hosted Demo: Session State (resume file)
 
 - **Date:** 2026-12-10
-- **Status:** Paused. Demo is live; H4 (MAE-313) live QA in progress, security scan not started.
+- **Status:** **Superseded — h1 delivered the same day.** Close-out is complete: plan v1.0.0 (`docs/build-plan-h1-hosted-demo.md` §9.2), traceability v1.0.0 (every row MET), `docs/qa/h1-live-qa-2026-12-10.md` + `docs/security/scan-report-h1-2026-12-10.md` (both GO), retrospective `docs/findings/h1-hosted-demo-retrospective-2026-12-10.md`, MAE-307..314 Done in Jira (MSTRO-369..376), follow-ups MAE-315/316 filed, QA password rotated to the client password. The demo serves `9549e1e` at https://demo.merven.ai. This file is kept for the record of the round's decisions and server facts only; the runbook is the operational source of truth.
 - **Baseline:** `main` at `cd2542f` (#137).
 - **Related:** `docs/build-plan-h1-hosted-demo.md` (v0.2.1), `docs/traceability-h1-hosted-demo.md` (v0.2.0, every row still PLANNED), `docs/ops/demo-host-hetzner.md` (runbook), `docs/findings/h1-s2-critique-2026-12-10.md` (QA response table), `docs/findings/h1-hosted-demo-plan-critique-2026-12-10.md`, `docs/findings/h1-s1-critique-2026-12-10.md`, `docs/qa/h1-s1-qa-report-2026-12-10.md`, `docs/qa/h1-s2-qa-report-2026-12-10.md`, `docs/findings/demo-cloud-hosting-evaluation-2026-12-09.md`, `docs/maestro-user-stories.csv` (rows MAE-307..MAE-314)
 

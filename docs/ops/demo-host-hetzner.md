@@ -3,7 +3,7 @@
 - **Story:** MAE-312 (h1 slice H3; `docs/build-plan-h1-hosted-demo.md` §H3, DN-h1.9, DN-h1.10, §9 host change)
 - **Scripts:** `deploy/demo-host/hcloud/`: `deploy.sh`, `remote-status.sh`, `rotate-password.sh` (H3b; host side in `remote.sh`), `new-password.sh`, and the dedicated-VM scripts (§12)
 - **Worked example hostname:** `DEMO_HOST=demo.merven.ai` (the only place the real hostname appears; every script takes `DEMO_HOST` as a parameter)
-- **Status (2026-12-10, H3b):** the demo is **co-hosted on the existing server `mervenops`** (user decision, 2026-12-10; §2). Host retired from buzz, hardened, deploy user `demo` created, DNS set. The dedicated VM `maestro-demo` was destroyed. `deploy.sh` is in the repo and **has not been run**: the first deploy follows H2's merge (§5).
+- **Status (2026-12-10, h1 delivered):** the demo is **co-hosted on the existing server `mervenops`** (user decision, 2026-12-10; §2) and **live at https://demo.merven.ai** serving `9549e1e` (PR #139). `deploy.sh` and `rotate-password.sh` have both been run; H4 live QA and the security scan are GO (`docs/qa/h1-live-qa-2026-12-10.md`, `docs/security/scan-report-h1-2026-12-10.md`); the QA password was rotated to the client password after H4. Host retired from buzz, hardened, deploy user `demo` created, DNS set. The dedicated VM `maestro-demo` was destroyed.
 
 ## 1. Prerequisites
 
@@ -55,7 +55,7 @@ With `MAESTRO_HCLOUD_CONTEXT` set, `lib.sh`'s `hc()` runs `hcloud --context "$MA
 | Type, location | `cpx11`: 2 vCPU (shared, x86), 2 GB RAM, 40 GB disk; `ash` (Ashburn, VA) |
 | Addresses | IPv4 `178.156.160.20`; IPv6 `2a01:4ff:f4:c96c::/64` (the demo does not listen on it, §2.4) |
 | OS | Ubuntu 26.04.1 LTS, kernel `7.0.0-48-generic` (rebooted onto it 2026-12-09 22:26 UTC) |
-| Docker | Engine 29.8.1 (≥ 26.0, CVE-2024-29018), Compose v5.8.1, rootful |
+| Docker | Engine 29.10.1 (≥ 26.0, CVE-2024-29018; 29.8.1 at provisioning, upgraded by unattended-upgrades 2026-12-10), Compose v5.8.1, rootful |
 | Deploy user | `demo`, uid 10001, groups `demo` and `docker`, password locked (key login only), `/opt/maestro-demo` owned by `demo`, mode 0750 |
 | Cloud firewall | `firewall-1` (id 11393509): in tcp 22, 80, 443 from `0.0.0.0/0` and `::/0`; nothing else (no ICMP, no UDP 443) |
 | Capacity (2026-12-09, nothing running) | RAM 1914 MiB total, 1493 MiB available, 4 GiB swapfile; `/` 38 GB with 25 GB free |

@@ -35,6 +35,7 @@ Run these in a terminal **before** the audience joins.
 | 8 | No stale consoles | `cat ~/.open-maestro/ui-servers.yaml` | `servers: []` (or only consoles you know about). A stale row shows a "live" badge on the wrong project in Projects. |
 | 9 | Browser | Chrome, window **≥ 1440 px** wide, zoom 100%, notifications off | At 1280 px the Run detail Calls / Chain steps table still scrolls sideways: the Verdict column is cut off for plan-001 (D-35). At 1440 px plan-001's table fits. |
 | 10 | Budget | Expect **$1.50-2.00 for Part B incl. one follow-up** (6 Dec rehearsal: $1.91; §5, §9) | The Dashboard Usage card starts at the seed's spend (**$0.15** after the final re-seed; $0.13 after the first) |
+| 11 | Hosted-demo alternative (no local console needed) | `curl -sS https://demo.merven.ai/_demo/healthz` | `{"status":"ok"}` — the scripted demo (h1, `docs/ops/demo-host-hetzner.md`) can carry a client walkthrough of Part A on its own: open the URL, enter the **current client password** (out of band, never with the link; rotated after each engagement), each visitor gets a fresh console. Use it when a rehearsal machine is not available; Part B still needs the local console. |
 
 Start the two consoles (two terminals, left running):
 
