@@ -36,7 +36,7 @@ sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum 
 release_value() { sed -n "s/^$2=//p" "$1/release.env"; } # <dir> <key>
 
 preflight() {
-  local user version major ipv4 ports=free
+  local user version major ipv4 overlap ports=free
   user="$(id -un)"
   [[ "$user" == demo ]] || die "logged in as $user, expected demo"
   [[ -d "$ROOT" && -w "$ROOT" ]] || die "$ROOT is missing or not writable"
@@ -54,6 +54,18 @@ preflight() {
   elif [[ -n "$(ss -Htln '( sport = :80 or sport = :443 )' </dev/null)" ]]; then
     die "ports 80/443 are held by something other than $PROJECT (ss -Htln)"
   fi
+  # H2's `demo` network is 172.30.0.0/24; a shared host may already have a network
+  # there (mervenops keeps a leftover `coolify` network), which would fail `up` halfway.
+  overlap="$(docker network ls -q </dev/null |
+    xargs docker network inspect --format '{{.Name}} {{range .IPAM.Config}}{{.Subnet}} {{end}}' |
+    python3 -c 'import ipaddress, sys
+demo = ipaddress.ip_network("172.30.0.0/24")
+for line in sys.stdin:
+    name, *subnets = line.split() or [""]
+    nets = [ipaddress.ip_network(s, strict=False) for s in subnets]
+    if name != "'"$PROJECT"'_demo" and any(n.version == 4 and n.overlaps(demo) for n in nets):
+        print(name)')"
+  [[ -z "$overlap" ]] || die "Docker network(s) $(echo "$overlap" | tr '\n' ' ')overlap 172.30.0.0/24 (the demo network)"
   printf 'docker=%s\nipv4=%s\nports=%s\n' "$version" "$ipv4" "$ports"
 }
 
