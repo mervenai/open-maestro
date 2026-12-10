@@ -64,3 +64,34 @@ render_firewall_rules() {
 }
 
 server_ipv4() { hc server describe "$SERVER_NAME" -o json | jq -r '.public_net.ipv4.ip'; }
+
+# --- demo host over SSH (h1 H3b: deploy.sh, remote-status.sh, rotate-password.sh) ---
+# The demo is co-hosted on mervenops (docs/ops/demo-host-hetzner.md §2); the deploy
+# user is `demo`, the stack lives in DEMO_ROOT on the host.
+DEMO_SSH="${DEMO_SSH:-demo@178.156.160.20}"
+DEMO_ROOT=/opt/maestro-demo
+SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=15)
+
+need_demo_ssh() { [[ "$DEMO_SSH" =~ ^demo@[A-Za-z0-9.-]+$ ]] || die "DEMO_SSH must be demo@<host or IPv4>"; }
+need_demo_host() {
+  [[ -n "${DEMO_HOST:-}" ]] || die "DEMO_HOST is required (e.g. DEMO_HOST=demo.merven.ai)"
+  [[ "$DEMO_HOST" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] ||
+    die "DEMO_HOST must be a lower-case DNS name with a dot, no scheme or port"
+}
+
+# Run one remote.sh command on the host. The script is streamed over stdin, so the
+# host runs exactly the operator's checked-out copy; arguments are pre-validated.
+remote() { ssh "${SSH_OPTS[@]}" "$DEMO_SSH" bash -s -- "$@" <"$HCLOUD_DIR/remote.sh"; }
+
+# Caddy may need 30-60 s for the first Let's Encrypt certificate (HTTP-01).
+wait_healthy() {
+  local i
+  for i in $(seq 1 36); do
+    curl -fsS --max-time 10 -o /dev/null "https://$DEMO_HOST/_demo/healthz" 2>/dev/null && {
+      echo "healthy: https://$DEMO_HOST/_demo/healthz (attempt $i)"
+      return 0
+    }
+    sleep 5
+  done
+  die "https://$DEMO_HOST/_demo/healthz not healthy after 3 min; see remote-status.sh"
+}

@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 # Delete the demo server, its firewall and its SSH key (h1 H3, MAE-312).
+# For a future DEDICATED demo VM only (the create-server.sh variant). The demo is
+# co-hosted on mervenops, labelled app=maestro-demo-host, which this script never
+# matches: it deletes only resources labelled app=maestro-demo (none exist since
+# 2026-12-10). Taking the co-hosted demo down is `docker compose down` on the host
+# (docs/ops/demo-host-hetzner.md §9), not this script.
 # Destructive and billable-state changing: asks the operator to type the
 # server name. The DNS A record is the operator's to remove by hand.
 #

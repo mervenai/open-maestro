@@ -1,18 +1,19 @@
 # Hosted demo on Hetzner: operator runbook
 
-- **Story:** MAE-312 (h1 slice H3; `docs/build-plan-h1-hosted-demo.md` §H3, DN-h1.9, DN-h1.10)
-- **Scripts:** `deploy/demo-host/hcloud/`
+- **Story:** MAE-312 (h1 slice H3; `docs/build-plan-h1-hosted-demo.md` §H3, DN-h1.9, DN-h1.10, §9 host change)
+- **Scripts:** `deploy/demo-host/hcloud/`: `deploy.sh`, `remote-status.sh`, `rotate-password.sh` (H3b; host side in `remote.sh`), `new-password.sh`, and the dedicated-VM scripts (§12)
 - **Worked example hostname:** `DEMO_HOST=demo.merven.ai` (the only place the real hostname appears; every script takes `DEMO_HOST` as a parameter)
-- **Status (2026-12-10, H3a):** scripts, cloud-init, firewall template and the CI secret guard are in the repo. **The VM is provisioned** (`maestro-demo`, `cpx12` in `sin`, IPv4 `5.223.47.130`; §3.1). The token in `.secrets` is revoked, so provisioning used the operator's existing hcloud context `merven` (`MAESTRO_HCLOUD_CONTEXT=merven`, §1.2). Next: the DNS A record (§4), then H3b deploys.
+- **Status (2026-12-10, H3b):** the demo is **co-hosted on the existing server `mervenops`** (user decision, 2026-12-10; §2). Host retired from buzz, hardened, deploy user `demo` created, DNS set. The dedicated VM `maestro-demo` was destroyed. `deploy.sh` is in the repo and **has not been run**: the first deploy follows H2's merge (§5).
 
 ## 1. Prerequisites
 
 | What | Check |
 |---|---|
-| `hcloud` CLI (tested with v1.67.0) | `hcloud version`; install with `brew install hcloud` |
-| `jq`, `curl`, `ssh`, `dig` | `command -v jq curl ssh dig` |
-| Operator SSH key | `~/.ssh/id_ed25519.pub` (used as is). If absent, `create-server.sh` generates `~/.ssh/maestro-demo-host` (ed25519) and says so. |
-| Hetzner Cloud API credentials | Read/write token of the project that will own the VM: in `.secrets` (§1.1), or an existing hcloud context (§1.2) |
+| `gh` (signed in to the repo), `git`, `ssh`, `rsync`, `dig`, `curl`, `jq`, `shasum`, `openssl`, `tar` | `deploy.sh` checks them before it contacts anything; macOS's `openrsync` is fine |
+| Operator SSH key | `~/.ssh/id_ed25519` (fingerprint `SHA256:llpXax…`), authorised for `demo@178.156.160.20` and `root@178.156.160.20` |
+| Host key of mervenops in `~/.ssh/known_hosts` | ED25519 `SHA256:syfZJvA+F2zAq9VGU2DfG8NBcIxg2bcEBo9B6jlKXLE`, ECDSA `SHA256:F80d2QX3CMzBQMiSaRvlrGGtOrK5b0YiXO7SixZfBG0`, RSA-3072 `SHA256:fQvUkm30BGfCCWBBv2HNucc/YBqfGjoNLT1NvpbHa+4`; compare with `ssh-keygen -F 178.156.160.20 -l` |
+| A green `main` CI run with the `wheel` artifact | `gh run list --workflow ci.yml --branch main --event push --status success --limit 1`; the artifact expires after 14 days (re-run CI on `main` to refresh it) |
+| Hetzner Cloud API credentials (only for `status.sh` and the dedicated-VM scripts; deploying needs none) | in `.secrets` (§1.1), or an existing hcloud context (§1.2) |
 
 ### 1.1 `.secrets` and the with-token rule
 
@@ -33,7 +34,7 @@ Rules:
 - A missing file, or zero or several token lines, exits 2 with `expected one token line in <path>, found <n>`: the count, never the content.
 - Override the location with `MAESTRO_SECRETS_FILE=/path/to/file` (alias `OM_SECRETS_FILE`).
 - Rotate the token in the Hetzner Console (Security > API tokens) and replace line 5. After rotation, `scripts/check_no_secrets.py --local-secrets` confirms no tracked file contains the new token (it prints paths only).
-- **Current state (2026-12-10):** the token in `.secrets` is revoked (the API answers `unauthorized`). H3a provisioned with an existing hcloud context instead (§1.2). Replace line 5 with a valid token before using the `.secrets` path again.
+- **Current state (2026-12-10):** the token in `.secrets` is revoked (the API answers `unauthorized`). Use an existing hcloud context instead (§1.2). Replace line 5 with a valid token before using the `.secrets` path again.
 
 ### 1.2 Using an existing hcloud context
 
@@ -46,166 +47,184 @@ export MAESTRO_HCLOUD_CONTEXT=merven     # any context name from `hcloud context
 
 With `MAESTRO_HCLOUD_CONTEXT` set, `lib.sh`'s `hc()` runs `hcloud --context "$MAESTRO_HCLOUD_CONTEXT" …` with any `HCLOUD_TOKEN` dropped from the environment, and skips `with-token.sh` and `.secrets` entirely. Unset it to return to the `.secrets` default. Do not print the token: no `cat ~/.config/hcloud/cli.toml`, and never run `hcloud context create` from an agent session (the token would land in a persisted log).
 
-## 2. What gets created
-
-| Resource | Name | Notes |
-|---|---|---|
-| SSH key | `maestro-demo-host` | operator's public key; label `app=maestro-demo` |
-| Firewall | `maestro-demo-fw` | `firewall.json`: 22/tcp from `OPERATOR_IP/32` only; 80/tcp and 443/tcp from `0.0.0.0/0`; **no IPv6 rules** and nothing else |
-| Server | `maestro-demo` | `ubuntu-24.04`, location `sin` (fallback `hil`), cheapest shared x86 type with ≥ 2 GB RAM, `--without-ipv6`, cloud-init `cloud-init.yaml` |
-
-**Why IPv4 only:** the demo's per-IP limits key on a real client IPv4 (DN-h1.8); an IPv6 path through Docker's gateway would collapse clients into one key (critique 7). The server has no IPv6 address and the firewall has no `::/0` rule. The A record is the only DNS record; there is no AAAA.
-
-**Cloud-init (`cloud-init.yaml`, no secrets):** user `demo` (locked password, key login, passwordless sudo, member of `docker`); Docker Engine and the compose plugin from Docker's apt repository; `systemctl enable docker`; `unattended-upgrades` with `Automatic-Reboot "true"`, `Automatic-Reboot-WithUsers "false"`, `Automatic-Reboot-Time "<REBOOT_UTC>"`; SSH password and keyboard-interactive auth off, root login off (`/etc/ssh/sshd_config.d/10-maestro-demo.conf`, which sorts before Ubuntu's `50-cloud-init.conf` because sshd keeps the first value); UFW off (the Hetzner Cloud Firewall is the control, and Docker publishes ports past UFW anyway); `/opt/maestro-demo` owned by `demo` (0750); timezone UTC. User-data stays readable from the metadata service for the server's life, which is why it carries no password, `.env` or token. `create-server.sh` renders two placeholders into a temporary copy: `__SSH_PUBKEY__` (public) and `__REBOOT_UTC__`.
-
-**Reboot window:** `REBOOT_UTC=18:00` by default. 18:00 UTC = 04:00 Brisbane (AEST, no daylight saving). A reboot ends every live demo session (the launcher keeps them in memory); Docker starts at boot and the compose services use `restart: unless-stopped` (H2), so the stack returns by itself. To change the window, set `REBOOT_UTC=HH:MM` before `create-server.sh`, or on a running VM edit `/etc/apt/apt.conf.d/52maestro-demo-reboot`.
-
-## 3. Provisioning
-
-Run from any checkout or worktree:
-
-```bash
-cd deploy/demo-host/hcloud
-./with-token.sh hcloud server list            # quote it first: touch nothing unrelated
-./pick-type.sh sin                            # cheapest shared x86 >= 2 GB in stock in sin
-./create-server.sh                            # idempotent; reuses existing key/firewall/server
-./status.sh                                   # server, firewall rules (IP masked), Cost line
-```
-
-`create-server.sh` does, in order: lists existing servers; picks the type (`pick-type.sh sin`, else `hil`) from `hcloud server-type list -o json` filtered to `cpu_type=shared`, `architecture=x86`, `memory >= 2`, not deprecated, in stock in the location, cheapest monthly price; registers the SSH key; gets the operator IPv4 from `https://api.ipify.org` (the one outbound lookup) and creates the firewall; creates the server with `--without-ipv6`; waits for SSH and `cloud-init status --wait` (≤ 5 min), then runs:
-
-```bash
-ssh demo@<IPv4> 'docker --version && docker compose version && cat /etc/timezone && systemctl is-enabled docker &&
-  grep -h Automatic-Reboot /etc/apt/apt.conf.d/52maestro-demo-reboot; cloud-init status'
-```
-
-The reboot settings are in `52maestro-demo-reboot`; a `*unattended*` glob only finds Ubuntu's `50unattended-upgrades`, whose `Automatic-Reboot` lines are commented defaults.
-
-and prints the host key fingerprints and the Cost line. If `~/.ssh/id_ed25519.pub` is already registered in the project under another name, `create-server.sh` references that key (Hetzner rejects a duplicate fingerprint) and leaves it unmodified; `destroy.sh` deletes only resources labelled `app=maestro-demo`, so that key (and `mervenops`, `firewall-1`) is never deleted, whatever the name overrides say. Overrides (`lib.sh`): `MAESTRO_HCLOUD_CONTEXT`, `LOCATION`, `FALLBACK_LOCATION`, `REBOOT_UTC`, `SSH_PUBKEY_FILE`, `SERVER_NAME`, `FIREWALL_NAME`, `SSH_KEY_NAME`, `MIN_MEMORY_GB`.
-
-Before stopping work (build plan §3.3), record what exists so a resumed agent neither duplicates nor orphans billable resources:
-
-```bash
-./with-token.sh hcloud server list -o noheader
-./with-token.sh hcloud firewall list -o noheader
-./with-token.sh hcloud ssh-key list -o noheader
-```
-
-### 3.1 Provisioning record
+## 2. The host: `mervenops`
 
 | Item | Value |
 |---|---|
-| Date | 2026-12-10 (AEST; Hetzner `created` 2026-12-09T16:17:35Z) |
-| Credentials | hcloud context `merven` (`MAESTRO_HCLOUD_CONTEXT=merven`); `.secrets` token revoked |
-| Server | `maestro-demo`, id `179771768`, status `running`, image `ubuntu-24.04`, label `app=maestro-demo` |
-| Server type | `cpx12`: 1 vCPU (shared, x86), 2 GB RAM; cheapest qualifying type in `sin` per `pick-type.sh` |
-| Location | `sin` (Singapore). Datacenter: not reported (the API returns `datacenter: null`; Hetzner has deprecated datacenters in favour of locations) |
-| Public IPv4 | `5.223.47.130` |
-| IPv6 | none (`--without-ipv6`; no global inet6 address on the VM) |
-| SSH key | the operator's `~/.ssh/id_ed25519.pub`, already registered as `ranjeet@merven.ai` (referenced, not modified) |
-| Host key fingerprints | ED25519 `SHA256:c25Xi80Tu+UNMwC8ljX+ZyQIQrnH426kSC8Tee0zhus` (primary); RSA `SHA256:3ugjRZQdGJeaHdC+BwYhMOvM9HjTD7DXUfPbBKpjmS0`; ECDSA `SHA256:KaWMGxh6dJ4lCctZ8oPpIgKIfzYvpMhhLbHewnDylZY` (`ssh-keygen -F 5.223.47.130 -l`) |
-| Firewall | `maestro-demo-fw`, id `12305900`, applied to `maestro-demo` |
-| Unrelated resources | server `mervenops`, firewall `firewall-1`, ssh-keys `ranjeet@merven.ai` and `ranjeet-rsa-pubkey` exist in the project and were not touched |
+| Server | `mervenops`, id `161951427`, hostname `merven-staging-ash-2`, label `app=maestro-demo-host` (deliberately **not** `app=maestro-demo`, which `destroy.sh` deletes) |
+| Type, location | `cpx11`: 2 vCPU (shared, x86), 2 GB RAM, 40 GB disk; `ash` (Ashburn, VA) |
+| Addresses | IPv4 `178.156.160.20`; IPv6 `2a01:4ff:f4:c96c::/64` (the demo does not listen on it, §2.4) |
+| OS | Ubuntu 26.04.1 LTS, kernel `7.0.0-48-generic` (rebooted onto it 2026-12-09 22:26 UTC) |
+| Docker | Engine 29.8.1 (≥ 26.0, CVE-2024-29018), Compose v5.8.1, rootful |
+| Deploy user | `demo`, uid 10001, groups `demo` and `docker`, password locked (key login only), `/opt/maestro-demo` owned by `demo`, mode 0750 |
+| Cloud firewall | `firewall-1` (id 11393509): in tcp 22, 80, 443 from `0.0.0.0/0` and `::/0`; nothing else (no ICMP, no UDP 443) |
+| Capacity (2026-12-09, nothing running) | RAM 1914 MiB total, 1493 MiB available, 4 GiB swapfile; `/` 38 GB with 25 GB free |
 
-Firewall rules (`hcloud firewall describe maestro-demo-fw`, operator IP masked):
+### 2.1 What was there (inspection, 2026-12-10)
 
-| Direction | Protocol/port | Source | Description |
-|---|---|---|---|
-| in | tcp/22 | `174.220.x.x/32` (operator IPv4 at provisioning) | ssh from the operator only |
-| in | tcp/80 | `0.0.0.0/0` | http (ACME HTTP-01 and redirect) |
-| in | tcp/443 | `0.0.0.0/0` | https |
+- **buzz** (`/opt/buzz/docker-compose.yml`): Caddy on the host network holding 80/443 for `buzz.merven.ai`, plus relay, Postgres 17, Redis and MinIO on loopback, up about two months.
+- **Not running:** `/opt/merven` (the Merven staging app, owned by user `merven`: compose with Keycloak and Postgres, `deploy/.env` and `deploy/.env.bak.phase3`), `/opt/buzz-m3` (a second buzz compose), `/data/coolify` (Coolify remains with `source/.env*`, plus 2.4 GB of Coolify images).
+- **Posture:** SSH password authentication on, `root` and `merven` with usable passwords (`merven` has NOPASSWD sudo and is in `docker`), no cloud or host firewall, no fail2ban, no automatic reboot, kernel about six builds behind. The inspection therefore recommended the dedicated VM unless these were fixed first; the user chose to fix them and co-host.
 
-No IPv6 rules, no other inbound rules; outbound is unrestricted (Hetzner default).
+### 2.2 What was done (2026-12-10; server clock 2026-12-09 21:2x to 23:03 UTC)
 
-Verification over SSH after cloud-init:
+| Area | Change |
+|---|---|
+| buzz | Postgres dumped (`pg_dumpall`, verified: 66 `CREATE TABLE`, 64 `COPY`, trailer `dump complete`), stopped, every volume and `/opt/buzz` archived, then `docker compose down` **without** `-v`: the 5 `buzz_*` volumes are kept. Ports 80/443 are free |
+| Coolify | `/data/coolify/{source,ssh}` archived (no private key files on disk: only a 0-byte lock); the three Coolify images removed (13 GB → 11 GB used); `/data/coolify` (132 KiB) left in place; the orphaned `coolify` root `authorized_keys` line removed (backup kept). Two keys remain for root: the operator ED25519 and `ranjeet-rsa-pubkey` |
+| SSH | `/etc/ssh/sshd_config.d/10-hardening.conf`: `PasswordAuthentication no`, `KbdInteractiveAuthentication no`, `PermitRootLogin prohibit-password`, `MaxAuthTries 3`; a password login is refused with `Permission denied (publickey)` |
+| fail2ban | 1.1.0, `sshd` jail on the systemd backend, active and enabled |
+| Cloud firewall | `firewall-1` applied to `mervenops`; label `app=maestro-demo-host` added |
+| Updates | `unattended-upgrades` 1/1 and `/etc/apt/apt.conf.d/52maestro-demo-reboot` (`Automatic-Reboot "true"`, `Automatic-Reboot-WithUsers "false"`, `Automatic-Reboot-Time "18:00"`); full upgrade, `linux-image-virtual`, reboot onto 7.0.0-48; 0 upgradable afterwards |
+| Deploy user | `demo` created (above), the operator's ED25519 key in `~demo/.ssh/authorized_keys` (0600); verified: login, `docker ps` without sudo, Compose v5.8.1 |
+| Dedicated VM | `maestro-demo` (cpx12, `sin`) and `maestro-demo-fw` destroyed with `destroy.sh`; nothing labelled `app=maestro-demo` remains |
+
+**Archive inventory** (`/root/archive`, 0700, every file 0600, root only; all 8 gzip archives pass `gzip -t`):
+
+| File | Content |
+|---|---|
+| `buzz-pg-2026-12-10.sql.gz` | `pg_dumpall` of buzz Postgres (337,826 bytes uncompressed) |
+| `buzz-<volume>-2026-12-10.tgz` × 5 | `buzz_buzz_db_data` (69 MB, 1735 entries), `buzz_buzz_minio_data` (104), `buzz_buzz_redis_data` (`dump.rdb`), `buzz_caddy_data` (18), `buzz_caddy_config` (3) |
+| `buzz-opt-2026-12-10.tgz` | `/opt/buzz` (`docker-compose.yml`, `Caddyfile`; buzz credentials are inline in that compose file) |
+| `coolify-2026-12-10.tgz` | `/data/coolify/source` and `/data/coolify/ssh` (13 entries) |
+| `root-authorized_keys.bak-2026-12-10` | root's `authorized_keys` before the `coolify` line was removed |
+| `apt-upgrade-2026-12-10.log` | the upgrade transcript |
+
+### 2.3 What else lives on the box
+
+Nothing else runs (`docker ps -a` was empty before the demo). On disk, stopped or archived: `/opt/buzz`, `/opt/buzz-m3`, `/opt/merven` (Merven staging with its `.env` files: **do not start it next to the demo**, Keycloak does not fit in the remaining RAM), `/data/coolify`, the five `buzz_*` volumes, the Coolify database volume (it holds the private half of the removed `coolify` key), the leftover `coolify` Docker network, and `/root/archive`. DNS `buzz.merven.ai` still points at this IPv4 but nothing serves it any more.
+
+### 2.4 Shared-daemon risk (accepted by the user, 2026-12-10)
+
+The demo shares one Docker daemon and one kernel with everything above. Control of that daemon, or a container escape, is root on `mervenops`, and root can read the Merven staging secrets in `/opt/merven/deploy/.env*`, the buzz data volumes and archives, the Coolify database volume and root's SSH material. The design keeps that path narrow: the Docker socket is never mounted into the launcher (DN-h1.6); the launcher is non-root with `cap_drop: ALL`, `no-new-privileges`, a read-only root and an `internal` network with no egress (H2); the host is patched and reboots daily if needed. What is not narrowed: buzz's loopback-published ports were reachable from other bridges via Docker's DNAT rules, untested from the `demo` network, which no longer matters while buzz is down. The user accepted this residual risk instead of a dedicated VM; H4's scan report restates it, and it is reopened if Merven or buzz is restarted here.
+
+Two differences from the dedicated-VM design that H4 must expect (X-h1-11): **22/tcp is open to the internet**, not only to the operator IP (mitigated by key-only SSH, `MaxAuthTries 3` and fail2ban); and the server **has IPv6** with 80/443 allowed on `::/0`, but Caddy publishes `0.0.0.0` only, so `curl -6` to port 80 or 443 is **refused**, not timed out, and there is no AAAA record. Per-IP limits still key on a real client IPv4 (DN-h1.8).
+
+## 3. DNS (already set)
 
 ```text
-Docker version 29.10.1, build c48360f
-Docker Compose version v5.8.1
-Etc/UTC
-enabled                                        # systemctl is-enabled docker
-demo 750 /opt/maestro-demo
-Unattended-Upgrade::Automatic-Reboot "true";
-Unattended-Upgrade::Automatic-Reboot-WithUsers "false";
-Unattended-Upgrade::Automatic-Reboot-Time "18:00";
-status: done                                   # cloud-init status
+A   demo.merven.ai   ->  178.156.160.20      (set by the user; no AAAA)
 ```
 
-### 3.2 Cost line
+`deploy.sh` refuses to start unless `dig +short A $DEMO_HOST` is exactly the server's IPv4 and there is no AAAA record (Caddy's HTTP-01 challenge needs the A record; IPv6 is not served).
 
-> **Cost:** `cpx12` (1 vCPU, 2 GB) in `sin`, EUR 0.0288/h net, EUR 17.99/month net (EUR 17.99 gross) plus the primary IPv4 (billed separately), 0.55 TB (512 GiB) traffic included, 2026-12-10.
+## 4. What `deploy.sh` does
 
-Format, produced by `create-server.sh` and `status.sh` from the CLI's own price data:
+Run from the operator's Mac, in any checkout or worktree of this repo. Parameters: `DEMO_HOST` (required, no default), `DEMO_SSH` (default `demo@178.156.160.20`; must log in as `demo`), `WHEEL_RUN_ID` (optional CI run id). `DEPLOY_DRY_RUN=1` prints the plan and contacts nothing.
 
-> **Cost:** `<type>` (`<n>` vCPU, `<m>` GB) in `<location>`, EUR `<x>`/h net, EUR `<y>`/month net (EUR `<z>` gross) plus the primary IPv4 (billed separately), `<t>` TB traffic included, `<date>`.
+1. **Preflight.** Local tools; over SSH (`remote.sh preflight`, streamed so the host never needs a copy): `id -un` is `demo`, `/opt/maestro-demo` writable, `python3` and `rsync` present, Docker Engine ≥ 26.0, the server's IPv4 (`curl https://api.ipify.org` on the host, else `hostname -I`), no Docker network overlapping the demo's `172.30.0.0/24`, and ports 80/443 free (`ss -Htln`) unless the stack's own Caddy holds them (then it is an upgrade). Locally: `dig +short A` equals that IPv4 and no AAAA exists.
+2. **Wheel (DN-h1.12, X-h1-13).** The newest `gh run list --workflow ci.yml --branch main --event push --status success` run, or `WHEEL_RUN_ID`; `gh run view` must show `event == push`, `headBranch == main`, `conclusion == success` and workflow `CI`, or nothing happens. `gh run download <id> -n wheel` into a fresh temp directory (no stale `dist/`), `shasum -a 256 -c SHA256SUMS`, exactly one wheel. Prints run id, commit, build time and sha256.
+3. **Files.** `git archive <that commit> deploy/demo-host` is rsynced with `--delete` to `/opt/maestro-demo/` (excluding `.env`, `*.hdr`, `dist*/` and `wheels/*.whl`), so the compose file, Caddyfile and launcher are those of the wheel's own commit. The wheel and `SHA256SUMS` go to `dist.new/`; `remote.sh stage` verifies them again, moves the current `dist/` to `dist.prev/` (one kept; a re-run with the same wheel does not rotate), writes `dist/release.env` (`WHEEL_FILE`, `WHEEL_SHA256`, `GIT_SHA`, `WHEEL_RUN_ID`: build inputs, no secrets), copies the wheel into `wheels/` (the Dockerfile's input), makes the stack files world-readable (Caddy reads its bind-mounted Caddyfile as "other") and resets `/opt/maestro-demo` to 0750.
+4. **`.env`** (0600). Adds any missing `DEMO_HOST`, `DEMO_MAX_INSTANCES=4`, `DEMO_MAX_PER_IP=1`, `DEMO_IDLE_MINUTES=30`, `DEMO_MAX_MINUTES=90`, `DEMO_PROXY_ADDR=172.30.0.2`, `DEMO_TLS_MODE=acme`, printing key names only; an existing different `DEMO_HOST` stops the run. **First run only** (no password hash yet): `new-password.sh --qa` on the host (§6).
+5. **Build and start.** `docker compose --env-file .env --env-file dist/release.env build launcher` (the Dockerfile verifies the wheel's sha256 again and labels the image `org.opencontainers.image.revision=<commit>` and `org.openmaestro.wheel.sha256=<sha256>`; `docker image inspect` must show both), then `up -d --remove-orphans`. If the Caddyfile changed, Caddy is recreated: compose does not see a bind-mounted file's content, and rsync's rename leaves a running container on the old file, so `remote.sh up` compares the Caddyfile's sha256 inside the container with the host's.
+6. **Live checks.** `curl -fsS https://$DEMO_HOST/_demo/healthz` up to 36 times 5 s apart (the first Let's Encrypt certificate takes 30 to 60 s); `GET https://$DEMO_HOST/_demo/` headers (Set-Cookie not printed): `Strict-Transport-Security` present and without `includeSubDomains`; certificate issuer and expiry; `docker compose ps`; Caddy's `certificate obtained successfully` log line.
+7. **Last line:** the `ssh … 'cat ~/.demo-password-qa'` command (or `.demo-password` once rotated). The script never prints a password, a hash or any `.env` value.
 
-Singapore (`sin`) and Hillsboro (`hil`) prices and included traffic differ from the EU locations; quote the line from the CLI, not from the website.
-
-## 4. DNS (the user's step)
-
-After provisioning, create **one** record at the DNS provider:
+Layout on the host afterwards:
 
 ```text
-A   demo.merven.ai   ->  5.223.47.130   TTL 300
+/opt/maestro-demo/            demo:demo 0750
+  .env                        0600   DEMO_HOST, caps, DEMO_QA_PASSWORD_HASH (later DEMO_PASSWORD_HASH)
+  docker-compose.yml Caddyfile Dockerfile launcher/ hcloud/ ...   deploy/demo-host at GIT_SHA
+  wheels/<wheel>              build input (copy of dist/)
+  dist/{<wheel>,SHA256SUMS,release.env}        current release
+  dist.prev/{...}             previous release (rollback target)
+~demo/.demo-password-qa       0600   QA password (until rotate-password.sh)
 ```
 
-No AAAA record. Verify before the first deploy (Caddy's HTTP-01 challenge needs it):
+Every compose command on the host needs both env files (`DEMO_HOST` is required and `GIT_SHA` names the image); by hand:
 
 ```bash
-dig +short demo.merven.ai        # must print exactly 5.223.47.130
+ssh demo@178.156.160.20
+cd /opt/maestro-demo && alias dc='docker compose --env-file .env --env-file dist/release.env'
+dc ps; dc logs --since 1h launcher caddy
 ```
 
-## 5. Deploy (*filled by H3b after H2 merges*)
+## 5. First deploy (after H2 merges and `main`'s CI is green)
 
-H2 owns `deploy/demo-host/{Dockerfile,launcher,Caddyfile,docker-compose.yml,…}`; H3b adds `deploy/demo-host/hcloud/deploy.sh` and fills this section. Intended flow:
+```bash
+cd deploy/demo-host/hcloud
+DEMO_HOST=demo.merven.ai DEPLOY_DRY_RUN=1 ./deploy.sh   # read the plan; contacts nothing
+DEMO_HOST=demo.merven.ai ./deploy.sh                    # deploy; ends with the ssh ... cat line
+DEMO_HOST=demo.merven.ai ./remote-status.sh             # compose ps, release, filtered logs, healthz
+ssh demo@178.156.160.20 'cat ~/.demo-password-qa'       # in your own terminal, never an agent session
+```
 
-1. `deploy.sh <run-id|latest-main>`: `rm -rf dist`, `gh run download <run> -n wheel -D dist`, `sha256sum -c SHA256SUMS` in `dist/`, print the run id, git SHA and build time.
-2. `scp -r deploy/demo-host/ dist/ demo@<IPv4>:/opt/maestro-demo/`.
-3. On the VM, once: `bash -s -- --qa < new-password.sh` (writes `DEMO_QA_PASSWORD_HASH` to `.env`, see §6), and `DEMO_HOST=demo.merven.ai` in `/opt/maestro-demo/.env`.
-4. `ssh demo@<IPv4> 'cd /opt/maestro-demo && docker compose build --label org.opencontainers.image.revision=<sha> && docker compose up -d'`.
-5. Check: `curl -sI https://demo.merven.ai/_demo/healthz` → 200 with a Let's Encrypt chain.
+A main commit from before H2's merge has no `deploy/demo-host/docker-compose.yml`; `deploy.sh` stops with "is H2 merged there?". Expected result: healthz 200, HSTS `max-age=31536000`, a Let's Encrypt issuer, image labels equal to the run's commit and sha256 (H3b's observable; H4 runs the full live pass).
 
 ## 6. Demo password
 
-`new-password.sh` runs **on the VM** and never prints the password or its hash:
-
-```bash
-ssh demo@<IPv4> 'bash -s'        < deploy/demo-host/hcloud/new-password.sh   # client password
-ssh demo@<IPv4> 'bash -s -- --qa' < deploy/demo-host/hcloud/new-password.sh   # QA password
-ssh demo@<IPv4> 'cd /opt/maestro-demo && docker compose up -d launcher'      # apply (ends live sessions)
-```
+`new-password.sh` runs **on the host** and never prints the password or its hash. `deploy.sh` calls it once (`--qa`) on the first run; `rotate-password.sh` calls the client form.
 
 - Plaintext (32 hex chars) only in `~demo/.demo-password` or `~demo/.demo-password-qa` (0600).
 - `DEMO_PASSWORD_HASH=scrypt:16384:8:1:<salt hex>:<hash hex>` (32-byte key; no `$`, so compose does not interpolate it), or `DEMO_QA_PASSWORD_HASH=…` with `--qa`, replaces the previous line of that name in `/opt/maestro-demo/.env` (0600); other lines are kept.
-- The client form (no `--qa`) also removes any `DEMO_QA_PASSWORD_HASH` line, so rotating to a client password retires the QA password; `--qa` leaves the client hash alone.
-- The operator reads the file **in their own terminal** (`ssh -t demo@<IPv4> cat ~/.demo-password`), never through an agent session.
+- The client form also removes any `DEMO_QA_PASSWORD_HASH` line, so rotating to a client password retires the QA password.
+- The operator reads the file **in their own terminal** (`ssh demo@178.156.160.20 'cat ~/.demo-password-qa'`), never through an agent session.
 
-**Distribution rule:** the password goes out of band (phone, a separate message channel), **never in the same message as the link**. The **QA password** is separate: it is the active password only during H3/H4 and is handed only to the QA agents. After H4, and **after each client engagement**, rotate to a fresh client password (`new-password.sh` without `--qa`, which also drops `DEMO_QA_PASSWORD_HASH`), apply it, and record "QA password rotated" in the close-out.
+**Handover.**
+
+1. **Now (H3b/H4):** the QA password is the only active password. The operator reads it and hands it to the H4 QA agents only.
+2. **After H4:** `DEMO_HOST=demo.merven.ai ./rotate-password.sh` asks for confirmation (`--yes` skips it), writes the client password, removes the QA hash and `~/.demo-password-qa`, and recreates the launcher (`docker compose up -d launcher`; `restart` would keep the old environment). Live sessions end. It prints only `ssh demo@178.156.160.20 'cat ~/.demo-password'`. Record "QA password rotated" in the close-out.
+3. **Distribution rule:** out of band (phone, a separate channel), **never in the same message as the link**; **rotate after each client engagement**.
 
 ## 7. Day-2 operations
 
-| Task | Command |
+| Task | Command (from `deploy/demo-host/hcloud/`) |
 |---|---|
-| Status, rules, cost | `./status.sh` |
-| Rotate the password | §6, then `docker compose up -d launcher` |
-| Logs | `ssh demo@<IPv4> 'cd /opt/maestro-demo && docker compose logs --since 1h launcher caddy'` |
-| Update the wheel | `deploy.sh` with a newer `main` CI run (H3b; verifies `SHA256SUMS` first) |
-| Operator IP changed | `./update-ssh-ip.sh` (uses `api.ipify.org`) or `./update-ssh-ip.sh <IPv4>`; changes only the source of the inbound 22/tcp rule to the new `/32`; 80/443 and any other rule are sent back unchanged |
-| Change the reboot window | edit `Automatic-Reboot-Time` in `/etc/apt/apt.conf.d/52maestro-demo-reboot` (UTC) |
-| Pending security updates | `ssh demo@<IPv4> 'sudo unattended-upgrade --dry-run -d \| tail'` |
+| Status, release, logs | `DEMO_HOST=demo.merven.ai ./remote-status.sh [N]`: compose ps, `release.env`, the last N launcher lines and 20 Caddy lines with any line matching `om_session`, `ticket=`, `#t=` dropped, `free -m`, `df -h /`, public healthz |
+| Longer logs | `ssh demo@178.156.160.20 'cd /opt/maestro-demo && docker compose --env-file .env --env-file dist/release.env logs --since 1h launcher caddy' \| grep -vE 'om_session\|ticket=\|#t='` |
+| Update the wheel | re-run `DEMO_HOST=demo.merven.ai ./deploy.sh` after a newer green `main` run (or `WHEEL_RUN_ID=<id>`); the previous release moves to `dist.prev/` |
+| Roll back | `DEMO_HOST=demo.merven.ai ./deploy.sh --rollback`: `docker compose down` with the current files, restores the `dist.prev/` commit's files, swaps `dist/` and `dist.prev/`, `up -d` (the old image is reused if still present), live checks. A second rollback returns to the newer release |
+| Rotate the password | `DEMO_HOST=demo.merven.ai ./rotate-password.sh` (§6) |
+| Change caps or clocks | edit the key in `/opt/maestro-demo/.env` on the host, then `dc up -d launcher` (§4 alias) |
+| Pending security updates | `ssh root@178.156.160.20 'unattended-upgrade --dry-run -d \| tail'` (`demo` has no sudo) |
+| Hetzner view and labels | `MAESTRO_HCLOUD_CONTEXT=merven hcloud --context merven server describe mervenops` (read-only) |
 
-If SSH stops answering after the operator's network changes, the firewall is still pinned to the old address: run `./update-ssh-ip.sh` from the new network.
+## 8. Reboot window
 
-## 8. Destroy
+`unattended-upgrades` reboots at **18:00 UTC** (04:00 Brisbane, no daylight saving) when an update needs it, ending every live demo session (the launcher keeps them in memory). Docker starts at boot and both services have `restart: unless-stopped` (H2), so the stack returns by itself without compose or the env files; **H4 verifies** this with one reboot (X-h1-11: the demo answers within 3 min). Change the window in `/etc/apt/apt.conf.d/52maestro-demo-reboot` (as root). A manual `docker compose stop` survives the reboot (that is what `unless-stopped` means); use `up -d` to bring it back.
+
+## 9. Taking the demo off the host
+
+`destroy.sh` is for a dedicated VM and never touches `mervenops`. To remove the co-hosted demo:
 
 ```bash
-./destroy.sh        # asks you to type "maestro-demo"; deletes server, firewall, ssh-key labelled app=maestro-demo
+ssh demo@178.156.160.20 'cd /opt/maestro-demo && docker compose --env-file .env --env-file dist/release.env down'   # add -v to drop the certificate volume
+ssh demo@178.156.160.20 'rm -rf /opt/maestro-demo/* /opt/maestro-demo/.env ~/.demo-password ~/.demo-password-qa'
 ```
 
-Anything without the `app=maestro-demo` label is reported as "left alone": the operator's `ranjeet@merven.ai` key (which this VM references), `mervenops` and `firewall-1` are never deleted.
+Then remove the `demo.merven.ai` A record. Without `-v` a redeploy reuses the certificate (Let's Encrypt allows 5 duplicate certificates a week).
 
-Then remove the `demo.merven.ai` A record at the DNS provider. The Caddy data volume (certificate and ACME account) goes with the server; a redeploy issues a new certificate (Let's Encrypt allows 5 duplicate certificates a week).
+## 10. Pending user decisions
 
-## 9. Repository secret guard
+| Decision | Current state |
+|---|---|
+| Purge the buzz volumes (and `/opt/buzz`, `/opt/buzz-m3`, the Coolify database volume, `/data/coolify`, the `coolify` network) | Kept on purpose; everything needed to restore buzz is in `/root/archive` (§2.2). Purging shrinks the shared-daemon blast radius (§2.4) |
+| Lock the `root` and `merven` passwords (`passwd -l`) | Not locked, so the Hetzner console can still recover the box. SSH no longer accepts passwords, so the passwords matter only on the console |
+| Remove the `buzz.merven.ai` A record | Points at this IPv4; nothing serves it |
 
-`scripts/check_no_secrets.py` runs in the CI `test` job and in pytest (`tests/test_check_no_secrets.py`, including a clean run over the real repo). Rules: **A** tracked `.env`, `.env.*` (except `.env.example`), `.secrets*`, `*.pem`, `id_*`; **B** a line-bounded 64-character non-hex alphanumeric token outside lockfile, integrity, minified, prototype-HTML and base64-image contexts; **C** a real value after `HCLOUD_TOKEN=`, `DEMO_PASSWORD=`, `DEMO_PASSWORD_HASH=` or their `DEMO_QA_` forms; **D** (`--local-secrets`, operator machine only, never CI) any tracked file containing the real `.secrets` token. Findings print path, line and rule, never the value. A synthetic token in a test carries the marker `secret-guard: test-sentinel` on its own line or the line above.
+## 11. Cost
+
+> **Cost:** no new server. The demo runs on `mervenops` (`cpx11`, `ash`), which is already paid for; no extra volume, IPv4 or firewall. The dedicated `maestro-demo` VM (`cpx12`, `sin`, EUR 0.0288/h net) lived 2026-12-09 15:17:35 to 22:59:46 UTC (7 h 42 min, 8 started hours) and cost about **EUR 0.23 net** before it was destroyed. 2026-12-10.
+
+## 12. Dedicated-VM variant (historical; not in use)
+
+Kept for a future dedicated demo VM. `create-server.sh`, `cloud-init.yaml`, `firewall.json`, `pick-type.sh`, `update-ssh-ip.sh`, `status.sh` and `destroy.sh` work as before; `deploy.sh` works against such a VM by setting `DEMO_SSH=demo@<its IPv4>`.
+
+- **Creates** (label `app=maestro-demo`): SSH key `maestro-demo-host`; firewall `maestro-demo-fw` (22/tcp from `OPERATOR_IP/32` only, 80 and 443 from `0.0.0.0/0`, no IPv6 rules); server `maestro-demo` (`ubuntu-24.04`, `sin` with fallback `hil`, the cheapest shared x86 type with ≥ 2 GB RAM, `--without-ipv6`, cloud-init).
+- **Cloud-init** (no secrets; user-data stays readable from the metadata service): user `demo` (locked password, key login, docker group), Docker Engine and the compose plugin from Docker's apt repository, `unattended-upgrades` with the reboot at `REBOOT_UTC` (default 18:00), SSH password and root login off (`/etc/ssh/sshd_config.d/10-maestro-demo.conf`), UFW off (the Cloud Firewall is the control), `/opt/maestro-demo` owned by `demo` (0750), timezone UTC.
+- **Run:**
+
+  ```bash
+  cd deploy/demo-host/hcloud
+  ./pick-type.sh sin && ./create-server.sh && ./status.sh   # idempotent; prints host keys and the Cost line
+  ./update-ssh-ip.sh                                         # after the operator's IP changes
+  ./destroy.sh                                               # type "maestro-demo" to confirm
+  ```
+
+  `destroy.sh` deletes only resources labelled `app=maestro-demo`; anything else (the operator's `ranjeet@merven.ai` key, `mervenops`, `firewall-1`) is reported as "left alone".
+- **Record of the destroyed VM:** `maestro-demo`, id `179771768`, `cpx12` (1 vCPU, 2 GB) in `sin`, IPv4 `5.223.47.130`, created 2026-12-09T15:17:35Z, destroyed 22:59:46Z; `maestro-demo-fw` (id `12305900`) deleted at 23:02:17Z once Hetzner released it (`resource_in_use` for about 60 s after the server delete). Cost line at provisioning: EUR 0.0288/h net, EUR 17.99/month net, 0.55 TB traffic included.
+
+## 13. Repository secret guard
+
+`scripts/check_no_secrets.py` runs in the CI `test` job and in pytest (`tests/test_check_no_secrets.py`, including a clean run over the real repo). Rules: **A** tracked `.env`, `.env.*` (except `.env.example`), `.secrets*`, `*.pem`, `id_*`; **B** a line-bounded 64-character non-hex alphanumeric token outside lockfile, integrity, minified, prototype-HTML and base64-image contexts; **C** a real value after `HCLOUD_TOKEN=`, `DEMO_PASSWORD=`, `DEMO_PASSWORD_HASH=` or their `DEMO_QA_` forms; **D** (`--local-secrets`, operator machine only, never CI) any tracked file containing the real `.secrets` token. Findings print path, line and rule, never the value. A synthetic token in a test carries the marker `secret-guard: test-sentinel` on its own line or the line above. `tests/test_deploy_script.py` covers the H3b scripts offline (syntax, `shellcheck -x`, the dry run, and `remote.sh` against a temp root with stubbed `docker`).
