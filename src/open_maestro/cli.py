@@ -479,6 +479,34 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--review-ui",
+        metavar="MAP_DOC",
+        help=(
+            "Run the ui-conformance persona against a built-UI element map "
+            "(docs/ui-conformance-<epic>.md) and its rendered screenshots "
+            "(profile 'ui-conformance'; does not change doc gates)."
+        ),
+    )
+    parser.add_argument(
+        "--screenshots",
+        nargs="*",
+        default=None,
+        metavar="PNG",
+        help="Rendered screen screenshots for --review-ui",
+    )
+    parser.add_argument(
+        "--dom-snapshot",
+        default=None,
+        metavar="PATH",
+        help="DOM / accessibility snapshot for --review-ui",
+    )
+    parser.add_argument(
+        "--prototype-frames",
+        default=None,
+        metavar="PATH",
+        help="Prototype reference frame file/dir for --review-ui (else project.yaml)",
+    )
+    parser.add_argument(
         "--remove-agent-source",
         metavar="NAME",
         help="Remove an agent source by name and exit",
@@ -667,7 +695,12 @@ def _write_review_record(store: RunRecordStore, record: RunRecord, *, final: boo
         logger.warning("could not write review run record %s: %s", record.id, exc)
 
 
-def _print_review_verdict(review: DeepReviewResult, doc: Path, project: Path) -> int:
+def _print_review_verdict(
+    review: DeepReviewResult,
+    doc: Path,
+    project: Path,
+    profile: str | None = None,
+) -> int:
     """Why/What: print the register, errors and gate verdict of a finished
     review; 0 when the gate passes, 1 when it fails.
     Test: tests/test_review.py::test_review_command_reports_gate_pass."""
@@ -675,7 +708,7 @@ def _print_review_verdict(review: DeepReviewResult, doc: Path, project: Path) ->
     from open_maestro.review.gate import PROFILES, GateLedger
 
     print(review.register_text())
-    profile = review_blueprint.GATE_PROFILE
+    profile = profile or review_blueprint.GATE_PROFILE
     problems = GateLedger().for_project(project).check(doc, profile=profile)
     if review.errors:
         print("\nErrors:")
@@ -693,7 +726,8 @@ def _print_review_verdict(review: DeepReviewResult, doc: Path, project: Path) ->
 
 
 async def _run_review_command(args: argparse.Namespace) -> int:
-    """`maestro --review <doc>`: run the gating personas and print the verdict.
+    """`maestro --review <doc>` / `maestro --review-ui <map>`: run the gating
+    personas and print the verdict.
 
     MAE-248: the personas are seated on the ``--runtime``/``--model`` pin when
     one is given; after the verdict one line reports each persona's seat and
@@ -703,8 +737,11 @@ async def _run_review_command(args: argparse.Namespace) -> int:
     from open_maestro.review import blueprint as review_blueprint
     from open_maestro.review import run_record as review_record
     from open_maestro.review.staging import StagingError
+    from open_maestro.review.ui_screen import UI_PROFILE
 
-    doc = Path(args.review).expanduser().resolve()
+    is_ui = bool(getattr(args, "review_ui", None))
+    target = getattr(args, "review_ui", None) or args.review
+    doc = Path(target).expanduser().resolve()
     if not doc.is_file():
         print(f"Review target not found: {doc}", file=sys.stderr)
         return 2
@@ -715,10 +752,24 @@ async def _run_review_command(args: argparse.Namespace) -> int:
         return 2
     project = Path.cwd()
     store = RunRecordStore(project)
-    record = review_record.open_record(new_run_id(), args.review, pin, project)
+    record = review_record.open_record(new_run_id(), target, pin, project)
     _write_review_record(store, record, final=False)
     try:
-        review = await review_blueprint.deep_review(doc, project_path=project, pin=pin)
+        if is_ui:
+            from open_maestro.review.ui_screen import review_ui_conformance
+
+            review = await review_ui_conformance(
+                doc,
+                project_path=project,
+                screenshots=getattr(args, "screenshots", None) or (),
+                dom_snapshot=getattr(args, "dom_snapshot", None),
+                prototype_frames=getattr(args, "prototype_frames", None),
+                pin=pin,
+            )
+            profile = UI_PROFILE
+        else:
+            review = await review_blueprint.deep_review(doc, project_path=project, pin=pin)
+            profile = review_blueprint.GATE_PROFILE
     except StagingError as exc:  # MAE-158: the personas' staged copy
         record.status, record.error = RunStatus.FAILED, str(exc)
         _write_review_record(store, record, final=True)
@@ -730,7 +781,7 @@ async def _run_review_command(args: argparse.Namespace) -> int:
         record.error = None if cancelled else str(exc)[:500]
         _write_review_record(store, record, final=True)
         raise
-    rc = _print_review_verdict(review, doc, project)
+    rc = _print_review_verdict(review, doc, project, profile=profile)
     line = review_record.usage_line(review)
     if line:
         print(line)
@@ -967,7 +1018,7 @@ async def main_async() -> int:
     if args.interactive:
         return await run_interactive(args)
 
-    if args.review:
+    if args.review or args.review_ui:
         return await _run_review_command(args)
 
     source_registry = SourceRegistry.load()

@@ -692,3 +692,16 @@ def test_v2_prototype_authority_wired_into_prompts(path: Path) -> None:
         assert "{common_components}" in by_id[prompt_id].prompt
         assert "D-n" in by_id[prompt_id].prompt
     assert "blocks coding" in by_id["impl-000"].prompt
+
+
+@pytest.mark.parametrize("path", _PLAYBOOK_COPIES, ids=lambda p: p.name)
+def test_v3_ui_conformance_step_wired(path: Path) -> None:
+    """MAE-319 (X-PV-2): implementation carries a UI-conformance step that
+    writes the element map, captures per-state renders, and runs --review-ui."""
+    by_id = {t.id: t for t in _templates(path)}
+    step = by_id["impl-006"]
+    assert step.artifact_target == "docs/ui-conformance-{epic_id}.md"
+    assert step.read_only is False
+    assert "--review-ui" in step.prompt
+    assert "missing_components" in step.prompt
+    assert "Not applicable: no screens" in step.prompt

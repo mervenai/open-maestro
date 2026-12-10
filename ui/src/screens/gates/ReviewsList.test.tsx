@@ -132,3 +132,48 @@ describe("Reviews view", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not list the reviews: not_initialized");
   });
 });
+
+
+describe("Reviews view: ui-conformance profile (MAE-319)", () => {
+  it("renders a single-persona ui-conformance review and opens its report", async () => {
+    const user = userEvent.setup();
+    const body = exampleReviews();
+    const [first] = body.reviews;
+    body.reviews = [
+      {
+        ...first,
+        profile: "ui-conformance",
+        gate_passed: false,
+        personas: [
+          {
+            persona: "ui-conformance",
+            result: "fail",
+            counts: { blockers: 1, should_fix: 0, missing_components: 0 },
+            reason: null,
+            carried_from: null,
+            at: first.at,
+            has_report: true,
+          },
+        ],
+      },
+    ];
+    const routes = reviewRoutes(body);
+    const report = exampleReviewReport();
+    routes[`GET /api/reviews/${encodeURIComponent(report.review_id)}/ui-conformance`] = {
+      status: 200,
+      body: { ...report, persona: "ui-conformance", text: "RESULT blockers=1 should_fix=0 missing_components=0" },
+    };
+    mockFetch(routes);
+    renderApp(URL_REVIEWS);
+
+    const row = await rowOf("docs/blueprint-claims-intake.md");
+    expect(within(row).getByText("ui-conformance")).toBeInTheDocument();
+    expect(within(row).getByText("Gate not passed")).toBeInTheDocument();
+    const personas = within(row).getByRole("list", { name: "Personas" });
+    expect(within(personas).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["ui-conformance fail"]);
+
+    await user.click(within(personas).getByRole("button", { name: "ui-conformance fail" }));
+    const region = await screen.findByRole("region", { name: "ui-conformance report" });
+    expect(region.textContent).toContain("RESULT blockers=1 should_fix=0 missing_components=0");
+  });
+});

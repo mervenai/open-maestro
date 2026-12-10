@@ -57,6 +57,7 @@ THRESHOLDS: dict[str, dict[str, tuple[str, int]]] = {
     # recorded as unreachable, never counted as approval.
     "panel": {"voices": (">=", 3), "blockers_open": ("==", 0)},
     "comment-audit": {"blockers": ("==", 0)},
+    "ui-conformance": {"blockers": ("==", 0), "missing_components": ("==", 0)},
 }
 
 PROFILES: dict[str, list[str]] = {
@@ -67,6 +68,9 @@ PROFILES: dict[str, list[str]] = {
     # stay in "review" for callers that run them; nothing records them
     # automatically, so requiring them made the CLI gate unpassable.
     "deep-review": ["blind-reader", "fidelity", "quote-context"],
+    # Screen-touching bundles (Pre-demo V3, MAE-319): audits the built UI map
+    # and rendered screenshots against the prototype, separate from doc gates.
+    "ui-conformance": ["ui-conformance"],
 }
 
 # Gates that may be recorded as skipped (not applicable to this artifact)
@@ -82,6 +86,8 @@ CARRY: dict[str, str] = {
     "blind-reader": "blocking",
     "fidelity": "blockers",
     "quote-context": "blockers",
+    # ui-conformance is deliberately not carried: every build gets a fresh
+    # render and a fresh audit rather than inheriting a pass on old pixels.
 }
 
 

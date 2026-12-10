@@ -466,6 +466,28 @@ milestone_prompts:
         If the plan has been batched into bundles (docs/build-plan-bundles-*.md), work bundle by bundle per the bundle-execution skill instead: one pass per bundle, checks at each story's branch tip.
         After each phase or bundle, run its unit tests before moving on, and update the traceability matrix.
 
+    - id: impl-006
+      title: Audit built UI against the prototype (ui-conformance)
+      order: 6
+      agent_hint: web-ui-engineer
+      tags: [build, frontend, verify]
+      artifact_target: docs/ui-conformance-{epic_id}.md
+      prompt: |
+        Audit the built UI for the {epic_name} epic against the prototype and the
+        shared component standards before QA handoff.
+        If the bundle has no user-facing screens, write "Not applicable: no screens"
+        in docs/ui-conformance-{epic_id}.md and stop (do not seat a review).
+        Otherwise, for every screen in scope, capture rendered screenshots at the
+        reference viewport in populated, empty, error/modal-open, long-text and
+        narrow-width states (docs/ui-conformance/<feature>/<screen>-<state>.png),
+        plus a DOM/accessibility snapshot, and fill docs/ui-conformance-{epic_id}.md:
+        per screen/region, the prototype frame, the shared component used (or
+        "custom" — flagged), and any deliberate divergence with its D-n/CR-n id.
+        Then run `maestro --review-ui docs/ui-conformance-{epic_id}.md --screenshots
+        <pngs...> --dom-snapshot <dom-file>` (it reads prototype_authority and
+        common_components from the project config). Fix every blocker and
+        missing_components finding and re-run until the gate passes; a FAIL without
+        a D-n ruling blocks handoff.
     - id: impl-005
       title: Run security scan gate
       order: 5
