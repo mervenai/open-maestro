@@ -53,7 +53,7 @@ EOF
    - gh run view ${WHEEL_RUN_ID:-<id>}: require event == push && headBranch == main && conclusion == success, workflow CI
    - gh run download <id> -n wheel -D <fresh temp dir>; shasum -a 256 -c SHA256SUMS; exactly one wheel
 3. files
-   - git archive <headSha> deploy/demo-host | rsync -rlpt --delete (excluding .env, *.hdr, dist*/,
+   - git archive <headSha> deploy/demo-host | rsync -rlt --delete (excluding .env, *.hdr, dist*/,
      wheels/*.whl) -> $DEMO_SSH:$DEMO_ROOT/
    - wheel + SHA256SUMS -> $DEMO_ROOT/dist.new/; remote.sh stage: re-verify, rotate
      $DEMO_ROOT/dist/ -> dist.prev/ (one kept; not on a same-wheel re-run), write dist/release.env
@@ -70,8 +70,9 @@ EOF
   else
     cat <<EOF
 2. rollback: remote.sh prev-sha (GIT_SHA of $DEMO_ROOT/dist.prev/; fails if there is none)
-3. git archive <that sha> deploy/demo-host | rsync -rlpt --delete -> $DEMO_SSH:$DEMO_ROOT/
-4. $DC down --remove-orphans; swap dist/ <-> dist.prev/; wheel -> wheels/;
+3. $DC down --remove-orphans (with the current files), then
+   git archive <that sha> deploy/demo-host | rsync -rlt --delete -> $DEMO_SSH:$DEMO_ROOT/
+4. swap dist/ <-> dist.prev/; wheel -> wheels/;
    $DC up -d --remove-orphans (rebuilds the old image only if it is gone)
 EOF
   fi
@@ -104,9 +105,11 @@ facts="$(remote preflight)"
 printf '%s\n' "$facts"
 ipv4="$(sed -n 's/^ipv4=//p' <<<"$facts")"
 [[ "$ipv4" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "could not determine the server's IPv4"
-a_record="$(dig +short A "$DEMO_HOST")"
+# Addresses only: `dig +short` also prints CNAME targets.
+a_record="$(dig +short A "$DEMO_HOST" | grep -E '^[0-9.]+$' || true)"
 [[ "$a_record" == "$ipv4" ]] || die "dig A $DEMO_HOST = '${a_record:-none}', expected exactly $ipv4"
-[[ -z "$(dig +short AAAA "$DEMO_HOST")" ]] || die "$DEMO_HOST has an AAAA record; the demo is IPv4 only (DN-h1.10)"
+[[ -z "$(dig +short AAAA "$DEMO_HOST" | grep -E '^[0-9a-fA-F:]+$' || true)" ]] ||
+  die "$DEMO_HOST has an AAAA record; the demo is IPv4 only (DN-h1.10)"
 echo "dns: $DEMO_HOST A $ipv4, no AAAA"
 
 sync_tree() { # <git sha>: the stack files exactly as they were at that commit
@@ -116,7 +119,7 @@ sync_tree() { # <git sha>: the stack files exactly as they were at that commit
   git -C "$repo" archive --format=tar "$1" deploy/demo-host | tar -x -C "$work/tree"
   [[ -f "$work/tree/deploy/demo-host/docker-compose.yml" ]] ||
     die "commit $1 has no deploy/demo-host/docker-compose.yml (is H2 merged there?)"
-  rsync -rlpt --delete -e "$RSYNC_SSH" \
+  rsync -rlt --delete -e "$RSYNC_SSH" \
     --exclude=.env --exclude='*.hdr' --exclude=__pycache__/ --exclude=/dist/ --exclude=/dist.prev/ \
     --exclude=/dist.new/ --exclude=/dist.swap/ --exclude='/wheels/*.whl' \
     "$work/tree/deploy/demo-host/" "$DEMO_SSH:$DEMO_ROOT/"
@@ -138,6 +141,8 @@ live_checks() {
 if [[ "$mode" == rollback ]]; then
   step "rollback"
   prev="$(remote prev-sha)"
+  [[ "$prev" =~ ^[0-9a-f]{40}$ ]] || die "dist.prev/release.env has no valid GIT_SHA"
+  remote stop # with the files that started the current stack
   sync_tree "$prev"
   remote rollback
   live_checks

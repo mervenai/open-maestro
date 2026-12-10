@@ -13,8 +13,9 @@ set -euo pipefail
 lines="${1:-50}"
 [[ "$lines" =~ ^[0-9]+$ ]] || die "usage: ${0##*/} [log lines]"
 need_demo_ssh
+out="$(remote status "$lines")" # a failed remote (or its die) stops here
 # remote.sh drops these too; filtering again here costs nothing.
-remote status "$lines" | grep -vE 'om_session|ticket=|#t=' || true
+printf '%s\n' "$out" | grep -vE 'om_session|ticket=|#t=' || true
 if [[ -n "${DEMO_HOST:-}" ]]; then
   need_demo_host
   code="$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "https://$DEMO_HOST/_demo/healthz" || true)"

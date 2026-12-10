@@ -1,16 +1,18 @@
 """Deploy scripts for the hosted demo (h1 H3b, MAE-312; docs/ops/demo-host-hetzner.md §5).
 
-Nothing here contacts a server, GitHub or DNS. ``deploy.sh`` is exercised only in
-``DEPLOY_DRY_RUN=1`` mode, with every network tool on PATH replaced by a stub that
-records the call and fails. The host side (``remote.sh``) runs locally against a temp
-``DEMO_ROOT``/``HOME`` with ``docker``, ``ss``, ``id`` and ``curl`` stubbed, which is
-how its idempotency, release rotation, rollback swap, password handover and log filter
-are checked. No test reads ``.secrets``.
+Nothing here contacts a server, GitHub or DNS. ``deploy.sh`` runs in ``DEPLOY_DRY_RUN=1``
+mode with every network tool stubbed to fail, and end to end with ``ssh`` replaced by a
+stub that runs the streamed ``bash -s`` locally against a temp "host" root, ``rsync``
+pointed at local paths, and ``gh``, ``git``, ``dig``, ``curl``, ``openssl`` and
+``docker`` stubbed. ``remote.sh`` is also run directly (streamed over stdin, as on the
+host) for idempotency, release rotation, rollback, password handover, label checks and
+the log filter. No test reads ``.secrets``.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import stat
@@ -38,7 +40,10 @@ HOST_STUBS = {
   ps) printf '%s' "${STUB_DOCKER_PS:-}" ;;
   image) printf '%s\\n' "${STUB_IMAGE_LABELS:-}" ;;
   network) printf '%s' "${STUB_NETWORKS:-}" ;;
-  compose) case " $* " in *" logs "*) printf '%s\\n' "${STUB_LOGS:-}" ;; esac ;;
+  compose) case " $* " in
+      *" logs "*) printf '%s\\n' "${STUB_LOGS:-}" ;;
+      *" exec "*) printf '%s\\n' "${STUB_EXEC:-}" ;;
+    esac ;;
 esac
 exit 0
 """,
@@ -99,9 +104,10 @@ def host(tmp_path: Path) -> Path:
 
 
 def _remote(tmp_path: Path, root: Path, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
-    """Why: remote.sh is streamed to the host as `bash -s -- <cmd>`; locally the
-    same is `bash remote.sh <cmd>`.
-    What: runs it with DEMO_ROOT=root, HOME=tmp/home and the host stubs first on PATH.
+    """Why: remote.sh reaches the host as `ssh host bash -s -- <cmd> < remote.sh`, so a
+    child that read stdin would eat the rest of the script; test that exact form.
+    What: streams remote.sh into `bash -s -- <args>` with DEMO_ROOT=root, HOME=tmp/home
+    and the host stubs first on PATH.
     Test: `env-init` on an empty root creates a 0600 .env.
     """
     bin_dir = _stub_dir(tmp_path, HOST_STUBS)
@@ -111,10 +117,11 @@ def _remote(tmp_path: Path, root: Path, *args: str, **env: str) -> subprocess.Co
         "DEMO_ROOT": str(root),
         "STUB_LOG": str(tmp_path / "stub.log"),
     }
-    return subprocess.run(
-        ["bash", str(REMOTE), *args], capture_output=True, text=True, check=False,
-        env={**base, **env},
-    )  # fmt: skip
+    with REMOTE.open() as script:
+        return subprocess.run(
+            ["bash", "-s", "--", *args], stdin=script, capture_output=True, text=True,
+            check=False, env={**base, **env},
+        )  # fmt: skip
 
 
 def _env(root: Path) -> list[str]:
@@ -188,7 +195,7 @@ def test_dry_run_prints_the_plan_and_contacts_nothing(tmp_path: Path) -> None:
         "event == push && headBranch == main && conclusion == success",
         "gh run download",
         "shasum -a 256 -c SHA256SUMS",
-        "rsync -rlpt --delete",
+        "rsync -rlt --delete",
         "/opt/maestro-demo/dist/",
         "dist.prev/",
         "new-password.sh --qa",
@@ -483,3 +490,211 @@ def test_status_drops_secret_bearing_log_lines(tmp_path: Path, host: Path) -> No
     assert result.returncode == 0, result.stderr
     assert '"event":"start"' in result.stdout
     assert "leak" not in result.stdout
+
+
+# -- remote.sh up ---------------------------------------------------------------------
+
+
+def _staged(tmp_path: Path, host: Path) -> str:
+    (host / ".env").write_text("DEMO_HOST=demo.example.com\n")
+    digest = _put_release(host, "open_maestro-1.0-py3-none-any.whl", b"one")
+    assert _remote(tmp_path, host, "stage", "11", "a" * 40).returncode == 0
+    return digest
+
+
+def test_up_builds_starts_and_checks_the_image_labels(tmp_path: Path, host: Path) -> None:
+    digest = _staged(tmp_path, host)
+    result = _remote(tmp_path, host, "up", STUB_IMAGE_LABELS=f"{'a' * 40} {digest}")
+    assert result.returncode == 0, result.stderr
+    prefix = "docker compose --env-file .env --env-file dist/release.env"
+    calls = _calls(tmp_path)
+    assert f"{prefix} build launcher" in calls and f"{prefix} up -d --remove-orphans" in calls
+    image = f"docker image inspect open-maestro-demo-launcher:{'a' * 40}"
+    assert any(c.startswith(image) for c in calls)
+    assert f"org.openmaestro.wheel.sha256={digest}" in result.stdout
+    assert not any("--force-recreate" in c for c in calls)
+
+
+def test_up_fails_when_the_labels_do_not_match(tmp_path: Path, host: Path) -> None:
+    _staged(tmp_path, host)
+    result = _remote(tmp_path, host, "up", STUB_IMAGE_LABELS=f"{'a' * 40} {'0' * 64}")
+    assert result.returncode != 0
+    assert "labels do not match" in result.stderr
+
+
+def test_up_recreates_caddy_when_its_caddyfile_changed(tmp_path: Path, host: Path) -> None:
+    digest = _staged(tmp_path, host)
+    result = _remote(
+        tmp_path, host, "up", STUB_IMAGE_LABELS=f"{'a' * 40} {digest}",
+        STUB_EXEC=f"{'0' * 64}  /etc/caddy/Caddyfile",
+    )  # fmt: skip
+    assert result.returncode == 0, result.stderr
+    assert any(c.endswith("up -d --force-recreate --no-deps caddy") for c in _calls(tmp_path))
+
+
+# -- deploy.sh end to end (every remote and network tool stubbed) ----------------------
+
+E2E_SHA = "c" * 40
+E2E_STUBS = {
+    # `ssh <opts> demo@host bash -s -- <cmd>`: run the streamed remote.sh locally.
+    "ssh": STUB + 'while [ $# -gt 0 ] && [ "$1" != bash ]; do shift; done\n'
+    'DEMO_ROOT="$FAKE_ROOT" HOME="$FAKE_HOME" exec "$@"\n',
+    "rsync": """#!/usr/bin/env bash
+printf 'rsync %s\\n' "$*" >> "$STUB_LOG"
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -e) shift ;;
+    demo@*:*) a="${1#*:}"; args+=("$FAKE_ROOT${a#/opt/maestro-demo}") ;;
+    *) args+=("$1") ;;
+  esac
+  shift
+done
+exec "$REAL_RSYNC" "${args[@]}"
+""",
+    "git": STUB
+    + """case " $* " in
+  *" rev-parse "*) echo "$FAKE_TREE" ;;
+  *" cat-file "*) ;;
+  *" archive "*) exec tar -cf - -C "$FAKE_TREE" deploy/demo-host ;;
+  *) exit 1 ;;
+esac
+""",
+    "gh": STUB
+    + """case "$1 $2" in
+  "run list") echo 777 ;;
+  "run view") printf '%s\\n' "$STUB_RUN_JSON" ;;
+  "run download") while [ $# -gt 0 ]; do [ "$1" = -D ] && dir="$2"; shift; done
+    mkdir -p "$dir" && cp "$FAKE_ARTIFACT"/* "$dir"/ ;;
+esac
+""",
+    # A CNAME in front of the A record: only address lines may count.
+    "dig": STUB
+    + """case "$2" in
+  A) printf 'alias.example.net.\\n178.156.160.20\\n' ;;
+  AAAA) printf 'alias.example.net.\\n' ;;
+esac
+""",
+    "curl": STUB
+    + """case " $* " in
+  *api.ipify.org*) echo 178.156.160.20 ;;
+  *" -D - "*) printf 'HTTP/2 200\\r\\nstrict-transport-security: max-age=31536000\\r\\n'
+    printf 'set-cookie: __Host-demo_sid=leakcookie\\r\\n\\r\\n' ;;
+esac
+exit 0
+""",
+    "openssl": STUB + 'case "$1" in x509) echo "issuer=CN=R11";; esac\ncat >/dev/null\n',
+    **{k: v for k, v in HOST_STUBS.items() if k != "curl"},
+}
+
+
+def _run_json(**over: str) -> str:
+    meta = {
+        "event": "push", "headBranch": "main", "conclusion": "success", "workflowName": "CI",
+        "headSha": E2E_SHA, "updatedAt": "2026-12-10T00:00:00Z", **over,
+    }  # fmt: skip
+    return json.dumps(meta)
+
+
+def _e2e(
+    tmp_path: Path, *args: str, sha: str = E2E_SHA, payload: bytes = b"wheel", **env: str
+) -> subprocess.CompletedProcess[str]:
+    """Why: the steps a first real deploy depends on (run gate, artifact check, file
+    sync, staging, password handover, build, label check, live checks) need one test.
+    What: runs deploy.sh for real with ssh, rsync, git, gh, dig, curl, openssl and the
+    host tools stubbed; the "host" is tmp/opt and the "repo" a fake deploy/demo-host tree.
+    Test: exits 0 and leaves a staged release, a QA hash and a 0750 root.
+    """
+    real_rsync = shutil.which("rsync")
+    if real_rsync is None or shutil.which("jq") is None:
+        pytest.skip("rsync and jq are needed for the end-to-end deploy test")
+    tree = tmp_path / "tree" / "deploy" / "demo-host"
+    if not tree.exists():
+        (tree / "hcloud").mkdir(parents=True)
+        (tree / "launcher").mkdir()
+        shutil.copy(HCLOUD / "new-password.sh", tree / "hcloud" / "new-password.sh")
+        for name in ("docker-compose.yml", "Caddyfile", "Dockerfile", "launcher/app.py"):
+            (tree / name).write_text("# fake\n")
+    artifact = tmp_path / "artifact"
+    artifact.mkdir(exist_ok=True)
+    wheel = artifact / "open_maestro-4.4.0-py3-none-any.whl"
+    wheel.write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+    (artifact / "SHA256SUMS").write_text(f"{digest}  {wheel.name}\n")
+    root, home = tmp_path / "opt", tmp_path / "home"
+    root.mkdir(exist_ok=True)
+    home.mkdir(exist_ok=True)
+    bin_dir = _stub_dir(tmp_path, E2E_STUBS)
+    base = {
+        "PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(tmp_path),
+        "STUB_LOG": str(tmp_path / "stub.log"), "REAL_RSYNC": real_rsync,
+        "FAKE_ROOT": str(root), "FAKE_HOME": str(home), "FAKE_TREE": str(tmp_path / "tree"),
+        "FAKE_ARTIFACT": str(artifact), "STUB_RUN_JSON": _run_json(headSha=sha),
+        "STUB_IMAGE_LABELS": f"{sha} {digest}", "DEMO_HOST": "demo.example.com",
+    }  # fmt: skip
+    return subprocess.run(
+        ["bash", str(DEPLOY), *args], capture_output=True, text=True, check=False,
+        env={**base, **env}, cwd=tmp_path,
+    )  # fmt: skip
+
+
+def test_first_deploy_end_to_end(tmp_path: Path) -> None:
+    result = _e2e(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    root, home = tmp_path / "opt", tmp_path / "home"
+    last = result.stdout.rstrip().splitlines()[-1]
+    assert last == "ssh demo@178.156.160.20 'cat ~/.demo-password-qa'"
+    assert _release(root / "dist")["GIT_SHA"] == E2E_SHA
+    assert (root / "docker-compose.yml").exists() and (root / "launcher" / "app.py").exists()
+    wheels = [p.name for p in (root / "wheels").glob("*.whl")]
+    assert wheels == ["open_maestro-4.4.0-py3-none-any.whl"]
+    assert _mode(root) == 0o750 and _mode(root / ".env") == 0o600
+    (qa_hash,) = [ln.split("=", 1)[1] for ln in _env(root) if ln.startswith("DEMO_QA_")]
+    password = (home / ".demo-password-qa").read_text().strip()
+    out = result.stdout + result.stderr
+    assert password not in out and qa_hash not in out
+    assert "leakcookie" not in out  # Set-Cookie is never printed
+    assert "strict-transport-security: max-age=31536000" in out
+    calls = _calls(tmp_path)
+    assert any(c.startswith("gh run download 777 -n wheel") for c in calls)
+    assert "docker compose --env-file .env --env-file dist/release.env build launcher" in calls
+
+    again = _e2e(tmp_path)  # idempotent re-run with the same wheel
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert "release: unchanged" in again.stdout and "added nothing" in again.stdout
+    assert not (root / "dist.prev").exists()
+    assert (home / ".demo-password-qa").read_text().strip() == password
+
+
+@pytest.mark.parametrize(
+    "over", [{"event": "pull_request"}, {"headBranch": "feature"}, {"conclusion": "failure"}]
+)
+def test_deploy_refuses_a_run_that_is_not_a_green_push_to_main(
+    tmp_path: Path, over: dict[str, str]
+) -> None:
+    result = _e2e(tmp_path, STUB_RUN_JSON=_run_json(**over))
+    assert result.returncode != 0
+    assert "not a successful push to main" in result.stderr
+    assert not any(c.startswith(("rsync", "gh run download")) for c in _calls(tmp_path))
+
+
+def test_upgrade_then_rollback_end_to_end(tmp_path: Path) -> None:
+    assert _e2e(tmp_path).returncode == 0
+    newer = "d" * 40
+    upgrade = _e2e(tmp_path, sha=newer, payload=b"wheel-2")
+    assert upgrade.returncode == 0, upgrade.stdout + upgrade.stderr
+    root = tmp_path / "opt"
+    assert _release(root / "dist")["GIT_SHA"] == newer
+    assert _release(root / "dist.prev")["GIT_SHA"] == E2E_SHA
+    (tmp_path / "stub.log").unlink()
+
+    back = _e2e(tmp_path, "--rollback")
+    assert back.returncode == 0, back.stdout + back.stderr
+    assert _release(root / "dist")["GIT_SHA"] == E2E_SHA
+    assert _release(root / "dist.prev")["GIT_SHA"] == newer
+    calls = _calls(tmp_path)
+    down = next(i for i, c in enumerate(calls) if c.endswith("down --remove-orphans"))
+    archive = next(i for i, c in enumerate(calls) if " archive " in c)
+    assert down < archive  # the running stack is stopped with the files that started it
+    assert f"archive --format=tar {E2E_SHA} deploy/demo-host" in calls[archive]
+    assert not any(c.startswith("gh ") for c in calls)

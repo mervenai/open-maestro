@@ -8,7 +8,7 @@
 #                        (only for a new wheel), write dist/release.env, copy the wheel
 #                        into wheels/ (the Dockerfile's build input)
 #   env-init DEMO_HOST   add missing .env settings; first run only: new-password.sh --qa
-#   up | report | status [N] | prev-sha | rollback | rotate
+#   up | stop | report | status [N] | prev-sha | rollback | rotate
 #
 # Streamed over stdin, so the operator's checked-out copy is what runs. Never prints a
 # value from .env, a password or a hash: key names, paths and states only. Everything
@@ -149,7 +149,22 @@ up() {
   [[ -f dist/release.env ]] || die "no staged release in dist/"
   dc build launcher
   dc up -d --remove-orphans
+  # A changed Caddyfile is not a config change to compose, and rsync's rename leaves
+  # the running Caddy's single-file mount on the old inode: compare what it sees.
+  local want live
+  want="$(sha256 Caddyfile | awk '{print $1}')"
+  live="$(dc exec -T caddy sha256sum /etc/caddy/Caddyfile 2>/dev/null | awk '{print $1}')" || live=""
+  if [[ -n "$live" && "$live" != "$want" ]]; then
+    echo "caddy: Caddyfile changed, recreating caddy"
+    dc up -d --force-recreate --no-deps caddy
+  fi
   check_labels
+}
+
+stop() {
+  cd "$ROOT"
+  [[ -f dist/release.env ]] || die "nothing deployed yet (no dist/release.env)"
+  dc down --remove-orphans
 }
 
 report() {
@@ -199,9 +214,9 @@ rotate() {
   [[ -f dist/release.env ]] || die "nothing deployed yet (no dist/release.env)"
   DEMO_ROOT="$ROOT" bash "$ROOT/hcloud/new-password.sh" >/dev/null </dev/null
   if grep -q '^DEMO_QA_PASSWORD_HASH=' .env; then die "DEMO_QA_PASSWORD_HASH is still in .env"; fi
-  rm -f "$HOME/.demo-password-qa"
   # Recreate, not `restart`: a restarted container keeps its old environment.
   dc up -d launcher
+  rm -f "$HOME/.demo-password-qa" # only once the launcher no longer accepts it
   echo "password: client password active; QA hash and ~/.demo-password-qa removed"
 }
 
@@ -213,12 +228,13 @@ main() {
     stage) stage "$@" ;;
     env-init) env_init "$@" ;;
     up) up ;;
+    stop) stop ;;
     report) report ;;
     status) status "$@" ;;
     prev-sha) prev_sha ;;
     rollback) rollback ;;
     rotate) rotate ;;
-    *) die "usage: remote.sh preflight|stage RUN SHA|env-init HOST|up|report|status [N]|prev-sha|rollback|rotate" ;;
+    *) die "usage: remote.sh preflight|stage RUN SHA|env-init HOST|up|stop|report|status [N]|prev-sha|rollback|rotate" ;;
   esac
 }
 

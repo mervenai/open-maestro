@@ -18,7 +18,7 @@ need_demo_ssh
 case "${1:-}" in
   --yes) ;;
   "")
-    read -r -p "Rotate to a new client password on $DEMO_SSH now? Live demo sessions end. [y/N] " answer
+    read -r -p "Rotate to a new client password on $DEMO_SSH now? Live demo sessions end. [y/N] " answer || answer=""
     [[ "$answer" == y || "$answer" == Y ]] || die "not confirmed; nothing changed"
     ;;
   *) die "usage: ${0##*/} [--yes]" ;;
