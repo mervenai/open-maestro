@@ -1,0 +1,9 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { margin: 0; padding: 0 16px; background: Canvas; color: CanvasText; }
+main { max-width: 32rem; margin: 12vh auto; line-height: 1.5; }
+h1 { font-size: 1.4rem; }
+form { display: grid; gap: 0.6rem; margin-top: 1rem; }
+input, button { font: inherit; padding: 0.5rem 0.7rem; }
+button { cursor: pointer; }
+.message { color: #b42318; }
+.message:empty { display: none; }

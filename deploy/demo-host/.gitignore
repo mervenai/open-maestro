@@ -1,0 +1,7 @@
+# Never commit the real environment, header files or built wheels (critique F11).
+.env
+.env.*
+*.env
+!.env.example
+*.hdr
+wheels/*.whl
