@@ -138,7 +138,8 @@ describe("Reviews view: ui-conformance profile (MAE-319)", () => {
   it("renders a single-persona ui-conformance review and opens its report", async () => {
     const user = userEvent.setup();
     const body = exampleReviews();
-    const [first] = body.reviews;
+    const first = body.reviews[0];
+    if (!first) throw new Error("reviews fixture has no rows");
     body.reviews = [
       {
         ...first,
@@ -159,9 +160,9 @@ describe("Reviews view: ui-conformance profile (MAE-319)", () => {
     ];
     const routes = reviewRoutes(body);
     const report = exampleReviewReport();
-    routes[`GET /api/reviews/${encodeURIComponent(report.review_id)}/ui-conformance`] = {
+    routes[`GET /api/reviews/${encodeURIComponent(first.id)}/ui-conformance`] = {
       status: 200,
-      body: { ...report, persona: "ui-conformance", text: "RESULT blockers=1 should_fix=0 missing_components=0" },
+      body: { ...report, review_id: first.id, persona: "ui-conformance", text: "RESULT blockers=1 should_fix=0 missing_components=0" },
     };
     mockFetch(routes);
     renderApp(URL_REVIEWS);
