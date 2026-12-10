@@ -172,9 +172,28 @@ def test_demo_pages_carry_the_security_headers(launcher: Launcher) -> None:
     for response in (page, root):
         assert response.headers["cache-control"] == "no-store"
         assert response.headers["x-frame-options"] == "DENY"
-        assert response.headers["referrer-policy"] == "no-referrer"
+        assert response.headers["referrer-policy"] == "same-origin"
         csp = response.headers["content-security-policy"]
         assert "default-src 'self'" in csp and "frame-ancestors 'none'" in csp
+
+
+def test_demo_pages_do_not_strip_the_referrer(launcher: Launcher) -> None:
+    """Why: live QA LQ-1 — under ``Referrer-Policy: no-referrer`` (header or meta) a
+    real browser serialises ``Origin: null`` on the form POST to ``/_demo/start``,
+    and the guard answers 403, so no real browser could pass the password gate.
+    What: the pages send ``same-origin`` and carry no ``no-referrer`` meta; the
+    guard still refuses an explicit ``Origin: null``.
+    Test: header value, no meta, ``Origin: null`` 403 (also covered above)."""
+    with launcher.client() as client:
+        page = client.get("/_demo/")
+        null_origin = client.post(
+            "/_demo/start", data={"password": PASSWORD}, headers={"Origin": "null"}
+        )
+    assert page.status_code == 200
+    assert page.headers["referrer-policy"] == "same-origin"
+    assert "no-referrer" not in page.text
+    assert null_origin.status_code == 403
+    assert launcher.registry.active() == []
 
 
 # -- start, token, env -------------------------------------------------------------
