@@ -74,12 +74,15 @@ MAX_STREAMS_PER_SID = 4
 #: this many per instance, so no visitor can starve another (critique F3).
 MAX_REQUESTS_PER_SID = 16
 MAX_FORM_BYTES = 4096
-#: DN-h1.8 headers on every response the launcher itself produces.
+#: DN-h1.8 headers on every response the launcher itself produces. Referrer-Policy
+#: is ``same-origin``, not ``no-referrer``: under ``no-referrer`` a real browser
+#: serialises ``Origin: null`` on a form-navigation POST (Fetch standard), which
+#: the guard below would 403 — no real browser could pass the gate (live QA LQ-1).
 SECURITY_HEADERS = {
     "Cache-Control": "no-store",
     "X-Frame-Options": "DENY",
     "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
+    "Referrer-Policy": "same-origin",
     "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; form-action 'self'",
 }
 PAGES = Path(__file__).resolve().parent / "pages"
