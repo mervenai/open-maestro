@@ -189,6 +189,16 @@ When reviewing contracts written by the engineer:
 - [ ] `old()` used where mutation postconditions reference pre-call state.
 - [ ] Each contract has a corresponding Level 3 violation test.
 
+## Recurring Defect Checklist
+
+Alongside the rubric, check every diff for the five recurring implementation defects in
+`code-review-standards` → **Recurring Implementation Defects**: (1) programmatic value updates
+that skip revalidation or commit; (2) multi-row saves without a transaction boundary and
+rollback test; (3) UTC vs entity-local date grouping; (4) swallowed server error detail or
+toasts hidden behind overlays; (5) unwrapped long tokens, clipped buttons, mismatched heights,
+and missing icon-only tooltips. When the project has `docs/intake/verification-ledger.yaml`,
+verify every `V-n` row in scope has a real task and test before approving.
+
 ## Memory Routing
 
 This agent stores patterns of recurring code issues so future critiques can pattern-match faster. Categories: code-quality-issues, recurring-bugs, verdict-patterns.

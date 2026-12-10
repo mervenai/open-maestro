@@ -645,3 +645,38 @@ def test_every_artifact_prompt_can_write(path: Path) -> None:
     """MAE-218: no prompt that owns an artifact_target is read-only (plan-001
     is the only producer of Execution Planning's required artifact)."""
     assert [t.id for t in _templates(path) if t.read_only and t.artifact_target] == []
+
+
+@pytest.mark.parametrize("path", _PLAYBOOK_COPIES, ids=lambda p: p.name)
+def test_v1_verification_ledger_wired_into_prompts(path: Path) -> None:
+    """MAE-317 (X-PV-1/X-PV-5): intake/design record verify-X risks, build
+    planning refuses orphans, kickoff checks the entry gate, and QA tests the
+    recurring defect categories plus the shared M3 UI checklist."""
+    by_id = {t.id: t for t in _templates(path)}
+    ledger = "docs/intake/verification-ledger.yaml"
+    assert ledger in by_id["intake-003"].prompt
+    assert ledger in by_id["design-005"].prompt
+    for prompt_id in ("build-001", "build-005"):
+        assert ledger in by_id[prompt_id].prompt
+        assert "--verify-ledger" in by_id[prompt_id].prompt
+    assert ledger in by_id["impl-000"].prompt
+    assert "transaction" in by_id["qa-001"].prompt
+    assert "timezone" in by_id["qa-001"].prompt
+    assert "rollback test" in by_id["qa-001"].prompt
+    assert ledger in by_id["qa-001"].prompt
+    assert "m3-ui-checklist" in by_id["qa-002"].prompt
+    assert "icon-only button" in by_id["qa-002"].prompt
+    assert ledger in by_id["qa-002"].prompt
+
+
+def test_class_b_rules_in_critic_rubric_and_agent() -> None:
+    """MAE-317 (X-PV-5): the critic rubric and agent carry the five recurring
+    implementation-defect checks."""
+    repo = Path(__file__).resolve().parents[1]
+    rubric = (repo / "skills/universal/process/code-review-standards/SKILL.md").read_text()
+    agent = (repo / "agents/code-critic.md").read_text()
+    assert "## Recurring Implementation Defects (verify-X checklist)" in rubric
+    for phrase in ("stopEditing", "rollback test", "timezone", "overlay", "overflow-wrap"):
+        assert phrase in rubric
+    assert "Recurring Defect Checklist" in agent
+    assert "docs/intake/verification-ledger.yaml" in agent

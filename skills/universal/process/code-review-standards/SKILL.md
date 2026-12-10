@@ -161,6 +161,36 @@ every endpoint the screen calls, with its owning bundle and deployed status; a f
 gates entry points but not the call (or vice versa) is a HIGH finding, as is turning a
 flag on without the backend bundle's env-check cited.
 
+## Recurring Implementation Defects (verify-X checklist)
+
+Activate whenever the diff touches forms/grids, batch writes, dates, error handling, or layout.
+These patterns come from client UAT post-mortems where they escaped unit tests and reviews.
+Check each against the spec and the project's `docs/intake/verification-ledger.yaml` (if present).
+
+1. **Programmatic state changes (HIGH when validation or save can go stale).** Any code path that
+   sets a form or grid value from a suggestion, import, or dropdown select must run the same
+   validation and commit path as manual input: re-run validation after setting values, and call
+   the grid/framework commit hook (`onValueChanged` / `stopEditing` or equivalent). Flag an
+   unguarded callback or a hotfix that clears only the visual error outline without revalidating.
+2. **Multi-row writes and transactions (BLOCK on partial saves without an approved decision).**
+   Any batch save/update must name its transaction boundary (ambient transaction or single unit
+   of work). Per-row commits without a rollback test are a BLOCK unless a recorded decision
+   explicitly specifies partial saves. SQL/validation overflow errors must surface as mapped
+   validation failures, not unhandled 500s.
+3. **Date and chart grouping (HIGH).** Any date bucket or chart grouping must name its timezone
+   source (`entity-local` vs `UTC`) and test a timestamp near local midnight. Never group by UTC
+   date when the spec says property/entity-local date.
+4. **Error fidelity and overlays (HIGH on swallowed errors).** Error handlers must preserve the
+   server's validation/detail message (or map it to a specific field error); flag swallowed
+   exceptions and generic "save failed" toasts that hide why. Toasts, snackbars, and dropdown
+   panels must check stacking against overlay containers (e.g. `cdk-overlay-container`) so
+   errors never render behind a modal.
+5. **Layout at real content and shared micro-standards (MEDIUM; HIGH if action buttons clip).**
+   Long unbroken tokens wrap (`overflow-wrap: anywhere`); button/column `minWidth` fits the real
+   label plus padding; shared heights and spacing come from one rule; and every icon-only button
+   has an accessible tooltip. On M3/Material projects, check icon-only tooltips, nav ordering,
+   action-row button order, and consistent input states against `docs/template-spec.md`.
+
 ## 80% Confidence Filter
 
 A clean review is a valid review. Do not manufacture findings.
