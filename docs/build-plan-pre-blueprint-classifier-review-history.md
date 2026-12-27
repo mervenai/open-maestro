@@ -2,7 +2,7 @@
 
 **Provenance.** At v0.2.0 (2026-12-22), the per-round disposition detail was archived here from `docs/build-plan-pre-blueprint-classifier.md` — same text, same R-ids, apart from **four deictic adjustments across three lines** (all of the form "above" / "in the header" → "in the main doc…"; no disposition content changed — R10.6) — so the main plan's §0.1 carries only the ratification rule, the reading convention, and a compact round-summary table. The archive totals 140 lines including this 5-line header; the moved section was ~135 (R11.2). The main doc's convention note and body reference R-ids; **R-ids are stable across both files**. The archive is append-only history: new rounds land in the main doc's §0.1 until they are themselves archived.
 
-**Rounds 1–9, verbatim as archived from v0.1.10:**
+**Rounds 1–9, verbatim (apart from the four deictic adjustments above) as archived from v0.1.10:**
 
 **Round 1 — v0.1.0, 2026-12-21 (both seats FAILED).** Reports: `.open-maestro/reviews/build-plan-pre-blueprint-classifier-0c9bc2785a6c2ecf/`. Finding themes and where they landed:
 
