@@ -87,6 +87,9 @@ select = ["E", "F", "I", "W", "N", "UP"]
 [tool.ruff.lint.per-file-ignores]
 # Verbatim adversarial-review prompts; wrapping would alter prompt text.
 "src/open_maestro/review/personas.py" = ["E501"]
+# Ground-truth statements quoted verbatim from client registers; wrapping the
+# source strings would alter the matching text the pilot scores against.
+"src/open_maestro/classifier_pilot.py" = ["E501"]
 # Inline HTML/CSS template f-strings; wrapping would alter rendered markup.
 "src/open_maestro/milestones/dashboard.py" = ["E501"]
 # models must import first: submodules import names back from the package.

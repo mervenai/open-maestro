@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -372,10 +373,13 @@ _CLASSIFY_SYSTEM_PROMPT = (
 )
 
 
-def _envelope_schema(item_schema: dict[str, Any]) -> dict[str, Any]:
+def _envelope_schema(item_schema: dict[str, Any], count: int) -> dict[str, Any]:
+    """Batched-results envelope; minItems/maxItems force one answer per segment."""
     return {
         "type": "object",
-        "properties": {"results": {"type": "array", "items": item_schema}},
+        "properties": {
+            "results": {"type": "array", "items": item_schema, "minItems": count, "maxItems": count}
+        },
         "required": ["results"],
         "additionalProperties": False,
     }
@@ -388,12 +392,22 @@ class OpenAIClassifyProvider:
     per item in order. The call is synchronous to the caller — the provider
     owns its own event loop — so it must be invoked from synchronous code
     (the ``maestro classify`` CLI path), never inside a running loop.
+
+    ``last_usage``/``last_duration_s`` record the most recent call's token
+    counts and wall-clock so the C3 pilot can score cost and latency (X-C4).
     """
 
     label = "openai-sdk (arm 1)"
 
+    #: Segments per request. A chat LLM asked to answer 70+ segments at once
+    #: silently drops items even under a minItems constraint; small batches
+    #: keep the result count aligned with the item count.
+    BATCH_SIZE = 25
+
     def __init__(self, runtime: OpenAISDKRuntime) -> None:
         self._runtime = runtime
+        self.last_usage: dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0}
+        self.last_duration_s: float = 0.0
 
     def classify(self, schema: type[BaseModel], items: list[str]) -> list[dict[str, Any]]:
         if not self._runtime.is_available():
@@ -402,23 +416,269 @@ class OpenAIClassifyProvider:
                 "(set OPENAI_API_KEY/OPENAI_BASE_URL or start a local Ollama)"
             )
         item_schema = schema.model_json_schema()
+        all_results: list[dict[str, Any]] = []
+        total_usage = {"prompt_tokens": 0, "completion_tokens": 0}
+        total_duration = 0.0
+        for start in range(0, len(items), self.BATCH_SIZE):
+            batch = items[start : start + self.BATCH_SIZE]
+            parsed, usage, duration = self._classify_batch(item_schema, batch)
+            total_usage["prompt_tokens"] += usage["prompt_tokens"]
+            total_usage["completion_tokens"] += usage["completion_tokens"]
+            total_duration += duration
+            all_results.extend(parsed)
+        self.last_usage = total_usage
+        self.last_duration_s = total_duration
+        return all_results
+
+    def _classify_batch(
+        self, item_schema: dict[str, Any], batch: list[str]
+    ) -> tuple[list[dict[str, Any]], dict[str, int], float]:
+        """One batched request; a short result list is retried once, then refused."""
         prompt = "Classify these segments. Return only the JSON object.\n\n" + "\n\n".join(
-            f"Segment {i}:\n{item}" for i, item in enumerate(items)
+            f"Segment {i}:\n{item}" for i, item in enumerate(batch)
         )
-        parsed: Any
-        try:
-            parsed = asyncio.run(
-                self._runtime.structured_completion(
-                    prompt,
-                    _envelope_schema(item_schema),
-                    temperature=0.0,
+        last_error: str = ""
+        for _attempt in (1, 2):
+            start = time.monotonic()
+            try:
+                parsed, usage = asyncio.run(
+                    self._runtime.structured_completion_with_usage(
+                        prompt,
+                        _envelope_schema(item_schema, len(batch)),
+                        temperature=0.0,
+                    )
                 )
+            except Exception as exc:
+                last_error = str(exc)
+                continue
+            duration = time.monotonic() - start
+            if not isinstance(parsed, dict) or not isinstance(parsed.get("results"), list):
+                last_error = "classifier response is not a {'results': [...]} object"
+                continue
+            results = [r for r in parsed["results"] if isinstance(r, dict)]
+            if len(results) != len(batch):
+                last_error = f"provider returned {len(results)} result(s) for {len(batch)} item(s)"
+                continue
+            return results, usage, duration
+        raise ClassificationError(f"classification request failed: {last_error}")
+
+    @property
+    def resolved_model(self) -> str | None:
+        return self._runtime._resolve_model(self._runtime._model, profile=None)
+
+
+#: Recorded-stub fixtures pinning the arm-2 schema->systemone mapping (X-C3).
+#: The /v1/systemone wire shape is external and NOT in-clone verified; when a
+#: real class member is selected, pin its mapping fixture against these.
+SYSTEMONE_STUB_ITEMS = [
+    "Anchor: requirements/prd.md#saves\n\nThe save must be atomic across the grid.",
+    "Anchor: requirements/prd.md#timezone\n\nShould reports group by tenant timezone?",
+]
+SYSTEMONE_STUB_REQUEST: dict[str, Any] = {
+    "questions": [
+        {
+            "id": "item0:target",
+            "type": "choice",
+            "question": (
+                "The save must be atomic across the grid.\n\n"
+                "Which register does this claim belong to?"
+            ),
+            "options": ["ledger", "rr", "oq"],
+        },
+        {
+            "id": "item0:kind",
+            "type": "choice",
+            "question": "Classify the kind of this claim.",
+            "options": sorted(CATEGORIES),
+        },
+        {
+            "id": "item0:confidence",
+            "type": "score",
+            "question": "Probability the target and kind are right (0 to 1).",
+            "min": 0.0,
+            "max": 1.0,
+        },
+        {
+            "id": "item1:target",
+            "type": "choice",
+            "question": (
+                "Should reports group by tenant timezone?\n\n"
+                "Which register does this claim belong to?"
+            ),
+            "options": ["ledger", "rr", "oq"],
+        },
+        {
+            "id": "item1:kind",
+            "type": "choice",
+            "question": "Classify the kind of this claim.",
+            "options": sorted(CATEGORIES),
+        },
+        {
+            "id": "item1:confidence",
+            "type": "score",
+            "question": "Probability the target and kind are right (0 to 1).",
+            "min": 0.0,
+            "max": 1.0,
+        },
+    ]
+}
+SYSTEMONE_STUB_RESPONSE: dict[str, Any] = {
+    "answers": [
+        {"id": "item0:target", "value": "ledger"},
+        {"id": "item0:kind", "value": "transaction"},
+        {"id": "item0:confidence", "value": 0.93},
+        {"id": "item1:target", "value": "oq"},
+        {"id": "item1:kind", "value": "timezone"},
+        {"id": "item1:confidence", "value": 0.71},
+    ]
+}
+
+
+def systemone_question_batch(items: list[str]) -> dict[str, Any]:
+    """Map classify() *items* onto a ``/v1/systemone`` question batch.
+
+    Per item: one Choice for the target register, one Choice for the kind
+    over the closed ledger-category vocabulary, one Score for the confidence.
+    Question ids are ``item<N>:<field>`` so answers reassemble in order.
+    """
+    questions: list[dict[str, Any]] = []
+    for index, item in enumerate(items):
+        body = item.split("\n\n", 1)[-1].strip()
+        for field, question in (
+            ("target", f"{body}\n\nWhich register does this claim belong to?"),
+            ("kind", "Classify the kind of this claim."),
+            ("confidence", "Probability the target and kind are right (0 to 1)."),
+        ):
+            entry: dict[str, Any] = {
+                "id": f"item{index}:{field}",
+                "type": None,
+                "question": question,
+            }
+            if field == "confidence":
+                entry["type"] = "score"
+                entry["min"] = 0.0
+                entry["max"] = 1.0
+            elif field == "target":
+                entry["type"] = "choice"
+                entry["options"] = list(TARGETS)
+            else:
+                entry["type"] = "choice"
+                entry["options"] = sorted(CATEGORIES)
+            questions.append(entry)
+    return {"questions": questions}
+
+
+def parse_systemone_answers(response: dict[str, Any], items: list[str]) -> list[dict[str, Any]]:
+    """Reassemble a systemone answer dict into classify() result dicts.
+
+    Choice answers may carry the option value or its index; both are
+    accepted. Statement/severity/blocking are deterministic defaults — the
+    decision-model class classifies and routes, it does not draft prose.
+    """
+    raw_answers = response.get("answers")
+    if not isinstance(raw_answers, list):
+        raise ClassificationError("systemone response has no 'answers' list")
+    answers: dict[str, Any] = {}
+    for entry in raw_answers:
+        if isinstance(entry, dict) and isinstance(entry.get("id"), str):
+            answers[entry["id"]] = entry.get("value")
+    results: list[dict[str, Any]] = []
+    for index, item in enumerate(items):
+        prefix = f"item{index}:"
+        target = answers.get(f"{prefix}target")
+        kind = answers.get(f"{prefix}kind")
+        confidence = answers.get(f"{prefix}confidence")
+        if isinstance(target, int):
+            target = list(TARGETS)[target]
+        if isinstance(kind, int):
+            kind = sorted(CATEGORIES)[kind]
+        if target not in TARGETS:
+            raise ClassificationError(f"systemone answer {prefix}target is not a target")
+        if kind not in CATEGORIES:
+            raise ClassificationError(f"systemone answer {prefix}kind is not a ledger category")
+        try:
+            confidence = float(confidence)
+        except (TypeError, ValueError) as exc:
+            raise ClassificationError(
+                f"systemone answer {prefix}confidence is not numeric"
+            ) from exc
+        results.append(
+            {
+                "target": target,
+                "kind": kind,
+                "statement": _segment_excerpt(item),
+                "severity": "medium",
+                "blocking": False,
+                "anchor": "",
+                "confidence": confidence,
+            }
+        )
+    return results
+
+
+def _segment_excerpt(item: str, limit: int = 240) -> str:
+    body = item.split("\n\n", 1)[-1].strip()
+    if len(body) <= limit:
+        return body
+    cut = body[:limit]
+    return cut[: cut.rfind(" ")].rstrip() + "…"
+
+
+def _systemone_http_transport(base_url: str, api_key: str) -> Any:
+    """POST a systemone request dict and return the decoded response."""
+
+    def transport(request: dict[str, Any]) -> dict[str, Any]:
+        import httpx
+
+        with httpx.Client(timeout=120.0) as client:
+            response = client.post(
+                f"{base_url.rstrip('/')}/v1/systemone",
+                json=request,
+                headers={"Authorization": f"Bearer {api_key}"},
             )
+            response.raise_for_status()
+            data: Any = response.json()
+        if not isinstance(data, dict):
+            raise ClassificationError("systemone response is not a JSON object")
+        return data
+
+    return transport
+
+
+class SystemOneClassifyProvider:
+    """Arm-2 provider: a decision-model class member speaking ``/v1/systemone``.
+
+    The Jev family (Jev/Clef/Clef-Flash/Laya — DN-C3) exposes decision
+    questions (Choice/Score/Noul) rather than chat completions. The wire
+    shape here is recorded-stub tested only; treat the first real-member
+    response as the verification of the mapping, and pin any divergence as
+    a member-specific fixture (X-C3, R10.7).
+    """
+
+    label = "systemone (arm 2)"
+
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str,
+        transport: Any | None = None,
+    ) -> None:
+        self._transport = transport or _systemone_http_transport(base_url, api_key)
+        self.last_duration_s: float = 0.0
+
+    def classify(self, schema: type[BaseModel], items: list[str]) -> list[dict[str, Any]]:
+        if not items:
+            return []
+        start = time.monotonic()
+        try:
+            response = self._transport(systemone_question_batch(items))
+        except ClassificationError:
+            raise
         except Exception as exc:
-            raise ClassificationError(f"classification request failed: {exc}") from exc
-        if not isinstance(parsed, dict) or not isinstance(parsed.get("results"), list):
-            raise ClassificationError("classifier response is not a {'results': [...]} object")
-        return [r for r in parsed["results"] if isinstance(r, dict)]
+            raise ClassificationError(f"systemone request failed: {exc}") from exc
+        finally:
+            self.last_duration_s = time.monotonic() - start
+        return parse_systemone_answers(response, items)
 
 
 @dataclass(frozen=True)

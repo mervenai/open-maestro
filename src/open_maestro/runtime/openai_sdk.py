@@ -270,6 +270,7 @@ class OpenAISDKRuntime(AgentRuntime):
         self._extra = {k: v for k, v in (extra or {}).items() if k not in ("api_key", "base_url")}
         self._resolver = ModelResolver()
         self._client: Any | None = None
+        self._client_owned = False  # True once _ensure_client builds it (MAE-322)
         # Per-endpoint clients for models that declare their own base URL
         # (e.g. Z.ai), keyed by base_url.
         self._endpoint_clients: dict[str, Any] = {}
@@ -337,6 +338,7 @@ class OpenAISDKRuntime(AgentRuntime):
                 kwargs["api_key"] = "not-needed"
             kwargs["timeout"] = _client_timeout(self._timeout_seconds)
             self._client = openai.AsyncOpenAI(**kwargs)
+            self._client_owned = True
         return self._client
 
     def _client_for_model(self, resolved_model: str) -> Any:
@@ -526,6 +528,32 @@ class OpenAISDKRuntime(AgentRuntime):
         empty content, or unparseable JSON.
         Test: tests/test_classifier.py pins the request shape with a stub client.
         """
+        parsed, _ = await self.structured_completion_with_usage(
+            prompt,
+            response_schema,
+            schema_name=schema_name,
+            temperature=temperature,
+            config=config,
+        )
+        return parsed
+
+    async def structured_completion_with_usage(
+        self,
+        prompt: str,
+        response_schema: dict[str, Any],
+        *,
+        schema_name: str = "maestro_response",
+        temperature: float = 0.0,
+        config: AgentConfig | None = None,
+    ) -> tuple[Any, dict[str, int]]:
+        """As ``structured_completion``, also returning token usage.
+
+        Why: the C3 pilot (MAE-322) scores cost per intake against X-C4's
+        bound; cost needs the response's token counts, which the plain method
+        drops.
+        What: returns ``(parsed_json, {"prompt_tokens": n,
+        "completion_tokens": m})``; zeros when the endpoint omits usage.
+        """
         model = self._model
         if config is not None and config.model is not None:
             model = config.model
@@ -552,6 +580,19 @@ class OpenAISDKRuntime(AgentRuntime):
             )
         except Exception as exc:
             detail = str(exc).strip() or type(exc).__name__
+            if "Event loop is closed" in detail and getattr(self, "_client_owned", False):
+                # The AsyncOpenAI/httpx client binds to the loop it was first
+                # used in; the sync classifier runs one asyncio.run per call
+                # (MAE-321). Drop the cached clients and retry in this loop.
+                self._client = None
+                self._endpoint_clients = {}
+                return await self.structured_completion_with_usage(
+                    prompt,
+                    response_schema,
+                    schema_name=schema_name,
+                    temperature=temperature,
+                    config=config,
+                )
             raise RuntimeError(
                 f"structured completion failed for model '{resolved}': {detail}"
             ) from exc
@@ -559,11 +600,17 @@ class OpenAISDKRuntime(AgentRuntime):
         if not content:
             raise RuntimeError(f"structured completion for model '{resolved}' returned no content")
         try:
-            return json.loads(content)
+            parsed = json.loads(content)
         except json.JSONDecodeError as exc:
             raise RuntimeError(
                 f"structured completion for model '{resolved}' returned non-JSON content"
             ) from exc
+        usage = getattr(response, "usage", None)
+        usage_out = {
+            "prompt_tokens": int(getattr(usage, "prompt_tokens", 0) or 0),
+            "completion_tokens": int(getattr(usage, "completion_tokens", 0) or 0),
+        }
+        return parsed, usage_out
 
     async def run_with_hooks(
         self,
