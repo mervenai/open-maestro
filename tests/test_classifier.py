@@ -435,9 +435,11 @@ class TestStructuredCompletion:
     def test_provider_wraps_runtime(self) -> None:
         provider = OpenAIClassifyProvider(MagicMock())
         assert provider.label == "openai-sdk (arm 1)"
-        envelope = classifier._envelope_schema({"type": "object"})
+        envelope = classifier._envelope_schema({"type": "object"}, 2)
         assert envelope["required"] == ["results"]
         assert envelope["properties"]["results"]["items"] == {"type": "object"}
+        assert envelope["properties"]["results"]["minItems"] == 2
+        assert envelope["properties"]["results"]["maxItems"] == 2
 
     def test_provider_refuses_unavailable_runtime(self) -> None:
         runtime = MagicMock()
@@ -445,3 +447,67 @@ class TestStructuredCompletion:
         provider = OpenAIClassifyProvider(runtime)
         with pytest.raises(ClassificationError, match="available"):
             provider.classify(IntakeItem, ["a"])
+
+
+class TestArm1Batching:
+    def _item(self, **overrides: Any) -> dict[str, Any]:
+        fields: dict[str, Any] = {
+            "target": "ledger",
+            "kind": "transaction",
+            "statement": "The save must be atomic.",
+            "confidence": 0.8,
+        }
+        fields.update(overrides)
+        return fields
+
+    @staticmethod
+    def _value_coro(value: Any) -> Any:
+        async def _run(*args: Any, **kwargs: Any) -> Any:
+            return value
+
+        return _run()  # the coroutine object itself; side_effect lists return items as-is
+
+    def test_short_batch_retried_then_refused(self) -> None:
+        ok = (
+            {"results": [self._item(), self._item(target="rr", kind="contract", statement="S2")]},
+            {"prompt_tokens": 1, "completion_tokens": 1},
+        )
+        short = ({"results": [self._item()]}, {"prompt_tokens": 1, "completion_tokens": 1})
+
+        runtime = MagicMock()
+        runtime.is_available.return_value = True
+        runtime.structured_completion_with_usage.side_effect = [
+            self._value_coro(short),
+            self._value_coro(ok),
+        ]
+        provider = OpenAIClassifyProvider(runtime)
+        results = provider.classify(IntakeItem, ["a", "b"])
+        assert len(results) == 2
+        assert runtime.structured_completion_with_usage.call_count == 2
+
+        runtime2 = MagicMock()
+        runtime2.is_available.return_value = True
+        runtime2.structured_completion_with_usage.side_effect = [
+            self._value_coro(short),
+            self._value_coro(short),
+        ]
+        provider2 = OpenAIClassifyProvider(runtime2)
+        with pytest.raises(ClassificationError, match="1 result.*2 item"):
+            provider2.classify(IntakeItem, ["a", "b"])
+
+    def test_large_item_lists_split_into_batches(self) -> None:
+        async def fake(prompt: str, schema: dict[str, Any], **kwargs: Any) -> Any:
+            count = schema["properties"]["results"]["minItems"]
+            return (
+                {"results": [self._item() for _ in range(count)]},
+                {"prompt_tokens": 1, "completion_tokens": 1},
+            )
+
+        runtime = MagicMock()
+        runtime.is_available.return_value = True
+        runtime.structured_completion_with_usage.side_effect = fake
+        provider = OpenAIClassifyProvider(runtime)
+        results = provider.classify(IntakeItem, [f"item {i}" for i in range(30)])
+        assert len(results) == 30
+        assert runtime.structured_completion_with_usage.call_count == 2  # 25 + 5
+        assert provider.last_usage["prompt_tokens"] == 2
