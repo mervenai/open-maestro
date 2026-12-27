@@ -14,6 +14,15 @@ from typing import TYPE_CHECKING
 
 import open_maestro
 from open_maestro.agents.loader import AgentLoader
+from open_maestro.classifier import (
+    ClassificationError,
+    ClassifierSettingsError,
+    classify_paths,
+    format_classifier_settings,
+    load_classifier_settings,
+    save_classifier_settings,
+    update_classifier_settings,
+)
 from open_maestro.config.capabilities import (
     CodingStrength,
     CostLevel,
@@ -333,6 +342,27 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="AUTHORITY",
         help="Set prototype_authority (binding or vision) in .open-maestro/project.yaml and exit",
+    )
+    parser.add_argument(
+        "--classifier-config",
+        action="store_true",
+        help=(
+            "Print the resolved .open-maestro/classifier.yaml confidence-routing settings and exit"
+        ),
+    )
+    parser.add_argument(
+        "--route-high",
+        type=float,
+        default=None,
+        metavar="F",
+        help="With --classifier-config: set the pre-accept threshold in [0,1] (default 0.9)",
+    )
+    parser.add_argument(
+        "--route-low",
+        type=float,
+        default=None,
+        metavar="F",
+        help="With --classifier-config: set the agent-adjudication floor in [0,1] (default 0.6)",
     )
     parser.add_argument(
         "--demo-readiness",
@@ -811,6 +841,8 @@ async def main_async() -> int:
     args = parser.parse_args()
     if args.waive is not None and not args.demo_readiness:
         parser.error("--waive requires --demo-readiness <epic_id>")
+    if (args.route_high is not None or args.route_low is not None) and not args.classifier_config:
+        parser.error("--route-high and --route-low require --classifier-config")
     if not args.ui and (args.no_browser or args.ui_port is not None or args.ui_host is not None):
         parser.error("--no-browser, --ui-port and --ui-host require --ui")
     if args.demo and not args.ui:
@@ -898,6 +930,25 @@ async def main_async() -> int:
             print(f"Saved {path} (prototype_authority: {updated.prototype_authority})")
         else:
             print(format_project_config(Path.cwd(), config))
+        return 0
+
+    if args.classifier_config or args.route_high is not None or args.route_low is not None:
+        try:
+            settings = load_classifier_settings(Path.cwd())
+            if args.route_high is not None or args.route_low is not None:
+                updated = update_classifier_settings(
+                    settings, route_high=args.route_high, route_low=args.route_low
+                )
+                path = save_classifier_settings(Path.cwd(), updated)
+                print(
+                    f"Saved {path} "
+                    f"(route_high: {updated.route_high}, route_low: {updated.route_low})"
+                )
+            else:
+                print(format_classifier_settings(Path.cwd(), settings))
+        except ClassifierSettingsError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
         return 0
 
     if args.demo_readiness is not None:
@@ -1362,7 +1413,23 @@ def _stop_notice(bus: EventBus) -> Callable[[str], Awaitable[None]]:
     return notify
 
 
+def _classify_entry(argv: list[str]) -> int:
+    """``maestro classify <path...>`` — synchronous advisory pre-pass (MAE-321).
+
+    Intercepted before ``main_async`` so the provider can own its own event
+    loop; candidates and the run log land under ``docs/intake/``.
+    """
+    try:
+        return classify_paths(Path.cwd(), [Path(a) for a in argv])
+    except ClassificationError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
+
 def main() -> int:
+    argv = sys.argv[1:]
+    if argv and argv[0] == "classify":
+        return _classify_entry(argv[1:])
     return asyncio.run(main_async())
 
 

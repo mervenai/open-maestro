@@ -504,6 +504,67 @@ class OpenAISDKRuntime(AgentRuntime):
     ) -> AgentResult:
         return await self._run_with_tools(prompt, config=config)
 
+    async def structured_completion(
+        self,
+        prompt: str,
+        response_schema: dict[str, Any],
+        *,
+        schema_name: str = "maestro_response",
+        temperature: float = 0.0,
+        config: AgentConfig | None = None,
+    ) -> Any:
+        """One-shot non-streaming completion constrained to *response_schema*.
+
+        Why: the pre-blueprint classifier (MAE-321) needs strict structured
+        outputs from any OpenAI-compatible endpoint; the streaming tool loop
+        above serves agent turns, not single-shot schema classification.
+        What: posts ``chat.completions.create`` with
+        ``response_format={"type": "json_schema", "json_schema": {"name":
+        schema_name, "schema": response_schema, "strict": True}}`` and the
+        given temperature (0 for classification), no tools, and returns the
+        message content parsed as JSON. Raises ``RuntimeError`` on API errors,
+        empty content, or unparseable JSON.
+        Test: tests/test_classifier.py pins the request shape with a stub client.
+        """
+        model = self._model
+        if config is not None and config.model is not None:
+            model = config.model
+        resolved = self._resolve_model(model, profile=config.task_profile if config else None)
+        if not resolved or resolved.lower() == "default":
+            resolved = self._resolver.select_for_task(self.runtime_name, None) or "gpt-4o"
+        client = self._client_for_model(resolved)
+        messages = self._build_messages(prompt, config)
+        kwargs: dict[str, Any] = dict(self._extra)
+        kwargs["response_format"] = {
+            "type": "json_schema",
+            "json_schema": {
+                "name": schema_name,
+                "schema": response_schema,
+                "strict": True,
+            },
+        }
+        kwargs["temperature"] = temperature
+        try:
+            response = await client.chat.completions.create(
+                model=resolved,
+                messages=messages,
+                **kwargs,
+            )
+        except Exception as exc:
+            detail = str(exc).strip() or type(exc).__name__
+            raise RuntimeError(
+                f"structured completion failed for model '{resolved}': {detail}"
+            ) from exc
+        content = response.choices[0].message.content if response.choices else None
+        if not content:
+            raise RuntimeError(f"structured completion for model '{resolved}' returned no content")
+        try:
+            return json.loads(content)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(
+                f"structured completion for model '{resolved}' returned non-JSON content"
+            ) from exc
+
     async def run_with_hooks(
         self,
         prompt: str,
