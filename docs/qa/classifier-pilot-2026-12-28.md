@@ -53,3 +53,11 @@ Generated: 2026-12-27T22:45:17Z (UTC) — MAE-322, slice C3 of the ratified pre-
 ## Wiring-gate decision (X-C4)
 
 The wiring gate stays SHUT: no arm passed every bound. Slices C2/C4 remain unopened; the next pilot run decides.
+
+## Erratum (2026-12-28)
+
+**The arm-2 deferral reason recorded above is factually wrong.** The report states no decision-model class member was accessible — specifically "Clef-Flash self-host has no Ollama library image" and (by implication) no Workers AI path. In fact `@cf/cloudflare/clef-flash` was listed on the Workers AI catalog all along at $0.038/M input. The error: the catalog's `GET ai/models/search` endpoint silently ignores the `query` parameter and returns an unfiltered page, and the first page was read as the whole answer. The full catalog (paginated, 2026-12-28) hosts six class members: `clef` ($0.24/M), `clef-2` ("Cloudflare's most accurate", $0.24/M), `clef-omni` ($0.15/M), `clef-flash` ($0.038/M, 9B, 24.5k context), and the Clairic family (`clairic`/`clairic-flash`, $0.10/M — a typed-`fields` sibling interface, research preview).
+
+**Consequence:** the deferral was avoidable; had the catalog been read correctly, arm 2 could have run in this round. The measured arm-1 STOP stands (it does not depend on arm 2) and remains the wiring-gate decision of record for the pre-amendment schema. Arm 2's interface was verified live on 2026-12-28 (see the plan's v0.3.1 amendment, DN-C3) and both arms re-run in the C3 re-pilot after the amendment passes review.
+
+Everything else in this report — the arm-1 measurements, the batching/event-loop fixes they motivated, and the diagnosis that the intake schema lacks an abstention channel — is unaffected by this erratum.
