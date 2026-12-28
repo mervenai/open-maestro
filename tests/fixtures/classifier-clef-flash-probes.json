@@ -1,0 +1,148 @@
+{
+  "_note": "Recorded live probes of @cf/cloudflare/clef-flash (Workers AI) on 2026-12-28 \u2014 the pinned arm-2 mapping fixture (plan v0.3.1, DN-C3/X-C3). Endpoint: POST /accounts/{account_id}/ai/run/@cf/cloudflare/clef-flash. Auth: X-Auth-Email + X-Auth-Key (global API key). Pinned to the adapter test; a stub replaying response_risk/response_control must satisfy ClefClassifyProvider.",
+  "model": "@cf/cloudflare/clef-flash",
+  "billing": {
+    "price_input_per_million_usd": 0.038,
+    "output": "input-only (usage.output_tokens observed 0 in both probes)"
+  },
+  "request_risk_segment": {
+    "model": "clef-flash",
+    "state": "Segment: The import save must be atomic across the grid; a failed upload must leave zero partial plan records.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response_risk_segment": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.3683,
+            "rr": 0.5138,
+            "oq": 0.0412,
+            "none": 0.0767
+          },
+          "confidence": 0.2096
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "transaction",
+          "probabilities": {
+            "transaction": 0.9428,
+            "state-sync": 0.008,
+            "timezone": 0.002,
+            "perf": 0.0022,
+            "contract": 0.0078,
+            "ui": 0.0027,
+            "other": 0.0117,
+            "not-applicable": 0.0228
+          },
+          "confidence": 0.8738
+        }
+      },
+      "usage": {
+        "input_tokens": 485,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "request_control_segment": {
+    "model": "clef-flash",
+    "state": "Segment: ## Tech Stack. Backend: ASP.NET Core on .NET 8. Frontend: Angular 19.x with NgRx. Database: T-SQL via EF Core.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response_control_segment": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0286,
+            "rr": 0.0199,
+            "oq": 0.0194,
+            "none": 0.9321
+          },
+          "confidence": 0.8271
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0213,
+            "state-sync": 0.0223,
+            "timezone": 0.0191,
+            "perf": 0.0201,
+            "contract": 0.0221,
+            "ui": 0.0182,
+            "other": 0.0386,
+            "not-applicable": 0.8383
+          },
+          "confidence": 0.6648
+        }
+      },
+      "usage": {
+        "input_tokens": 501,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  }
+}
