@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#12-out-of-scope--future-phases\n\n## 12. Out of Scope / Future Phases\n\nThe following capabilities are explicitly deferred. They are documented here to prevent scope creep.\n\n| Capability | Description |\n|---|---|\n| Receipt coding suggestions | Extending suggestion, review, and outcome capture to receipt capture rather than invoices only. |\n| Customer-facing mapping administration | Allowing customers to view, edit, or delete their own learned coding mappings. In Phase 1 those mappings are maintained by the system and are not user-editable. |\n| Trained model scoring | Replacing the deterministic matching with a trained classifier to generalize to item descriptions never seen before. Owned by M3 DnA as a later phase, decided after accuracy measurement. |\n| Auto-apply enablement | Building auto-apply display is in Phase 1 scope (FR-16). Turning it on is gated on DnA accuracy measurement and is a post-launch decision. |\n| Bulk re-coding of posted invoices | Applying newly-derived coding knowledge retroactively to invoices already processed. |\n| Coding suggestion analytics for customers | A customer-facing view of suggestion acceptance and coding consistency. |\n| Cross-customer mapping sharing beyond the M3 global library | Direct sharing of one customer's coding logic with another. Excluded by design. |\n\n---\n\n**End of Document**\n\n*This PRD is a living document. Updates will be tracked via version number and reviewed at the start of each development sprint.*",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0253,
+            "rr": 0.0695,
+            "oq": 0.0329,
+            "none": 0.8723
+          },
+          "confidence": 0.69
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0138,
+            "state-sync": 0.0146,
+            "timezone": 0.0129,
+            "perf": 0.0136,
+            "contract": 0.0141,
+            "ui": 0.0182,
+            "other": 0.024,
+            "not-applicable": 0.8888
+          },
+          "confidence": 0.7621
+        }
+      },
+      "usage": {
+        "input_tokens": 796,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.36,
+  "usage": {
+    "prompt_tokens": 796,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

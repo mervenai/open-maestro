@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#rr-11--change-history-view-has-no-data-source\n\n### RR-11 — Change history view has no data source\n- **Description:** FR-30..34 define the audit record and permission-gated view, but a PMS-specific\n  mapping-audit query API does not exist.\n- **Third-pass update:** OQ-02 feedback (Billy) answers the placement question that shaped this view's\n  entry point: Daily Revenue gets an **\"Unmapped Codes\" button on the main page** that opens a modal\n  for mapping (and for prompting the agent). The change-history surface follows that modal placement;\n  the missing read-endpoint finding below is unchanged. Note: D6's JSON-in-`Message` encoding means\n  the query endpoint must parse or project the JSON payload server-side — keep that in the endpoint's\n  design scope.\n- **Reuse-assessment evidence (second pass):** confirmed net-new with sharpened scope — **no\n  controller returns `EntityMappingAudit` by (`entityId`, `drInputDate`)** anywhere in the surveyed\n  repos (Sections 4 and 7). The read endpoint should be co-located with the existing\n  `EntityLineItemMappingController` on `DailyReportService`; the permission precedent is\n  `[Module]` + `[Permission]` as demonstrated by `MappingSystemRawDataController.cs`.\n  Grid (`audit-log-grid`) and model shape are reusable after the RR-10 extension; overall LOE Medium.\n- **Likelihood:** High — net-new endpoint is certain (verified by search, not inference).\n- **Impact:** Medium — unplanned backend work in the audit slice (Gap 11).\n- **Owner:** Outsourced implementation lead + M3 platform/API owner.\n- **BE Epic:** BE-3 (Save, training, audit, E16 audit backend & E10/E9 audit/history)\n- **Mitigation:**\n  - Scope the new endpoint explicitly during design, co-located on `DailyReportService`, including\n    server-side projection of the D6 JSON payload.\n  - Reuse `audit-log-grid` patterns and the (extended) `entity-mapping-audit.model.ts`.\n- **Design gate:** No — but must be scoped within design so it is not discovered during build.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0242,
+            "rr": 0.9309,
+            "oq": 0.0225,
+            "none": 0.0224
+          },
+          "confidence": 0.8241
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0199,
+            "state-sync": 0.0234,
+            "timezone": 0.0177,
+            "perf": 0.0181,
+            "contract": 0.0438,
+            "ui": 0.0278,
+            "other": 0.033,
+            "not-applicable": 0.8163
+          },
+          "confidence": 0.6247
+        }
+      },
+      "usage": {
+        "input_tokens": 965,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.2,
+  "usage": {
+    "prompt_tokens": 965,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

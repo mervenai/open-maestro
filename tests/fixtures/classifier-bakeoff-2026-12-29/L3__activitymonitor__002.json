@@ -1,0 +1,323 @@
+{
+  "request": {
+    "command": [
+      "claude",
+      "-p",
+      "--model",
+      "claude-opus-5-5",
+      "--max-turns",
+      "1",
+      "--output-format",
+      "json",
+      "--json-schema",
+      "{\"type\": \"object\", \"properties\": {\"results\": {\"type\": \"array\", \"items\": {\"additionalProperties\": false, \"description\": \"The v0.3.1 classification schema (target gains 'none'), shared by all arms.\", \"properties\": {\"target\": {\"title\": \"Target\", \"type\": \"string\"}, \"kind\": {\"default\": \"\", \"title\": \"Kind\", \"type\": \"string\"}, \"statement\": {\"minLength\": 1, \"title\": \"Statement\", \"type\": \"string\"}, \"severity\": {\"default\": \"medium\", \"title\": \"Severity\", \"type\": \"string\"}, \"blocking\": {\"default\": false, \"title\": \"Blocking\", \"type\": \"boolean\"}, \"anchor\": {\"default\": \"\", \"title\": \"Anchor\", \"type\": \"string\"}, \"confidence\": {\"maximum\": 1.0, \"minimum\": 0.0, \"title\": \"Confidence\", \"type\": \"number\"}}, \"required\": [\"target\", \"statement\", \"confidence\"], \"title\": \"BakeoffItem\", \"type\": \"object\"}, \"minItems\": 25, \"maxItems\": 25}}, \"required\": [\"results\"], \"additionalProperties\": false}",
+      "--append-system-prompt",
+      "You are a pre-blueprint intake classifier for a software consulting engagement. For each numbered segment you classify whether it states a verification risk that belongs in the verification ledger (target 'ledger'), a project risk (target 'rr'), an open question for the blueprint contract (target 'oq'), or none of these (target 'none' — the segment states no risk and no open question worth a register row; use it honestly, most segments are none). For 'ledger', 'kind' must be one of: contract, other, perf, state-sync, timezone, transaction, ui. For any non-ledger target, set 'kind' to 'none'. 'severity' is high, medium, or low. 'statement' is one sentence. 'blocking' is true only when the segment says an unresolved point blocks downstream work. Answer for every segment, in order, as JSON only. 'confidence' is your probability that the target and kind are right, between 0 and 1 — report it honestly; the registers that ratify your drafts are measured against it."
+    ],
+    "prompt": "Classify these segments. Return only the JSON object {\"results\": [<one result object per segment, in order>]}.\n\nSegment 0:\nAnchor: docs/intake/synthesis-2026-09-01.md#3-top-open-questions-sprint-blocking\n\n## 3. Top Open Questions (sprint-blocking)\n\n| # | Question | Source | Blocks |\n|---|---|---|---|\n| 1 | Will #243064 capture Financial Plans activity, or is a separate capture path needed? Verified gap: `ProfitStrategyService` (FinancialPlan controllers) has no audit-capture integration in code. | OQ-01 | FR-23 grid coverage sign-off |\n| 2 | How/when is the *create* action captured? #243064 covers updates + voids only; SoD needs create-and-approve pairing. | OQ-02 | FR-07 SoD rule completeness |\n| 3 | Is the ~15-min Reporting Hub freshness SLA achievable? Existing sync infra is Azure SQL Data Sync (batch, min 5-min interval, known scale limits). | OQ-03 | NFR-P-3, grid recency, success metric |\n| 4 | Which auth signal feeds the New-Device rule, and is device/location context available? | OQ-04 | FR-11 entirely |\n| 5 | Where does the detection engine run — new consumer service on `AuditLogCreatedIntegrationEvent`, or inside AuditService? Not decided in PRD. | New | FR-01 architecture, sprint 1 design |\n| 6 | Dedup/grouping semantics (FR-03): what key and time window define a \"repeat firing\" on the same record? | New | Alert queue UX, FR-03 acceptance |\n| 7 | Digest policy for non-Critical emails: cadence, grouping, and recipient behavior are undefined (\"may be batched\"). | New | FR-13 notification design |\n| 8 | Data governance for the reportable audit dataset: retention, PII (user identity, sign-in location/device) handling in Reporting Hub. | New | FR-22 model design, security review |\n\n---\n\nSegment 1:\nAnchor: docs/intake/synthesis-2026-09-01.md#4-top-risks--mitigations\n\n## 4. Top Risks & Mitigations\n\n| # | Risk | Likelihood | Impact | Mitigation |\n|---|---|---|---|---|\n| 1 | **#243064 slips or under-delivers.** Current `AuditLog` model (verified in `M3Repo/AuditService`) has no before/after values, field, or amount — enrichment is not yet in code. ~5 of 7 tripwires depend on it. | High | Critical | Follow PRD §9.5 sequence: confirm capture coverage first; write contract tests against #243066 schema; gate rule enablement on captured fields (NFR-DI-4). |\n| 2 | **SoD rule ships incomplete** (no create-action capture). | High | High | Resolve OQ-02 before sprint commitment; otherwise ship FR-07 flagged as update-only with documented limitation. |\n| 3 | **15-min freshness SLA infeasible** with Azure Data Sync batch cadence at audit volume. | Medium | High | Validate with Data Platform early (OQ-03); consider event-driven/outbox sync (pattern exists in `DataLibraryService` `OutboxSyncController`); renegotiate SLA if needed. |\n| 4 | **Alert noise / alert fatigue** undermines the ≥75% precision target and adoption metric. | Medium | High | FR-03 dedup, FR-24 dismissal-rate telemetry with reason breakdown, tuned defaults (§9.2); monitor per-rule dismissal from first release. |\n| 5 | **UI-only authorization gaps** expose watch admin or cross-tenant audit data. | Medium | Critical | FR-29 server-side enforcement on every action; reuse `AccessManagementService` permission checks and AuditService RLS/`TenantContext` entity scoping; pen-test denied-access paths. |\n| 6 | **Detection evaluation degrades source transactions** (NFR-P-2) or misses 5-min latency at volume. | Medium | Medium | Fully async, event-driven evaluation off the message bus (never in the request path); load-test rule engine against production-scale audit event rates. |\n| 7 | **Notification failures silently lose alerts** (SMTP is best-effort). | Low | Medium | Dashboard is source of truth (NFR-R-3); log delivery outcomes, retry with backoff, dead-letter with on-call alert. |\n| 8 | **After-hours rule timezone/DST errors** produce false positives/negatives across property-local windows. | Medium | Medium | Drive windows off property timezone data; unit-test DST transitions and cross-midnight windows per property. |\n\n---\n\nSegment 2:\nAnchor: docs/intake/synthesis-2026-09-01.md#5-reuse-opportunities-verified-against-cloned-repos-in-m3repo\n\n## 5. Reuse Opportunities (verified against cloned repos in `M3Repo/`)\n\n| Existing asset | Location | Reuse for |\n|---|---|---|\n| **AG Grid Enterprise 32.1.0** already a dependency | `Core/M3.Core/ClientApp/package.json` (Angular 19 app) | FR-19..21 activity grid + built-in CSV/Excel export; server-side row model for portfolio-scale filtering (NFR-P-4). |\n| **Event-driven audit pipeline** (MassTransit consumers, `SendAuditLogEvent` → `AuditDbContext`, publishes `AuditLogCreatedIntegrationEvent`) | `AuditService/M3.AuditService.Messaging`, `M3.Events` | FR-01 detection engine subscribes to the publish event — keeps evaluation async and off the transaction path (NFR-P-2, Risk 6). |\n| **Tenant/entity scoping via RLS + `TenantContext`** | `AuditService/M3.AuditService.DataAccess` | NFR-S-2 entity scoping for alerts/grid; global-read pattern (`GetGlobalAuditLogsByParams`) for admin views. |\n| **Feature / Subscription / Module models + permission sync jobs** (`SyncModuleAndPermissionDataService`, `DefaultRoleJob`) | `AccessManagementService/M3.AccessManagementService.API/Model/{Feature,Subscriptions,Module}` | FR-25..30 role-grid registration, feature entitlement, default role mappings (Watch Coverage Edit/Create → System Admin/Owner). |\n| **Central Admin Feature Management UI** | `CentralAdmin/M3.CentralAdmin` | FR-28 \"Sentry - Activity Monitoring\" feature registration surface. |\n| **Email notification event + SMTP implementation** (`SendEmailNotificationIntegrationEvent`, `SmtpEmail`, consumer) | `NotificationService/M3.Events`, `M3.NotificationService.Common/SmtpEmail` | FR-13/17 alert and escalation emails to per-property recipient list. |\n| **Outbox sync pattern** (`OutboxSyncController`, HangFire/MassTransit schemas) | `DataLibraryService` | FR-22 idempotent/resumable incremental sync and backfill (NFR-R-1/2). |\n| **Azure Data Sync infrastructure** | `M3.AzureDataSync` | Candidate existing mechanism for Reporting Hub sync — but validate against 15-min SLA and audit volume (Risk 3) before committing. |\n| **HangFire job infrastructure** | `CoreService/M3.CoreService.Database/HangFire`, jobs in `M3.CoreService.Service/Jobs` | Scheduled sync/backfill/reconciliation jobs and telemetry rollups (FR-24). |\n| **Void/post integration events already flowing** (`VoidInvoiceIntegrationEvent`, `PostJournalEntryIntegrationEvent`, `PostInvoiceIntegrationEvent`, etc.) | `NotificationService/M3.Events/SubscriptionEvents` | FR-08 void/credit rule signal; confirms void lifecycle events exist on the bus today. |\n\n**Not reusable / confirmed gaps in current code:**\n- `AuditService` `AuditLog` model has no before/after, field, or amount columns — the #243064 enrichment is prerequisite, not reusable.\n- `ProfitStrategyService` (Financial Plans) has no audit-capture hooks — confirms OQ-01 gap. *(Corrected — see §7.)*\n- `CoreReports` is legacy LogiReport (.fml) assets; \"Reporting Hub\" reportable model is net-new design work.\n\n---\n\nSegment 3:\nAnchor: docs/intake/synthesis-2026-09-01.md#6-next-steps\n\n## 6. Next Steps\n\n1. Resolve OQ-01/OQ-02 within Sentry Engineering (#243064, Billy Kopec — the \"capture team\" is us, corrected 2026-09-29) before committing FR-07/FR-23 to a sprint.\n2. Spike: Reporting Hub sync cadence feasibility (OQ-03) with Data Platform; evaluate outbox/event-driven alternative.\n3. Decide detection-engine hosting (new consumer service vs. inside AuditService) and dedup semantics (OQ-05/06).\n4. Verify `AuditLogCreatedIntegrationEvent` payload sufficiency for rule evaluation; extend if needed.\n5. Confirm new-device/auth signal availability with Security (OQ-04).\n\n*Capture note: mcp-vector-search / mcp-ticketer / Google Workspace MCP tools are not available in this environment; analysis used shallow repo clones + targeted grep/read. ADO ticket contents were not accessible — ticket-linked traceability pending.*\n\n---\n\nSegment 4:\nAnchor: docs/intake/synthesis-2026-09-01.md#7-status-addendum--2026-09-20-post-feedback--prototype-evaluation\n\n## 7. Status Addendum — 2026-09-20 (post-feedback & prototype evaluation)\n\nThis snapshot's open-question and next-step tables were superseded by the 2026-09-19 feedback analysis and the prototype evaluation. Statuses below are from the authoritative sources: `docs/intake/risk-register.md` and `docs/intake/prototype-evaluation-2026-09-19.md`.\n\n**Open-question resolutions:**\n\n| OQ | Status | Detail |\n|---|---|---|\n| OQ-01 | **Resolved — excluded** | Financial Plans are excluded from this effort; capture-extension question moot. FR-23 grid module set updated accordingly (risk register OQ-01; execution plan A3). |\n| OQ-02 | **Resolved — scope expanded** | Create/approve capture added to #243064 scope; the update-only fallback in §4 Risk 2 is retired. FR-07 ships full SoD; delivery tracked under R-01 (risk register R-02; execution plan D-07). |\n| OQ-04 | **In progress** | Okta System Log access being pursued with IT approval; descope fallback retained and timeboxed (risk register R-04). |\n| OQ-05 | **Resolved, then reopened by R-16** | Hosting was ratified as a standalone detection service (design decision D-01/D1). Cross-project feedback then directed: *\"the Audit Service for the Sentry endpoint\"* — D-01/D1 is now **conditional** pending reconciliation at design kickoff (risk register R-16). **No new-repo scaffolding until resolved.** |\n| OQ-06/07 | Carried as R-10 | Dedup key/window + digest cadence are a design-kickoff blocker in the risk register (R-07 noise package validated in the same stakeholder interviews). |\n| OQ-08 | Carried as R-12 | Reporting Hub PII/retention governance tracked as R-12; must cover device/geo if Okta System Log access lands. |\n\n**Correction to §5:** reuse-assessment §2.1 corrected the \"no audit-capture integration in code\" claim for `ProfitStrategyService` — `FinancialPlanCommentService` wires `ISendAuditLog` today (fire-and-forget with try/catch), so Financial Plans activity already flows to the Audit Log. The actual gap is the **enriched fields** (before/after, field, amount), not the capture pipe. §3 OQ-1 and the §5 \"confirmed gaps\" line above were written from the superseded finding and should be read with this correction.\n\n**Prototype evaluation (2026-09-19):** recorded in `docs/intake/prototype-evaluation-2026-09-19.md`. Its divergences generated risk-register items R-13 (threshold $1,000 vs $5,000), R-14 (Launch/Fast-follow wave split vs all-7-rules MVP — §2's \"all 7 rules in Phase-1\" is the challenged position), and R-15 (named-admin/external-CPA escalation vs FR-17/FR-30 recipient-list model). **Resolved (2026-09-24, Product feedback):** R-13 → threshold ratified at **$5,000**; R-14 → **all 7 rules ship in v1**, no wave split, so §2 and epics are **not** re-baselined; R-15 → escalation notifies **all Owner/Admin-role users**, external recipients excluded.\n\nSegment 5:\nAnchor: docs/intake/risk-register.md\n\n---\npermalink: activitymonitor/docs/intake/risk-register\ntitle: risk-register\ntype: note\n---\n\nSegment 6:\nAnchor: docs/intake/risk-register.md#sentry--activity-monitoring-risk-register\n\n# Sentry — Activity Monitoring: Risk Register\n\n> ⚠️ **Consolidation Note (2026-09-23)** — The 8-epic structure (E1–E8) referenced in this register has been consolidated into 4 outcome-aligned epics (CE-1–CE-4). When this register refers to epic scope or sequencing, see [`docs/epics-revised.md`](../epics-revised.md) for the current consolidated epic structure and mapping. Legacy epic references (E1–E8) are retained below for traceability; cross-reference with the consolidation map in epics-revised.md.\n\n**Date:** 2026-09-01 · **Revised:** 2026-09-19 (stakeholder feedback incorporated — see §5) · **Revised:** 2026-09-19 (prototype-evaluation findings incorporated — see §6) · **Revised:** 2026-09-19 (cross-project hosting feedback — see §7) · **Revised:** 2026-09-24 (OQ-09 and OQ-10 resolved — see §6) · **Revised:** 2026-09-24 (R-13, R-14, R-15 resolved via Product feedback — see §2, §6) · **Revised:** 2026-10-09 (v3.7 sync — R-10 ratified and R-12 closed/descoped per decision-register-v3.7; see §2, §3)  \n**Epic consolidation:** 2026-09-23 (8-epic E1–E8 structure consolidated to 4 epics CE-1–CE-4; see epics-revised.md for mapping and updated execution plan)  \n**Author:** Product Owner (intake)\n**Sources:** `PRD/PRD-sentry-activity-monitoring.md`, `docs/intake/synthesis-2026-09-01.md` (§3–4), `docs/intake/reuse-assessment.md` (§1, §3), stakeholder feedback CSV `docs/M3 Feature Risk Register Sentry - Activity Monitoring.csv` (2026-09-19), prototype evaluation `docs/intake/prototype-evaluation-2026-09-19.md` (2026-09-19); cross-project feedback CSV `M3 Feature Risk Register - Intelligent Invoice Coding.csv` (IntelInvoiceCoding, 2026-09-19 — see §7)\n**Rating scale:** Likelihood & Impact: **High / Medium / Low**. **Design-blocker** = risk must be resolved or formally accepted (with a documented fallback) before the design phase closes.\n**Status values:** **Open** / **In progress** / **Resolved** (decision made or approved; delivery tracked elsewhere).\n\n---\n\nSegment 7:\nAnchor: docs/intake/risk-register.md#1-summary\n\n## 1. Summary\n\n| ID | Risk (short name) | Likelihood | Impact | Design-blocker? | Owner | Status (2026-09-24) |\n|---|---|---|---|---|---|---|\n| R-01 | #243064 audit enrichment slips / under-delivers | Medium (was High) | Critical | ~~Yes~~ Cleared | Sentry Engineering (B. Kopec — \"Capture team\" = us, corrected 2026-09-29) | **Resolved v3.7 (2026-10-09)** — inventory code-verified vs M3Repo |\n| R-02 | SoD rule incomplete — no create-action capture | — | High | Folded into R-01 | Product + Sentry Engineering (corrected 2026-09-29) | **Resolved** — create/approve now required |\n| R-03 | 15-min Reporting Hub freshness SLA infeasible | Medium | High | **Yes** | Data Platform | Open — await spike |\n| R-04 | No sign-in / device signal for New-Device rule | Medium | High | **Yes** | Engineering + Security | In progress — Okta access pursued |\n| R-05 | No per-property timezone data for After-Hours | — | Medium | ~~Yes~~ Cleared | Sentry Eng + Core data | **Resolved** — schema change approved |\n| R-06 | Server-side authorization gaps expose audit data | Medium | Critical | No (gate at build) | Sentry Eng + Security | Open |\n| R-07 | Alert noise / fatigue kills precision target | Medium | High | No | Product (S. White) | Open — question reframed (§5) |\n| R-08 | Detection engine degrades source transactions | Medium | Medium | No | Sentry Eng | Open |\n| R-09 | Email delivery failures silently lose alerts | Low | Medium | No | Sentry Eng | Open |\n| R-10 | Dedup / digest semantics undefined | Medium | Medium | ~~Yes~~ Cleared | Product + Sentry Eng | **Ratified v3.7 (2026-10-09)** — dedup key (rule, record, property), 24h window, digest cadence frozen |\n| R-11 | Grid performance at portfolio scale (no paged API) | Medium | Medium | No | Sentry Eng (frontend) | Open |\n| R-12 | Audit data governance (PII / retention in Reporting Hub) | Medium | High | ~~Yes~~ Cleared | Data Platform + Security | **Closed/Descoped v3.7 (2026-10-09)** — no Sentry-specific policy; DnA owns existing retention policy |\n| R-13 | Large-value threshold mismatch ($1,000 vs $5,000) | — | Medium | ~~No~~ Cleared | Product (S. White) | **Resolved** (2026-09-24) — $5,000 ratified (§6 D1) |\n| R-14 | MVP wave split contradicts all-7-rules MVP scope | — | High | ~~Yes~~ Cleared | Product (S. White) | **Resolved** (2026-09-24) — all 7 rules in v1 (§6 D2) |\n| R-15 | Escalation/recipient model diverges from PRD (named admins, external CPA) | — | Medium | ~~Yes~~ Cleared | Product + Sentry Eng + Security | **Resolved** (2026-09-24) — escalate to all Owner/Admin-role users (§6 D3) |\n| R-16 | Hosting direction conflicts with standalone detection engine (D-01) | High | Medium | **Yes** | Product + M3 Eng Leadership | Open — new from cross-project feedback (§7) |\n| OQ-01 | Financial Plans not covered by #243064 capture scope | — | — | ~~Yes~~ Cleared | Product | **Resolved** — excluded from effort |\n| OQ-09 | Prototype as authoritative source; dismiss reason codes confirmed | — | — | No | Product | **Resolved** (2026-09-24) — prototype is authoritative; reason codes ratified |\n| OQ-10 | Activity grid and Review Queue column headers confirmed | — | — | No | Product + Design | **Resolved** (2026-09-24) — exact headers specified |\n\n**Design-blockers remaining (6):** R-01, R-03, R-04, R-10, R-12, R-16. R-02's decision is resolved (delivery tracked under R-01); R-05 is approved. See §3. OQ-09 and OQ-10 are resolved as of 2026-09-24. R-16 joins the gate list from cross-project feedback (§7). R-13, R-14, and R-15 are resolved as of 2026-09-24 via Product feedback (§6) — R-14/R-15 de-listed from the gate set; R-13 was non-gating.\n\n---\n\nSegment 8:\nAnchor: docs/intake/risk-register.md#r-01--243064-audit-enrichment-slips-or-under-delivers\n\n### R-01 — #243064 audit enrichment slips or under-delivers\n\n- **Description:** The current `AuditLog` schema stores only `Action / Message / User / Date / Module codes` — no before/after values, field name, or amount (verified: `M3Repo/AuditService/M3.AuditService.Database/dbo/Tables/AuditLog.sql:1-14`; `AuditLogCreatedIntegrationEvent` DTO carries only 4 fields). ~5 of 7 tripwires and the entire evidence timeline (FR-16) depend on the #243064 enrichment, which is **not yet in code**.\n- **Likelihood:** Medium (was High) · **Impact:** Critical\n- **Owner:** Sentry Engineering (Billy Kopec — the \"Capture team\" is us, corrected 2026-09-29), tracked by Product (Sean White)\n- **Status (2026-09-19): In progress.** Stakeholder confirmed the approach: *\"Database table should be updated with the new fields for capture, and have the specified Routes reflect into the fields; any non-specified Routes would be updated to reflect the new schema when timelines allow with M3 team(s).\"* This confirms a phased rollout — specified routes enriched first, remaining routes migrated as timelines allow — which validates the field-gated enablement design (D2). Likelihood downgraded High→Medium on the strength of the committed direction; the delivery **timeline** is still unconfirmed.\n- **Mitigation:**\n  - Confirm capture **delivery timeline** within Sentry Engineering (the \"capture team\" is us, corrected 2026-09-29) **before sprint commitment** (PRD §9.5 sequence) — still outstanding.\n  - Write contract tests against the #243066 schema so integration breaks loudly, not silently.\n  - Gate rule enablement on captured fields (NFR-DI-4): a rule activates only when its required fields are present. This is now the load-bearing mitigation, since non-specified routes will lag by design.\n  - Track as an exit criterion, not a design-around (reuse-assessment §5).\n- **Design-blocker: Yes.** The payload contract must still be pinned before 5 of 7 rules can be designed; the phased-route rollout makes field-gating mandatory rather than optional.\n- **Status (2026-10-09, v3.7): RESOLVED — gate cleared.** R-01 was self-decided by Sentry Engineering and the per-route inventory + delivery timeline were pinned in blueprint v3.7 §9.6.1, then **code-verified against `M3Repo/` the same day** after the closure was challenged for carrying no verification notes (evidence: `docs/research/r-01-route-inventory-verification-2026-10-09.md`; first-draft inventory corrected — wrong emit lines, missed producers, OQ-01 contradiction). Storage stays `nvarchar(max) + CHECK ISJSON` (RF-3); delivery is now tracked as CE-1 waves W1–W3 with field-gated rule activation (D2). Residual risk converts to delivery scheduling: the risk of *slippage* remains but is an internal CE-1 scheduling item, not a design gate. Related open item: F-22 (`actorRole` source + 8KB cap) — verification found `actorRole` and AMS `beforeValue` require new producer code (not in scope at the AMS emit sites).\n\nSegment 9:\nAnchor: docs/intake/risk-register.md#r-02--sod-rule-ships-incomplete-no-create-action-capture--resolved\n\n### R-02 — SoD rule ships incomplete (no create-action capture) — RESOLVED\n\n- **Description:** FR-07 requires detecting create-and-approve pairs, but #243064 covered updates + voids only; existing audit calls observed in `ProfitStrategyService/**FinancialPlan*.cs` show Update/Void semantics only (OQ-02).\n- **Status (2026-09-19): Resolved — scope expanded.** Stakeholder: *\"We need to include the create/approve actions. Sounds like a miss on the requirements.\"* Create/approve capture is now a confirmed requirement, not an open question. The update-only fallback (former execution-plan D-07) is **retired**; FR-07 ships with full create+approve detection.\n- **Consequence:** The risk converts from a scope question into a delivery dependency: create-action capture is added to the #243064 capture scope and its delivery is tracked under **R-01**. FR-07 is field-gated like every other rule — if create capture lags, FR-07 activates when its required fields exist (NFR-DI-4).\n- **Design-blocker:** No longer a separate gate — folded into the R-01 gate.\n\nSegment 10:\nAnchor: docs/intake/risk-register.md#r-03--reporting-hub-15-min-freshness-sla-infeasible\n\n### R-03 — Reporting Hub 15-min freshness SLA infeasible\n\n- **Description:** NFR-P-3 targets ~15-min incremental freshness. Existing infra is Azure SQL Data Sync — batch, 5-min minimum interval, known to lag under load. `AuditLog` is not even in `sync-database-tables.json` today (verified 0 matches). DataLibrary sync jobs republish whole tables — no watermark/incremental bookkeeping exists (OQ-03).\n- **Likelihood:** Medium · **Impact:** High\n- **Owner:** Data Platform\n- **Status (2026-09-19): Open — unchanged.** Stakeholder: *\"Ok, lets discuss after spike.\"* The feasibility spike remains the agreed resolution path; no renegotiation of NFR-P-3 is on the table until spike results are in.\n- **Mitigation:**\n  - Run the feasibility spike (synthesis next-step #2) before design closes.\n  - Evaluate event-driven/outbox alternative — pattern exists at `M3Repo/DataLibraryService/DataLibraryService.API/Controllers/OutboxSyncController.cs`; build watermarked incremental publisher (reuse-assessment §2.4).\n  - If neither meets SLA, renegotiate the freshness target with Product and document the change to NFR-P-3 + success metric.\n- **Design-blocker: Yes.** The sync architecture (Data Sync vs. outbox vs. new event stream) must be chosen before the reportable model is designed.\n\nSegment 11:\nAnchor: docs/intake/risk-register.md#r-04--no-sign-in--device-signal-for-new-device-rule\n\n### R-04 — No sign-in / device signal for New-Device rule\n\n- **Description:** FR-11 has no signal source: no login/SignIn event exists anywhere on the bus (verified: 0 matches in `AccessManagementService/M3.Events`); Okta is the IdP but its System Log is not ingested (OQ-04).\n- **Likelihood:** Medium · **Impact:** High\n- **Owner:** Engineering + Security (Identity owner)\n- **Status (2026-09-19): In progress.** Stakeholder: *\"I need to confirm with our IT team but Id like to gain approval to access Okta System log if needed.\"* Direction is positive — pursue Okta System Log access rather than descope — but IT approval is not yet confirmed. The 6-rule descope fallback stays available and timeboxed so FR-11 cannot stall the other rules.\n- **Mitigation:**\n  - Submit the Okta System Log access request to IT and scope ingestion (or event-hook integration) with Security before design closes (reuse-assessment next-step #4).\n  - Fallback if access is denied or not confirmed by design exit: descope FR-11 from MVP with explicit Product sign-off and re-scope the MVP as 6 rules.\n- **Design-blocker: Yes** for FR-11; timeboxed so it doesn't stall the other six rules.\n- **Note (R-12 interaction):** If Okta access lands, the reportable dataset gains sign-in device/geo fields — the PII/retention policy gate (R-12) must explicitly cover them before FR-11 ships.\n\nSegment 12:\nAnchor: docs/intake/risk-register.md#r-05--no-per-property-timezone-data-for-after-hours-rule--resolved\n\n### R-05 — No per-property timezone data for After-Hours rule — RESOLVED\n\n- **Description:** FR-10 fires \"outside 7:00–19:00 property local time\", but no timezone attribute exists on Entity/Property in any domain model (verified: 0 `TimeZone` matches in `*/DataAccess/Models`); only a `JobTimeZone` app-config setting exists. DST/cross-midnight handling also risks false positives (synthesis Risk 8).\n- **Status (2026-09-19): Resolved — approved.** Stakeholder: *\"Yes please on per-property timezone.\"* The first-class per-property timezone attribute is approved as a net-new schema change. The customer-default-timezone interim fallback is **retired** — it is no longer an accepted design outcome.\n- **Residual work (not a risk gate):** implement the attribute on the property/entity domain model (landing zone: CoreService per execution-plan §4); unit-test DST transitions and cross-midnight windows per property.\n- **Design-blocker: Cleared.**\n\nSegment 13:\nAnchor: docs/intake/risk-register.md#r-06--server-side-authorization-gaps-expose-audit-data\n\n### R-06 — Server-side authorization gaps expose audit data\n\n- **Description:** Alert, disposition, and watch-admin data are sensitive (who is being watched). UI-only gating would expose cross-tenant audit data or watch-admin controls (synthesis Risk 5).\n- **Likelihood:** Medium · **Impact:** Critical\n- **Owner:** Sentry Engineering + Security review\n- **Status (2026-09-19): Open — no feedback; unchanged.**\n- **Mitigation:**\n  - FR-29 server-side enforcement on every action — no client-trusted checks.\n  - Reuse proven patterns: RLS predicate + `SessionCtxConnectionInterceptor` from `M3Repo/AuditService/M3.AuditService.DataAccess/Interceptors.cs`; `[Authorize]` / `[SuperAdmin]` template from `AuditAdminLogController.cs:41-46`; new tiny `[WatchAdmin]` check for FR-30.\n  - Pen-test denied-access paths before release.\n- **Design-blocker: No** — patterns are known; enforce as a build/release gate with security sign-off.\n\nSegment 14:\nAnchor: docs/intake/risk-register.md#r-07--alert-noise--fatigue-undermines-the-75-precision-target\n\n### R-07 — Alert noise / fatigue undermines the ≥75% precision target\n\n- **Description:** Zero-config, on-by-default rules at portfolio scale risk alert fatigue; the success metric (≥75% precision, adoption) fails if reviewers learn to ignore alerts (synthesis Risk 4).\n- **Likelihood:** Medium · **Impact:** High\n- **Owner:** Product (Sean White)\n- **Status (2026-09-19): Open — question reframed.** Stakeholder: *\"Im not sure what the question is here, please identify the question that needs to be resolved.\"* The question to resolve is now stated explicitly:\n  - **Question:** Does Product accept the proposed noise-control package — (a) dedup key `(rule, record, property)` with a 24-hour suppression window; (b) M3-tuned per-rule defaults, on at launch; (c) dismissal-rate telemetry per rule from first release; (d) pre-defined per-rule dismissal thresholds that trigger a tuning review — and who owns the between-release tuning loop?\n  - **Resolution path:** validate (a)–(d) with the same 2–3 controller interviews already planned for R-10 at design kickoff; confirm tuning-loop ownership with Product at the same session.\n- **Mitigation:**\n  - FR-03 dedup, M3-tuned defaults (PRD §9.2), FR-24 dismissal-rate telemetry with reason breakdown monitored from first release.\n  - Between-release tuning loop owned by Product; pre-define per-rule dismissal thresholds that trigger threshold review.\n- **Design-blocker: No**, but dedup semantics (R-10) must be pinned first.\n\nSegment 15:\nAnchor: docs/intake/risk-register.md#r-08--detection-evaluation-degrades-source-transactions-or-misses-5-min-latency\n\n### R-08 — Detection evaluation degrades source transactions or misses 5-min latency\n\n- **Description:** NFR-P-2 forbids impact on source transactions; rule evaluation must keep up with production audit event rates (synthesis Risk 6).\n- **Likelihood:** Medium · **Impact:** Medium\n- **Owner:** Sentry Engineering\n- **Status (2026-09-19): Open — no feedback; unchanged.**\n- **Mitigation:**\n  - Fully async, event-driven evaluation on `AuditLogCreatedIntegrationEvent` — never in the request path (reuse-assessment §4 composition).\n  - Load-test the rule engine against production-scale event rates before GA.\n  - **(2026-09-19, R-16 tie-in)** If the AuditService-hosted reading of the hosting direction is ratified (R-16), extend load-test scope to rule-evaluation co-located with the audit write path.\n- **Design-blocker: No** — the async composition is already the recommended architecture.\n\nSegment 16:\nAnchor: docs/intake/risk-register.md#r-09--email-delivery-failures-silently-lose-alerts\n\n### R-09 — Email delivery failures silently lose alerts\n\n- **Description:** SMTP is best-effort; the existing consumer **discards** messages on invalid addresses (`SendEmailNotificationIntegrationEventConsumer.cs:40-46`). A malformed per-property recipient list would silently black-hole alerts (synthesis Risk 7).\n- **Likelihood:** Low · **Impact:** Medium\n- **Owner:** Sentry Engineering\n- **Status (2026-09-19): Open — no feedback; unchanged.**\n- **Mitigation:**\n  - Dashboard is the source of truth (NFR-R-3) — email is redundant, not primary.\n  - Add delivery-outcome logging, retry with backoff, dead-letter with on-call alert; validate recipient addresses at watch-admin save time.\n- **Design-blocker: No.**\n\nSegment 17:\nAnchor: docs/intake/risk-register.md#r-10--dedup-and-digest-semantics-undefined\n\n### R-10 — Dedup and digest semantics undefined\n\n- **Description:** FR-03 dedup key/time window and FR-13 non-Critical digest cadence/grouping are undefined in the PRD (\"may be batched\") — synthesis OQ-06/OQ-07. These decisions shape the alert store schema, queue UX, and notification fan-out.\n- **Likelihood:** Medium · **Impact:** Medium\n- **Owner:** Product + Sentry Engineering\n- **Status (2026-09-19): Open — no direct feedback; unchanged.** The reframed R-07 question rides along with this resolution (same controller interviews).\n- **Mitigation:**\n  - Decide in design kickoff: propose dedup key `(rule, record, property)` with a 24h suppression window and hourly digest for High/Medium, daily for Low — validate with 2–3 controller interviews.\n- **Status (2026-10-09, v3.7): RATIFIED — gate cleared.** Product + Architecture ratified the ADR-D5 defaults (decision-register-v3.7 R-10 / design-decisions.md v3.7): dedup key `(rule, record, property)`; 24-hour suppression window with an occurrence counter (no new row inside the window); digest cadence **Critical → immediate, High + Medium → hourly, Low → daily (reserved — no v1 Low severity per D-1)**. Values remain tunable at kickoff; the key structure is frozen. The alert-store schema and review-queue UX (FR-13) are unblocked.\n- **Design-blocker: Cleared.**\n\nSegment 18:\nAnchor: docs/intake/risk-register.md#r-11--activity-grid-performance-at-portfolio-scale\n\n### R-11 — Activity grid performance at portfolio scale\n\n- **Description:** The reusable `AuditLogGridComponent` is client-side paginated (25 rows, `audit-log-grid.component.ts:100`) and `AuditLogController` returns unpaged `IEnumerable<GetAuditLog>`. Portfolio-scale filtering (NFR-P-4) needs a server-side row model + new paged endpoint.\n- **Likelihood:** Medium · **Impact:** Medium\n- **Owner:** Sentry Engineering (frontend)\n- **Status (2026-09-19): Open — no feedback; unchanged.**\n- **Mitigation:**\n  - Prototype AG Grid server-side row model against a paged `AuditLogSearch` endpoint early (reuse-assessment next-step #3).\n  - Budget the new paged API in the backend plan.\n- **Design-blocker: No** — known solution; spike early in build.\n\nSegment 19:\nAnchor: docs/intake/risk-register.md#r-12--audit-data-governance-for-the-reportable-dataset\n\n### R-12 — Audit data governance for the reportable dataset\n\n- **Description:** The Reporting Hub audit dataset contains user identity and (if R-04 lands) sign-in location/device — PII. Retention and access policy for this dataset are undefined (synthesis-2026-09-01.md OQ-08).\n- **Likelihood:** Medium · **Impact:** High\n- **Owner:** Data Platform + Security\n- **Status (2026-09-19): Open — unchanged, salience increased.** With the stakeholder pursuing Okta System Log access (R-04), device/geo fields entering the reportable dataset is now more likely — the retention/PII policy must explicitly cover that case.\n- **Mitigation:**\n  - Define retention, PII handling, and access controls with Security before the reportable model is designed — covering the sign-in device/geo scenario, not just the base audit fields.\n  - Restrict reportable dataset to fields the grid/rules actually need; avoid ingesting device/geo unless FR-11 ships.\n- **Status (2026-10-09, v3.7): CLOSED / DESCOPED — gate removed from the freeze path.** Data Platform + Security descoped the Sentry-specific policy (decision-register-v3.7 R-12 / design-decisions.md v3.7): **no Sentry-specific PII/retention policy is authored.** The existing Databricks/COA data-platform retention policy applies unchanged to the Databricks copies of `AuditLog` and the Okta System Log data; **DnA (Data Platform) owns defining and capturing it**, and Sentry records the dependency only. A later gap in the platform policy is raised with DnA as a platform item, not a Sentry blocker.\n- **Design-blocker: Cleared (descoped).**\n\nSegment 20:\nAnchor: docs/intake/risk-register.md#r-13--large-value-threshold-mismatch-1000-prd-vs-5000-prototype--resolved-2026-09-24\n\n### R-13 — Large-value threshold mismatch ($1,000 PRD vs $5,000 prototype) — RESOLVED (2026-09-24)\n\n- **Description:** FR-08 specifies a **$1,000 flat** M3-tuned threshold for the MVP (PRD: \"Threshold $1,000 flat (MVP)\"), but the prototype flags a credit memo \"above $5,000 threshold\" and displays `$5,000` as the read-only value (prototype eval, divergence D1). The two artifacts disagree outright; whichever value is wrong will surface in every stakeholder demo and review, creating expectation mismatch about MVP detection behavior.\n- **Likelihood:** High · **Impact:** Medium\n- **Owner:** Product (Sean White)\n- **Status (2026-09-24): Resolved.**\n- **Resolution (2026-09-24):** Product (S. White) set the governing FR-08 MVP threshold at **$5,000** — *\"Let's go with $5000 as the threshold so we can reduce the noise on alerts.\"* The prototype's value is ratified (consistent with the prototype-as-authority principle, OQ-09); the PRD is the losing artifact and is updated (US-06, FR-08, §9.2 → $5,000; see PRD §13 addendum). Noise-reduction rationale aligns this decision with the R-07 alert-fatigue mitigation and the D5 dedup/digest package.\n- **Consequence:** FR-08 rule design, demo scripts, and the ≥75% precision metric all compute against the $5,000 threshold; D5 tuning interviews no longer need to cover the threshold value question.\n- **Design-blocker: No** — resolved before design kickoff.\n\nSegment 21:\nAnchor: docs/intake/risk-register.md#r-14--mvp-wave-split-contradicts-the-all-7-rules-phase-1-mvp--resolved-2026-09-24\n\n### R-14 — MVP wave split contradicts the all-7-rules Phase-1 MVP — RESOLVED (2026-09-24)\n\n- **Description:** The prototype splits the 7 detection rules into **Launch** (post-close account change, bank-change, SoD, large-void) and **Fast-follow** (escalation-pattern, after-hours, new-device) waves (verified: \"Fast-follow\" appears in the prototype bundle), while the PRD defines **all 7 rules as P0 in the Phase-1 MVP** (FR-05–FR-11). This is unratified scope ambiguity: if the wave split reflects a real sequencing decision, the execution plan, epics (E2 scope), and any Marketing/CS commitments quoted from the PRD are wrong; if it is a prototype simplification, demos are overstating MVP scope in the other direction.\n- **Likelihood:** Medium · **Impact:** High\n- **Owner:** Product (Sean White)\n- **Status (2026-09-24): Resolved.**\n- **Resolution (2026-09-24):** Product (S. White) confirmed **all 7 rules are needed for v1** — *\"all 7 rules are needed for v1.\"* The PRD's all-7-P0 Phase-1 MVP scope (FR-05–FR-11) stands as written; the prototype's Launch/Fast-follow labels are treated as a prototype simplification and carry no sequencing authority (notwithstanding the prototype's authority over UI detail per OQ-09 — scope authority remains with the PRD).\n- **Consequence:**\n  - No epic split: CE-2 (per `docs/epics-revised.md`) ships all seven rules; the \"wave split as internal option\" language is retired across epics, consistency docs, and the tracker.\n  - The standing rule *\"no re-baselining of scope or success metrics until R-14 is settled\"* is discharged — the ≥75% precision baseline remains computed over all seven rules; no CS/Marketing correction notice is required because no wave commitment was ever quoted externally.\n  - Field-gated rule enablement (D2) still governs activation order operationally (a rule activates only when its capture fields land, e.g. FR-11 per R-04) — that is an enablement mechanism, not a scope wave.\n- **Design-blocker: Cleared** — MVP rule set confirmed as all seven; CE-2 scope and success-metric baseline unlocked.\n\nSegment 22:\nAnchor: docs/intake/risk-register.md#r-15--escalationrecipient-model-diverges-from-prd-named-admins-external-cpa--resolved-2026-09-24\n\n### R-15 — Escalation/recipient model diverges from PRD (named admins, external CPA) — RESOLVED (2026-09-24)\n\n- **Description:** The prototype's escalate modal assigns to a **named admin** selected from a 7-person list that includes an **external CPA (`S. Patel`)**, while FR-17 states \"No role-based routing in MVP\" and routes escalation email to the per-property **recipient list** (FR-30: up to five emails per property). The prototype therefore models a richer user-level assignment mechanism than the PRD scopes, mixes two recipient models (named users vs per-property email lists), and introduces an external-party data-sharing question the PRD never contemplated.\n- **Likelihood:** Medium · **Impact:** Medium\n- **Owner:** Product + Sentry Engineering + Security\n- **Status (2026-09-24): Resolved.**\n- **Resolution (2026-09-24):** Product (S. White) decided **escalation goes to all users with the Owner or Admin role** — *\"escalation should go to all users with the role of Owner, Admin.\"* Concretely:\n  - **Escalation notifications** fan out to every user holding the **Owner** or **Admin** (System Administrator) role for the affected property's customer — the same role set that governs watch administration (FR-27/NFR-S-4). This replaces both the prototype's named-admin picklist and the PRD's \"escalation reuses the per-property recipient list\" (FR-17 note, §3.1 Goal 5); PRD §13 addendum records the revision.\n  - **External recipients are excluded:** the external CPA entry (`S. Patel`) is rejected — escalation recipients are authenticated, role-holding internal users only. The external-party data-sharing question is closed; R-06 security review and R-12 governance policy need no external-recipient coverage.\n  - The **per-property recipient list (FR-30, ≤5 emails) remains** for standard alert notifications (FR-13) — only the escalation path changes to role-based fan-out.\n  - Role membership is resolved at send time via AccessManagementService; the same per-recipient email fan-out seam (D-08, `SendEmailNotificationIntegrationEvent`) is reused.\n- **Consequence:** FR-17/FR-30 design and the alert assignee/recipient schema are unblocked; the escalate modal's assign-to-named-user UI from the prototype is superseded for MVP (escalate = raise priority + notify Owner/Admin roles).\n- **Design-blocker: Cleared** — escalation model decided; no external-recipient policy required.\n\nSegment 23:\nAnchor: docs/intake/risk-register.md#r-16--hosting-direction-conflicts-with-the-standalone-detection-engine-decision--new-2026-09-19-cross-project-feedback\n\n### R-16 — Hosting direction conflicts with the standalone detection-engine decision — NEW (2026-09-19, cross-project feedback)\n\n- **Description:** M3 Engineering Leadership feedback, delivered on the Intelligent Invoice Coding register (IIC R-09), states: *\"We can use the AI Mapping Service for all Databricks connectivity and the Audit Service for the Sentry endpoint.\"* The second clause is direct hosting guidance for this feature: the Sentry endpoint belongs in the **Audit Service**, not a net-new `M3.SentryService`. It contradicts pre-ratification ADR D1 / plan decision D-01 (standalone Sentry Service, chart copied from AuditService) and D1's stated rationale for rejecting the in-AuditService alternative (blast-radius coupling to the audit write path). Because D1 is \"proposed for ratification\" — not yet frozen — the direction is absorbed as a **pre-ratification revision**, not a post-freeze exception; but it must be reconciled explicitly rather than silently.\n- **Likelihood:** High (the direction is explicit and platform-owned) · **Impact:** Medium\n- **Owner:** Product + Sentry Engineering, with M3 Engineering Leadership\n- **Status (2026-09-19): Open — reconcile at design kickoff ratification.**\n- **Resolution path:**\n  - Put three readings to the stakeholder: (i) engine + API fully hosted in AuditService; (ii) alert/review/search **API endpoints** in AuditService with the async detection engine remaining a separate consumer process (preserves NFR-P-2 structurally); (iii) the standalone service ratified as an explicit platform exception.\n  - If (i) or (ii): the new-repo line items in the execution plan (§4) and repo impact map shrink or retire; the chart-template copy drops; AuditService gains Sentry schema (RLS pattern native there) and controllers; AuditService's \"no code change expected\" posture is revised.\n  - If (i): the blast-radius concern behind D1's rejected alternative must be re-accepted explicitly, and R-08's load-test scope extended to cover rule-evaluation co-located with the audit write path.\n  - **No Sentry Service scaffolding (repo creation, chart copy) until resolved.**\n- **Design-blocker: Yes.** D-01/D1 ratification cannot close until reconciled; detection-engine and alert-API design must not assume a topology before then.\n- **Source note (process correction):** An earlier review pass (2026-09-19 session) had classified the entire IIC register as inapplicable to this feature; that was an error — R-09's feedback column is the applicable item. Corrected here and processed into `docs/design-decisions.md` (D1), `docs/execution-plan-2026-09-01.md` (D-01), and `docs/repo-impact-map.md`.\n\nSegment 24:\nAnchor: docs/intake/risk-register.md#oq-09--dismissal-reason-codes-and-prototype-authority--resolved-2026-09-24\n\n### OQ-09 — Dismissal reason codes and prototype authority — RESOLVED (2026-09-24)\n\n- **Description:** The prototype uses four dismiss reasons (`Expected/authorized`, `Duplicate`, `False positive`, `Needs follow-up`), but the PRD references reason codes without a ratified list. Additionally, the authority source for column headers and design decisions needed clarification — whether the prototype, PRD, or other artifact should be the source of truth.\n- **Resolution (2026-09-24):** **The prototype is established as the authoritative source** for design detail, including column headers, feature layout, and interaction patterns. The four dismissal reason codes in the prototype are **ratified as the base set** for FR-15 and FR-24 telemetry:\n  - `Expected/authorized` — alert is legitimate but user accepts it as expected behavior\n  - `Duplicate` — same issue flagged by a prior alert or notification\n  - `False positive` — alert is incorrect; rule conditions require adjustment\n  - `Needs follow-up` — alert is valid but handling deferred; triggers post-release tuning review\n  \n  These reason codes feed Layer-2 dismissal telemetry and the post-release tuning loop (R-07, R-10 controller interviews). The prototype-as-authority principle applies to all grid layouts, column sets, modal designs, and interaction flows unless explicitly overridden by the PRD.\n- **Consequence:** Grid column specs (OQ-10), escalation modal design (R-15), and recipient-list UI (R-15) now reference the prototype as the starting point; PRD provides scope and requirements, prototype provides design and parameter detail.\n- **Design-blocker: No** — resolved at intake phase; reason codes documented for design team.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "description": "The v0.3.1 classification schema (target gains 'none'), shared by all arms.",
+            "properties": {
+              "target": {
+                "title": "Target",
+                "type": "string"
+              },
+              "kind": {
+                "default": "",
+                "title": "Kind",
+                "type": "string"
+              },
+              "statement": {
+                "minLength": 1,
+                "title": "Statement",
+                "type": "string"
+              },
+              "severity": {
+                "default": "medium",
+                "title": "Severity",
+                "type": "string"
+              },
+              "blocking": {
+                "default": false,
+                "title": "Blocking",
+                "type": "boolean"
+              },
+              "anchor": {
+                "default": "",
+                "title": "Anchor",
+                "type": "string"
+              },
+              "confidence": {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "title": "Confidence",
+                "type": "number"
+              }
+            },
+            "required": [
+              "target",
+              "statement",
+              "confidence"
+            ],
+            "title": "BakeoffItem",
+            "type": "object"
+          },
+          "minItems": 25,
+          "maxItems": 25
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "response": {
+    "result": {
+      "results": [
+        {
+          "anchor": "docs/intake/synthesis-2026-09-01.md#3-top-open-questions-sprint-blocking",
+          "target": "oq",
+          "kind": "none",
+          "severity": "high",
+          "blocking": true,
+          "statement": "Several sprint-blocking open questions are unresolved, including detection-engine hosting, dedup semantics, the 15-min freshness SLA, the New-Device auth signal and audit-data governance.",
+          "confidence": 0.6
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-09-01.md#4-top-risks--mitigations",
+          "target": "rr",
+          "kind": "none",
+          "severity": "high",
+          "blocking": false,
+          "statement": "The top project risks are #243064 enrichment slipping, an incomplete SoD rule, an infeasible freshness SLA, alert fatigue, authorization gaps, detection latency, lost notifications and timezone errors.",
+          "confidence": 0.55
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-09-01.md#5-reuse-opportunities-verified-against-cloned-repos-in-m3repo",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "statement": "This is an inventory of reusable assets and confirmed code gaps, and it raises no new risk or question.",
+          "confidence": 0.6
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-09-01.md#6-next-steps",
+          "target": "ledger",
+          "kind": "contract",
+          "severity": "medium",
+          "blocking": false,
+          "statement": "Someone needs to verify that the AuditLogCreatedIntegrationEvent payload carries enough data for rule evaluation and extend it if not.",
+          "confidence": 0.4
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-09-01.md#7-status-addendum--2026-09-20-post-feedback--prototype-evaluation",
+          "target": "oq",
+          "kind": "none",
+          "severity": "high",
+          "blocking": true,
+          "statement": "R-16 reopened detection-engine hosting (standalone service vs. AuditService), and no new-repo scaffolding may start until that is reconciled.",
+          "confidence": 0.5
+        },
+        {
+          "anchor": "docs/intake/risk-register.md",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "statement": "This is document frontmatter only.",
+          "confidence": 0.95
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#sentry--activity-monitoring-risk-register",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "statement": "This is the register header with revision history, rating scale and an epic-consolidation note.",
+          "confidence": 0.9
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#1-summary",
+          "target": "rr",
+          "kind": "none",
+          "severity": "high",
+          "blocking": false,
+          "statement": "The summary table lists the open design-blocker risks: R-03 freshness SLA, R-04 device signal and R-16 hosting conflict.",
+          "confidence": 0.4
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-01--243064-audit-enrichment-slips-or-under-delivers",
+          "target": "ledger",
+          "kind": "contract",
+          "severity": "medium",
+          "blocking": false,
+          "statement": "The enriched audit payload contract still needs contract tests against the #243066 schema, and F-22 (actorRole source plus the 8KB cap) needs new producer code.",
+          "confidence": 0.5
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-02--sod-rule-ships-incomplete-no-create-action-capture--resolved",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "statement": "R-02 is resolved by adding create/approve capture, and its delivery is folded into R-01.",
+          "confidence": 0.6
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-03--reporting-hub-15-min-freshness-sla-infeasible",
+          "target": "rr",
+          "kind": "none",
+          "severity": "high",
+          "blocking": true,
+          "statement": "The 15-min Reporting Hub freshness SLA may not be achievable with Azure Data Sync, and the sync architecture has to be chosen before the reportable model is designed.",
+          "confidence": 0.5
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-04--no-sign-in--device-signal-for-new-device-rule",
+          "target": "rr",
+          "kind": "none",
+          "severity": "high",
+          "blocking": true,
+          "statement": "The New-Device rule (FR-11) has no sign-in/device signal until IT approves Okta System Log access, with a timeboxed fallback to descope it.",
+          "confidence": 0.55
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-05--no-per-property-timezone-data-for-after-hours-rule--resolved",
+          "target": "ledger",
+          "kind": "timezone",
+          "severity": "medium",
+          "blocking": false,
+          "statement": "The After-Hours rule needs unit tests for DST transitions and cross-midnight windows per property once the per-property timezone attribute exists.",
+          "confidence": 0.6
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-06--server-side-authorization-gaps-expose-audit-data",
+          "target": "rr",
+          "kind": "none",
+          "severity": "high",
+          "blocking": false,
+          "statement": "Gaps in server-side authorization could expose cross-tenant audit data or watch-admin controls, so this is gated at build with a security pen-test.",
+          "confidence": 0.5
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-07--alert-noise--fatigue-undermines-the-75-precision-target",
+          "target": "rr",
+          "kind": "none",
+          "severity": "medium",
+          "blocking": false,
+          "statement": "Alert fatigue could undermine the ≥75% precision target, and Product has not yet accepted the noise-control package or named an owner for the tuning loop.",
+          "confidence": 0.5
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-08--detection-evaluation-degrades-source-transactions-or-misses-5-min-latency",
+          "target": "ledger",
+          "kind": "perf",
+          "severity": "medium",
+          "blocking": false,
+          "statement": "The rule engine needs load-testing at production audit event rates to confirm the 5-min latency and no impact on source transactions.",
+          "confidence": 0.6
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-09--email-delivery-failures-silently-lose-alerts",
+          "target": "rr",
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "statement": "The SMTP consumer drops messages to invalid addresses, so a malformed recipient list could lose alerts without anyone noticing.",
+          "confidence": 0.45
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-10--dedup-and-digest-semantics-undefined",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "statement": "R-10 is ratified: the dedup key, 24h window and digest cadence are frozen.",
+          "confidence": 0.6
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-11--activity-grid-performance-at-portfolio-scale",
+          "target": "ledger",
+          "kind": "perf",
+          "severity": "medium",
+          "blocking": false,
+          "statement": "The activity grid needs a server-side row model and a paged endpoint, both validated at portfolio scale.",
+          "confidence": 0.6
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-12--audit-data-governance-for-the-reportable-dataset",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "statement": "R-12 is closed and descoped, and the existing DnA retention policy applies.",
+          "confidence": 0.6
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-13--large-value-threshold-mismatch-1000-prd-vs-5000-prototype--resolved-2026-09-24",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "statement": "R-13 is resolved with the threshold ratified at $5,000.",
+          "confidence": 0.65
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-14--mvp-wave-split-contradicts-the-all-7-rules-phase-1-mvp--resolved-2026-09-24",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "statement": "R-14 is resolved: all 7 rules ship in v1.",
+          "confidence": 0.65
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-15--escalationrecipient-model-diverges-from-prd-named-admins-external-cpa--resolved-2026-09-24",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "statement": "R-15 is resolved: escalation goes to all Owner/Admin-role users and external recipients are excluded.",
+          "confidence": 0.65
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-16--hosting-direction-conflicts-with-the-standalone-detection-engine-decision--new-2026-09-19-cross-project-feedback",
+          "target": "oq",
+          "kind": "none",
+          "severity": "high",
+          "blocking": true,
+          "statement": "It is still undecided whether the Sentry endpoint and detection engine live in AuditService or in a standalone service, and D-01 ratification and scaffolding are blocked until that is reconciled.",
+          "confidence": 0.5
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#oq-09--dismissal-reason-codes-and-prototype-authority--resolved-2026-09-24",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "statement": "OQ-09 is resolved: the prototype is authoritative and the four dismissal reason codes are ratified.",
+          "confidence": 0.7
+        }
+      ]
+    },
+    "usage": {
+      "prompt_tokens": 2,
+      "completion_tokens": 4453
+    },
+    "total_cost_usd": 0.5118162
+  },
+  "duration_s": 40.689,
+  "usage": {
+    "prompt_tokens": 2,
+    "completion_tokens": 4453
+  },
+  "cost_usd": 0.5118162
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-09-01.md#5-reuse-opportunities-verified-against-cloned-repos-in-m3repo\n\n## 5. Reuse Opportunities (verified against cloned repos in `M3Repo/`)\n\n| Existing asset | Location | Reuse for |\n|---|---|---|\n| **AG Grid Enterprise 32.1.0** already a dependency | `Core/M3.Core/ClientApp/package.json` (Angular 19 app) | FR-19..21 activity grid + built-in CSV/Excel export; server-side row model for portfolio-scale filtering (NFR-P-4). |\n| **Event-driven audit pipeline** (MassTransit consumers, `SendAuditLogEvent` → `AuditDbContext`, publishes `AuditLogCreatedIntegrationEvent`) | `AuditService/M3.AuditService.Messaging`, `M3.Events` | FR-01 detection engine subscribes to the publish event — keeps evaluation async and off the transaction path (NFR-P-2, Risk 6). |\n| **Tenant/entity scoping via RLS + `TenantContext`** | `AuditService/M3.AuditService.DataAccess` | NFR-S-2 entity scoping for alerts/grid; global-read pattern (`GetGlobalAuditLogsByParams`) for admin views. |\n| **Feature / Subscription / Module models + permission sync jobs** (`SyncModuleAndPermissionDataService`, `DefaultRoleJob`) | `AccessManagementService/M3.AccessManagementService.API/Model/{Feature,Subscriptions,Module}` | FR-25..30 role-grid registration, feature entitlement, default role mappings (Watch Coverage Edit/Create → System Admin/Owner). |\n| **Central Admin Feature Management UI** | `CentralAdmin/M3.CentralAdmin` | FR-28 \"Sentry - Activity Monitoring\" feature registration surface. |\n| **Email notification event + SMTP implementation** (`SendEmailNotificationIntegrationEvent`, `SmtpEmail`, consumer) | `NotificationService/M3.Events`, `M3.NotificationService.Common/SmtpEmail` | FR-13/17 alert and escalation emails to per-property recipient list. |\n| **Outbox sync pattern** (`OutboxSyncController`, HangFire/MassTransit schemas) | `DataLibraryService` | FR-22 idempotent/resumable incremental sync and backfill (NFR-R-1/2). |\n| **Azure Data Sync infrastructure** | `M3.AzureDataSync` | Candidate existing mechanism for Reporting Hub sync — but validate against 15-min SLA and audit volume (Risk 3) before committing. |\n| **HangFire job infrastructure** | `CoreService/M3.CoreService.Database/HangFire`, jobs in `M3.CoreService.Service/Jobs` | Scheduled sync/backfill/reconciliation jobs and telemetry rollups (FR-24). |\n| **Void/post integration events already flowing** (`VoidInvoiceIntegrationEvent`, `PostJournalEntryIntegrationEvent`, `PostInvoiceIntegrationEvent`, etc.) | `NotificationService/M3.Events/SubscriptionEvents` | FR-08 void/credit rule signal; confirms void lifecycle events exist on the bus today. |\n\n**Not reusable / confirmed gaps in current code:**\n- `AuditService` `AuditLog` model has no before/after, field, or amount columns — the #243064 enrichment is prerequisite, not reusable.\n- `ProfitStrategyService` (Financial Plans) has no audit-capture hooks — confirms OQ-01 gap. *(Corrected — see §7.)*\n- `CoreReports` is legacy LogiReport (.fml) assets; \"Reporting Hub\" reportable model is net-new design work.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.2134,
+            "rr": 0.3143,
+            "oq": 0.1256,
+            "none": 0.3467
+          },
+          "confidence": 0.0404
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0545,
+            "state-sync": 0.055,
+            "timezone": 0.0029,
+            "perf": 0.1533,
+            "contract": 0.0284,
+            "ui": 0.0055,
+            "other": 0.0873,
+            "not-applicable": 0.6131
+          },
+          "confidence": 0.3302
+        }
+      },
+      "usage": {
+        "input_tokens": 1255,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.288,
+  "usage": {
+    "prompt_tokens": 1255,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

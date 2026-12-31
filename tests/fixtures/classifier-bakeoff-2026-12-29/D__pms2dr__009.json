@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#4-success-metrics\n\n## 4. Success Metrics\n\n| Category | Metric | Target | Measurement Method |\n|---|---|---|---|\n| **Mapping Accuracy** | Improvement in PMS mapping accuracy versus the pre-AI baseline | 20% or greater | DnA accuracy evaluation against test and historical data |\n| **Suggestion Adoption** | Percentage of AI-suggested mappings saved without user modification | 60% or greater | Training records where the suggestion was used |\n| **Manual Effort** | Median time to resolve all unmapped codes for a Daily Report date, versus baseline | Reduce by 50% | Modal open to successful save, per Entity and Daily Report date |\n| **Coverage** | Percentage of unmapped codes receiving a suggestion when auto mapping is run | Reported, not targeted in Phase 1 | Suggestion response outcomes; target set by DnA after accuracy evaluation |\n| **High-Confidence Precision** | Percentage of suggestions in the 80-100% band saved without modification | 85% or greater | Training records filtered by suggested confidence band |\n| **Onboarding Velocity** | Median time to complete initial PMS code mapping for a new entity | Reduce by 50% | Implementation milestone tracking |\n| **Reliability** | Percentage of auto mapping runs where the user saw the unavailable message | Under 2% | Client error events correlated to AI endpoint failures |\n| **Parallel Delivery** | Outsourced Sprint 1 starts without waiting on the live AI endpoint | Achieved | Mock service available before Sprint 1 start |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0528,
+            "rr": 0.0442,
+            "oq": 0.0361,
+            "none": 0.8669
+          },
+          "confidence": 0.6768
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0168,
+            "state-sync": 0.0198,
+            "timezone": 0.016,
+            "perf": 0.0354,
+            "contract": 0.0187,
+            "ui": 0.0179,
+            "other": 0.0333,
+            "not-applicable": 0.8421
+          },
+          "confidence": 0.6721
+        }
+      },
+      "usage": {
+        "input_tokens": 824,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.371,
+  "usage": {
+    "prompt_tokens": 824,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

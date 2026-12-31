@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-06-09.md#recommended-implementation-sequence-prd-section-94\n\n### Recommended Implementation Sequence (PRD Section 9.4)\n1. Resolve fiscal period column header format (confirmed: `P1`–`P12`)\n2. Implement template generation endpoint; verify correct `.xlsx` for real entity/fiscal year\n3. Add `ImportType.FromFile` + extend `CreateAsync()` (Gap 1)\n4. Implement `BudgetImportIntegrationEventConsumer` (Gap 2), `InitializeFinancialPlanFromImportAsync()` (Gap 3), `DataImportId` (Gap 4) together\n5. Wire Angular `importData()` + \"Import from File\" render (Gaps 6 + 7) — parallelizable with steps 2–4\n6. Upload, validation, error display, preview, confirmation state management (Gap 8) + post-confirmation redirect (Gap 9)\n7. Align frontend/backend enum values (Gap 10) + end-to-end verification before QA\n\n---\n\n*End of synthesis document. Total source coverage: PRD v1.4 (full, 409 lines), CoreWiki analysis (full, 535 lines), experiment transcript (full, 629 lines). Docx conversion: `python3 docx2txt` (method 2 of fallback chain; pandoc unavailable).*",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.087,
+            "rr": 0.0501,
+            "oq": 0.0335,
+            "none": 0.8294
+          },
+          "confidence": 0.5987
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0255,
+            "state-sync": 0.0378,
+            "timezone": 0.0184,
+            "perf": 0.0132,
+            "contract": 0.0374,
+            "ui": 0.0321,
+            "other": 0.0459,
+            "not-applicable": 0.7897
+          },
+          "confidence": 0.578
+        }
+      },
+      "usage": {
+        "input_tokens": 770,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.123,
+  "usage": {
+    "prompt_tokens": 770,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

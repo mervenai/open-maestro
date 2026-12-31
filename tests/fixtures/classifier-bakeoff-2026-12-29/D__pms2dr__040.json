@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-09-17.md#1-business-goal-and-user-value-proposition\n\n## 1. Business Goal and User Value Proposition\n\n**Goal:** Replace manual, unassisted mapping of unmapped PMS/POS transaction codes in M3 Daily Revenue with an on-demand AI-suggested workflow — without making AI a prerequisite for mapping.\n\n**The pain:**\n- Unmapped codes block Daily Report completion every day; revenue/expense sits unposted until resolved.\n- Users map from personal knowledge of the property's code set — no assistance, no starting point.\n- New-entity onboarding unmapped the entire code set, handled by the least-familiar person.\n- Entry point buried inside Validate & Balance meets users at day-close, not day-open.\n- Same PMS code mapped differently across properties, degrading portfolio comparability.\n\n**User value:** a \"Review Unmapped Codes\" modal on the Daily Revenue page with a \"Run Auto Mapping\" action; suggestions carry a Confidence Level (red/orange/green bands) so users clear high-confidence rows quickly and concentrate on low-confidence ones. AI is an enhancement — the manual workflow stays fully intact under every failure mode.\n\n**Business value targets (PRD Section 4):** 20%+ mapping accuracy improvement, 60%+ suggestion adoption, 50% reduction in manual resolution time and onboarding time, <2% availability-message rate, and parallel delivery (outsourced Sprint 1 starts without the live AI endpoint).",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0447,
+            "rr": 0.0638,
+            "oq": 0.0268,
+            "none": 0.8647
+          },
+          "confidence": 0.6726
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0171,
+            "state-sync": 0.021,
+            "timezone": 0.0137,
+            "perf": 0.027,
+            "contract": 0.0151,
+            "ui": 0.0298,
+            "other": 0.033,
+            "not-applicable": 0.8433
+          },
+          "confidence": 0.6742
+        }
+      },
+      "usage": {
+        "input_tokens": 784,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.128,
+  "usage": {
+    "prompt_tokens": 784,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

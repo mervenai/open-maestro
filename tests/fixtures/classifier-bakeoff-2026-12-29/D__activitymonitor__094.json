@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#3-not-reusable--confirmed-gaps\n\n## 3. Not Reusable — Confirmed Gaps\n\n| Gap | Verification | Implication | Owning question |\n|---|---|---|---|\n| Audit payload has no before/after, field, amount | `M3.AuditService.Database/dbo/Tables/AuditLog.sql:1-14`; `M3.AuditService.DataAccess/Models/AuditLog.cs`; `AuditLogCreatedIntegrationEvent.AuditLogMessageData` (4 fields only) | ~5 of 7 tripwires depend on enrichment; evidence timeline (FR-16) inert without it. | Depends on #243064 (Risk 1 in synthesis) |\n| No **create-action** capture | Only Update/Void action semantics observed in existing audit calls in `ProfitStrategyService/**FinancialPlan*.cs`; PRD OQ-02 corroborates | SoD rule (FR-07) can only detect update+approve pairs, not create+approve. | OQ-02 |\n| No sign-in / device / IP / geo event on the bus | `grep -l \"login\\|SignIn\" AccessManagementService/M3.Events` → 0; no SendLoginEvent in the codebase; only Okta configuration is present | FR-11 New-device rule has no signal source. FR-10 After-hours user context is best-effort from AuditLog `User` only. | OQ-04 |\n| No per-property timezone attribute in domain models | `grep -rn \"TimeZone\" M3Repo/**/DataAccess/Models` → 0 matches; only `JobTimeZone` app-config in `EntityManagementIntegrationEventConsumer.cs:20-35` | FR-10 After-hours cannot honour property-local windows without a schema change. | Risk 8 in synthesis |\n| `AuditLog` not currently in Reporting Hub sync | `grep -c \"AuditLog\" M3Repo/M3.AzureDataSync/sync-database-tables.json` → 0 | Reporting Hub reportable model is net-new (schema + sync + integrity monitoring). | Risk 3 / OQ-03 |\n| Void integration events do not carry amount | `grep -n \"Amount\" NotificationService/M3.Events/SubscriptionEvents/Void*.cs` → 0 | FR-08 large-void threshold rule needs amount via either the audit payload (blocked by #243064) or a re-fetch of the source record (adds cross-service call in the hot path). | Risk 1 |\n| `CoreReports` is legacy LogiReport (.fml/.cls.xml) | `ls M3Repo/CoreReports/NewCoreReports/*.xml` | Not a reuse candidate for the \"Reporting Hub\" — new work regardless. | — |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.1136,
+            "rr": 0.551,
+            "oq": 0.2449,
+            "none": 0.0905
+          },
+          "confidence": 0.1796
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0293,
+            "state-sync": 0.0648,
+            "timezone": 0.035,
+            "perf": 0.0051,
+            "contract": 0.0381,
+            "ui": 0.0053,
+            "other": 0.0579,
+            "not-applicable": 0.7645
+          },
+          "confidence": 0.5379
+        }
+      },
+      "usage": {
+        "input_tokens": 1073,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.381,
+  "usage": {
+    "prompt_tokens": 1073,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

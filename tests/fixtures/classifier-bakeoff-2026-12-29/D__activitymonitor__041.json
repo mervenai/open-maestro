@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#141-dashboard-activity-grid-columns\n\n### 14.1 Dashboard Activity Grid Columns\n\nThe **Dashboard Activity Grid** displays all captured events with the following columns (in order):\n\n| # | Column | Description |\n|---|---|---|\n| 1 | **TIMESTAMP** | Date and time of the event (event creation time) |\n| 2 | **USER** | User who performed the action |\n| 3 | **ACTION** | Type of action performed (create, modify, delete, approve, post, etc.) |\n| 4 | **MODULE** | Application module affected (Accounts Payable, GL, Daily Revenue, Vendors, etc.) |\n| 5 | **PROPERTY** | Property/location associated with the event |\n| 6 | **RECORD** | Specific record affected (invoice ID, vendor ID, GL account, etc.) |\n| 7 | **BEFORE --> AFTER** | Before and after values for the changed field(s) |\n| 8 | **AMOUNT** | Dollar amount affected by the action (if applicable) |\n| 9 | **PERIOD** | Fiscal period affected (with closed-period indicator) |\n| 10 | **ALERT** | Alert flag; links to alert detail if flagged |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0257,
+            "rr": 0.0183,
+            "oq": 0.0161,
+            "none": 0.9399
+          },
+          "confidence": 0.8463
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0163,
+            "state-sync": 0.0271,
+            "timezone": 0.0185,
+            "perf": 0.0139,
+            "contract": 0.0225,
+            "ui": 0.0737,
+            "other": 0.0271,
+            "not-applicable": 0.8009
+          },
+          "confidence": 0.5996
+        }
+      },
+      "usage": {
+        "input_tokens": 751,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.244,
+  "usage": {
+    "prompt_tokens": 751,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#rr-09--training-record-diverges-from-what-the-user-actually-saw\n\n### RR-09 — Training record diverges from what the user actually saw\n- **Description:** NFR-DI-5 (PRD line 344) and FR-26 (PRD line 282): the training signal must reflect\n  the suggestion actually presented, not a re-derived one. \"This distinction cannot be reconstructed\n  after the fact\" (PRD).\n- **Third-pass update:** M3 feedback D7 **ratifies** capture — suggestion-and-outcome snapshots are\n  captured so that capture failure never blocks save (aligns with FR-29). **OQ-01 RESOLVED 2026-10-15:**\n  delivery to DnA is now DnA-downstream — the §5.3 MappingService results store is the training-data\n  source of record and DnA consumes from it; **no Merven-built training-record delivery mechanism /\n  outbox event** is required (RR-14 RESOLVED). The divergence risk below is unchanged because it\n  concerns *what* is captured, not how it is transported.\n- **Reuse-assessment evidence (second pass):** no existing store for AI-suggestion-vs-saved-value\n  records was found — training-record persistence is confirmed net-new, Medium LOE (Section 7,\n  Gap 3).\n- **Likelihood:** Medium — re-derivation at save time is the natural coding mistake.\n- **Impact:** High — silent corruption of the model-improvement signal; unrecoverable later.\n- **Owner:** Outsourced implementation lead (Gaps 6, 10).\n- **BE Epic:** BE-3 (Save, training, audit, E9 training signal)\n- **Mitigation:**\n  - Persist the exact suggestion payload into row state at population time; never re-request or re-derive.\n  - Write snapshots through the ratified outbox path (D7) so capture failure never blocks save (FR-29).\n- **Design gate:** No — design requirement; the data model must carry the presented payload.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0183,
+            "rr": 0.9627,
+            "oq": 0.0074,
+            "none": 0.0116
+          },
+          "confidence": 0.9032
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0491,
+            "state-sync": 0.0454,
+            "timezone": 0.0272,
+            "perf": 0.0285,
+            "contract": 0.0372,
+            "ui": 0.0499,
+            "other": 0.0524,
+            "not-applicable": 0.7103
+          },
+          "confidence": 0.4482
+        }
+      },
+      "usage": {
+        "input_tokens": 941,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.438,
+  "usage": {
+    "prompt_tokens": 941,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

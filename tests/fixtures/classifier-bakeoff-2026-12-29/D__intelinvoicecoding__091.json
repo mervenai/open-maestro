@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#5-recommended-reuse-actions-prioritized\n\n## 5. Recommended Reuse Actions (Prioritized)\n\n1. **Adopt `M3.Package.Api.Common`** for any outsourced .NET server-side component (Central Admin BFF, if any). Zero-cost, guarantees consistency.\n2. **Consume `ng-ui`** as the UI foundation. Confirm hosting/versioning model with M3 platform team in Sprint 0.\n3. **Copy `MappingService` service scaffolding** (`Directory.Build.props`, `Directory.Packages.props`, `Chart/`, `azure-pipeline-release.yml`, `Dockerfile`) into any new outsourced-owned .NET project.\n4. **Reuse Playwright harness** — clone `M3CodeRepo/Playwright-Tests/utils/*` and add `intelligent-invoice-coding.spec.ts` and `intelligent-invoice-coding.data.ts` mirroring the existing `tax-codes.*` pattern.\n5. **Reference-only** the `MappingService` controllers as \"how M3 does CRUD + Import\" — do not extend or embed them.\n6. **Explicitly forbid** using `M3.Events` for outcome reporting in the technical design doc.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0457,
+            "rr": 0.0489,
+            "oq": 0.1142,
+            "none": 0.7912
+          },
+          "confidence": 0.5246
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0167,
+            "state-sync": 0.0228,
+            "timezone": 0.0142,
+            "perf": 0.0144,
+            "contract": 0.029,
+            "ui": 0.0243,
+            "other": 0.0331,
+            "not-applicable": 0.8455
+          },
+          "confidence": 0.6784
+        }
+      },
+      "usage": {
+        "input_tokens": 730,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.266,
+  "usage": {
+    "prompt_tokens": 730,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

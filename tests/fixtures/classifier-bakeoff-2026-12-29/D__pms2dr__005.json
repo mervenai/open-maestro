@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#51-primary-persona\n\n### 5.1 Primary Persona\n\nThe primary user is a **Daily Report Input user with Daily Revenue mapping edit permission** - typically a hotel controller, finance manager, or accounting staff member responsible for closing the daily report. They know their property's revenue structure and Daily Report line items well. They are not expected to understand how a confidence score is produced, and the interface must make a suggestion's reliability obvious without requiring that understanding.\n\nSecondary personas are the **implementation specialist**, who maps an entire code set during onboarding and is the heaviest user of auto mapping, and the **controller or finance manager**, who reviews the audit log for internal control purposes.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0454,
+            "rr": 0.0336,
+            "oq": 0.0347,
+            "none": 0.8863
+          },
+          "confidence": 0.7199
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0176,
+            "state-sync": 0.0191,
+            "timezone": 0.0165,
+            "perf": 0.0164,
+            "contract": 0.0162,
+            "ui": 0.0334,
+            "other": 0.0274,
+            "not-applicable": 0.8534
+          },
+          "confidence": 0.6934
+        }
+      },
+      "usage": {
+        "input_tokens": 625,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.16,
+  "usage": {
+    "prompt_tokens": 625,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

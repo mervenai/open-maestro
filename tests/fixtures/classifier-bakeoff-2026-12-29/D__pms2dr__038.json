@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#94-gaps-for-the-outsourced-team\n\n### 9.4 Gaps for the Outsourced Team\n\n| Gap | Area | Description |\n|---|---|---|\n| Gap 1 | Daily Revenue page | Add the \"Review Unmapped Codes\" secondary button with conditional display, and remove the entry point from the Validate & Balance modal. |\n| Gap 2 | Modal | Convert the existing \"Mapping Codes Correction Form\" side drawer to a centered modal titled \"Review Unmapped Codes,\" carrying existing manual mapping, skip, save, and validation behavior across unchanged. |\n| Gap 3 | Modal | Add the Confidence Level column with percentage display, color banding, and header tooltip. |\n| Gap 4 | Connector | Implement the AI suggestion request: retrieve raw mapping data, filter already-assigned and user-edited codes, call the endpoint, and handle the response. |\n| Gap 5 | Connector | Implement the failure path - unavailable, error, and timeout - with the defined message and no loss of grid state. Build this early; retrofitting it is where this pattern usually goes wrong. |\n| Gap 6 | Modal | Populate the grid from suggestions without overwriting user-entered values, and implement the manual-override behavior that clears Confidence and displays \"Manual Selection.\" |\n| Gap 7 | Modal | Implement skip behavior for AI-populated rows, including non-restoration of suggestions on uncheck. |\n| Gap 8 | Modal | Implement confidence filtering and sorting with edit retention across filter changes. |\n| Gap 9 | Save path | Implement validation, persistence via `PUT EntityLineItemMapping`, the processing indicator, and Daily Revenue reload. |\n| Gap 10 | Training signal | Implement capture of what was suggested and whether it was used, and propose the delivery mechanism to M3 DnA. |\n| Gap 11 | Audit | Implement audit log capture and the permission-gated change history view by Entity and Daily Report date. |\n| Gap 12 | Access control | Implement server-side permission enforcement and the AI feature toggle, including the toggle-off behavior that preserves manual mapping. |\n| Gap 13 | Cross-cutting | Implement `data-automation-id` coverage across all new interactive elements per FR-41. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0562,
+            "rr": 0.2323,
+            "oq": 0.0232,
+            "none": 0.6883
+          },
+          "confidence": 0.3753
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0346,
+            "state-sync": 0.0225,
+            "timezone": 0.003,
+            "perf": 0.005,
+            "contract": 0.0305,
+            "ui": 0.0502,
+            "other": 0.0223,
+            "not-applicable": 0.8319
+          },
+          "confidence": 0.6545
+        }
+      },
+      "usage": {
+        "input_tokens": 964,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.263,
+  "usage": {
+    "prompt_tokens": 964,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

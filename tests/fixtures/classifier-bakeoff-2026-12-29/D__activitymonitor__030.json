@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#a1-module-attribute-4-arg-shape\n\n### A.1 [Module] Attribute (4-arg shape)\n\nAll Sentry controllers use the established M3 pattern:\n\n```csharp\n[Module(\n  \"<moduleCode>\", \"<moduleName>\",\n  \"<subModuleCode>\", \"<subModuleName>\"\n)]\n```\n\n**Sentry Modules (to be finalized per D-2):**\n\n| Module | Code | Name | Sub-Module | Code | Name | Parent | Notes |\n|---|---|---|---|---|---|---|---|\n| Activity Monitoring | AM | Activity Monitoring | Alerts & Dashboard | AM-DASH | Alerts & Dashboard | CE-3 Activity Dashboard | Read-only; summary + grid |\n| Activity Monitoring | AM | Activity Monitoring | Alert Review | AM-REVIEW | Alert Review | CE-2/CE-3 Review Queue | Disposition actions (Dismiss/Escalate) |\n| Activity Monitoring | AM | Activity Monitoring | Watch Coverage | AM-WATCH | Watch Coverage | CE-2 Watch Admin | Rule toggles + recipient list |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0473,
+            "rr": 0.0341,
+            "oq": 0.085,
+            "none": 0.8336
+          },
+          "confidence": 0.6073
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0193,
+            "state-sync": 0.025,
+            "timezone": 0.0172,
+            "perf": 0.0168,
+            "contract": 0.0535,
+            "ui": 0.0235,
+            "other": 0.034,
+            "not-applicable": 0.8107
+          },
+          "confidence": 0.6153
+        }
+      },
+      "usage": {
+        "input_tokens": 707,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.286,
+  "usage": {
+    "prompt_tokens": 707,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

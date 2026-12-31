@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-06-09.md#scope-in-prd-section-31--fr-table\n\n### Scope IN (PRD Section 3.1 + FR table)\n\n1. \"Import from File\" data source option in the New Budget/Forecast dialog alongside Blank, From Actuals, Copy From Existing.\n2. Dynamic Excel template endpoint: entity- and fiscal-year-specific, COA pre-populated (GL accounts only; stat and driver accounts excluded), P1–P12/P13 value columns blank.\n3. Client-side guards: 10 MB size limit, `.xlsx`-only, before any network call.\n4. Backend file validation: structure, account numbers vs. entity COA, no duplicate rows/columns, all amounts numeric-or-blank.\n5. Structured per-row validation response (pass/fail + error messages per row; structural errors as file-level errors).\n6. Two-step modal flow: Step 1 (metadata + file attach) → Step 2 (validation grid + Create).\n7. Full account-by-period AG Grid preview on Step 2 (success and error states).\n8. Plan creation (`FinancialPlan` with `importType: FromFile`) only after user confirms the validated preview.\n9. `InitializeFinancialPlanFromImportAsync()`: Pass 1 (write amounts) + Pass 2 (driver back-calc in topological order) + final full recalculation.\n10. SignalR-based completion detection → redirect to plan detail view.\n11. Rollback on post-confirmation failure; no orphaned plan records.\n12. Idempotency via `DataImportId` field on `FinancialPlan`.\n13. `ImportType.FromFile` enum extension and `FinancialPlanDataSource.IMPORT_DATA` frontend enum alignment.\n14. Audit log: `FinancialPlanAuditLogs` MongoDB collection, 7 audited action types, paginated GET endpoint, AG Grid modal, Excel export, `AuditLogRetentionDays` config.\n15. Budget and Forecast plan types both supported.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0419,
+            "rr": 0.0284,
+            "oq": 0.0136,
+            "none": 0.9161
+          },
+          "confidence": 0.7892
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.1265,
+            "state-sync": 0.0183,
+            "timezone": 0.0047,
+            "perf": 0.0053,
+            "contract": 0.0179,
+            "ui": 0.022,
+            "other": 0.0266,
+            "not-applicable": 0.7787
+          },
+          "confidence": 0.5705
+        }
+      },
+      "usage": {
+        "input_tokens": 910,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.192,
+  "usage": {
+    "prompt_tokens": 910,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

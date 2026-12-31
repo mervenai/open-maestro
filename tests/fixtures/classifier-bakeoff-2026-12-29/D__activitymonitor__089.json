@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#25-backend-access-model-fr-25fr-30\n\n### 2.5 Backend: Access Model (FR-25..FR-30)\n\n| Asset | File(s) | Fit | LOE | Notes |\n|---|---|---|---|---|\n| Feature / Module / ModulePermission / Subscription / SubscriptionFeature / Role / RolePermission EF models | `M3Repo/AccessManagementService/M3.AccessManagementService.DataAccess/Models/{Feature,Module,ModulePermission,Subscription,SubscriptionFeature,Role,RolePermission}.cs` | Directly supports FR-25 (module + permission), FR-28 (Feature registration), FR-29 (permission checks). | **High** | Sub-modules require creating three `Module` rows under a parent — matches existing hierarchy pattern (`Module.ParentModuleId`). |\n| Default-Role provisioning (JSON-driven) | `M3Repo/AccessManagementService/M3.AccessManagementService.API/DefaultRole/DefaultRole_{SystemAdministrator,Owner,Accountant,GeneralManager,FrontOfficeManager,NightAuditor,ViewOnly}.json`; job `M3Repo/AccessManagementService/M3.AccessManagementService.Service/Jobs/DefaultRoleJob.cs` | Add Sentry entries to these JSON files (Owner + System Administrator get Watch-Coverage-Edit/Create; Reviewer roles get Alert-Review). | **High** | `DefaultRoleJob` already handles delta-sync (Bug 240064 in-place fix) — existing customer customizations preserved. |\n| `SyncCoreModuleAndPermissions` — auto-register controllers → modules → permissions from Swagger | `M3Repo/AccessManagementService/M3.AccessManagementService.Service/Jobs/SyncCoreModuleAndPermissions.cs` | New Sentry controllers auto-populate the permission grid at startup. | **High** | None. |\n| Server-side `[Authorize]` / `[SuperAdmin]` attributes + `TenantContext.Id = customerId` pattern (from `SendAuditLogEventConsumer.cs:56-67` and `AuditAdminLogController.cs:41-46`) | See files | Exact template for FR-29 server-side enforcement. | **High** | Watch-Admin restriction (FR-30) needs a new `[WatchAdmin]` attribute or explicit role check — new but tiny code. |\n| `UserRoleUpdatedIntegrationEvent` (see 2.2 FR-09) | (as above) | Also drives permission-change audit and cross-service cache invalidation. | **High** | — |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0308,
+            "rr": 0.0296,
+            "oq": 0.0245,
+            "none": 0.9151
+          },
+          "confidence": 0.7865
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0231,
+            "state-sync": 0.0405,
+            "timezone": 0.0183,
+            "perf": 0.02,
+            "contract": 0.022,
+            "ui": 0.0199,
+            "other": 0.0297,
+            "not-applicable": 0.8265
+          },
+          "confidence": 0.6431
+        }
+      },
+      "usage": {
+        "input_tokens": 1007,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.355,
+  "usage": {
+    "prompt_tokens": 1007,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

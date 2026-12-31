@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#10-open-questions\n\n## 10. Open Questions\n\nThe team ownership split in Section 9.1 is confirmed and is not listed here. The use of a DnA-provided mock service for parallel development is confirmed and is not listed here.\n\n| ID | Question | Owner | Impact if Unresolved Before Sprint |\n|---|---|---|---|\n| OQ-01 | What mechanism and cadence will be used to make training records available to M3 DnA? | Implementation team / DnA | Low by design. The mechanism is deliberately left to the implementation team to propose (FR-28). Capture under FR-26 is unaffected and can be built immediately; records accumulate safely until delivery is agreed. Proposed direction (decision D7, pending DnA agreement): capture writes to the platform outbox inside/beside the save transaction; delivery cadence remains open. |\n| OQ-05 | Should the AI endpoint receive codes the user has already mapped, for context, or strictly only unmapped codes? | DnA / Product | Low. Assumed strictly unmapped and not-yet-edited codes only, per Section 9.2. Sending mapped codes could improve suggestion quality and would be an additive change later. |\n| ~~OQ-Entry-Point~~ | ~~Is the entry point a triple-star AI icon opening a side panel, or a \"Review Unmapped Codes\" button opening a modal?~~ **RESOLVED 2026-08-24:** The \"Review Unmapped Codes\" secondary button opening a centered modal is authoritative. All references to a triple-star icon and a side panel are superseded and must not be built. | - | Resolved. |\n| ~~OQ-Permission~~ | ~~Is a dedicated AI-specific user permission required, with subscription-level feature gating?~~ **RESOLVED 2026-08-24:** No dedicated AI permission. Any user with Daily Revenue mapping edit permission may use AI automapping. A feature toggle provides the ability to disable the AI capability independently (FR-37 to FR-40). | - | Resolved. |\n| ~~OQ-Save-Label~~ | ~~Is the save action labeled \"Save New Code Mapping\" or \"Assign Codes\"?~~ **RESOLVED 2026-08-24:** \"Save New Code Mapping.\" References to an Assign Codes button are superseded. | - | Resolved. |\n| ~~OQ-Training-Mechanism~~ | ~~Should the training signal be captured and delivered on a prescribed 24-hour synchronization cycle?~~ **RESOLVED 2026-08-24:** No. The requirement states what must be recorded (FR-26); the mechanism and timing are for the implementation team to propose. The previously specified 24-hour cycle has been withdrawn. | - | Resolved. |\n| ~~OQ-02~~ | ~~Where does the mapping change history view live - inside the Review Unmapped Codes modal, in a separate modal, or on the Daily Revenue page?~~ **RESOLVED 2026-10-20 (Merven):** On the Daily Revenue page: an expandable/collapsible \"Audit Log\" panel directly below the Daily Revenue grid, scoped to the selected Entity and Daily Report date. Not inside the Review Unmapped Codes modal, not a separate modal, not a new page. It shows per-code columns (FR-30, FR-32) and system events in the same log (User = \"System\"), and exports via AG Grid's built-in Excel export. It is hidden entirely for users without DR-MAP (FR-33, FR-36). The backend date filter was resolved separately (register OQ-02, route (a), 2026-10-15). Recorded as register OQ-06. | - | Resolved. |\n| ~~OQ-03~~ | ~~At what level is the AI feature toggle set - system-wide, per customer, or per entity?~~ **RESOLVED 2026-09-19 (M3 feedback):** Access is governed by the existing Mapping Module edit permission and the subscription's feature set, with a pipeline variable to disable the capability until validation completes. The implementation mechanism is ratified as the AppConfiguration key `PmsAIMapping:Enabled`, read server- and client-side with FR-40 toggle-change audit (decision D3/D4). | - | Resolved. |\n| ~~OQ-04~~ | ~~What is the maximum expected unmapped code count for a single Daily Report date, particularly during new entity onboarding?~~ **RESOLVED 2026-09-19 (M3 feedback, via Implementation); refined 2026-10-15 (client A4).** The grid ceiling is 1,500 codes in a single onboarding push. A single AI request is capped at ~1,000 codes (client A4); the grid may hold more codes than one AI request carries. The MappingService proxy sends each AI request to DnA in calls of up to 500 codes, splitting only above 500 (A4 final, Ross Serven 2026-10-21; DnA contract 0.7.0 since 2026-11-05 — was 0.6.0 — `maxItems: 500` unchanged) — the wall-clock of a 500-code call within NFR-P-2 remains a design/verification task (measured in the QA / test phase). **Note (Merven, 2026-10-21; internal, not M3-ratified):** the per-run cap is lowered from the client's ~1,000 (kept as history) to 500 codes — one request is one DnA call; codes above 500 stay unmapped until a later run; the 1,500 grid ceiling is unchanged. (The earlier same-feedback requirement that the return distinguish never-mapped codes is **superseded by A6** — see §9.2 `neverMapped`.) | - | Resolved. |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.045,
+            "rr": 0.0318,
+            "oq": 0.7852,
+            "none": 0.138
+          },
+          "confidence": 0.5181
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0251,
+            "state-sync": 0.0269,
+            "timezone": 0.0138,
+            "perf": 0.044,
+            "contract": 0.0205,
+            "ui": 0.0208,
+            "other": 0.0213,
+            "not-applicable": 0.8276
+          },
+          "confidence": 0.6454
+        }
+      },
+      "usage": {
+        "input_tokens": 1838,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.21,
+  "usage": {
+    "prompt_tokens": 1838,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

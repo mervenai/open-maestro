@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: requirements/PRD-create-financial-plan-from-import.md#63-failure-branch-b-upload-validation-fails-step-2-error-state\n\n### 6.3 Failure Branch B: Upload Validation Fails (Step 2 Error State)\n\nIf the backend returns validation failures after the user clicks Continue, the frontend renders Step 2 in the error state:\n\n- Heading: \"Fix the errors below to continue\"\n- Subheading: \"Some rows failed validation. Replace the file or edit it in Excel and re-upload.\"\n- File card shows the filename with a red error icon and \"{n} of {total} rows failed validation · fix the highlighted cells and re-upload\" with a \"Replace\" link\n- The same AG Grid is shown, but failed rows display a red \"Fail\" badge in the Validation Status column and a plain-language error message in the Error Messages column. The specific offending cell(s) in failed rows are highlighted. Passing rows show a green \"Pass\" badge and an empty Error Messages cell.\n- Pass/fail summary: \"{n} pass · {n} fail\" | \"Replace file\" link\n\nError message formats per row:\n\n| Error Condition | Error Messages column |\n|---|---|\n| Non-numeric value in a period column | `P{n} – Not a valid number` |\n| Blank GL cell or account number not in entity's COA | `Invalid GL code` |\n| Missing/renamed required columns (structural) | Shown in file card subtitle, not per-row |\n| Duplicate period column (structural) | Shown in file card subtitle, not per-row |\n\nNo `FinancialPlan` record is created. The **Create** button is disabled when any failures exist.\n\nThe user has two remediation paths:\n- **Replace file inline (stays on Step 2):** Click \"Replace\" on the file card or \"Replace file\" in the summary row. A file picker opens inline on Step 2. After a new file is selected, validation re-triggers automatically and Step 2 refreshes with new results.\n- **Back to Step 1 (file cleared):** Click Back. The user returns to Step 1 with the file input reset to the empty drop zone. Plan name, fiscal year, and plan type are preserved; the previously uploaded file is not retained.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0372,
+            "rr": 0.0247,
+            "oq": 0.0128,
+            "none": 0.9253
+          },
+          "confidence": 0.811
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0304,
+            "state-sync": 0.0212,
+            "timezone": 0.0074,
+            "perf": 0.0049,
+            "contract": 0.0272,
+            "ui": 0.1286,
+            "other": 0.0216,
+            "not-applicable": 0.7587
+          },
+          "confidence": 0.537
+        }
+      },
+      "usage": {
+        "input_tokens": 954,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.139,
+  "usage": {
+    "prompt_tokens": 954,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

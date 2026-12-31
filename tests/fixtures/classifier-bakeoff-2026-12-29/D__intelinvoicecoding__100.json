@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/research/prototype-evaluation-2026-09-19.md#35-tax-group-appears-as-a-suggestion-column\n\n### 3.5 Tax Group appears as a suggestion column\n\nLines carry a Tax Group select with suggestions implied. Tax coding is absent from the PRD and the contract (`targets[]` carries coding segments only). If tax-group suggestion is in scope, the DnA contract v1 (B1) must carry it — this is direct input to the contract discussion, and it is cheaper to raise now than after v1 publishes.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.1752,
+            "rr": 0.1849,
+            "oq": 0.5455,
+            "none": 0.0944
+          },
+          "confidence": 0.1619
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "contract",
+          "probabilities": {
+            "transaction": 0.0023,
+            "state-sync": 0.0031,
+            "timezone": 0.0038,
+            "perf": 0.0015,
+            "contract": 0.9069,
+            "ui": 0.0118,
+            "other": 0.0082,
+            "not-applicable": 0.0624
+          },
+          "confidence": 0.8019
+        }
+      },
+      "usage": {
+        "input_tokens": 586,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.283,
+  "usage": {
+    "prompt_tokens": 586,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

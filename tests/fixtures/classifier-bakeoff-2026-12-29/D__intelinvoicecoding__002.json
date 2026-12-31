@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#31-goals-phase-1-mvp---outsourced-team-scope\n\n### 3.1 Goals (Phase 1 MVP - Outsourced Team Scope)\n\n1. Request GL coding suggestions from the DnA coding service for invoice lines during the existing invoice coding workflow, only when the capability is enabled for the customer.\n2. Display a returned suggestion as a suggestion - visually and semantically distinct from coding the user has confirmed - and never treat it as final until the user acts on it.\n3. Display the source of every suggestion so the user can see why a coding was proposed, and so Support can troubleshoot it.\n4. Allow the user to accept, change, or clear a suggested coding, subject to existing invoice coding edit permissions.\n5. Handle the no-suggestion and low-confidence cases without obstructing the user, and allow invoice processing to continue unchanged.\n6. Degrade gracefully and invisibly when the coding service is unavailable, slow, or returns an error. Invoice processing must never be blocked by the coding service.\n7. Report every confirmed coding outcome back to the DnA service, distinguishing a suggestion the user accepted from a suggestion the user changed from coding entered with no suggestion present.\n8. Provide a customer-level administrative control to enable or disable Intelligent Invoice Coding.\n9. Provide a Central Admin screen for authorized M3 administrators to view, add, edit, activate, deactivate, and bulk-import global invoice coding mappings.\n10. Build and verify the entire flow against the DnA mock endpoint, and switch to the live service by configuration alone.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.08,
+            "rr": 0.0659,
+            "oq": 0.0282,
+            "none": 0.8259
+          },
+          "confidence": 0.5916
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0213,
+            "state-sync": 0.0293,
+            "timezone": 0.0116,
+            "perf": 0.0243,
+            "contract": 0.0336,
+            "ui": 0.0322,
+            "other": 0.0392,
+            "not-applicable": 0.8085
+          },
+          "confidence": 0.6108
+        }
+      },
+      "usage": {
+        "input_tokens": 812,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.254,
+  "usage": {
+    "prompt_tokens": 812,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

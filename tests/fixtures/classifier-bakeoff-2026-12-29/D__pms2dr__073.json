@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#rr-07--late-arriving-ai-response-overwrites-user-input\n\n### RR-07 — Late-arriving AI response overwrites user input\n- **Description:** NFR-DI-1 (PRD line 340): no AI response, including a late-arriving one, may\n  overwrite a user-entered or edited mapping. The 30s timeout (NFR-P-3) bounds but does not\n  eliminate the race.\n- **Reuse-assessment evidence (second pass):** no reference implementation for stale-response\n  reconciliation exists anywhere in the surveyed repos — confirmed net-new (Section 7, Gap 6),\n  estimated Medium LOE.\n- **Likelihood:** Low — bounded by timeout, but network jitter and large payloads make it possible.\n  (Note: the OQ-04 ceiling of 1,500 codes makes large-payload jitter more relevant — keep the race\n  test at that volume.)\n- **Impact:** High — direct violation of the core no-overwrite guarantee and user trust.\n- **Owner:** Outsourced implementation lead (Gaps 4, 6).\n- **BE Epic:** BE-2 (AI auto-mapping experience, E6 failure path)\n- **Mitigation:**\n  - Snapshot user-edited codes at request time and filter them from the payload (FR-09).\n  - Discard stale responses by correlation ID (per D2, the platform `Request-Id` header); apply\n    suggestions only to still-untouched rows.\n  - Add a dedicated late-response race test to the acceptance suite.\n- **Design gate:** No — a design requirement to bake in, not a question to resolve first.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0173,
+            "rr": 0.9629,
+            "oq": 0.0084,
+            "none": 0.0114
+          },
+          "confidence": 0.9037
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0744,
+            "state-sync": 0.0344,
+            "timezone": 0.0154,
+            "perf": 0.0214,
+            "contract": 0.0262,
+            "ui": 0.0614,
+            "other": 0.032,
+            "not-applicable": 0.7348
+          },
+          "confidence": 0.489
+        }
+      },
+      "usage": {
+        "input_tokens": 840,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.217,
+  "usage": {
+    "prompt_tokens": 840,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

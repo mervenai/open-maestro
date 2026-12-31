@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#72-ai-auto-mapping-and-suggestions\n\n### 7.2 AI Auto Mapping and Suggestions\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-08 | A \"Run Auto Mapping\" button must display in the upper right of the modal, above the grid, when the AI automapping feature toggle is on and the user has mapping edit permission. | P0 | |\n| FR-09 | Clicking Run Auto Mapping must retrieve the raw mapping data for the Daily Report date, Entity, and Mapping System, filter out codes already assigned to a line item and any codes the user has already mapped or edited in the open modal, and send the remainder to the AI endpoint. The existing Auto Mapping Progress window must display while the request runs. | P0 | Uses `GET MappingSystemRawData`. The planned widening of that endpoint's permission predicate (`Reload` OR `DR-MAP`; decision D4/D5) is **not made**: Merven ruled No on 2026-10-21 (D-11; internal, not M3-ratified), so the endpoint stays gated by `Reload`. Users with mapping edit permission but without `Reload` (for example the default Owner role) cannot load the raw codes; D-11b (Billy Kopec, M3 — client, 2026-10-21): the Owner default role gains `Reload`, and the AI entry point is shown only to users with both the mapping edit permission and `Reload` (see Section 11). Merven confirmed 2026-10-21 (internal): this \"AI entry point\" is the Run Auto Mapping button. **Note (Merven, 2026-10-21; internal, not M3-ratified):** \"the remainder\" is sent up to the per-run cap of 500 codes (one DnA call); codes beyond it stay unmapped until a later run (see NFR-P-7). Progress window is an existing component; see Section 9.6. |\n| FR-10 | On success the progress window must close and the returned Mapped Type, Name, Multiplier, and Confidence Level must populate the corresponding grid fields for each code that received a suggestion. | P0 | |\n| FR-11 | Codes for which no suggestion is returned must keep empty mapping fields with no Confidence Level. No placeholder, default, or best-guess value may be written. | P0 | Branch A. A code with no suggestion is a normal outcome, not an error. |\n| FR-12 | Confidence Level must display as a read-only percentage label above a horizontal confidence bar whose fill width equals the percentage. Bar fill / label text per band: 0-50% red `#EA4C6E` / `#EA4C6E`; 51-79% orange `#FFB938` (\"Warning 100\") / `#D49A2F` (\"Warning 120\"); 80-100% green `#8DBF00` / `#8DBF00`. | P0 | Confidence is returned as an integer 0-100; see Section 9.2. A confidence of 0 is a valid red value; \"no confidence\" is a row with no suggestion (`hasSuggestion: false`), not 0. Orange tokens per client decision RR-20 (2026-10-20), replacing the non-token `#EB8329`. RR-20a (resolved 2026-10-20): \"bar\" means this confidence bar, not a border; red and green use one token for bar and text; the WCAG contrast shortfall (text 3.65 / 2.48 / 2.19:1 and bar 3.65 / 1.71 / 2.19:1 on white, red / orange / green) is an accepted risk, see §6.1. |\n| FR-13 | Hovering the Confidence Level column header must display the tooltip text: \"Confidence level is generated based on the AI's ability to look at the history of Codes when compared to your Entity's Codes. Over time, through both Mapping and M3's research, the Confidence level will increase.\" | P0 | Exact copy; do not paraphrase. |\n| FR-14 | The grid must support filtering by confidence band and sorting by the Confidence column ascending and descending. The displayed row count must reflect the active filter, clearing the filter must restore all rows, and any edits made to Mapped Type, Name, or Multiplier while a filter is active must be retained when the filter is cleared. | P0 | |\n| FR-15 | AI suggestions must never overwrite a Mapped Type, Name, or Multiplier that the user has entered or edited. Running auto mapping must be non-destructive to user input. | P0 | Applies whether the user mapped the row before or after a prior auto mapping run. |\n| FR-16 | Changing Mapped Type, Name, or Multiplier on a row populated by AI must clear that row's Confidence Level and display \"Manual Selection\" in its place. | P0 | |\n| FR-17 | Checking Skip on a row must clear Mapped Type, Name, Multiplier, and Confidence Level and make those fields read-only. Unchecking Skip must restore editability but must **not** restore the previous AI suggestions. | P0 | Branch C. |\n| FR-18 | Multiplier must default to 1 when a row is populated by an AI suggestion, and must remain user-editable. | P0 | |\n| FR-19 | If the AI endpoint is unavailable, returns an error, or does not respond within the configured client timeout, the progress window must close and the message \"The auto-mapper is not available at this time. Please manually map or try again later.\" must display. The modal must remain open with grid state intact and fully usable for manual mapping. | P0 | Branch B. Exact copy; do not paraphrase. |\n| FR-20 | Every suggestion request and response must carry a correlation identifier, logged client-side, so a suggestion can be traced end to end. | P0 | DT-1 (client 2026-10-20): request and trace IDs are generated automatically within the application - the Angular client does **not** create or send a `Request-Id`. The API gateway returns the trace ID in a response header (`traceId` in gateway code), which the client uses for tracking. The suggestion response also carries a server-assigned `correlationId` (the same platform trace ID). The client logs it with every AI request outcome and copies it into the save (DT-1b, resolved 2026-10-20). Open follow-up: DT-1a (header name, browser exposure via CORS, whether the client also surfaces the ID); see Section 9.2. |\n| FR-21 | The client must send the contract version it was built against on every request and must tolerate additive response fields without failing. | P0 | Section 9.2. |\n| FR-22 | The AI endpoint base URL must be environment configuration, so switching from the mock service to the live endpoint requires no code change. | P0 | Section 9.3. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0442,
+            "rr": 0.0775,
+            "oq": 0.1544,
+            "none": 0.7239
+          },
+          "confidence": 0.4077
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0257,
+            "state-sync": 0.0155,
+            "timezone": 0.006,
+            "perf": 0.0112,
+            "contract": 0.0819,
+            "ui": 0.0867,
+            "other": 0.036,
+            "not-applicable": 0.737
+          },
+          "confidence": 0.4968
+        }
+      },
+      "usage": {
+        "input_tokens": 2096,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.165,
+  "usage": {
+    "prompt_tokens": 2096,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#73-coding-outcome-reporting\n\n### 7.3 Coding Outcome Reporting\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-21 | On confirmation of an invoice line's coding, the frontend must report a coding outcome to the DnA outcome endpoint identifying the invoice, the line, the coding posted, and the user. | P0 | Section 9.2. |\n| FR-22 | The reported outcome must distinguish three cases explicitly: a suggestion was shown and accepted unchanged; a suggestion was shown and the user posted different coding; no suggestion was present. | P0 | This distinction cannot be reconstructed later and is the highest-value data the feature produces. |\n| FR-23 | Where a suggestion was shown, the outcome must include the suggested coding, its source, and its confidence as returned by the service, in addition to the coding actually posted. | P0 | |\n| FR-24 | Outcome reporting must be fire-and-forget. A failure to report an outcome must not prevent the invoice from being saved and must not be surfaced to the user. | P0 | |\n| FR-25 | A failed outcome report must be logged and queued for retry. Retries must be idempotent so that a duplicate report does not create a duplicate outcome record. | P0 | Idempotency key defined in Section 9.2. |\n| FR-26 | No outcome may be reported for a line the user did not confirm, including lines viewed read-only. | P0 | |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.1033,
+            "rr": 0.0733,
+            "oq": 0.0119,
+            "none": 0.8115
+          },
+          "confidence": 0.5663
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.2013,
+            "state-sync": 0.0486,
+            "timezone": 0.0022,
+            "perf": 0.0044,
+            "contract": 0.0472,
+            "ui": 0.0192,
+            "other": 0.0207,
+            "not-applicable": 0.6564
+          },
+          "confidence": 0.402
+        }
+      },
+      "usage": {
+        "input_tokens": 815,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.296,
+  "usage": {
+    "prompt_tokens": 815,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

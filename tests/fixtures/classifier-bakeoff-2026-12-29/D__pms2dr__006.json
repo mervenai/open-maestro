@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#61-happy-path\n\n### 6.1 Happy Path\n\n**Entry point**\n\nA user with Daily Revenue mapping edit permission is on the Daily Revenue page for a selected Entity and Daily Report date. Unmapped PMS/POS codes exist for that date, so a **\"Review Unmapped Codes\"** secondary button displays to the right of the Comments button. Where no unmapped codes exist, the button does not display.\n\nThe equivalent entry point no longer appears inside the Validate & Balance modal.\n\n**Opening the modal**\n\nThe user clicks the button and a centered modal titled **\"Review Unmapped Codes\"** opens. This replaces the former \"Mapping Codes Correction Form\" side drawer. The grid loads with one row per unmapped code:\n\n| Column | Behavior |\n|---|---|\n| Code | Read-only |\n| Code Description | Read-only |\n| Amount | Read-only |\n| Skip | Checkbox, unselected by default, with Select-All in the header |\n| Mapped Type | Required dropdown |\n| Name | Required type-ahead, filtered by the selected Mapped Type |\n| Multiplier | Required numeric, defaults to 1 when populated by AI |\n| Confidence Level | Read-only percentage label with a color-coded confidence bar |\n\nAt this point the user can map codes manually exactly as they do today. Running AI auto-mapping is optional.\n\n**Running auto mapping**\n\nThe user clicks **\"Run Auto Mapping\"** in the upper right of the modal, above the grid. The client retrieves the raw mapping data for the Daily Report date, entity, and mapping system, filters out codes already assigned to a line item and any codes the user has already mapped or edited in the open modal, and sends the remainder to the AI endpoint. The existing **Auto Mapping Progress** window displays while the request runs.\n\n**Suggestions returned**\n\nOn success the progress window closes and the returned values populate the grid: Mapped Type, Name, Multiplier, and Confidence Level per code. Confidence Level renders as a percentage label (for example \"86%\") above a horizontal confidence bar. The bar is a thin track with a white background whose fill width equals the confidence percentage. Both the label text and the bar fill take the band colour:\n\n| Band | Bar fill | Label text |\n|---|---|---|\n| 0-50% | Red `#EA4C6E` (CoreSelect `--cs-pink-100`) | Red `#EA4C6E` (same token) |\n| 51-79% | Orange `#FFB938` (CoreSelect \"Warning 100\", `--cs-warning-100`) | Orange `#D49A2F` (CoreSelect \"Warning 120\", `--cs-warning-120`) |\n| 80-100% | Green `#8DBF00` (CoreSelect `--cs-success-100`) | Green `#8DBF00` (same token) |\n\n**Accepted accessibility risk (RR-20a, 2026-10-20).** These colours do not meet WCAG 2.x AA contrast. The label is 12px bold, which counts as normal text (4.5:1 needed); the bar is a non-text element (3:1 needed). Measured against the white row and track (`#FFFFFF`; alternate rows `#FAFAFA` in brackets):\n\n| Band | Label text | Bar fill |\n|---|---|---|\n| Red `#EA4C6E` | 3.65:1 (3.49:1) — fails AA | 3.65:1 — passes 3:1 |\n| Orange text `#D49A2F` / bar `#FFB938` | 2.48:1 (2.38:1) — fails AA normal and large | 1.71:1 — fails 3:1 |\n| Green `#8DBF00` | 2.19:1 (2.10:1) — fails AA | 2.19:1 — fails 3:1 |\n\nThe user accepted this risk on behalf of Merven / client side, so the design is not changed. Colour is never the only cue: the percentage is always shown and the bar width encodes the value.\n\nCodes for which the AI returned no suggestion are left as they were, with empty mapping fields and no confidence value. Any row the user had already mapped or edited is left untouched.\n\n**Review and adjust**\n\nThe user works through the grid. Typical behavior is to sort or filter by Confidence, clear the green band quickly, and concentrate on orange and red. Changing Mapped Type, Name, or Multiplier on a suggested row clears its Confidence Level and displays **\"Manual Selection.\"** Codes that should not be mapped are checked as Skip.\n\n**Save**\n\nThe user clicks **Save New Code Mapping**. The client validates that all required fields are provided on every non-skipped row, then persists the mappings. An audit record is written for each affected code, and a separate backend record captures what the AI suggested and whether that suggestion was used.\n\nOn success the modal closes and Daily Revenue reloads with the newly mapped codes. Where all codes for the date are now resolved, the Review Unmapped Codes button no longer displays.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0608,
+            "rr": 0.314,
+            "oq": 0.0475,
+            "none": 0.5777
+          },
+          "confidence": 0.2511
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0199,
+            "state-sync": 0.0147,
+            "timezone": 0.005,
+            "perf": 0.0066,
+            "contract": 0.0175,
+            "ui": 0.0557,
+            "other": 0.0326,
+            "not-applicable": 0.848
+          },
+          "confidence": 0.685
+        }
+      },
+      "usage": {
+        "input_tokens": 1646,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.146,
+  "usage": {
+    "prompt_tokens": 1646,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

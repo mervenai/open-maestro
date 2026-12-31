@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/epics.md#design-entry-checklist-must-be-scheduled-inside-design-plan-9\n\n## Design-Entry Checklist (must be scheduled inside design; plan §9)\n\n- [x] DT-1 — resolve the `Request-Id` vs Ocelot `TraceId` header-path question → ✅ 2026-10-20 (client): IDs platform-generated; no FE emitter; gateway returns `traceId`. Open: DT-1a (exposure/verification) → BE-2; DT-1b (body `correlationId` origin) ✅ resolved 2026-10-20 (server-assigned)\n- [x] DT-2 — toggle propagation timing **RESOLVED 2026-10-15** (code-verified: dual property — TTL-bounded server gate + reload-only client display) → feeds RR-19 → BE-1\n- [ ] RR-13 — reparenting spike (drawer → centered modal) before BE-1 modal build\n- [ ] RR-08 — duplicate-validation confirmation on the modal save path → BE-3\n- [ ] Contract v1 draft — D9 route name, never-mapped flag, header enforcement, 0–100 confidence, **NFR-S-1 credential wording**, and **header value format clause** → BE-1\n- [x] RR-20 — FR-12 thresholds stay as ratified; `#EB8329` token decision recorded → ✅ 2026-10-20: bar `#FFB938`, text `#D49A2F`. Open: RR-20a (contrast) → BE-1\n- [ ] AuditService capability gate follow-through (OQ-02, resolved PARTIAL 2026-09-22): no date filter in `GetParamsForAuditLog` — add one in AuditService or give the FR-32..34 change-history view its own query path → BE-3\n- [ ] Save-path audit delivery semantics (FR-34): specify an awaited sender/outbox for save-path audit events; never the `async void` `M3CustomLogger.Log` tenant sink (D6 caveat) → BE-3 *(2026-10-21: Merven decided to keep the fire-and-forget path — deviation pending M3 Product acknowledgement, FR-34-DEV; → 2026-10-23: ratified by M3 Product, Billy Kopec)*",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.1029,
+            "rr": 0.3275,
+            "oq": 0.1933,
+            "none": 0.3763
+          },
+          "confidence": 0.0624
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0474,
+            "state-sync": 0.0788,
+            "timezone": 0.007,
+            "perf": 0.0108,
+            "contract": 0.1342,
+            "ui": 0.0233,
+            "other": 0.0576,
+            "not-applicable": 0.6409
+          },
+          "confidence": 0.3614
+        }
+      },
+      "usage": {
+        "input_tokens": 1022,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.309,
+  "usage": {
+    "prompt_tokens": 1022,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

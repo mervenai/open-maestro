@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/epics.md#epic-inventory-v4--4-broad-epics\n\n## Epic Inventory (v4 — 4 broad epics)\n\n| ID | Epic | Phase | Legacy scope (E-IDs) | Status |\n|---|---|---|---|---|\n| BE-1 | **Sprint 1 Baseline — UI Foundation, Gating & Contract** | A — starts immediately (mock-independent) | E1, E2, E3, E11, E12, E14 (contract part) | Ready (spike first: RR-13) |\n| BE-2 | **AI Auto-Mapping Experience (end-to-end suggestion flow)** | B — AI-dependent | E15, E5, E7, E4, E6 | Blocked by mock (RR-02) + contract v1 (RR-01) |\n| BE-3 | **Save, Training Signal & Audit Trail** | B — AI-dependent | E8, E9, E10, E16 | Blocked by mock (RR-02) |\n| BE-4 | **Quality Assurance, Conformance & Cutover** | Cross-cutting (A→C) | E13, E14 (parity/regression part) + Phase C | Contract part ready; parity blocked by mock |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0226,
+            "rr": 0.2392,
+            "oq": 0.011,
+            "none": 0.7272
+          },
+          "confidence": 0.4489
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.018,
+            "state-sync": 0.0118,
+            "timezone": 0.0037,
+            "perf": 0.005,
+            "contract": 0.0383,
+            "ui": 0.0274,
+            "other": 0.0243,
+            "not-applicable": 0.8715
+          },
+          "confidence": 0.7289
+        }
+      },
+      "usage": {
+        "input_tokens": 760,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.213,
+  "usage": {
+    "prompt_tokens": 760,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

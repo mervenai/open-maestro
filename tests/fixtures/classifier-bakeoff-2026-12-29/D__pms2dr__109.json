@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#9-summary-table--aggregate-effort-by-workstream\n\n## 9. Summary Table — Aggregate Effort by Workstream\n\n| Workstream | Reused assets | Net-new | Overall LOE |\n|---|---|---|---|\n| Entry point on Daily Revenue (button + toggle-gated visibility) | Existing button conventions | Toggle-visibility check | **Low-Medium** |\n| Modal shell + grid inside modal | `mapping-codes-correction*` (relocate) | `MatDialog` wrapper | **Low** |\n| Confidence UI (column, bands, filter, sort) | `ai-mapping-detail-grid` patterns | Bind PMS row shape | **Low-Medium** |\n| Run-Auto-Mapping progress modal | `coa-mapping-auto-mapping-modal` | Retitle steps | **Low** |\n| PMS suggestion connector (proxy + client + mock/live) | `AiMapperController.cs`, `IAIMapperClient` triad, named HttpClient, 30s timeout | PMS request/response models, `X-PMS-Mapping-Contract-Version` enforcement | **Medium** |\n| Save + reload | Existing `PUT EntityLineItemMapping`, `SUPPRESS_ERROR_SNACKBAR` | None | **Low** |\n| Unsaved-changes handling | `showUnsavedChangesDialog` | None | **Low** |\n| Correlation-ID plumbing | `GetTraceId()`, `guid-service.ts`, `core-ai-panel` shape | Frontend emitter helper, late-response reconciliation | **Medium** |\n| Audit log view + data source | `audit-log-grid`, `entity-mapping-audit.model.ts` shape | New read endpoint; model extension for Assigned/Edited/Skipped | **Medium** |\n| Training-record capture | None | Storage = §5.3 MappingService results store (PERSIST-TABLE). **OQ-01 RESOLVED 2026-10-15:** no Merven forwarding/delivery mechanism — training is DnA-downstream (DnA reads the store) | **Medium** |\n| **Feature toggle** | None found | Toggle mechanism, admin surface, toggle-change audit | **High / Net-new** |\n| E2E regression suite | `Playwright-Tests/tests/smoke/daily-report.spec.ts` | New assertions for the modal, removed entry point, forced-scenario paths | **Medium** |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0226,
+            "rr": 0.036,
+            "oq": 0.5943,
+            "none": 0.3471
+          },
+          "confidence": 0.3007
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0194,
+            "state-sync": 0.0185,
+            "timezone": 0.0039,
+            "perf": 0.0054,
+            "contract": 0.0113,
+            "ui": 0.0122,
+            "other": 0.0119,
+            "not-applicable": 0.9174
+          },
+          "confidence": 0.8204
+        }
+      },
+      "usage": {
+        "input_tokens": 986,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.185,
+  "usage": {
+    "prompt_tokens": 986,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

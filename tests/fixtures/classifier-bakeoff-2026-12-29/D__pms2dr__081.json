@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#rr-17--confidence-scale-mismatch-coa-emits-0-1-pms-contract-requires-integer-0-100\n\n### RR-17 — Confidence scale mismatch: COA emits 0-1, PMS contract requires integer 0-100\n- **Description:** The PRD requires confidence as an **integer 0-100** (FR-12, PRD line 256;\n  Section 9.2). Second-pass verification confirmed the COA feature normalizes **toward** 0-1:\n  `MockAIMapperClient.cs` lines 91-104 generate `ConfidenceScore` as decimals 0.50-0.95, and\n  `normalizeConfidenceScore` (`ai-mapping-detail-grid.component.ts` line 470) divides by 100 when\n  the value exceeds 1.\n- **Third-pass update:** M3 feedback C1/D8 marks the scale question **RESOLVED per PRD FR-12/FR-13\n  (2026-08-24)**: confidence displays as a read-only percentage with a color border — 0-50% red\n  (`#EA4C6E`), 51-79% orange (`#EB8329`), 80-100% green (`#8DBF00`) — plus exact tooltip copy, and\n  the PRD supersedes the stale \"open\" note in the design-decisions doc. The requirement ambiguity is\n  gone; what remains is the implementation trap when cloning COA code (the original concern), which\n  is why this entry stays open at reduced severity rather than closing.\n- **Likelihood:** Low — with the scale and bands ratified, a deliberate conversion decision is now a\n  checklist item rather than an open question.\n- **Impact:** Medium — visible UI defect (wrong band colors, wrong filter/sort bucketing) plus a\n  contract-serialization bug if the trap is triggered.\n- **Owner:** Outsourced implementation lead; contract owner signs off the serialization rule.\n- **BE Epic:** BE-2 (AI auto-mapping experience, E4 filter/sort confidence)\n- **Mitigation:**\n  - Keep the PMS payload strictly integer 0-100 per Section 9.2 and FR-12/FR-13; adapt (not import)\n    `normalizeConfidenceScore` so band logic runs on the PRD scale with the ratified band thresholds\n    and colors.\n  - Add a scale-conformance case to the contract test suite (both mock and live endpoints).\n  - NFR-DI-6 (confidence integrity): the client must not recalculate, round, or infer confidence —\n    the shared contract-conformance fixture asserts zero client-side transforms of the returned value.\n- **Design gate:** No — a design-phase requirement within the connector slice.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0253,
+            "rr": 0.9343,
+            "oq": 0.0212,
+            "none": 0.0192
+          },
+          "confidence": 0.8324
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.015,
+            "state-sync": 0.0158,
+            "timezone": 0.0075,
+            "perf": 0.0077,
+            "contract": 0.2209,
+            "ui": 0.0605,
+            "other": 0.0296,
+            "not-applicable": 0.643
+          },
+          "confidence": 0.3913
+        }
+      },
+      "usage": {
+        "input_tokens": 1115,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.183,
+  "usage": {
+    "prompt_tokens": 1115,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

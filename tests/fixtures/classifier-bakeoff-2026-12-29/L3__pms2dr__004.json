@@ -1,0 +1,323 @@
+{
+  "request": {
+    "command": [
+      "claude",
+      "-p",
+      "--model",
+      "claude-opus-5-5",
+      "--max-turns",
+      "1",
+      "--output-format",
+      "json",
+      "--json-schema",
+      "{\"type\": \"object\", \"properties\": {\"results\": {\"type\": \"array\", \"items\": {\"additionalProperties\": false, \"description\": \"The v0.3.1 classification schema (target gains 'none'), shared by all arms.\", \"properties\": {\"target\": {\"title\": \"Target\", \"type\": \"string\"}, \"kind\": {\"default\": \"\", \"title\": \"Kind\", \"type\": \"string\"}, \"statement\": {\"minLength\": 1, \"title\": \"Statement\", \"type\": \"string\"}, \"severity\": {\"default\": \"medium\", \"title\": \"Severity\", \"type\": \"string\"}, \"blocking\": {\"default\": false, \"title\": \"Blocking\", \"type\": \"boolean\"}, \"anchor\": {\"default\": \"\", \"title\": \"Anchor\", \"type\": \"string\"}, \"confidence\": {\"maximum\": 1.0, \"minimum\": 0.0, \"title\": \"Confidence\", \"type\": \"number\"}}, \"required\": [\"target\", \"statement\", \"confidence\"], \"title\": \"BakeoffItem\", \"type\": \"object\"}, \"minItems\": 25, \"maxItems\": 25}}, \"required\": [\"results\"], \"additionalProperties\": false}",
+      "--append-system-prompt",
+      "You are a pre-blueprint intake classifier for a software consulting engagement. For each numbered segment you classify whether it states a verification risk that belongs in the verification ledger (target 'ledger'), a project risk (target 'rr'), an open question for the blueprint contract (target 'oq'), or none of these (target 'none' — the segment states no risk and no open question worth a register row; use it honestly, most segments are none). For 'ledger', 'kind' must be one of: contract, other, perf, state-sync, timezone, transaction, ui. For any non-ledger target, set 'kind' to 'none'. 'severity' is high, medium, or low. 'statement' is one sentence. 'blocking' is true only when the segment says an unresolved point blocks downstream work. Answer for every segment, in order, as JSON only. 'confidence' is your probability that the target and kind are right, between 0 and 1 — report it honestly; the registers that ratify your drafts are measured against it."
+    ],
+    "prompt": "Classify these segments. Return only the JSON object {\"results\": [<one result object per segment, in order>]}.\n\nSegment 0:\nAnchor: docs/intake/reuse-assessment.md#1-executive-summary\n\n## 1. Executive Summary\n\nThe PMS-to-Daily-Report AI Automapping feature has an unusually high reuse ceiling: the manual mapping workflow, the AI-mapping proxy controller pattern, the mock/live client swap, the auto-mapping progress modal, the confidence-band grid, the unsaved-changes dialog, and the DR permission attribute are all already implemented for the COA AI Mapping feature that shipped ahead of this one. Roughly 60-70% of the frontend and 40-50% of the backend can be relocated or cloned rather than built.\n\n**Two genuine build items are net-new** — a feature-toggle mechanism (FR-37..40 has no infrastructure precedent) and a mapping-audit query API (US-14 has no data-source counterpart). Everything else is a copy-clone-adapt exercise against an existing pattern.\n\nSegment 1:\nAnchor: docs/intake/reuse-assessment.md#2-level-of-effort-scale\n\n## 2. Level-of-Effort Scale\n\n| Rating | Meaning | Typical cost |\n|---|---|---|\n| **Low** | Reparent or import as-is; no logic changes; contract already matches | Hours |\n| **Medium** | Clone the pattern to a new component/service; wire the PMS-specific model; behavior preserved | 1-3 days per asset |\n| **High** | Behavior overlap exists but PMS domain differs materially; substantial adaptation or new abstraction | 3+ days per asset |\n| **Net-new** | No reusable precedent found; must be built | Scope in a dedicated task |\n\nSegment 2:\nAnchor: docs/intake/reuse-assessment.md#3-reuse--ui-layer-angular-corem3coreclientapp\n\n## 3. Reuse — UI Layer (Angular, `Core/M3.Core/ClientApp`)\n\nBase path abbreviated `.../ClientApp/src/app/` in this section.\n\n| Asset | Location (verified) | Purpose in this feature | LOE | Contract match / mismatch |\n|---|---|---|---|---|\n| Manual mapping component (relocate, not rebuild) | `modules/daily-reports/daily-report-input/mapping-codes-correction/mapping-codes-correction.component.{ts,html,scss}` | Body of the new \"Review Unmapped Codes\" modal (FR-04..07) | **Low** | Currently rendered inside `daily-report-input-feature.component.html` as a side drawer; PRD 9.6 explicitly frames this as **relocation**. Wrap in `MatDialog`; wire the same inputs and outputs |\n| Unmapped-codes grid | `modules/daily-reports/daily-report-input/mapping-codes-correction/mapping-codes-corrections-grid/` | Grid inside the modal (FR-11..18) | **Low** | Row model already carries per-row edit state; PRD extends with `confidenceScore` + `suggestedValues`. Additive column change only |\n| Confidence-band filter/sort UI + normalization helpers | `modules/coa-mapping/v2/ai-mapping-detail-grid/ai-mapping-detail-grid.component.ts` (`confidenceFilter` signal, `above80`/`below80`/`all` options, `normalizeConfidenceScore`, sort `{colId:'confidenceScore', sort:'desc'}`) | Directly satisfies FR-12..14 (color-banded confidence column, filter/sort) | **Low-Medium** | COA stores confidence **normalized 0-1**; PRD 9.2 defines PMS confidence as **integer 0-100** — a serialization difference, not a UI difference. Reuse the filter/sort skeleton; keep the PMS payload integer and only normalize inside the row cache if the same helper is imported |\n| Auto Mapping Progress modal | `modules/coa-mapping/components/coa-mapping-auto-mapping-modal/coa-mapping-auto-mapping-modal.component.ts` (`AutoMappingStep = pending\\|processing\\|complete\\|error`, `runMapping` callback, `onCancel`) | \"Run Auto Mapping\" progress indication + failure branch (FR-19, NFR-DI-4) | **Low** | Step labels (\"Analyzing COA\", \"AI Mapping\", \"Finalizing Mapping\") are COA-specific — retitle to PMS. State machine, cancellation, retry, and dialog lifecycle transfer as-is |\n| Unsaved-changes dialog (standard pattern) | `shared/services/budgets-and-forecast/budgets-and-forecast-base-landing-page.service.ts::showUnsavedChangesDialog`; consumers include `modules/coa-mapping/v2/ai-mapping-landing-page/ai-mapping-landing-page.component.ts` and 15 other landing pages | Required by FR-07 (must be the standard dialog, no bespoke) | **Low** | Interface stable; 16 known consumers prove reuse pattern. Import and invoke |\n| Existing GET route service | `data/entity-line-item-mapping/entity-line-item-mapping.service.ts::getEntityLineItemMapping(entityId)` → `GET /api/dr/EntityLineItemMapping/` | Loading existing mappings for context | **Low** | Exact reuse |\n| Existing PUT save service | `data/entity-line-item-mapping/entity-line-item-mapping.service.ts::putEntityLineItemMappings(entityIds, putRequest[], suppressGlobalErrorToast=false)` | Save path for FR-23..25 | **Low** | **Signature note (not a mismatch, but design-relevant):** the service accepts `EntityLineItemPutRequest[]`, not `EntityLineItemMapping[]`. The PRD's \"PUT EntityLineItemMapping\" refers to the route, not the request shape. The existing `suppressGlobalErrorToast` flag is exactly the hook FR-19 needs (custom error message instead of the global snackbar) |\n| `SUPPRESS_ERROR_SNACKBAR` HttpContext token | `core/http-interceptors/error-snackbar-interceptor.ts` | Opt-out of global toast on the AI suggestion call so the FR-19 message replaces the default | **Low** | Direct import |\n| Audit-log grid | `shared/audit-log-grid/audit-log-grid.component.ts` + `modules/mapping/models/entity-mapping-audit.model.ts` + `modules/coa-mapping/components/coa-mapping-auditlogs-grid/` | Change history view (FR-30..34) | **Medium** | Grid renders any `AuditLogRow`; new PMS-specific model + fetcher required. **Mismatch:** the PRD requires fields (`Assigned`/`Edited`/`Skipped`, suggested vs saved values) not present in `entity-mapping-audit.model.ts`. Extend the model or introduce a PMS variant |\n| `data-automation-id` conventions | Examples in `modules/accounts-payable/payment/**`; `ng-ui/projects/ui-tester` (isolated harness) | FR-41 (stable ids on all interactive elements) | **Low** | Follow the existing naming; `ui-tester` can host isolated modal development |\n| Dirty-state tracker | `shared/services/dirty-state-tracker.ts` | Underpins the unsaved-changes decision and blocks navigation | **Low** | Standard consumption pattern |\n| `SignalR` service (optional) | `shared/services/signal-r.service.ts` | Not required by MVP; only relevant if AI results arrive async via push | **Not used** | ✅ **OQ-01 RESOLVED 2026-10-15:** Training mechanism is DnA-downstream; no async delivery push to client required. |\n| `core-ai-panel` module | `modules/core-ai-panel/**` (uses `AiAgentApiService`, `AiAgentHubService`) | Unrelated — conversational agent chat panel, not mapping-suggestion UI | **Not used** | Only borrowed idea: it stores `correlationId` on notifications — proves the shape but not the code path |\n\nSegment 3:\nAnchor: docs/intake/reuse-assessment.md#4-reuse--backend-save--retrieval-dailyreportservice-mappingservice\n\n## 4. Reuse — Backend, Save & Retrieval (`DailyReportService`, `MappingService`)\n\n| Asset | Location (verified) | Purpose in this feature | LOE | Contract match / mismatch |\n|---|---|---|---|---|\n| Persist route | `DailyReportService/M3.DailyReportService.API/Controllers/EntityLineItemMappingController.cs` — `[HttpPut]` at line 56, `[Module(\"DR\",\"Daily\",\"DR-MAP\",\"Mapping - Module Access\")]` at line 19 | Save path (FR-23..25) and the **exact permission attribute** FR-35/36 require | **Low** | Positive evidence for the \"existing permission governs\" decision (superseded #2). No change |\n| Save service (atomic-by-construction) | `DailyReportService/M3.DailyReportService.Service/EntityLineItemMappingService.cs::AddEditDeleteEntityLineItemMapping` (single `SaveChangesWithConcurrencyRetryAsync` at line 157; explicit transaction for delete/FK-null) | Atomic multi-row save (NFR-DI-4) | **Low** | Confirmed by risk register RR-08. Residual: verify `validateDuplicateMappingCodes` defaults align with UI expectations (design-time confirmation) |\n| Retrieval route | `MappingService/M3.MappingService.API/Controllers/MappingSystemRawDataController.cs` — `[HttpGet(\"DailyReport\")]`, `[Module(\"DR\",\"Daily\",\"DRI\",\"Daily Revenue\")]`, `[Permission(\"Reload\",\"Load/Reload PMS Data\")]` | Feeds the modal with unmapped codes (FR-09) | **Low** | Exact reuse. Pattern also demonstrates **per-endpoint** `[Permission]` on top of `[Module]` — useful precedent for the audit history endpoint (FR-32) |\n| Integration test harness | `MappingService/M3.MappingService.Test/IntegrationTests/MappingSystemRawDataControllerTests.cs` | Test scaffold for connector work | **Medium** | Clone shape; substitute the AI-suggestion endpoint stub |\n| Correlation-id / trace-id server helper | `M3.Package.Api.Common.Extensions::GetTraceId()` (usage in `MappingService/**/*Controller.cs`) | FR-20 correlation ID plumbing on the server side | **Low** | Existing header extraction; wire into the new proxy call |\n| PMS audit query endpoint | *Not found* | Change-history data source (US-14, FR-32) | **Net-new** | No PMS-specific mapping-audit API exists. `entity-mapping-audit.model.ts` shape exists but no controller returning it by Entity + DR date. Build a read endpoint |\n\nSegment 4:\nAnchor: docs/intake/reuse-assessment.md#5-reuse--ai-endpoint-integration-mappingservice--aimapperservice\n\n## 5. Reuse — AI Endpoint Integration (`MappingService` + `AIMapperService`)\n\n**This is the highest-leverage discovery.** The PRD's Section 9.2 contract, mock/live parity requirement (NFR-R-5), 30-second timeout (NFR-P-3), and versioned-header pattern (FR-21) have direct precedents that are already running for COA AI Mapping.\n\n| Asset | Location (verified) | Purpose in this feature | LOE | Contract match / mismatch |\n|---|---|---|---|---|\n| Proxy-controller pattern | `MappingService/M3.MappingService.API/Controllers/AiMapperController.cs` — `[HttpPost(\"coa/recommendations\")]`, uses named `IHttpClientFactory` client, adds `X-Api-Key`, returns `JsonElement` for additive-tolerance | Direct architectural precedent for the PMS suggestion proxy endpoint | **Medium** | Clone as `PmsAiMapperController` or extend with a second action. **Contract mismatch:** PRD requires `X-PMS-Mapping-Contract-Version` header on inbound requests — add to the request-shape validation |\n| Named HttpClient + timeout config | `MappingService/M3.MappingService.API/Startup.cs` lines 246-258 (`services.AddHttpClient(\"AiMapperCoaRecommendations\", ...)` with `client.Timeout = TimeSpan.FromSeconds(aiMapperSettings.TimeoutSeconds > 0 ? aiMapperSettings.TimeoutSeconds : 30)`) | 30s timeout (NFR-P-3), configurable base URL (FR-22 answer), API-key injection | **Low** | Exact reuse — this **already implements the 30s timeout requirement**. Second registration for the PMS client, or extend the AI settings block |\n| Mock/live client swap pattern | `MappingService/M3.MappingService.Service/AIMapper/IAIMapperClient.cs`, `AIMapperClient.cs`, `MockAIMapperClient.cs` + Startup DI `services.AddTransient<IAIMapperClient, MockAIMapperClient>();` | Satisfies PRD 9.5 (mock this sprint, live later) with a **one-line DI change** | **Low-Medium** | The COA interface `GetCoaRecommendationsAsync` is COA-shaped; introduce `IPmsAiMapperClient` (or add a method) in the same folder. Same wiring, same swap point |\n| Payload construction precedent | `Core/.../data/coa-mapping/coa-mapping-ai-payload.ts` (`buildRecommendationsRequest`, `chunk<T>`, `normalizeToLength<T>`, `serializeAccountNumber`, `parseMappingSettings`) | Reference for the PMS payload builder | **Medium** | COA payload contract id `236362` differs; PMS payload will be its own version. Reuse the **structural patterns** (positional preservation with `normalizeToLength`, chunking, safe-string helpers) and the versioned-header approach |\n| Frontend AI service pattern | `Core/.../data/coa-mapping/coa-mapping.service.ts::getAiMappingPredictions` → `POST {apiGatewayBaseUrl}/api/map/AiMapper/coa/recommendations` | Reference for the PMS suggestion service call | **Medium** | New service class needed for the PMS endpoint (PRD path `POST /api/pms-mapping/suggestions`). Reuse the config-driven base URL and response mapping approach |\n| Downstream AI service reference | `AIMapperService/M3.AIMapperService.API/Endpoints/MappingEndpoints.cs`, `Middleware/ApiKeyMiddleware.cs`, `docs/databricks-endpoint.md` | Not owned by the outsourced team, but the house style is here | **Not built (DnA)** | DnA delivers the PMS endpoint. The current auth style is `X-Api-Key`; if the PMS endpoint keeps it, the client change is header value only |\n| Existing async-job precedent | `MappingService/M3.MappingService.Service/Jobs/AiAutoMappingJob.cs`, `IAiAutoMappingJob.cs`, `M3.Events/PublishEvents/AiAutoMappingProgressIntegrationEvent.cs` | Reference for async processing patterns — **not required for MVP** (PRD is synchronous request/response) | **Not used in MVP** | Available if OQ-04 (volume) forces a background-job approach in a later phase |\n\nSegment 5:\nAnchor: docs/intake/reuse-assessment.md#6-reuse--cross-cutting-concerns\n\n## 6. Reuse — Cross-Cutting Concerns\n\n| Concern | Available asset | LOE | Note |\n|---|---|---|---|\n| Permissions / auth | `[Authorize]`, `[CustomerIdHeader]`, `[EntityIdHeader]`, `[Module(...)]`, `[Permission(...)]` — from `M3.Package.Api.Common.Attributes`; used across every service reviewed | **Low** | Standard house style; superseded decision #2 says the existing DR mapping permission governs — no new attribute is legal |\n| Correlation IDs (server) | `Request.Headers.GetTraceId()` extension | **Low** | Direct reuse for FR-20 server side |\n| Correlation IDs (client) | Existing pattern in `modules/core-ai-panel/**` where notifications carry `correlationId`; no shared correlation-ID emitter service found in `Core/M3.Core/ClientApp/src/app/shared/services/` | **Medium** | The **shape** is proven, the **emitter** is not extracted. Adding a small `guidService`-backed helper is likely (or reuse `guid-service.ts`) |\n| API gateway base URL (FR-22) | `AppConfigService.apiGatewayBaseUrl` — used by every AI-adjacent service | **Low** | Existing environment-based config; no new pattern |\n| Global error toast bypass (FR-19) | `SUPPRESS_ERROR_SNACKBAR` HttpContext token; already threaded through `putEntityLineItemMappings` via `suppressGlobalErrorToast` flag | **Low** | Exact fit for the \"Please manually map or try again later\" message |\n| E2E regression harness | `Playwright-Tests/tests/smoke/daily-report.spec.ts`, DB helpers at `Playwright-Tests/utils/database/mapping-db.helper.ts` | **Medium** | Extend for Risk 9 regression (entry-point removal) and forced-scenario mock coverage |\n| Isolated component harness | `ng-ui/projects/ui-tester` | **Low** | Host the modal for isolated development and visual review |\n\nSegment 6:\nAnchor: docs/intake/reuse-assessment.md#7-explicit-gaps-net-new\n\n## 7. Explicit Gaps (Net-New)\n\n| Gap | Evidence | LOE | Notes |\n|---|---|---|---|\n| **Feature-toggle infrastructure** (FR-37..40) | Grep for `IFeatureManager`, `Microsoft.FeatureManagement`, `IsFeatureEnabled`, `FeatureFlag`, `feature_flag`, `LaunchDarkly`, `Unleash` across `Core`, `ConfigurationService`, `DailyReportService`, `NotificationService` returns only `ConfigurationService/README.md` (no code); frontend grep for `FeatureToggle`/`useFeatureFlag` returns zero | **High** | Must be built or a hidden pattern must be surfaced. Requires: toggle store, no-deployment-change mechanism, and toggle-change audit trail (traceability). See RR-05 |\n| **Mapping-audit query endpoint by Entity + DR date** (US-14, FR-32) | No controller found returning `EntityMappingAudit` by (`entityId`, `drInputDate`); `entity-mapping-audit.model.ts` exists but is client-side | **Medium** | Add a new read endpoint on `DailyReportService` (co-located with the existing `EntityLineItemMappingController`); model can inherit the client-side shape after extension for `Assigned`/`Edited`/`Skipped` |\n| **Training-record persistence** (FR-26..29) | No existing store for AI-suggestion-vs-saved-value records was found | **Medium** | ✅ **OQ-01 RESOLVED 2026-10-15:** MappingService results table (PERSIST-TABLE) is the training source of record. No Merven training-record delivery mechanism or event publication required. Training step is DnA's downstream responsibility. |\n| **Contract-version header enforcement** (FR-21) | The COA proxy accepts any additive JSON but does not enforce `X-*-Contract-Version` | **Low-Medium** | Add versioned header parsing and pass-through in the new PMS proxy |\n| **Frontend correlation-ID emitter service** | Shape proven (`core-ai-panel`), extractor helper not found | **Low** | Small helper backed by `shared/services/guid-service.ts` |\n| **Late-response reconciliation by correlation-ID** (Risk 7 / NFR-DI-1) | No reference implementation | **Medium** | New; snapshot user-edited rows at request time and discard stale responses whose correlation-ID no longer matches the outstanding request |\n\nSegment 7:\nAnchor: docs/intake/reuse-assessment.md#8-verification-log\n\n## 8. Verification Log\n\nEvery claim above was checked on 2026-09-17 against the cloned repositories under `m3-llc-development/M3CodeRepos/`.\n\n| Check | Method | Result |\n|---|---|---|\n| `EntityLineItemMappingController.cs` guard attribute | Read of file, lines 15-19 | `[Module(\"DR\",\"Daily\",\"DR-MAP\",\"Mapping - Module Access\")]` confirmed |\n| `EntityLineItemMappingController.cs` PUT endpoint | Read of file, line 56 | `[HttpPut]` present; body binds `List<PutLineItemAndEntityLineItemMapping>` |\n| Save-path atomicity | Grep for `SaveChangesWithConcurrencyRetryAsync` | Confirmed in `EntityLineItemMappingService.cs` line 157 and in tests |\n| `MappingSystemRawDataController.cs` shape and permissions | Read of file | `[HttpGet(\"DailyReport\")]` + `[Module(\"DR\",\"Daily\",\"DRI\",\"Daily Revenue\")]` + `[Permission(\"Reload\",\"Load/Reload PMS Data\")]` confirmed |\n| `AiMapperController.cs` proxy pattern | Read of `MappingService/M3.MappingService.API/Controllers/AiMapperController.cs` | Named HttpClient (`\"AiMapperCoaRecommendations\"`), `X-Api-Key` injection, `JsonElement` passthrough — all confirmed |\n| Named HttpClient timeout | Read of `MappingService/M3.MappingService.API/Startup.cs` lines 246-258 | 30-second default via `AIMapperSettings.TimeoutSeconds` — confirmed |\n| Mock/live client swap | Read of `IAIMapperClient.cs`, `AIMapperClient.cs`, `MockAIMapperClient.cs` and Startup line 244 | `services.AddTransient<IAIMapperClient, MockAIMapperClient>();` confirmed — one-line swap point |\n| Frontend save service | Read of `entity-line-item-mapping.service.ts` | `PUT /api/dr/EntityLineItemMapping/` with `suppressGlobalErrorToast` flag confirmed |\n| Confidence-band grid patterns | Read of `ai-mapping-detail-grid.component.ts` | `confidenceFilter` signal, `above80`/`below80`/`all` options, `normalizeConfidenceScore`, sort `{colId:'confidenceScore', sort:'desc'}` confirmed |\n| Auto-mapping progress modal | Read of `coa-mapping-auto-mapping-modal.component.ts` | `AutoMappingStep`, `runMapping`, `onCancel`, retry semantics confirmed |\n| `showUnsavedChangesDialog` reuse breadth | Grep of `Core/M3.Core/ClientApp` | 16 consumer files confirmed |\n| Feature-toggle infrastructure gap | Grep for `IFeatureManager`, `Microsoft.FeatureManagement`, `IsFeatureEnabled`, `FeatureFlag`, `feature_flag`, `LaunchDarkly`, `Unleash` across `Core`, `ConfigurationService`, `DailyReportService`, `NotificationService`; frontend grep for `FeatureToggle`/`useFeatureFlag` | Only `ConfigurationService/README.md` matched (no code); frontend zero matches — gap stands |\n\nSegment 8:\nAnchor: docs/intake/reuse-assessment.md#9-summary-table--aggregate-effort-by-workstream\n\n## 9. Summary Table — Aggregate Effort by Workstream\n\n| Workstream | Reused assets | Net-new | Overall LOE |\n|---|---|---|---|\n| Entry point on Daily Revenue (button + toggle-gated visibility) | Existing button conventions | Toggle-visibility check | **Low-Medium** |\n| Modal shell + grid inside modal | `mapping-codes-correction*` (relocate) | `MatDialog` wrapper | **Low** |\n| Confidence UI (column, bands, filter, sort) | `ai-mapping-detail-grid` patterns | Bind PMS row shape | **Low-Medium** |\n| Run-Auto-Mapping progress modal | `coa-mapping-auto-mapping-modal` | Retitle steps | **Low** |\n| PMS suggestion connector (proxy + client + mock/live) | `AiMapperController.cs`, `IAIMapperClient` triad, named HttpClient, 30s timeout | PMS request/response models, `X-PMS-Mapping-Contract-Version` enforcement | **Medium** |\n| Save + reload | Existing `PUT EntityLineItemMapping`, `SUPPRESS_ERROR_SNACKBAR` | None | **Low** |\n| Unsaved-changes handling | `showUnsavedChangesDialog` | None | **Low** |\n| Correlation-ID plumbing | `GetTraceId()`, `guid-service.ts`, `core-ai-panel` shape | Frontend emitter helper, late-response reconciliation | **Medium** |\n| Audit log view + data source | `audit-log-grid`, `entity-mapping-audit.model.ts` shape | New read endpoint; model extension for Assigned/Edited/Skipped | **Medium** |\n| Training-record capture | None | Storage = §5.3 MappingService results store (PERSIST-TABLE). **OQ-01 RESOLVED 2026-10-15:** no Merven forwarding/delivery mechanism — training is DnA-downstream (DnA reads the store) | **Medium** |\n| **Feature toggle** | None found | Toggle mechanism, admin surface, toggle-change audit | **High / Net-new** |\n| E2E regression suite | `Playwright-Tests/tests/smoke/daily-report.spec.ts` | New assertions for the modal, removed entry point, forced-scenario paths | **Medium** |\n\nSegment 9:\nAnchor: docs/intake/reuse-assessment.md#bottom-line\n\n## Bottom Line\n\nThe strongest reusable asset is not any single component — it is the fact that the COA AI Mapping shipped ahead of this feature and left behind a **complete architectural template**: proxy controller, named HttpClient with 30s timeout, mock/live client swap by DI, confidence-band grid, progress modal, and standard unsaved-changes dialog. The right posture for Sprint 1 is \"clone the COA pattern, retarget to PMS models\" rather than any greenfield design. The two genuine unknowns are the feature-toggle mechanism (RR-05) and the mapping-audit query endpoint — both should be scoped as first-class Sprint 1 tasks rather than folded into other work.\n\n**Design-phase implications:**\n- Contract v1 (RR-01) can be modeled directly on `CoaAiRecommendationsRequest`/`CoaAiPredictionsResponse`, adjusting for confidence as integer 0-100 and adding `X-PMS-Mapping-Contract-Version`.\n- OQ-04 volume (RR-04) is bounded by the existing `chunk`/`normalizeToLength` helpers; a batching design fits inside the current payload builder shape.\n- Feature-toggle infrastructure (RR-05, RR-06) has no precedent — this is the one item where design must invent, not adapt.\n\nSegment 10:\nAnchor: docs/intake/reuse-assessment.md#next-steps\n\n## Next Steps\n\n1. Circulate this assessment for validation with M3 platform lead (correlation ID emitter presence, feature-toggle owner).\n2. Update `.open-maestro/milestones.yaml`: mark the reuse assessment artifact as detected and close RR-16.\n3. Feed Section 7 (Gaps) directly into the Execution Planning milestone as the net-new work list.\n4. Feed Section 5 into the Design Blueprint milestone as the contract-v1 reference architecture.\n\nSegment 11:\nAnchor: docs/intake/reuse-assessment.md#9-m3-feedback-impact-on-gaps-2026-09-19\n\n## 9. M3 Feedback Impact on Gaps (2026-09-19)\n\nSource: `docs/intake/M3 Feature Risk Register AI Automapping -  PMS Mapping.csv`. Feedback that\nchanges the status of gaps identified in Section 7:\n\n- **Gap 1 (feature-toggle infrastructure):** mechanism **decided** — D4 ratifies an AppConfiguration\n  key `PmsAIMapping:Enabled` with FR-40 audit wire-in, and OQ-03 feedback grounds control in the\n  existing Mapping Module edit permission + Subscription Feature-set (plus a pipeline-variable\n  disable path). The gap remains net-new *implementation*, but no longer requires invention of a\n  mechanism — the exhaustive-grep finding in Section 7 stands as evidence that the build starts\n  from zero code, not from an unknown design.\n- **Gap 2 (audit query endpoint):** unchanged as net-new, but D6 ratifies JSON-in-`Message` encoding,\n  so the endpoint design must include server-side projection of that JSON payload. OQ-02 feedback\n  fixes the UI entry point: an \"Unmapped Codes\" button on the Daily Revenue main page opens the\n  mapping modal.\n- **Gap 3 (training-record persistence):** ✅ **OQ-01 RESOLVED 2026-10-15:** Capture architecture **decided** — MappingService results table (PERSIST-TABLE) is the source of record. NO Merven-built training-record delivery mechanism or event publication. Training is DnA's downstream responsibility. Capture failure never blocks save (platform outbox pattern for audit only).\n- **Gap 4 (contract-version header):** unchanged — still net-new. D1 ratifies the MappingService\n  proxy hosting under `/api/map/*` (retiring the PRD §9.2 path) but does not add version-header\n  enforcement; it remains in contract v1 scope.\n- **Confidence-scale mismatch (Section 5):** requirement **ratified** — C1/D8 confirms integer 0-100\n  with PRD FR-12/FR-13 bands (0-50 red, 51-79 orange, 80-100 green). The COA 0-1 normalization\n  documented in this assessment remains an implementation trap when cloning, now with an\n  unambiguous target scale.\n- **RR-18 role verification (not in Section 7):** ✅ **reclassified 2026-10-15:** D5 (accept `DR-MAP` permission) is an OWNED Merven backend code change. Sprint 1 baseline, no longer external confirmation. Runtime role verification remains a SEPARATE pre-release check. Tracked as RR-18. *(Superseded 2026-10-21: Merven ruled No on the widening — D-11; the raw-data GET stays Reload-gated; the Owner gap went to M3 as D-11b and was decided 2026-10-21 by Billy Kopec: the Owner default role gains DRI Reload.)*\n- **Volume input for Gap 5 (payload builder/batching):** OQ-04 answered — design to a **1,500-code**\n  ceiling per onboarding push, and carry a never-mapped-code distinguisher in the agent's return\n  (contract v1 scope).\n\nSegment 12:\nAnchor: docs/intake/artifact-consistency-review.md\n\n---\npermalink: pms2dr/docs/intake/artifact-consistency-review\ntitle: artifact-consistency-review\ntype: note\n---\n\nSegment 13:\nAnchor: docs/intake/artifact-consistency-review.md#artifact-consistency-review--pms-mapping-api-v030\n\n# Artifact Consistency Review — PMS Mapping API (v0.3.0)\n\n- **Reviewer:** code-critic (independent review, spec + artifacts only)\n- **Date:** 2026-09-24\n- **Scope:** Cross-file consistency of `Requirements/archive/dna-v0.3.0/pms-mapping.openapi.yaml`, `Requirements/archive/dna-v0.3.0/pms-mapping.openapi.md`, `Requirements/archive/dna-v0.3.0/pms-mapping.md` (v0.3.0; originally in `Requirements/`, archived 2026-10-20)\n- **Method:** Programmatic diff and deep-equality comparison of all examples, error descriptions, and metadata across the three files (evidence below)\n\nSegment 14:\nAnchor: docs/intake/artifact-consistency-review.md#verdict-approve\n\n## Verdict: APPROVE\n\nNo issues found at >80% confidence. APPROVED for next pipeline stage.\n\nSegment 15:\nAnchor: docs/intake/artifact-consistency-review.md#evidence-of-consistency-checks\n\n## Evidence of Consistency Checks\n\n| # | Check | Method | Result |\n|---|-------|--------|--------|\n| 1 | Embedded YAML in `pms-mapping.openapi.md` (lines 8–227) vs raw `pms-mapping.openapi.yaml` | `diff` of extracted fenced block | Byte-identical (`EMBEDDED_YAML_IDENTICAL`) — the \"GENERATED from openapi.yaml\" header claim holds |\n| 2 | Samples request payload (`pms-mapping.md` lines 16–39) vs contract request example (yaml line 44) | JSON deep equality via `yaml.safe_load` + `json.loads` | `REQ_MATCH: True` — all keys, values, and the escaped `line_items` JSON string identical |\n| 3 | Samples response payload (`pms-mapping.md` lines 42–81) vs contract response example (yaml line 66) | JSON deep equality | `RESP_MATCH: True` — both row results, ranks, confidences (95, 88) identical |\n| 4 | Error catalog: samples \"### Errors\" (lines 84–86) vs contract `responses` | Dict comparison | `ERRORS_MATCH_4XX_5XX: True` for 400/401/503; samples doc correctly omits 200 (success, not an error) |\n| 5 | Notes section (line 89) vs `info.x-m3-notes` (yaml line 13) | String comparison | Identical, including the `` `predictions[0]`-only confidence / null-when-empty `` semantics |\n| 6 | Version & lifecycle metadata | Grep + spec parse | `v0.3.0` / `draft` / \"not deployed\" consistent across all three files; `contract_version: \"0.3.0\"` in example matches `info.version` |\n| 7 | Path & operation | String comparison | `/serving-endpoints/{endpointName}/invocations` POST identical in contract and samples doc |\n| 8 | YAML structural validity | `yaml.safe_load` full parse | Parses clean under OpenAPI 3.1 semantics |\n| 9 | Response-example schema conformance | Manual + scripted inspection | `line_item_type_name` values all in enum `[LineItem, InformationalItem, GroupHeading, Formula]`; `confidence` 95/88 within 0–100; `rank` starts at 1; `multiplier: 1` matches \"currently always 1\"; `rows_in (2) == rows_out (2)` matching \"one result per input row, in input order\"; both docs' row-2 input (`Member Discount`) plausibly maps to `Transient - Discount` as top hit |\n| 10 | Secrets / credentials scan | Manual | None. `tokenUrl` is a public Databricks OIDC endpoint (workspace hostname only); `customer_id`/`entity_id` are example GUIDs |\n\nSegment 16:\nAnchor: docs/intake/artifact-consistency-review.md#notes-observations-below-the-80-confidence-threshold--no-action-required\n\n## Notes (observations below the 80% confidence threshold — no action required)\n\n- **Example returns fewer predictions than `top_k` allows.** The request sets `top_k: 3` with 3 candidate line items supplied, but the response example returns only 2 predictions per row (both files agree, so this is *not* a cross-file inconsistency). The schema permits it (\"up to top_k\", `RowResult.predictions` line 189/196), but a consumer reading the example may expect 3. Worth a one-line confirm from DnA/Ross at next contract touch — e.g., whether the model applies a relevance threshold. Flagged as a question, not a finding.\n- `client_request_id` appears in the request example but is not echoed in the response example or schema. The contract only promises it is \"logged with the request and response for tracing\" — consistent as written, but verify DnA actually logs it on the response side.\n- The samples doc header links to an external Azure DevOps changelog and auth wiki; URLs could not be verified from this environment (no credentials). Accept as-provided from DnA.\n\nSegment 17:\nAnchor: docs/intake/epics.md\n\n---\npermalink: pms2dr/docs/intake/epics\ntitle: epics\ntype: note\n---\n\nSegment 18:\nAnchor: docs/intake/epics.md#feature-epics--ai-automapping-pms-to-daily-report-mapping\n\n# Feature Epics — AI Automapping: PMS to Daily Report Mapping\n\n| Field | Value |\n|---|---|\n| Version | **v4 — 2026-09-23** (breadth consolidation: 16 narrow epics (E1–E16) consolidated into **4 broad epics (BE-1..BE-4)**; all scope, decisions, and acceptance criteria preserved via the traceability map below; supersedes v3 of 2026-09-23, v2 of 2026-09-20, and the auto-generated E-title-only scaffold) |\n| Epic seed | `docs/execution-plan-2026-09-20.md` §8 (execution plan, ratified 2026-09-20) + `docs/intake/synthesis-2026-09-17.md` §2.1 (scope IN) |\n| Verification basis | 20/20 intake-claim re-verifications **PASSED**, 0 failed claims (execution plan §3.1); all four PRD architecture domains code-verified with corrections (§4); go/no-go = **GO for design** (§9) |\n| Traceability | Legacy epic IDs **E1–E16 retained** as scope-item tags inside the broad epics (map below); E-IDs ↔ RR-IDs ↔ D-IDs chain intact |\n| Milestone | `default/execution-planning` — this file is the intentional epic breakdown referenced by the intake-exit handoff note (`.open-maestro/milestones.yaml`) |\n\n> **Register-sync note (2026-10-15).** This is a 2026-09-23 epic snapshot; several dependency/status\n> tags below are superseded by the current decision register (`docs/decision-register-v1.0.csv`, the\n> source of truth). As of 2026-10-15: **RR-02 RESOLVED** (DnA mock delivered — BE-2/BE-3 no longer\n> mock-blocked), **OQ-01 RESOLVED** (training is DnA-downstream from the §5.3 MappingService results\n> store; **no Merven training-record delivery mechanism / outbox event** is built — the \"delivery\n> agreement / records accumulate via outbox\" phrasing below is retired), **DT-2 RESOLVED** (toggle\n> propagation, dual property), **OQ-02/RR-17 RESOLVED**, **RR-18 reclassified** (owned Merven backend\n> code change, Sprint 1 baseline, still open; its runtime role verification is a separate pre-release\n> check), and **contract v1 ratification is handled via email** (CONTRACT-V1 removed from the\n> register). Still open: DT-1, RR-20, FQ-1, FQ-2, RR-19.\n>\n> **Client-answer sync (2026-10-20).** **DT-1, RR-20, FQ-1, FQ-2 → RESOLVED-WITH-FOLLOW-UP**\n> (Shanmuga / Joe / Ross): IDs are platform-generated and the client sends no `Request-Id` (gateway\n> returns `traceId`); orange band bar `#FFB938` / text `#D49A2F`; the DnA mock is a routable endpoint\n> with the same auth/shapes; PRD §9.3 uses test methods instead of new trigger tokens. New follow-ups:\n> FQ-1a, FQ-2a, FQ-2b, RR-20a, DT-1a, DT-1b (FQ-2a and DT-1b block contract freeze — blueprint §8.1).\n> *Update 2026-10-20 (follow-up pass):* FQ-2a DECIDED (no pass-through of upstream errors: 4xx/5xx → 502, 503 → 503, timeout → 504; any failed batch fails the request); FQ-2b RESOLVED (DnA docs); DT-1b RESOLVED (code-backed: body `correlationId` removed, server-assigned). Remaining freeze blockers: design-006 + category ② ratification only.\n> Still open: RR-19 plus those follow-ups.\n>\n> *Update 2026-10-20 (ratification pass):* category ② rows A1, A2, A3, A7, A8, A10, B1, B4 ratified by the user / Merven (substance unchanged). Remaining freeze blocker: design-006 only. Not frozen. *(Superseded: the design-005 sign-off of 2026-10-20 is **Rejected**; see `docs/design-signoff.md`.)*\n>\n> *Update 2026-10-21 (Merven rulings + user answers; internal, not M3-ratified):* **D5 / RR-18 / D-11 = No** — raw-data GET is NOT widened and stays Reload-gated; the residual Owner gap (DR-MAP Edit without Reload cannot load raw codes) went to M3 as **D-11b** and was **decided by Billy Kopec (M3 — client) 2026-10-21**: the Owner default role gains DRI Reload via the default-role JSON, and the AI entry point needs DR-MAP Edit + DRI Reload (seed-change owner open: D-11c). **RR-19:** Merven accepted reload-only propagation internally, but it stays a must-close item pending M3 Product sign-off (signer not named). **A4 (final 2026-10-21, Ross Serven, DnA — client, written):** up to 500 codes per DnA request (DnA contract 0.6.0, `Requirements/DnA/openapi-v0.6.0.yaml`); one call for ≤500 codes, split into ≤500-code calls above 500 (supersedes the relayed single-call answer). **DT-1b** runtime validation deferred to Merven (no date; not a gate).\n>\n> *Update 2026-10-21 (Merven resolutions; internal, not M3-ratified):* per-run AI request cap lowered to **500 codes** (one DnA call per run; was ~1,000); **D-11c** decided — Merven owns the Owner seed change + backfill (DT-012); **D-12** decided — the AI POST requires DR-MAP Edit AND DRI Reload; **OQ-08** — audit writes stay fire-and-forget, a deviation from PRD FR-34 that needs M3 Product acknowledgement (**FR-34-DEV**, next to RR-19); **FQ-2a** — DnA calls sequential if ever more than one; the 500-code timeout is measured at QA.\n>\n> *Update 2026-10-23 (client):* **RR-19** and **FR-34-DEV** ratified by Billy Kopec (M3 Product), relayed by the user: reload-only toggle propagation (FR-39 divergence) and fire-and-forget audit writes (FR-34 deviation) are M3-accepted. His remark that permission / Feature enable-disable changes raise a UI relog-or-refresh alert is a client statement, not code-verified.\n\nSegment 19:\nAnchor: docs/intake/epics.md#epic-inventory-v4--4-broad-epics\n\n## Epic Inventory (v4 — 4 broad epics)\n\n| ID | Epic | Phase | Legacy scope (E-IDs) | Status |\n|---|---|---|---|---|\n| BE-1 | **Sprint 1 Baseline — UI Foundation, Gating & Contract** | A — starts immediately (mock-independent) | E1, E2, E3, E11, E12, E14 (contract part) | Ready (spike first: RR-13) |\n| BE-2 | **AI Auto-Mapping Experience (end-to-end suggestion flow)** | B — AI-dependent | E15, E5, E7, E4, E6 | Blocked by mock (RR-02) + contract v1 (RR-01) |\n| BE-3 | **Save, Training Signal & Audit Trail** | B — AI-dependent | E8, E9, E10, E16 | Blocked by mock (RR-02) |\n| BE-4 | **Quality Assurance, Conformance & Cutover** | Cross-cutting (A→C) | E13, E14 (parity/regression part) + Phase C | Contract part ready; parity blocked by mock |\n\n---\n\nSegment 20:\nAnchor: docs/intake/epics.md#be-1--sprint-1-baseline-ui-foundation-gating--contract\n\n## BE-1 — Sprint 1 Baseline: UI Foundation, Gating & Contract\n\n**Outcome:** the Daily Revenue page presents the new auto-mapping entry point behind the right permissions and feature toggle, inside a relocated centered modal with confidence display — all demonstrable against mocks, with the DnA contract signed so Phase B is unblocked on paper.\n\n| Scope item (legacy) | Scope (FRs / NFRs) | Repos | Verified basis & ratified decisions | Exit criterion |\n|---|---|---|---|---|\n| Entry point (E1) | FR-01..03; RR-12 regression risk | Core (ClientApp — Daily Revenue) | Display conditional on unmapped codes existing (synthesis §2.1); removal regression test mandated | Button + conditional display live; Playwright regression for the removed entry point green |\n| Modal relocation (E2) | FR-04..07; RR-13 spike | Core (modal); `ng-ui/projects/ui-tester` (optional isolation) | `mapping-codes-correction*` reparented side drawer → MatDialog; manual mapping/skip/save unchanged; `showUnsavedChangesDialog` verified (16 consumers) | Relocation spike done; manual workflow unchanged; standard unsaved-changes dialog |\n| Confidence column (E3) | FR-12..14; NFR-DI-6; RR-17 + RR-20 | Core (modal grid) | Bands per **ratified FR-12**: 0–50 `#EA4C6E`, 51–79 bar `#FFB938` + text `#D49A2F` (RR-20, 2026-10-20; was `#EB8329`), 80–100 `#8DBF00`; integer 0–100 (C1/D8; COA emits 0–1 — `MockAIMapperClient.cs:91` trap); NFR-DI-6: displayed confidence is the endpoint value, never recalculated client-side; prototype `confColorFor` conflict — **PRD wins unless FR-12 formally amended**; `#EB8329` token decision owned by Design lead | Band-conformance test passes on ratified hexes/thresholds (not the prototype's) |\n| Access control (E11) | FR-35, FR-36; NFR-S-3; RR-18 | MappingService | D5 / RR-18 / D-11 — **Merven ruled No (2026-10-21; internal, not M3-ratified): the raw-data GET (`MappingSystemRawDataController.cs:30-31`) is NOT widened to `DR-MAP` and stays Reload-gated** — the Owner-role 403 (DR-MAP Edit, no Reload) is structurally present and accepted; D-11b decided by Billy Kopec (M3, 2026-10-21): Owner seed gains DRI Reload; AI entry point needs DR-MAP Edit + DRI Reload; `[Authorize] + [CustomerIdHeader] + [Module(\"DR\",\"Daily\",\"DR-MAP\")]` house-style stack; per FR-36/NFR-S-3 UI hiding is not sufficient — server-side enforcement on every new endpoint | Raw-data GET unchanged (Reload-gated); RR-18 deployed-roles enumeration script produced to document affected roles (pre-release check, not design gate); ~~D-11b answered by M3~~ (done 2026-10-21); Owner seed change + backfill delivered (owner Merven, D-11c decided 2026-10-21; DT-012) |\n| Feature toggle (E12) | FR-37..40; RR-19 | ConfigurationService (M3 Eng) + Core | Net-new on existing mechanism: AppConfiguration verified (`AppConfigurationContext.cs`); key `PmsAIMapping:Enabled`; FR-40 toggle-change audit in same slice; **reload-only propagation limitation** — DT-2 RESOLVED 2026-10-15 (code-verified: server gate TTL default 5 min, client reload-only); Merven accepted it internally 2026-10-21; ~~RR-19 stays must-close pending M3 Product sign-off~~ **RR-19 ratified by M3 Product (Billy Kopec) 2026-10-23** | FR-37..39 demonstrable; toggle-off = exact manual workflow |\n| Contract v1 publication (E14 part) | NFR-R-6; RR-01 | Product + DnA (co-sign) | Ratified D1 path (`/api/map/AiMapper/pms/recommendations`, D9), D2 header (`Request-Id`), never-mapped-code distinguisher (OQ-04), integer 0–100 confidence; pins NFR-S-1 credential wording (bearer-vs-API-key contradiction code-confirmed) and header value format clause (GUID vs traceparent, plan §3.2-1) | Contract signed by both teams (RR-01 residual closed); DT-1 header-path verification done |\n\n---\n\nSegment 21:\nAnchor: docs/intake/epics.md#be-2--ai-auto-mapping-experience-end-to-end-suggestion-flow\n\n## BE-2 — AI Auto-Mapping Experience (End-to-End Suggestion Flow)\n\n**Outcome:** from a permissioned \"Run Auto Mapping\" click through suggestion population to a graceful failure path, the user gets AI suggestions that are optional, trustworthy, and never destructive — with the backend proxy a one-line DI swap from mock to live.\n\n| Scope item (legacy) | Scope (FRs / NFRs) | Repos | Verified basis & ratified decisions | Exit criterion |\n|---|---|---|---|---|\n| PMS AI proxy backend (E15) | FR-20, FR-21, FR-22; Gap 4 | MappingService | Clone-adapt of verified COA proxy (`AiMapperController.cs:33-58`): `POST /api/map/AiMapper/pms/recommendations` (D9) under gateway `/api/map/*` (`ocelot.json:283`); `IPmsAiMapperClient` triad, one-line mock/live DI swap (`Startup.cs:244`); named HttpClient `\"PmsAiMapperSuggestions\"`, 30s timeout (`Startup.cs:248-258`, D10); `X-PMS-Mapping-Contract-Version` validation (net-new); additive response tolerance via `JsonElement` passthrough | Contract-conformance suite green vs mock; 30s timeout verified |\n| Connector & \"Run Auto Mapping\" (E5) | FR-08, FR-09, FR-20, FR-21 | Core (frontend) + MappingService | FR-08 button gated by toggle (BE-1/E12) **and** mapping edit permission (BE-1/E11); raw data via existing `GET MappingSystemRawData`; filter already-assigned and user-edited rows; correlation via platform `Request-Id` (D2) + client `correlationId` field; frontend correlation emitter **net-new** (Gap 5); **DT-1:** resolve Ocelot `RequestIdKey: \"TraceId\"` vs service `Request-Id` path. *(2026-10-20, DT-1 answered: IDs are platform-generated — no FE emitter, no client-sent `Request-Id`; the client reads/logs the gateway `traceId` response header (DT-1a); body `correlationId` origin open (DT-1b).)* *(2026-10-20 follow-up: DT-1b resolved — the client sends no `correlationId`; it reads the server-assigned `correlationId` from the suggestions response and copies it into the save.)* | Suggestions populate the grid only after a successful Run Auto Mapping (progress window closes — never on modal open); no stale/incorrect rows sent |\n| Suggestion population, no-overwrite, override, skip (E7) | FR-10, FR-11, FR-15..18; NFR-DI-1..2; RR-07 | Core | FR-10: Mapped Type/Name/Multiplier/Confidence populate per code; FR-11/NFR-DI-2: no-suggestion codes keep empty fields — no placeholder or best-guess; AI never overwrites user values; override clears confidence + shows \"Manual Selection\"; skip clears fields, unchecking does not restore; late-response reconciliation **net-new** (Gap 6): snapshot at request time, filter user-edited rows, discard stale responses by correlation ID | FR-10, 11, 15..18 demonstrable; late-response race test at the 1,500-code ceiling passes |\n| Filter/sort by confidence band (E4) | FR-14 | Core (modal grid) | Edits retained across filter changes; operates on populated suggestions (hence AI-dependent) | Covered by E7 exit (plan §8.2 #8) |\n| Failure path (E6) | FR-19; NFR-R-1, NFR-R-3 | Core + MappingService | Unavailable / error / 30s timeout → exact message \"The auto-mapper is not available at this time. Please manually map or try again later.\"; grid state intact, manual workflow fully usable (NFR-R-1); retry without closing modal or losing state (NFR-R-3); `suppressGlobalErrorToast` path verified (`entity-line-item-mapping.service.ts:39-54`) | FR-19 exact-copy check; `SUPPRESS_ERROR_SNACKBAR` path verified |\n\n---\n\nSegment 22:\nAnchor: docs/intake/epics.md#be-3--save-training-signal--audit-trail\n\n## BE-3 — Save, Training Signal & Audit Trail\n\n**Outcome:** every accepted, overridden, or skipped suggestion is saved atomically and feeds both the DnA training loop and a permission-gated change history whose action labels reflect what the user actually did versus what the AI suggested.\n\n| Scope item (legacy) | Scope (FRs / NFRs) | Repos | Verified basis & ratified decisions | Exit criterion |\n|---|---|---|---|---|\n| Save path (E8) | FR-23..25; NFR-DI-4; residual RR-08 | DailyReportService + Core | Existing atomic `PUT /api/dr/EntityLineItemMapping` (`EntityLineItemMappingController.cs:56`; `EntityLineItemMappingService.cs:165`); **payload shape corrected**: `List<PutLineItemAndEntityLineItemMapping>` (`:59`), not `EntityLineItemMapping`; duplicate validation explicitly ON on the modal path (default `false` at `Service.cs:165`) | Required-field validation, atomic save, processing indicator, reload; mid-save-failure integration test green |\n| Training signal capture (E9) | FR-26..29; NFR-R-4; NFR-DI-5; NFR-O-2, O-5; OQ-01 (RESOLVED) | MappingService + DailyReportService | **OQ-01 RESOLVED 2026-10-15:** training data = the saved AI mapping results persisted to the §5.3 MappingService results store (PERSIST-TABLE); the DnA team consumes/trains **downstream** of Merven delivery — **no Merven-built delivery mechanism / outbox event** (routing key / consumer endpoint / cadence). Per-code: suggestion, used-or-not, user's saved values on override; NFR-DI-5: record reflects the suggestion actually presented, never re-derived; NFR-O-2 failure logging with reconstruction context; NFR-O-5 tuning-feedback documentation to DnA | FR-26..29 demonstrable; results persist durably and never block save; NFR-R-4 recoverability on the §5.3 store write |\n| Audit capture + history (E10) / audit backend (E16) | FR-30..34; NFR-DI-3; RR-10, RR-11; D6 | Core — DailyReportService | Audit model extension is a confirmed prerequisite (`entity-mapping-audit.model.ts` is 3 lines) → add Assigned/Edited/Skipped + suggested/saved values; Phase 1 = structured JSON in existing `Message` column (D6); NFR-DI-3: action derived from suggested-vs-saved diff — Assigned never recorded where the user changed a suggested value, and the reverse (RR-10); **net-new audit query endpoint** by (entityId, drInputDate), permission-gated; save-path audit delivery must use an awaited sender/outbox — the `async void` `LogAudit` sink cannot satisfy FR-34 (D6 caveat, code-confirmed) *(2026-10-21: Merven kept the fire-and-forget `LogAudit` path — FR-34 deviation, M3 Product acknowledgement pending, FR-34-DEV)*; OQ-02 placement confirmed before the history view builds | FR-30..34 demonstrable; audit query endpoint green; history view permission-gated |\n\n---\n\nSegment 23:\nAnchor: docs/intake/epics.md#be-4--quality-assurance-conformance--cutover-cross-cutting\n\n## BE-4 — Quality Assurance, Conformance & Cutover (cross-cutting)\n\n**Outcome:** every release slice ships with automated IDs, contract conformance, and a regression spine that holds from mock through live cutover without code change.\n\n| Scope item (legacy) | Scope | Notes |\n|---|---|---|\n| `data-automation-id` coverage (E13) | Every new interactive element (BE-1..BE-3) | FR-41; IDs stable across state changes; asserted in Playwright suites (plan §8.4) |\n| Contract conformance & regression (E14) | All epics | Test spine (plan §8.4): contract-conformance suite (both endpoints) · band/scale fixture (RR-17+RR-20 share it) · late-response race test · mid-save atomicity test · entry-point-removal regression · forced-scenario E2E per the PRD §9.3 test-method table (FQ-2, 2026-10-20: hosted mock where supported; HTTP 500 / other 5xx local-only) |\n| Live-endpoint switch (Phase C) | BE-2/BE-3 | FR-22: switch by configuration only; re-run the full acceptance suite unchanged (NFR-R-5 parity, NFR-O-4 endpoint logging) |\n| Hardening & deferred items (Phase C) | — | Localization decision; FR-34 cross-screen audit-consistency enumeration; ~~RR-19 Product sign-off~~ (✅ ratified by M3 Product 2026-10-23; DT-2 RESOLVED 2026-10-15 — states dual property); `#EB8329` token decision recorded (RR-20 — ✅ 2026-10-20: bar `#FFB938`, text `#D49A2F`; contrast follow-up RR-20a). *(OQ-01 \"delivery agreement\" is retired — RESOLVED 2026-10-15: training is DnA-downstream, no Merven delivery mechanism.)* |\n\nSegment 24:\nAnchor: docs/intake/epics.md#success-metric-instrumentation-map-prd-4--telemetry\n\n### Success-Metric Instrumentation Map (PRD §4 → telemetry)\n\n| Metric (PRD §4) | Telemetry source | Epic |\n|---|---|---|\n| Mapping accuracy (≥20%) | DnA accuracy evaluation — external, no app instrumentation | — (DnA) |\n| Suggestion adoption (≥60%) | Training records where the suggestion was used unmodified (NFR-DI-5 payload fidelity) | BE-3 (E9) |\n| Manual effort (−50%) | Modal open → successful save timing, per Entity + Daily Report date | BE-2/BE-3 (E5/E8) |\n| Coverage (reported, not targeted) | Suggestion response outcomes logged per run (NFR-O-1 request-log fields) | BE-2 (E5/E15) |\n| High-confidence precision (≥85%) | Training records filtered by suggested confidence band | BE-3 (E9) |\n| Onboarding velocity (−50%) | Implementation milestone tracking — outside app telemetry | — (PMO) |\n| Reliability (<2% unavailable) | Client error events correlated to AI endpoint failures → NFR-O-1 fields + Warning/Error levels | BE-2/BE-4 (E5/E14) |\n| Parallel delivery | Mock delivered (RR-02 RESOLVED 2026-10-15) | BE-4 (E14 contract part) |\n\nObservability NFRs: NFR-O-2 (training-failure logging with reconstruction context) → BE-3, pairs with FR-29; NFR-O-3 (structured context incl. contract version) → BE-2 (E5/E15) request logging; NFR-O-5 (tuning-feedback documentation to DnA) → BE-3 (E9). NFR-O-1/O-4 already tracked via the table above and RR-03.\n\n---",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "description": "The v0.3.1 classification schema (target gains 'none'), shared by all arms.",
+            "properties": {
+              "target": {
+                "title": "Target",
+                "type": "string"
+              },
+              "kind": {
+                "default": "",
+                "title": "Kind",
+                "type": "string"
+              },
+              "statement": {
+                "minLength": 1,
+                "title": "Statement",
+                "type": "string"
+              },
+              "severity": {
+                "default": "medium",
+                "title": "Severity",
+                "type": "string"
+              },
+              "blocking": {
+                "default": false,
+                "title": "Blocking",
+                "type": "boolean"
+              },
+              "anchor": {
+                "default": "",
+                "title": "Anchor",
+                "type": "string"
+              },
+              "confidence": {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "title": "Confidence",
+                "type": "number"
+              }
+            },
+            "required": [
+              "target",
+              "statement",
+              "confidence"
+            ],
+            "title": "BakeoffItem",
+            "type": "object"
+          },
+          "minItems": 25,
+          "maxItems": 25
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "response": {
+    "result": {
+      "results": [
+        {
+          "anchor": "docs/intake/reuse-assessment.md#1-executive-summary",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Executive summary of reuse potential naming two net-new build items, each tracked in more detail elsewhere.",
+          "confidence": 0.55,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/reuse-assessment.md#2-level-of-effort-scale",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Defines the level-of-effort rating scale; no risk or question.",
+          "confidence": 0.92,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/reuse-assessment.md#3-reuse--ui-layer-angular-corem3coreclientapp",
+          "target": "ledger",
+          "kind": "contract",
+          "severity": "medium",
+          "statement": "The reused COA confidence helpers normalize to 0-1 while the PMS contract uses integer 0-100, so the cloned grid must be checked against the right scale.",
+          "confidence": 0.5,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/reuse-assessment.md#4-reuse--backend-save--retrieval-dailyreportservice-mappingservice",
+          "target": "ledger",
+          "kind": "contract",
+          "severity": "low",
+          "statement": "Confirm at design time that the validateDuplicateMappingCodes defaults on the reused save service match what the UI expects.",
+          "confidence": 0.4,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/reuse-assessment.md#5-reuse--ai-endpoint-integration-mappingservice--aimapperservice",
+          "target": "ledger",
+          "kind": "contract",
+          "severity": "medium",
+          "statement": "The cloned COA proxy does not validate the required X-PMS-Mapping-Contract-Version header, so contract-version enforcement must be added and verified.",
+          "confidence": 0.55,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/reuse-assessment.md#6-reuse--cross-cutting-concerns",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Lists cross-cutting reusable assets; the small client correlation-ID helper gap is covered in the gaps section.",
+          "confidence": 0.5,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/reuse-assessment.md#7-explicit-gaps-net-new",
+          "target": "ledger",
+          "kind": "state-sync",
+          "severity": "high",
+          "statement": "Late-response reconciliation by correlation ID has no reference implementation; stale AI responses must be discarded without overwriting rows the user edited.",
+          "confidence": 0.5,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/reuse-assessment.md#8-verification-log",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Log of completed verification checks, all confirmed.",
+          "confidence": 0.75,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/reuse-assessment.md#9-summary-table--aggregate-effort-by-workstream",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Aggregate effort summary by workstream.",
+          "confidence": 0.7,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/reuse-assessment.md#bottom-line",
+          "target": "rr",
+          "kind": "none",
+          "severity": "medium",
+          "statement": "The feature-toggle mechanism has no precedent and has to be designed from scratch, which is a schedule and design risk for Sprint 1.",
+          "confidence": 0.4,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/reuse-assessment.md#next-steps",
+          "target": "oq",
+          "kind": "none",
+          "severity": "low",
+          "statement": "The M3 platform lead still needs to confirm whether a correlation-ID emitter exists and who owns the feature toggle.",
+          "confidence": 0.4,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/reuse-assessment.md#9-m3-feedback-impact-on-gaps-2026-09-19",
+          "target": "ledger",
+          "kind": "contract",
+          "severity": "medium",
+          "statement": "The COA 0-1 confidence normalization is still an implementation trap when cloning; output must match the ratified integer 0-100 scale and bands.",
+          "confidence": 0.45,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/artifact-consistency-review.md",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Frontmatter only.",
+          "confidence": 0.95,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/artifact-consistency-review.md#artifact-consistency-review--pms-mapping-api-v030",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Header and scope of the review.",
+          "confidence": 0.9,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/artifact-consistency-review.md#verdict-approve",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Approval verdict with no issues found.",
+          "confidence": 0.9,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/artifact-consistency-review.md#evidence-of-consistency-checks",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Consistency checks across the artifacts, all passed.",
+          "confidence": 0.85,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/artifact-consistency-review.md#notes-observations-below-the-80-confidence-threshold--no-action-required",
+          "target": "oq",
+          "kind": "none",
+          "severity": "low",
+          "statement": "DnA should confirm why responses return fewer predictions than top_k (for example, a relevance threshold) and whether client_request_id is logged on the response side.",
+          "confidence": 0.55,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/epics.md",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Frontmatter only.",
+          "confidence": 0.95,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/epics.md#feature-epics--ai-automapping-pms-to-daily-report-mapping",
+          "target": "ledger",
+          "kind": "perf",
+          "severity": "medium",
+          "statement": "The timeout for a 500-code DnA request has not been measured yet and is deferred to QA.",
+          "confidence": 0.35,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/epics.md#epic-inventory-v4--4-broad-epics",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Epic inventory snapshot; the mock and contract blockers it lists were resolved later.",
+          "confidence": 0.45,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/epics.md#be-1--sprint-1-baseline-ui-foundation-gating--contract",
+          "target": "ledger",
+          "kind": "contract",
+          "severity": "medium",
+          "statement": "The mock emits COA-style 0-1 confidence (MockAIMapperClient.cs:91) while the ratified scale is integer 0-100, so the band-conformance test must check against the ratified scale.",
+          "confidence": 0.4,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/epics.md#be-2--ai-auto-mapping-experience-end-to-end-suggestion-flow",
+          "target": "ledger",
+          "kind": "state-sync",
+          "severity": "high",
+          "statement": "Late AI responses must never overwrite rows the user edited; this needs a late-response race test at the 1,500-code ceiling.",
+          "confidence": 0.55,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/epics.md#be-3--save-training-signal--audit-trail",
+          "target": "ledger",
+          "kind": "transaction",
+          "severity": "medium",
+          "statement": "The atomic multi-row save, with duplicate validation forced on, needs a test for failure partway through the save, and the fire-and-forget audit path does not meet the FR-34 guarantee.",
+          "confidence": 0.45,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/epics.md#be-4--quality-assurance-conformance--cutover-cross-cutting",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "QA and cutover scope; the deferred items are already tracked or ratified.",
+          "confidence": 0.5,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/epics.md#success-metric-instrumentation-map-prd-4--telemetry",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Maps success metrics to telemetry sources.",
+          "confidence": 0.65,
+          "blocking": false
+        }
+      ]
+    },
+    "usage": {
+      "prompt_tokens": 2,
+      "completion_tokens": 4239
+    },
+    "total_cost_usd": 0.5364322
+  },
+  "duration_s": 40.43,
+  "usage": {
+    "prompt_tokens": 2,
+    "completion_tokens": 4239
+  },
+  "cost_usd": 0.5364322
+}

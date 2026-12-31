@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#2-design-gate--summary\n\n## 2. Design Gate — Summary\n\n\"Blocks design\" means the risk must be resolved **before the Design Blueprint milestone exits**\n(its exit criterion is \"Data/API contracts frozen and signed off\").\n\n**Third-pass status (2026-09-19): all four prior blockers are cleared or downgraded by M3 feedback.**\nNo register entry currently blocks the Design Blueprint milestone. Residual confirmations\n(PRD §9.2 documentation fixes, runtime role verification, reload-only toggle sign-off) are\ntracked as managed items below.\n\n| ID | Risk | Prior severity | Status after M3 feedback | Design gate |\n|---|---|---|---|---|\n| RR-01 | Contract version 1 not ratified | High | Downgraded — D1/D2 ratify hosting + correlation; residual = PRD §9.2 doc fixes, header enforcement, never-mapped-code flag | **No** (was BLOCKS DESIGN) |\n| RR-04 | OQ-04 volume ceiling unresolved | High | Downgraded — ceiling answered: 1,500 codes per onboarding push | **No** (was BLOCKS DESIGN) |\n| RR-05 | No feature-toggle infrastructure | High | Downgraded — D4 ratifies AppConfiguration key `PmsAIMapping:Enabled` | **No** (was BLOCKS DESIGN) |\n| RR-06 | OQ-03 toggle scope undecided | Medium | **RESOLVED** — permission/subscription-based control + pipeline variable per feedback | **No** (was BLOCKS DESIGN) |\n| All others | See Section 3 | Med/Low | Unchanged or improved | No — managed within design or build |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0312,
+            "rr": 0.8402,
+            "oq": 0.0343,
+            "none": 0.0943
+          },
+          "confidence": 0.6226
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0097,
+            "state-sync": 0.0098,
+            "timezone": 0.0035,
+            "perf": 0.0087,
+            "contract": 0.0241,
+            "ui": 0.0075,
+            "other": 0.0133,
+            "not-applicable": 0.9234
+          },
+          "confidence": 0.8328
+        }
+      },
+      "usage": {
+        "input_tokens": 846,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.152,
+  "usage": {
+    "prompt_tokens": 846,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,125 @@
+{
+  "request": {
+    "command": [
+      "claude",
+      "-p",
+      "--model",
+      "claude-sonnet-5-5",
+      "--max-turns",
+      "1",
+      "--output-format",
+      "json",
+      "--json-schema",
+      "{\"type\": \"object\", \"properties\": {\"results\": {\"type\": \"array\", \"items\": {\"additionalProperties\": false, \"description\": \"The v0.3.1 classification schema (target gains 'none'), shared by all arms.\", \"properties\": {\"target\": {\"title\": \"Target\", \"type\": \"string\"}, \"kind\": {\"default\": \"\", \"title\": \"Kind\", \"type\": \"string\"}, \"statement\": {\"minLength\": 1, \"title\": \"Statement\", \"type\": \"string\"}, \"severity\": {\"default\": \"medium\", \"title\": \"Severity\", \"type\": \"string\"}, \"blocking\": {\"default\": false, \"title\": \"Blocking\", \"type\": \"boolean\"}, \"anchor\": {\"default\": \"\", \"title\": \"Anchor\", \"type\": \"string\"}, \"confidence\": {\"maximum\": 1.0, \"minimum\": 0.0, \"title\": \"Confidence\", \"type\": \"number\"}}, \"required\": [\"target\", \"statement\", \"confidence\"], \"title\": \"BakeoffItem\", \"type\": \"object\"}, \"minItems\": 3, \"maxItems\": 3}}, \"required\": [\"results\"], \"additionalProperties\": false}",
+      "--append-system-prompt",
+      "You are a pre-blueprint intake classifier for a software consulting engagement. For each numbered segment you classify whether it states a verification risk that belongs in the verification ledger (target 'ledger'), a project risk (target 'rr'), an open question for the blueprint contract (target 'oq'), or none of these (target 'none' — the segment states no risk and no open question worth a register row; use it honestly, most segments are none). For 'ledger', 'kind' must be one of: contract, other, perf, state-sync, timezone, transaction, ui. For any non-ledger target, set 'kind' to 'none'. 'severity' is high, medium, or low. 'statement' is one sentence. 'blocking' is true only when the segment says an unresolved point blocks downstream work. Answer for every segment, in order, as JSON only. 'confidence' is your probability that the target and kind are right, between 0 and 1 — report it honestly; the registers that ratify your drafts are measured against it."
+    ],
+    "prompt": "Classify these segments. Return only the JSON object {\"results\": [<one result object per segment, in order>]}.\n\nSegment 0:\nAnchor: docs/intake/epics.md#e7--access-control--feature-enablement\n\n### E7 — Access Control & Feature Enablement\nRegister the Activity Monitoring module and sub-modules in `AccessManagementService`, add the CentralAdmin feature toggle, update default-role JSON, and enforce server-side `[WatchAdmin]` checks.\n\nSegment 1:\nAnchor: docs/intake/epics.md#e8--telemetry--dismissal-rate-tuning\n\n### E8 — Telemetry & Dismissal-Rate Tuning\nAdd per-rule dismissal-rate telemetry, HangFire rollup jobs, and the tuning loop that supports between-release threshold refinement.\n\n---\n\nSegment 2:\nAnchor: docs/intake/epics.md#consolidation-reference\n\n## Consolidation Reference\n\n**See [`docs/epics-revised.md`](../epics-revised.md) for:**\n- Full definitions of the **CE-1, CE-2, CE-3, CE-4** consolidated epics\n- Detailed mapping showing how E1–E8 absorbed into CE-1–CE-4\n- Updated execution plan and sequencing\n- Service impact reorganization",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "description": "The v0.3.1 classification schema (target gains 'none'), shared by all arms.",
+            "properties": {
+              "target": {
+                "title": "Target",
+                "type": "string"
+              },
+              "kind": {
+                "default": "",
+                "title": "Kind",
+                "type": "string"
+              },
+              "statement": {
+                "minLength": 1,
+                "title": "Statement",
+                "type": "string"
+              },
+              "severity": {
+                "default": "medium",
+                "title": "Severity",
+                "type": "string"
+              },
+              "blocking": {
+                "default": false,
+                "title": "Blocking",
+                "type": "boolean"
+              },
+              "anchor": {
+                "default": "",
+                "title": "Anchor",
+                "type": "string"
+              },
+              "confidence": {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "title": "Confidence",
+                "type": "number"
+              }
+            },
+            "required": [
+              "target",
+              "statement",
+              "confidence"
+            ],
+            "title": "BakeoffItem",
+            "type": "object"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "response": {
+    "result": {
+      "results": [
+        {
+          "target": "none",
+          "statement": "Epic scope description for access control and feature enablement; it states no risk or open question.",
+          "confidence": 0.6,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": "docs/intake/epics.md#e7--access-control--feature-enablement"
+        },
+        {
+          "target": "none",
+          "statement": "Epic scope description for telemetry and dismissal-rate tuning; it states no risk or open question.",
+          "confidence": 0.7,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": "docs/intake/epics.md#e8--telemetry--dismissal-rate-tuning"
+        },
+        {
+          "target": "none",
+          "statement": "Pointer to the consolidated epics document; it states no risk or open question.",
+          "confidence": 0.95,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": "docs/intake/epics.md#consolidation-reference"
+        }
+      ]
+    },
+    "usage": {
+      "prompt_tokens": 2,
+      "completion_tokens": 345
+    },
+    "total_cost_usd": 0.195354
+  },
+  "duration_s": 8.097,
+  "usage": {
+    "prompt_tokens": 2,
+    "completion_tokens": 345
+  },
+  "cost_usd": 0.195354
+}

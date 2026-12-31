@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-08-30.md#54-bottom-line-estimate\n\n### 5.4 Bottom-Line Estimate\n\nReusing `ng-ui`, `M3.Package.Api.Common`, service scaffolding, and the Playwright harness together saves an estimated **~1.5 sprints** of setup work. The outsourced team's genuinely novel work concentrates in four PRD-unique areas:\n\n1. **Suggestion visual state** (FR-11, FR-12) — no \"suggested vs. confirmed\" cell pattern exists in `ng-ui`; Design must supply the treatment.\n2. **Silent-degradation path** (FR-07, NFR-R-1) — build this first, before any happy path.\n3. **Three-way outcome capture with fire-and-forget + persistent retry queue** (FR-21..FR-26) — new pattern; do not clone the event-bus retry pattern.\n4. **Metadata-driven mapping form** (FR-33, §9.2) — new small renderer to consume DnA's field metadata.\n\nTwo Sprint 0 dependencies must be resolved before serious work starts: **IQ-01 (`ng-ui` consumption model)** and **OQ-03 (final mapping field set)**.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0341,
+            "rr": 0.0616,
+            "oq": 0.3215,
+            "none": 0.5828
+          },
+          "confidence": 0.264
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0232,
+            "state-sync": 0.0137,
+            "timezone": 0.0027,
+            "perf": 0.008,
+            "contract": 0.0124,
+            "ui": 0.0322,
+            "other": 0.0135,
+            "not-applicable": 0.8943
+          },
+          "confidence": 0.7736
+        }
+      },
+      "usage": {
+        "input_tokens": 746,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.527,
+  "usage": {
+    "prompt_tokens": 746,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

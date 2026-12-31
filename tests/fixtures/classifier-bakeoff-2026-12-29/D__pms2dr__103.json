@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#3-reuse--ui-layer-angular-corem3coreclientapp\n\n## 3. Reuse — UI Layer (Angular, `Core/M3.Core/ClientApp`)\n\nBase path abbreviated `.../ClientApp/src/app/` in this section.\n\n| Asset | Location (verified) | Purpose in this feature | LOE | Contract match / mismatch |\n|---|---|---|---|---|\n| Manual mapping component (relocate, not rebuild) | `modules/daily-reports/daily-report-input/mapping-codes-correction/mapping-codes-correction.component.{ts,html,scss}` | Body of the new \"Review Unmapped Codes\" modal (FR-04..07) | **Low** | Currently rendered inside `daily-report-input-feature.component.html` as a side drawer; PRD 9.6 explicitly frames this as **relocation**. Wrap in `MatDialog`; wire the same inputs and outputs |\n| Unmapped-codes grid | `modules/daily-reports/daily-report-input/mapping-codes-correction/mapping-codes-corrections-grid/` | Grid inside the modal (FR-11..18) | **Low** | Row model already carries per-row edit state; PRD extends with `confidenceScore` + `suggestedValues`. Additive column change only |\n| Confidence-band filter/sort UI + normalization helpers | `modules/coa-mapping/v2/ai-mapping-detail-grid/ai-mapping-detail-grid.component.ts` (`confidenceFilter` signal, `above80`/`below80`/`all` options, `normalizeConfidenceScore`, sort `{colId:'confidenceScore', sort:'desc'}`) | Directly satisfies FR-12..14 (color-banded confidence column, filter/sort) | **Low-Medium** | COA stores confidence **normalized 0-1**; PRD 9.2 defines PMS confidence as **integer 0-100** — a serialization difference, not a UI difference. Reuse the filter/sort skeleton; keep the PMS payload integer and only normalize inside the row cache if the same helper is imported |\n| Auto Mapping Progress modal | `modules/coa-mapping/components/coa-mapping-auto-mapping-modal/coa-mapping-auto-mapping-modal.component.ts` (`AutoMappingStep = pending\\|processing\\|complete\\|error`, `runMapping` callback, `onCancel`) | \"Run Auto Mapping\" progress indication + failure branch (FR-19, NFR-DI-4) | **Low** | Step labels (\"Analyzing COA\", \"AI Mapping\", \"Finalizing Mapping\") are COA-specific — retitle to PMS. State machine, cancellation, retry, and dialog lifecycle transfer as-is |\n| Unsaved-changes dialog (standard pattern) | `shared/services/budgets-and-forecast/budgets-and-forecast-base-landing-page.service.ts::showUnsavedChangesDialog`; consumers include `modules/coa-mapping/v2/ai-mapping-landing-page/ai-mapping-landing-page.component.ts` and 15 other landing pages | Required by FR-07 (must be the standard dialog, no bespoke) | **Low** | Interface stable; 16 known consumers prove reuse pattern. Import and invoke |\n| Existing GET route service | `data/entity-line-item-mapping/entity-line-item-mapping.service.ts::getEntityLineItemMapping(entityId)` → `GET /api/dr/EntityLineItemMapping/` | Loading existing mappings for context | **Low** | Exact reuse |\n| Existing PUT save service | `data/entity-line-item-mapping/entity-line-item-mapping.service.ts::putEntityLineItemMappings(entityIds, putRequest[], suppressGlobalErrorToast=false)` | Save path for FR-23..25 | **Low** | **Signature note (not a mismatch, but design-relevant):** the service accepts `EntityLineItemPutRequest[]`, not `EntityLineItemMapping[]`. The PRD's \"PUT EntityLineItemMapping\" refers to the route, not the request shape. The existing `suppressGlobalErrorToast` flag is exactly the hook FR-19 needs (custom error message instead of the global snackbar) |\n| `SUPPRESS_ERROR_SNACKBAR` HttpContext token | `core/http-interceptors/error-snackbar-interceptor.ts` | Opt-out of global toast on the AI suggestion call so the FR-19 message replaces the default | **Low** | Direct import |\n| Audit-log grid | `shared/audit-log-grid/audit-log-grid.component.ts` + `modules/mapping/models/entity-mapping-audit.model.ts` + `modules/coa-mapping/components/coa-mapping-auditlogs-grid/` | Change history view (FR-30..34) | **Medium** | Grid renders any `AuditLogRow`; new PMS-specific model + fetcher required. **Mismatch:** the PRD requires fields (`Assigned`/`Edited`/`Skipped`, suggested vs saved values) not present in `entity-mapping-audit.model.ts`. Extend the model or introduce a PMS variant |\n| `data-automation-id` conventions | Examples in `modules/accounts-payable/payment/**`; `ng-ui/projects/ui-tester` (isolated harness) | FR-41 (stable ids on all interactive elements) | **Low** | Follow the existing naming; `ui-tester` can host isolated modal development |\n| Dirty-state tracker | `shared/services/dirty-state-tracker.ts` | Underpins the unsaved-changes decision and blocks navigation | **Low** | Standard consumption pattern |\n| `SignalR` service (optional) | `shared/services/signal-r.service.ts` | Not required by MVP; only relevant if AI results arrive async via push | **Not used** | ✅ **OQ-01 RESOLVED 2026-10-15:** Training mechanism is DnA-downstream; no async delivery push to client required. |\n| `core-ai-panel` module | `modules/core-ai-panel/**` (uses `AiAgentApiService`, `AiAgentHubService`) | Unrelated — conversational agent chat panel, not mapping-suggestion UI | **Not used** | Only borrowed idea: it stores `correlationId` on notifications — proves the shape but not the code path |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0472,
+            "rr": 0.0304,
+            "oq": 0.3081,
+            "none": 0.6143
+          },
+          "confidence": 0.3005
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0172,
+            "state-sync": 0.0209,
+            "timezone": 0.0078,
+            "perf": 0.0083,
+            "contract": 0.1064,
+            "ui": 0.0384,
+            "other": 0.0277,
+            "not-applicable": 0.7733
+          },
+          "confidence": 0.557
+        }
+      },
+      "usage": {
+        "input_tokens": 1815,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.178,
+  "usage": {
+    "prompt_tokens": 1815,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

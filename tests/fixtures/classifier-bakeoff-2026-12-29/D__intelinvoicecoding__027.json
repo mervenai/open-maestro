@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#85-observability\n\n### 8.5 Observability\n\n| ID | Concern | Requirement |\n|---|---|---|\n| NFR-O-1 | Suggestion request logging | Every suggestion request must log its correlation identifier, invoice identifier, line count, response status, and elapsed time. Failures log at `Warning` where the degradation was silent to the user, and `Error` where the client could not recover. |\n| NFR-O-2 | Outcome reporting logging | Every outcome report must log its correlation identifier and result. Retry exhaustion logs at `Error` with sufficient context to reconstruct the outcome for later reconciliation. |\n| NFR-O-3 | Structured context | All log entries must include customer, entity, invoice, and where applicable line identifiers, plus the contract version in use. |\n| NFR-O-4 | Environment identification | Logs must record whether the client was pointed at the mock endpoint or the live service, so that test results are never misattributed. |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0582,
+            "rr": 0.0364,
+            "oq": 0.0199,
+            "none": 0.8855
+          },
+          "confidence": 0.7189
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0171,
+            "state-sync": 0.0229,
+            "timezone": 0.0131,
+            "perf": 0.0172,
+            "contract": 0.0334,
+            "ui": 0.0153,
+            "other": 0.0546,
+            "not-applicable": 0.8264
+          },
+          "confidence": 0.6441
+        }
+      },
+      "usage": {
+        "input_tokens": 694,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.575,
+  "usage": {
+    "prompt_tokens": 694,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

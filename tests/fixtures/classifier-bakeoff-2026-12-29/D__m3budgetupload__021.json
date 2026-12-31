@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: requirements/PRD-create-financial-plan-from-import.md#84-reliability\n\n### 8.4 Reliability\n\n| ID | Requirement | Detail |\n|---|---|---|\n| NFR-R-1 | Plan creation failure handling | If plan creation or data population fails after user confirmation, the backend must roll back partial writes and return a clear error to the frontend. If the failure occurs in an async consumer (MassTransit), the consumer must retry up to 3 times with exponential backoff before moving the message to a dead-letter queue. A dead-letter queue alert must notify engineering on-call. |\n| NFR-R-2 | Frontend polling timeout | If the frontend polls for plan creation completion and does not receive a success signal within 3 minutes, it must display a message informing the user that processing is taking longer than expected and instructing them to check back. It must not display a false error state. |\n| NFR-R-3 | Status endpoint availability | The plan creation status endpoint (polling or SignalR) must remain available for the duration of active post-confirmation sessions. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.113,
+            "rr": 0.1426,
+            "oq": 0.0122,
+            "none": 0.7322
+          },
+          "confidence": 0.4259
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "transaction",
+          "probabilities": {
+            "transaction": 0.5807,
+            "state-sync": 0.0186,
+            "timezone": 0.0006,
+            "perf": 0.0066,
+            "contract": 0.0144,
+            "ui": 0.0756,
+            "other": 0.0187,
+            "not-applicable": 0.2848
+          },
+          "confidence": 0.3429
+        }
+      },
+      "usage": {
+        "input_tokens": 698,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.209,
+  "usage": {
+    "prompt_tokens": 698,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

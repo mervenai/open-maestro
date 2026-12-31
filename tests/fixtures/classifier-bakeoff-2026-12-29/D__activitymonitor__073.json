@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#r-15--escalationrecipient-model-diverges-from-prd-named-admins-external-cpa--resolved-2026-09-24\n\n### R-15 — Escalation/recipient model diverges from PRD (named admins, external CPA) — RESOLVED (2026-09-24)\n\n- **Description:** The prototype's escalate modal assigns to a **named admin** selected from a 7-person list that includes an **external CPA (`S. Patel`)**, while FR-17 states \"No role-based routing in MVP\" and routes escalation email to the per-property **recipient list** (FR-30: up to five emails per property). The prototype therefore models a richer user-level assignment mechanism than the PRD scopes, mixes two recipient models (named users vs per-property email lists), and introduces an external-party data-sharing question the PRD never contemplated.\n- **Likelihood:** Medium · **Impact:** Medium\n- **Owner:** Product + Sentry Engineering + Security\n- **Status (2026-09-24): Resolved.**\n- **Resolution (2026-09-24):** Product (S. White) decided **escalation goes to all users with the Owner or Admin role** — *\"escalation should go to all users with the role of Owner, Admin.\"* Concretely:\n  - **Escalation notifications** fan out to every user holding the **Owner** or **Admin** (System Administrator) role for the affected property's customer — the same role set that governs watch administration (FR-27/NFR-S-4). This replaces both the prototype's named-admin picklist and the PRD's \"escalation reuses the per-property recipient list\" (FR-17 note, §3.1 Goal 5); PRD §13 addendum records the revision.\n  - **External recipients are excluded:** the external CPA entry (`S. Patel`) is rejected — escalation recipients are authenticated, role-holding internal users only. The external-party data-sharing question is closed; R-06 security review and R-12 governance policy need no external-recipient coverage.\n  - The **per-property recipient list (FR-30, ≤5 emails) remains** for standard alert notifications (FR-13) — only the escalation path changes to role-based fan-out.\n  - Role membership is resolved at send time via AccessManagementService; the same per-recipient email fan-out seam (D-08, `SendEmailNotificationIntegrationEvent`) is reused.\n- **Consequence:** FR-17/FR-30 design and the alert assignee/recipient schema are unblocked; the escalate modal's assign-to-named-user UI from the prototype is superseded for MVP (escalate = raise priority + notify Owner/Admin roles).\n- **Design-blocker: Cleared** — escalation model decided; no external-recipient policy required.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.039,
+            "rr": 0.6599,
+            "oq": 0.0509,
+            "none": 0.2502
+          },
+          "confidence": 0.3362
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0091,
+            "state-sync": 0.0219,
+            "timezone": 0.0038,
+            "perf": 0.0028,
+            "contract": 0.0167,
+            "ui": 0.0281,
+            "other": 0.0163,
+            "not-applicable": 0.9013
+          },
+          "confidence": 0.7878
+        }
+      },
+      "usage": {
+        "input_tokens": 1101,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.437,
+  "usage": {
+    "prompt_tokens": 1101,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

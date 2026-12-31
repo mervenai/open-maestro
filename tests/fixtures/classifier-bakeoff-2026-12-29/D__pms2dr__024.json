@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#82-security\n\n### 8.2 Security\n\n| ID | Requirement | Detail |\n|---|---|---|\n| NFR-S-1 | Authentication | Authentication is two-hopped, matching the deployed COA proxy pattern (code-verified 2026-09-22): user authentication terminates at the M3 services (existing gateway/proxy auth stack), and the proxy-to-AI-endpoint hop carries the configured service credential - an API key in the `X-Api-Key` header - which is never exposed to the client. Unauthorized and invalid requests are rejected with the appropriate error response and no results are returned. Final credential wording is ratified with DnA in contract v1 (decision D-DT-3). |\n| NFR-S-2 | Entity scoping | Every request carries customer and entity context. A user must not be able to request or view suggestions or mappings for an entity outside their access. |\n| NFR-S-3 | Authorization | Mapping actions are gated server-side by Daily Revenue mapping edit permission. Hiding the UI is not sufficient enforcement. |\n| NFR-S-4 | Data in transit | All communication with the AI endpoint uses TLS 1.2 or higher. |\n| NFR-S-5 | Client-side data handling | Suggestion payloads must not be persisted in browser storage beyond the active modal session, and must not be cached across users or entities. |\n| NFR-S-6 | Existing standards | Existing security standards and compliance limitations for the Daily Revenue module must be maintained without exception. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0564,
+            "rr": 0.0159,
+            "oq": 0.0183,
+            "none": 0.9094
+          },
+          "confidence": 0.7743
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0115,
+            "state-sync": 0.0101,
+            "timezone": 0.003,
+            "perf": 0.0037,
+            "contract": 0.0953,
+            "ui": 0.0115,
+            "other": 0.0578,
+            "not-applicable": 0.8071
+          },
+          "confidence": 0.6163
+        }
+      },
+      "usage": {
+        "input_tokens": 813,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.145,
+  "usage": {
+    "prompt_tokens": 813,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-06-09.md#risk-1-driver-back-calculation-complexity\n\n### Risk 1: Driver Back-Calculation Complexity\n**Description:** The two-pass import algorithm (Pass 1: write amounts; Pass 2: topological driver back-calculation for Percent and StatRate; Pass 3: full recalculation) is the most technically complex piece of the feature. The prior experiment produced incorrect results for stat rate and percent driver accounts, and could not import percent drivers referencing formula items at all. Implementing `InitializeFinancialPlanFromImportAsync()` correctly — especially zero-denominator handling, missing `ReferenceItemId`, and cascading formula dependencies — is a non-trivial task with high correctness risk.\n**Impact:** High — incorrect calculations produce wrong plan data silently; users may not notice until reconciling against source files.\n**Mitigation:** Identify the engineer most familiar with `InitializeFinancialPlanWithActualsAsync` (the analogous method for the \"From Actuals\" path). Use that implementation as the reference. Write unit tests with known input/output pairs for manual, percent-driver, and stat-rate accounts before implementation. QA to test against real entity COA with all three account types.\n**Owner:** Engineering",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.027,
+            "rr": 0.9236,
+            "oq": 0.0119,
+            "none": 0.0375
+          },
+          "confidence": 0.807
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0335,
+            "state-sync": 0.0387,
+            "timezone": 0.0096,
+            "perf": 0.0091,
+            "contract": 0.0231,
+            "ui": 0.0193,
+            "other": 0.0528,
+            "not-applicable": 0.8139
+          },
+          "confidence": 0.6216
+        }
+      },
+      "usage": {
+        "input_tokens": 730,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.186,
+  "usage": {
+    "prompt_tokens": 730,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

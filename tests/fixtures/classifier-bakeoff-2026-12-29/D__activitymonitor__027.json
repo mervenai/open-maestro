@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#92-ratified-rule-defaults--configuration\n\n### 9.2 Ratified Rule Defaults & Configuration\n\n| Setting | MVP value |\n|---|---|\n| Severities | Post-Close: Critical; Bank Change: Critical; SoD: High; Void/Credit: High; Permission Escalation: High; After-Hours: Medium; New-Device: Medium |\n| Large-Value Void/Credit threshold | $5,000 flat (revised from $1,000 on 2026-09-24 per R-13 — reduce alert noise; tiering by property size is future) |\n| After-Hours window | Outside 7:00 AM – 7:00 PM, property local time |\n| Segregation-of-Duties default | Off where a property has ≤1 finance user; on at ≥2 |\n| Detection latency SLA | ~1 hour (revised 2026-10-13 per NFR-RENEG-1; was ~5 minutes) |\n| Reporting Hub freshness SLA | ~1 hour, hourly sync (revised 2026-10-13 per NFR-RENEG-1; was ~15 minutes) |\n\n**Note (D-1 OUTSTANDING):** The blueprint v3.1 specifies severity as a **3-level enum: {Critical, High, Medium}** (dropping Low per finding F-01). Product must ratify the 3-level scope; early prototypes showing 4-level sets (with Low) are deprecated and should not be used for implementation validation. See blueprint v3.1 §4.2 (GetAlertParams validation) and D-1 in the outstanding-decisions section for the authoritative enum definition.\n\nAll thresholds are M3-tuned, not customer-editable.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0753,
+            "rr": 0.0392,
+            "oq": 0.0449,
+            "none": 0.8406
+          },
+          "confidence": 0.621
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0067,
+            "state-sync": 0.0242,
+            "timezone": 0.021,
+            "perf": 0.0387,
+            "contract": 0.1934,
+            "ui": 0.0119,
+            "other": 0.0322,
+            "not-applicable": 0.6719
+          },
+          "confidence": 0.4202
+        }
+      },
+      "usage": {
+        "input_tokens": 875,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.279,
+  "usage": {
+    "prompt_tokens": 875,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

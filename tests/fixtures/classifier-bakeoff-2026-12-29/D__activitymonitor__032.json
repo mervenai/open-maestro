@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#appendix-a-permission-attribute-shapes\n\n## Appendix A: Permission Attribute Shapes\n\nThe following table shows the exact `[Module]` and `[Permission]` attribute shapes for each Sentry action, keyed to the sub-modules and verb codes in FR-25 and FR-26. Controllers must apply both decorators to enforce feature entitlement (subscription) and role permission server-side.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0535,
+            "rr": 0.0319,
+            "oq": 0.0256,
+            "none": 0.889
+          },
+          "confidence": 0.7265
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0179,
+            "state-sync": 0.0203,
+            "timezone": 0.0155,
+            "perf": 0.0151,
+            "contract": 0.0817,
+            "ui": 0.0164,
+            "other": 0.0333,
+            "not-applicable": 0.7998
+          },
+          "confidence": 0.5987
+        }
+      },
+      "usage": {
+        "input_tokens": 555,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.396,
+  "usage": {
+    "prompt_tokens": 555,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

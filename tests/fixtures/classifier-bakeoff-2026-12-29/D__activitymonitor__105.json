@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/prototype-evaluation-2026-09-19.md#6-verdict\n\n## 6. Verdict\n\nThe prototype is **high-fidelity and PRD-aligned**: it demonstrates the full\nDetect → Review → Disposition loop (FR-14/15/16), the filtering dashboard\n(FR-18/19/20), and watch-coverage administration (FR-30 partial) with realistic\nhospitality data. It is an effective stakeholder-communication artifact and a\nusable interaction spec for build.\n\nThree items need product-owner reconciliation before build: the **threshold\nvalue (D1)**, the **rule release waves (D2)**, and the **escalation/recipient\nmodel (D3)**. Two FRs are unaddressed in the prototype and should be confirmed\nas design-pending rather than dropped: **grid export (FR-21)** and **recipient\nlist management (FR-30)**.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0631,
+            "rr": 0.0233,
+            "oq": 0.7119,
+            "none": 0.2017
+          },
+          "confidence": 0.4028
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0038,
+            "state-sync": 0.0069,
+            "timezone": 0.0027,
+            "perf": 0.0041,
+            "contract": 0.0243,
+            "ui": 0.0216,
+            "other": 0.0151,
+            "not-applicable": 0.9215
+          },
+          "confidence": 0.8292
+        }
+      },
+      "usage": {
+        "input_tokens": 672,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.34,
+  "usage": {
+    "prompt_tokens": 672,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

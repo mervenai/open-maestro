@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#next-steps\n\n## Next Steps\n\n1. Circulate this assessment for validation with M3 platform lead (correlation ID emitter presence, feature-toggle owner).\n2. Update `.open-maestro/milestones.yaml`: mark the reuse assessment artifact as detected and close RR-16.\n3. Feed Section 7 (Gaps) directly into the Execution Planning milestone as the net-new work list.\n4. Feed Section 5 into the Design Blueprint milestone as the contract-v1 reference architecture.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0249,
+            "rr": 0.086,
+            "oq": 0.0118,
+            "none": 0.8773
+          },
+          "confidence": 0.7037
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0068,
+            "state-sync": 0.0326,
+            "timezone": 0.003,
+            "perf": 0.0028,
+            "contract": 0.01,
+            "ui": 0.0052,
+            "other": 0.0252,
+            "not-applicable": 0.9144
+          },
+          "confidence": 0.815
+        }
+      },
+      "usage": {
+        "input_tokens": 578,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.252,
+  "usage": {
+    "prompt_tokens": 578,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

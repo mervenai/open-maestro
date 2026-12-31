@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#r-16--hosting-direction-conflicts-with-the-standalone-detection-engine-decision--new-2026-09-19-cross-project-feedback\n\n### R-16 — Hosting direction conflicts with the standalone detection-engine decision — NEW (2026-09-19, cross-project feedback)\n\n- **Description:** M3 Engineering Leadership feedback, delivered on the Intelligent Invoice Coding register (IIC R-09), states: *\"We can use the AI Mapping Service for all Databricks connectivity and the Audit Service for the Sentry endpoint.\"* The second clause is direct hosting guidance for this feature: the Sentry endpoint belongs in the **Audit Service**, not a net-new `M3.SentryService`. It contradicts pre-ratification ADR D1 / plan decision D-01 (standalone Sentry Service, chart copied from AuditService) and D1's stated rationale for rejecting the in-AuditService alternative (blast-radius coupling to the audit write path). Because D1 is \"proposed for ratification\" — not yet frozen — the direction is absorbed as a **pre-ratification revision**, not a post-freeze exception; but it must be reconciled explicitly rather than silently.\n- **Likelihood:** High (the direction is explicit and platform-owned) · **Impact:** Medium\n- **Owner:** Product + Sentry Engineering, with M3 Engineering Leadership\n- **Status (2026-09-19): Open — reconcile at design kickoff ratification.**\n- **Resolution path:**\n  - Put three readings to the stakeholder: (i) engine + API fully hosted in AuditService; (ii) alert/review/search **API endpoints** in AuditService with the async detection engine remaining a separate consumer process (preserves NFR-P-2 structurally); (iii) the standalone service ratified as an explicit platform exception.\n  - If (i) or (ii): the new-repo line items in the execution plan (§4) and repo impact map shrink or retire; the chart-template copy drops; AuditService gains Sentry schema (RLS pattern native there) and controllers; AuditService's \"no code change expected\" posture is revised.\n  - If (i): the blast-radius concern behind D1's rejected alternative must be re-accepted explicitly, and R-08's load-test scope extended to cover rule-evaluation co-located with the audit write path.\n  - **No Sentry Service scaffolding (repo creation, chart copy) until resolved.**\n- **Design-blocker: Yes.** D-01/D1 ratification cannot close until reconciled; detection-engine and alert-API design must not assume a topology before then.\n- **Source note (process correction):** An earlier review pass (2026-09-19 session) had classified the entire IIC register as inapplicable to this feature; that was an error — R-09's feedback column is the applicable item. Corrected here and processed into `docs/design-decisions.md` (D1), `docs/execution-plan-2026-09-01.md` (D-01), and `docs/repo-impact-map.md`.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0219,
+            "rr": 0.8981,
+            "oq": 0.0534,
+            "none": 0.0266
+          },
+          "confidence": 0.7474
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0169,
+            "state-sync": 0.0186,
+            "timezone": 0.0121,
+            "perf": 0.0157,
+            "contract": 0.0177,
+            "ui": 0.0123,
+            "other": 0.0237,
+            "not-applicable": 0.883
+          },
+          "confidence": 0.7505
+        }
+      },
+      "usage": {
+        "input_tokens": 1146,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.342,
+  "usage": {
+    "prompt_tokens": 1146,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#32-non-goals-explicitly-out-of-scope-for-phase-1\n\n### 3.2 Non-Goals (Explicitly Out of Scope for Phase 1)\n\n| Out of Scope | Rationale |\n|---|---|\n| Behavioral / statistical baselines that learn per property, role, and user (Layer 2) | Later initiative; Phase-1 reason-coded dispositions become its training data |\n| AI / natural-language reasoning and pattern-of-life detection (Layer 3) | Later initiative |\n| Any automated action or blocking | Sentry is notify-only; a human always decides |\n| Customer-authored rules and customer threshold editing | Thresholds are M3-tuned in Phase 1 |\n| Grid printing and saved views | Export (CSV/Excel) is in; printing/saved views deferred |\n| Named-user or multi-recipient escalation *routing* beyond the single reviewer-selected recipient | MVP escalation emails the single recipient the reviewer selects from the property's Watch Coverage recipient list (revised 2026-10-13 per D-5/R-15); finer-grained routing deferred |\n| Third-party property-owner (investor) alerting and views | The owner-*operator* persona is in scope; the third-party investor is not |\n| Ingestion of activity from systems outside M3 | Sentry watches M3 financial activity only |\n| Dedicated user-centric activity timeline (single-view \"everything this person did\") | Covered functionally by filtering the activity grid by user; dedicated view deferred |\n| Historical backfill of source audit *capture* | Owned by the capture feature (#243064); Sentry backfills the reportable dataset |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0301,
+            "rr": 0.0545,
+            "oq": 0.023,
+            "none": 0.8924
+          },
+          "confidence": 0.7344
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0165,
+            "state-sync": 0.0188,
+            "timezone": 0.0163,
+            "perf": 0.016,
+            "contract": 0.0211,
+            "ui": 0.0199,
+            "other": 0.0242,
+            "not-applicable": 0.8672
+          },
+          "confidence": 0.7195
+        }
+      },
+      "usage": {
+        "input_tokens": 833,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.904,
+  "usage": {
+    "prompt_tokens": 833,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

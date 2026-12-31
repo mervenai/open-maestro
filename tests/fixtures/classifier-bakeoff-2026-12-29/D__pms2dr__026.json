@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#81-performance\n\n### 8.1 Performance\n\n| ID | Requirement | Target |\n|---|---|---|\n| NFR-P-1 | Review Unmapped Codes modal open to grid rendered, typical code volume | Under 2 seconds at P95 |\n| NFR-P-2 | AI suggestion request round trip, as observed by the client, for a typical Daily Report date code set | Under 10 seconds at P95 |\n| NFR-P-3 | Client timeout on the AI suggestion request, after which the unavailable message displays | 30 seconds |\n| NFR-P-4 | Grid population after suggestions are received | Under 500 ms |\n| NFR-P-5 | Grid filter and sort by Confidence, at maximum expected code volume | Under 300 ms, no perceptible lag |\n| NFR-P-6 | Save and Daily Revenue reload after Save New Code Mapping | Under 5 seconds at P95 |\n| NFR-P-7 | Large code sets, such as a new entity onboarding with a full unmapped code set | Grid and auto mapping must degrade gracefully with no functional failure at the confirmed grid ceiling of 1,500 unmapped codes in a single onboarding push (OQ-04, answered 2026-09-19). A single outer AI request is capped at ~1,000 codes (client A4, 2026-10-15) *— note: Merven lowered the per-run cap to **500 codes** on 2026-10-21 (internal, not M3-ratified), so one request is one DnA call and codes above 500 stay unmapped until a later run; the client's ~1,000 is kept as history*; the grid may hold more codes (up to 1,500) than one AI request carries. The MappingService proxy sends each AI request to DnA in calls of up to 500 codes — one call for ≤500, split above 500 (A4 final, Ross Serven 2026-10-21; DnA contract 0.7.0 since 2026-11-05 — was 0.6.0 — `maxItems: 500`, unchanged) — the wall-clock of a 500-code call against NFR-P-2 is a design/verification task *(measured in the QA / test phase — Merven, 2026-10-21)* |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.3117,
+            "rr": 0.1078,
+            "oq": 0.0662,
+            "none": 0.5143
+          },
+          "confidence": 0.1702
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "perf",
+          "probabilities": {
+            "transaction": 0.0043,
+            "state-sync": 0.0053,
+            "timezone": 0.0015,
+            "perf": 0.638,
+            "contract": 0.0297,
+            "ui": 0.0099,
+            "other": 0.023,
+            "not-applicable": 0.2883
+          },
+          "confidence": 0.4191
+        }
+      },
+      "usage": {
+        "input_tokens": 1053,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.163,
+  "usage": {
+    "prompt_tokens": 1053,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: requirements/PRD-create-financial-plan-from-import.md#61-happy-path\n\n### 6.1 Happy Path\n\n**Opening the Dialog**\n\nThe user navigates to the Budgets & Forecasts landing page and clicks \"New Budget\" (or \"New Forecast\"). The `BudgetsAndForecastNewBudgetModalComponent` opens as a Material dialog.\n\n**Step 1 — Pick source & upload**\n\nThe user enters:\n- Plan name (required, max 150 characters)\n- Fiscal year (required, selected from the allowed-years dropdown)\n- Data source: **Import from File**\n\nSelecting Import from File reveals a yellow explainer box and the Budget file section below the data source buttons. The Budget file section contains a \"Download .xlsx template\" link and a drag-and-drop / Attach File upload zone with helper text \"Excel (.xlsx) only · Max 10MB\". The user optionally downloads the template, fills it in offline, and attaches the completed file.\n\nAfter a file is attached, a file card appears showing the filename, file size, and \"will validate on Continue\". The Continue button becomes enabled. Client-side guards reject files over 10 MB or with a non-`.xlsx` extension before any network call is made. Validation does not fire on file attach — it fires when the user clicks Continue.\n\nThe user clicks **Continue**. The frontend POSTs the file to the validation endpoint.\n\n**Step 2 — Validate & create (success state)**\n\nThe backend validates the uploaded file and returns a structured preview payload with pass/fail results per row. Because all rows passed validation, the frontend renders Step 2 in the success state:\n\n- Heading: \"Review your imported data\"\n- Subheading: \"We validated your file against the template. Click Create to finish setting up the budget.\"\n- File card shows the filename with a green checkmark and \"File validated · {n} rows ready to import\" with a \"Replace\" link\n- \"Download .xlsx template\" link is available\n- AG Grid with columns: GL (account number, pinned left), Account (account name, pinned left), P1–P12 (horizontally scrollable, showing first 3 periods with the rest scrollable), Validation Status (green \"Pass\" badge per row), Error Messages (empty for all rows)\n- Footer: \"+ {n} more rows · showing first 3 of 12 fiscal periods\"\n- Pass/fail summary row: \"{n} pass · 0 fail\" | \"Replace file\" link\n\nThe **Create** button is enabled. The user clicks **Create**.\n\n**Plan Creation and Driver Back-Calculation**\n\nOn Create, the backend:\n1. Creates a `FinancialPlan` document with `importType: FromFile`, using plan name, plan type, fiscal year, `CustomerId`, and `EntityId`. Status is set to `InProgress`.\n2. Calls `InitializeFinancialPlanFromImportAsync()` to match each imported row's `(accountNumber, fiscalPeriodNumber, amount)` to the correct `FinancialPlanData` document by `LineItemAccountNumber` and writes the amount into the correct `PeriodData` slot (Pass 1).\n3. Runs driver back-calculation in topological sort order (Pass 2): `Percent = (DependentTotal / ReferenceAmount) × 100`; `StatRate = DependentTotal / ReferenceAmount`. A final full recalculation resolves cascading formula dependencies.\n\n**Redirect to New Plan**\n\nThe Angular frontend receives a SignalR plan-initialization-complete notification, detects that the plan has been created and population is complete, and navigates to the plan detail view for the new `FinancialPlan`.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0357,
+            "rr": 0.0307,
+            "oq": 0.0188,
+            "none": 0.9148
+          },
+          "confidence": 0.786
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.041,
+            "state-sync": 0.0603,
+            "timezone": 0.0163,
+            "perf": 0.0166,
+            "contract": 0.0231,
+            "ui": 0.0358,
+            "other": 0.0325,
+            "not-applicable": 0.7744
+          },
+          "confidence": 0.5524
+        }
+      },
+      "usage": {
+        "input_tokens": 1244,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.178,
+  "usage": {
+    "prompt_tokens": 1244,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

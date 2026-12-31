@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#68-branch-g-unsaved-changes-on-close\n\n### 6.8 Branch G: Unsaved Changes on Close\n\nThe user has edited the grid and attempts to close the modal by clicking outside it or clicking the X icon.\n\nThe standard Unsaved Changes component displays with the text **\"You have unsaved changes. If you leave now, your changes will be lost.\"** Clicking **Stay** returns the user to the modal with unsaved changes preserved. Clicking **Leave Page** closes the modal and returns to Daily Revenue with nothing saved.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.1826,
+            "rr": 0.0866,
+            "oq": 0.0565,
+            "none": 0.6743
+          },
+          "confidence": 0.3316
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "ui",
+          "probabilities": {
+            "transaction": 0.0131,
+            "state-sync": 0.0091,
+            "timezone": 0.002,
+            "perf": 0.0016,
+            "contract": 0.0077,
+            "ui": 0.6857,
+            "other": 0.0127,
+            "not-applicable": 0.2681
+          },
+          "confidence": 0.4772
+        }
+      },
+      "usage": {
+        "input_tokens": 602,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.211,
+  "usage": {
+    "prompt_tokens": 602,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

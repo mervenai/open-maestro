@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-09-17.md#ratified-design-decisions-affecting-earlier-sections\n\n### Ratified design decisions affecting earlier sections\n\n- **D1:** AI suggestions proxy hosted in MappingService, reusing the COA→GL AI-proxy pattern under\n  `/api/map/*` — retires the PRD's original §9.2 path (documentation fix pending).\n- **D2:** Correlation via the platform-wide `Request-Id` header end-to-end (PRD §9.2 doc fix pending).\n- **D4:** Feature toggle via AppConfiguration key `PmsAIMapping:Enabled` (no-deploy, FR-40 audit\n  wire-in) — ✅ **code-verified 2026-10-15 (DT-2 RESOLVED):** server-side gate propagation is TTL-bounded (default 5 min, overridable via M3_ConfigTTL, not overridden), lazy check-on-read; client-side entry-point display is reload-only/bootstrap. RR-19 Product sign-off documents both properties. The earlier \"unverified / needs M3-Eng verification\" framing is superseded.\n- **D5:** Raw-data GET accepts `DR-MAP` permission — fixes a real 403 risk for the Owner default\n  role; ✅ **reclassified 2026-10-15:** RR-18 is now an OWNED backend code change (Merven). Sprint 1 baseline, no longer external confirmation dependency. Runtime role verification remains a SEPARATE pre-release check.\n- **D6:** Phase 1 audit encoding is structured JSON in the existing freetext `Message` column —\n  zero schema/migration risk; dedicated columns deferred.\n- **D7:** Training signal. **OQ-01 RESOLVED 2026-10-15:** training data = the saved AI mapping results in the §5.3 MappingService results store; DnA trains downstream — **no Merven-published training-delivery outbox event**. Results persist durably and never block save.\n- **C1/D8:** Confidence scale/bands resolved per PRD FR-12/FR-13 (0-50% red `#EA4C6E`, 51-79%\n  orange `#EB8329`, 80-100% green `#8DBF00`); supersedes the stale \"open\" note in design-decisions.md.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0634,
+            "rr": 0.0853,
+            "oq": 0.0672,
+            "none": 0.7841
+          },
+          "confidence": 0.5075
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0206,
+            "state-sync": 0.0382,
+            "timezone": 0.0036,
+            "perf": 0.0058,
+            "contract": 0.0416,
+            "ui": 0.019,
+            "other": 0.0549,
+            "not-applicable": 0.8163
+          },
+          "confidence": 0.6267
+        }
+      },
+      "usage": {
+        "input_tokens": 1013,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.139,
+  "usage": {
+    "prompt_tokens": 1013,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

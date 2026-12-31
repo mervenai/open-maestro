@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-09-01.md#1-business-goal--user-value-proposition\n\n## 1. Business Goal & User Value Proposition\n\n**Goal:** Turn CoreSelect's passive audit log into an always-on financial-integrity watch. Seven deterministic \"tripwire\" rules (post-close edits, vendor bank-detail changes, segregation-of-duties conflicts, large voids/credits, permission escalations, after-hours changes, new-device sign-ins) raise contextual alerts as risky activity happens — **notify-only, never blocking**.\n\n**Value proposition:**\n- **Same-day awareness** of high-risk changes instead of \"next audit or never\" (for small operators, one undetected fraud can be existential).\n- **Zero-configuration capability**: rules ship on with M3-tuned thresholds — fits independent owner-operators with no oversight staff as well as large management companies.\n- **Investigation cost collapse**: evidence timeline (chain of custody) with before/after values replaces manual log reconstruction.\n- **Trust/renewal defense**: no competitor (hospitality-native or horizontal ERP) monitors financial *activity* (who did what) — only transaction/KPI anomalies. First-mover differentiator.\n\n**Primary personas:** Controller/Regional Controller (reviewer), Independent Owner-Operator, System Administrator/Owner (watch admins). Staff accountants are subjects of monitoring, not users.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.038,
+            "rr": 0.0301,
+            "oq": 0.0325,
+            "none": 0.8994
+          },
+          "confidence": 0.7497
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.026,
+            "state-sync": 0.0388,
+            "timezone": 0.0217,
+            "perf": 0.0218,
+            "contract": 0.0207,
+            "ui": 0.0218,
+            "other": 0.0378,
+            "not-applicable": 0.8114
+          },
+          "confidence": 0.6158
+        }
+      },
+      "usage": {
+        "input_tokens": 758,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.254,
+  "usage": {
+    "prompt_tokens": 758,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

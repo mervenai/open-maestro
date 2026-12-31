@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/research/prototype-evaluation-2026-09-19.md#2-alignment-with-the-prd\n\n## 2. Alignment with the PRD\n\n| PRD requirement | Prototype | Verdict |\n|---|---|---|\n| FR-14 accept in a single action | `Accept` toggle per line, `Accepted` label | Aligned |\n| FR-15 replace via coding field | Account search-select replaces value; sets `manual` flag | Aligned (no **Clear** affordance — gap) |\n| FR-11 distinct suggested state + review label | Populated vs blank states only; no suggested-state treatment | **Diverges** |\n| FR-12 plain-language why-suggested; **no raw confidence** | Zero source descriptions; **raw confidence % displayed** | **Contradicts** |\n| FR-17 read-only branch (no permission) | Not modeled | Gap (expected for prototype) |\n| FR-16 auto-apply display | Not modeled; only an auto-code on/off toggle feeding the save toast | Partial (toggle is not the FR-16 semantic) |\n| FR-19/FR-42 `data-automation-id` | None present | Gap (expected) |\n| FR-33 mapping table, metadata-driven | Mapping table exists but columns are hard-coded | Aligned in intent, **diverges on metadata rule** |\n| FR-39 import partial commit / per-row reasons | Import not modeled | Gap (expected) |\n| NFR-R-1 silent degradation | Not modeled (no failure branch) | Gap (expected) |\n| Contract `sourceChannel` | `From File / Email / Manual` in list | Aligned |\n| Branch E (no request when disabled) | Not modeled | Gap (expected) |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0381,
+            "rr": 0.0289,
+            "oq": 0.0184,
+            "none": 0.9146
+          },
+          "confidence": 0.7855
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0159,
+            "state-sync": 0.0143,
+            "timezone": 0.0079,
+            "perf": 0.0079,
+            "contract": 0.0595,
+            "ui": 0.0357,
+            "other": 0.0204,
+            "not-applicable": 0.8384
+          },
+          "confidence": 0.6672
+        }
+      },
+      "usage": {
+        "input_tokens": 863,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.25,
+  "usage": {
+    "prompt_tokens": 863,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

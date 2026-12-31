@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-08-30.md#4-top-risks-with-proposed-mitigations\n\n## 4. Top Risks with Proposed Mitigations\n\n| # | Risk | Likelihood | Impact | Proposed Mitigation |\n|---|---|---|---|---|\n| 1 | **Silent-degradation regression** — a well-intentioned engineer adds a \"coding suggestions unavailable\" banner/toast/icon during error handling, violating FR-07 / NFR-R-1 (the single most important reliability requirement in the feature). | Medium | **Critical** — a visible error on service failure is a defect that erodes the entire \"never block AP work\" promise. | (a) Build the silent-degradation path *first* (Implementation Sequence step 2), before any happy-path work. (b) Add an explicit E2E Playwright test with a forced-500 and forced-timeout mock trigger that asserts **no** user-visible error indicator of any kind. (c) Include it in the definition of done for every UI PR touching the suggestion layer. |\n| 2 | **DnA mock endpoint delay** — mock is not delivered before outsourced Sprint 1, collapsing the parallel-delivery model that the whole plan depends on. | Medium | High — Sprint 1 stalls; sequenced work in §9.5 slips end-to-end. | (a) Track mock availability as a hard entry gate in the Sprint 0 checklist. (b) DnA publishes mock stub + forced-scenario doc + example payloads at least 3 business days before Sprint 1 planning. (c) Contingency: outsourced team builds a self-hosted stub against the published §9.2 contract to keep moving; swap when DnA mock arrives. |\n| 3 | **Contract drift between mock and live service** — a behavior that works against the mock fails against the live service (or vice versa), violating NFR-R-4. | Medium | High — surfaces late and jeopardizes the \"config-only cutover.\" | (a) Contract-test suite runs against both mock and (once available) live, asserting identical status codes, headers, and payload shapes. (b) NFR-O-4: log which endpoint was in use on every call, so no test result is misattributed. (c) DnA + outsourced team joint contract review at the end of Sprint 1 and again before live cutover. |\n| 4 | **Outcome-report loss on browser close / crash** — fire-and-forget with in-memory retry queue (FR-24, FR-25, NFR-R-2) risks losing outcomes when the AP clerk closes the tab mid-retry, threatening the 99% outcome-capture target. | Medium | Medium-High — data-quality regression that is invisible day-to-day but caps the feature's improvement loop. | (a) Persist the retry queue to `sessionStorage` (respecting NFR-S-7: per-invoice session only) so refresh survives. (b) Attempt one immediate send *before* backoff. (c) On page unload, attempt a synchronous best-effort flush (e.g., `navigator.sendBeacon`) if browser support allows. (d) Add a server-side reconciliation report of `confirmed lines` vs `outcomes received` per customer per day. |\n| 5 | **Central Admin re-work when DnA finalizes mapping field set (OQ-03)** — hard-coded fields ship, then the model changes. | Low (mitigation exists) | Medium — could invalidate stories US-14..US-18. | (a) Enforce the \"render from API field metadata\" requirement (FR-33, §9.2) via architectural review of the Central Admin PR — no hard-coded field arrays permitted. (b) Add a metadata-mismatch integration test that asserts the form re-renders when the metadata schema evolves. |\n| 6 | **Suggestion overwriting a user's already-confirmed coding** — a late-arriving suggestion response races the user and clobbers their decision, violating FR-05 / NFR-DI-1. | Medium | High — direct data-integrity defect; loses user trust immediately. | (a) Track per-line \"user-confirmed-in-session\" state; when the response arrives, drop suggestions for any line already confirmed. (b) Unit tests specifically for the race: response-arrives-after-confirm and response-arrives-after-clear. (c) Correlation-ID logging so any real-world occurrence is diagnosable. |\n| 7 | **Accidentally routing outcome reporting through `M3.Events` (message bus)** — an engineer familiar with the existing `M3PMS2Daily` patterns wires outcomes to the event bus instead of the HTTP DnA endpoint required by FR-24. | Medium | High — architectural violation; DnA never receives outcomes; discovered late. | (a) Explicit call-out in the outsourced team's onboarding brief and coding-standards doc: outcome reporting is HTTP, not events (see reuse assessment §4.1 \"Do-Not-Reuse Boundaries\"). (b) Namespace the DnA HTTP client distinctly (e.g., `IIntelligentCodingClient`) so it never sits alongside `IEventPublisher`. (c) PR-template checkbox for FR-21..FR-26. |\n| 8 | **`data-automation-id` gaps** — Playwright / walk-me tests break as new interactive elements are added without stable IDs, or IDs change between suggested→confirmed states (FR-19, FR-42). | High | Medium — degrades regression coverage over time. | (a) Reuse `ng-ui/.../lib/services/walk-me-automation-id` (already solves this pattern; high-reuse asset). (b) Lint rule / PR check for `data-automation-id` on every new interactive element. (c) FR-19 explicitly requires ID stability across suggested↔confirmed and enabled↔disabled — add a dedicated test asserting this. |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0472,
+            "rr": 0.8258,
+            "oq": 0.03,
+            "none": 0.097
+          },
+          "confidence": 0.5927
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0255,
+            "state-sync": 0.0283,
+            "timezone": 0.0065,
+            "perf": 0.0084,
+            "contract": 0.0336,
+            "ui": 0.0371,
+            "other": 0.0278,
+            "not-applicable": 0.8328
+          },
+          "confidence": 0.6554
+        }
+      },
+      "usage": {
+        "input_tokens": 1767,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.357,
+  "usage": {
+    "prompt_tokens": 1767,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

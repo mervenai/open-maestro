@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#64-branch-c-skip-behavior-on-an-ai-populated-row\n\n### 6.4 Branch C: Skip Behavior on an AI-Populated Row\n\nThe user checks Skip on a row that auto mapping populated.\n\nMapped Type, Name, Multiplier, and Confidence Level are cleared and become read-only. If the user later unchecks Skip, those fields become editable again but **the AI suggestions are not restored** - the row returns as an empty manual row. Re-running auto mapping is the only way to obtain suggestions again.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.1107,
+            "rr": 0.1146,
+            "oq": 0.0355,
+            "none": 0.7392
+          },
+          "confidence": 0.4307
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0218,
+            "state-sync": 0.0222,
+            "timezone": 0.0044,
+            "perf": 0.002,
+            "contract": 0.0299,
+            "ui": 0.4169,
+            "other": 0.0136,
+            "not-applicable": 0.4892
+          },
+          "confidence": 0.3316
+        }
+      },
+      "usage": {
+        "input_tokens": 598,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.238,
+  "usage": {
+    "prompt_tokens": 598,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

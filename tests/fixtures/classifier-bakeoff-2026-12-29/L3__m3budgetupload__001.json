@@ -1,0 +1,323 @@
+{
+  "request": {
+    "command": [
+      "claude",
+      "-p",
+      "--model",
+      "claude-opus-5-5",
+      "--max-turns",
+      "1",
+      "--output-format",
+      "json",
+      "--json-schema",
+      "{\"type\": \"object\", \"properties\": {\"results\": {\"type\": \"array\", \"items\": {\"additionalProperties\": false, \"description\": \"The v0.3.1 classification schema (target gains 'none'), shared by all arms.\", \"properties\": {\"target\": {\"title\": \"Target\", \"type\": \"string\"}, \"kind\": {\"default\": \"\", \"title\": \"Kind\", \"type\": \"string\"}, \"statement\": {\"minLength\": 1, \"title\": \"Statement\", \"type\": \"string\"}, \"severity\": {\"default\": \"medium\", \"title\": \"Severity\", \"type\": \"string\"}, \"blocking\": {\"default\": false, \"title\": \"Blocking\", \"type\": \"boolean\"}, \"anchor\": {\"default\": \"\", \"title\": \"Anchor\", \"type\": \"string\"}, \"confidence\": {\"maximum\": 1.0, \"minimum\": 0.0, \"title\": \"Confidence\", \"type\": \"number\"}}, \"required\": [\"target\", \"statement\", \"confidence\"], \"title\": \"BakeoffItem\", \"type\": \"object\"}, \"minItems\": 25, \"maxItems\": 25}}, \"required\": [\"results\"], \"additionalProperties\": false}",
+      "--append-system-prompt",
+      "You are a pre-blueprint intake classifier for a software consulting engagement. For each numbered segment you classify whether it states a verification risk that belongs in the verification ledger (target 'ledger'), a project risk (target 'rr'), an open question for the blueprint contract (target 'oq'), or none of these (target 'none' — the segment states no risk and no open question worth a register row; use it honestly, most segments are none). For 'ledger', 'kind' must be one of: contract, other, perf, state-sync, timezone, transaction, ui. For any non-ledger target, set 'kind' to 'none'. 'severity' is high, medium, or low. 'statement' is one sentence. 'blocking' is true only when the segment says an unresolved point blocks downstream work. Answer for every segment, in order, as JSON only. 'confidence' is your probability that the target and kind are right, between 0 and 1 — report it honestly; the registers that ratify your drafts are measured against it."
+    ],
+    "prompt": "Classify these segments. Return only the JSON object {\"results\": [<one result object per segment, in order>]}.\n\nSegment 0:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#93-key-reuse-assets\n\n### 9.3 Key Reuse Assets\n\n| Asset | Location | Reuse Instruction |\n|---|---|---|\n| `FinancialPlanService.CreateAsync()` switch pattern | `ProfitStrategyService: M3.ProfitStrategyService.Service/FinancialPlanService.cs` | The `switch(importType)` block already handles `Blank`, `CreateFromActuals`, and `Copy`. Adding `FromFile` follows the existing pattern. |\n| `BudgetsAndForecastService.createFinancialPlan()` | `Core: src/app/data/budgets-and-forecast/budgets-and-forecast.service.ts` | No changes needed. Plan creation for the import path is triggered server-side by the consumer, not directly by the Angular layer. |\n\nSegment 1:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#94-implementation-sequence\n\n### 9.4 Implementation Sequence\n\nBased on the technical analysis, the recommended sequence is:\n\n1. Fiscal period column header format is resolved: `P1`–`P12`. Template generation and upload validation must both use this format.\n2. Implement the template generation endpoint in ProfitStrategyService (or a dedicated import controller); verify it returns a correct `.xlsx` for a real entity and fiscal year.\n3. Add `ImportType.FromFile` to ProfitStrategyService and extend `CreateAsync()` (Gap 1 — small, isolated).\n4. Implement `BudgetImportIntegrationEventConsumer` (Gap 2), `InitializeFinancialPlanFromImportAsync()` (Gap 3), and the `DataImportId` idempotency field (Gap 4) together.\n5. Wire the Angular modal `importData()` method and render the \"Import from File\" option (Gaps 6 and 7) — this work can proceed in parallel with steps 2–4.\n6. Implement upload, validation, error display, preview, and confirmation state management in the modal (Gap 8) and post-confirmation redirect (Gap 9).\n7. Align frontend and backend enum values (Gap 10) — verify end-to-end before QA.\n\n---\n\nSegment 2:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#10-open-questions\n\n## 10. Open Questions\n\nThe template-based architecture (no column-mapping wizard, no DataImportService wizard frontend) is confirmed and is not listed here. The import-first sequencing (plan record is created only after the user confirms the data preview) is confirmed and is not listed here.\n\n| ID | Question | Owner | Impact if Unresolved Before Sprint |\n|---|---|---|---|\n| ~~OQ-Template-Format~~ | ~~What is the exact expected column header format for fiscal periods in the template?~~ **RESOLVED 2026-05-20:** Fiscal period columns use the format `P1`, `P2`, … `P12`. Both template generation and upload validation must use this format. | — | Resolved. |\n| ~~OQ-Account-Scope~~ | ~~Should the template include stat accounts and driver accounts, or only revenue/expense GL accounts?~~ **RESOLVED 2026-05-20:** Template includes GL accounts only. Stat accounts and driver accounts are excluded from the template and from upload validation. **REVERSAL 2026-06-25 (M3 direction):** Statistic accounts ARE included (legitimate budgetable values, e.g. room quantity rented). Driver accounts remain excluded. The earlier \"GL-only\" wording referred to driver exclusion, not Statistic exclusion. `FetchActiveAccountsByCompanyIdAsync` (`FinancialPlanLayoutService.cs:851-867`) returns Income+Expense+Statistic by default; Phase 2 must NOT add a type-6 filter. | — | Resolved (reversal applied). |\n| ~~OQ-Preview-Scope~~ | ~~What is the minimum viable data preview — a full account-by-period grid, or a summary?~~ **RESOLVED 2026-05-20:** Full account-by-period grid. Every GL account row and all P1–P12 values must be visible in the preview before the user confirms plan creation. | — | Resolved. |\n| ~~OQ-01~~ | ~~Should the frontend poll for completion or use SignalR?~~ **RESOLVED 2026-05-20:** SignalR. `InitializeFinancialPlanFromImportAsync()` follows the same pipeline as `InitializeFinancialPlanWithActualsAsync` — the existing SignalR notification fires when plan initialization is complete. The Angular frontend listens on the same channel it already uses for plan initialization events. Engineering should confirm that intermediate Pass 1 write events do not surface partial plan state to the user before Pass 2 and final recalculation settle. | — | Resolved. |\n| ~~OQ-02~~ | ~~What should happen when an uploaded account number has no matching `FinancialPlanLineItem`?~~ **RESOLVED 2026-05-20:** Reject the upload with a validation error. Any account number in the file that has no matching `FinancialPlanLineItem` in the plan must be returned as a validation failure. No plan is created. | — | Resolved. |\n| ~~OQ-03~~ | ~~What is the desired behavior for duplicate `(accountNumber, fiscalPeriodNumber)` rows?~~ **RESOLVED 2026-05-20:** Reject the upload with a validation error. Any duplicate account number or duplicate period column in the file triggers a validation failure. No plan is created. | — | Resolved. |\n| ~~OQ-04~~ | ~~Should the feature launch behind a feature flag?~~ **RESOLVED 2026-05-20:** No feature flag required. The \"Import from File\" option is available to all users with plan creation permissions upon release. | — | Resolved. |\n\n---\n\nSegment 3:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#11-dependencies\n\n## 11. Dependencies\n\n| Dependency | Type | Requirement |\n|---|---|---|\n| Template generation endpoint | Net-new backend | A new endpoint (ProfitStrategyService or a dedicated import controller) must generate the entity- and fiscal-year-specific `.xlsx` template on demand. This endpoint is a prerequisite for all frontend import flow work. |\n| ProfitStrategyService | Internal service | All backend gaps (Gaps 1–5, Gap 10) require changes to this service. The `FinancialPlanService`, `FinancialPlanDataService`, MongoDB models, and the new `BudgetImportIntegrationEventConsumer` are all in `ProfitStrategyService`. |\n| Core Angular (`M3.Core`) | Internal frontend | All frontend gaps (Gaps 6–9) require changes to `M3.Core`. The `BudgetsAndForecastNewBudgetModalComponent` and `FinancialPlanDataSource` enum are the primary change points. `DataImportScreenComponent` and `DataImportMappingComponent` are NOT used in this flow. |\n| MassTransit message bus | Infrastructure | Already configured in ProfitStrategyService. Adding a new consumer follows the existing registration pattern in `M3.ProfitStrategyService.Messaging/`. |\n| Okta OIDC | Infrastructure | Already enforcing authentication and entity-scoped authorization. No Okta configuration changes are required. |\n\n---\n\nSegment 4:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#12-out-of-scope--future-phases\n\n## 12. Out of Scope / Future Phases\n\nThe following capabilities are explicitly deferred. They are documented here to prevent scope creep.\n\n| Capability | Description |\n|---|---|\n| Merge import into an existing plan | Allow importing a file and applying amounts to an existing plan (overwrite or additive), rather than always creating a new plan. |\n| Bulk import across multiple entities | A single file containing data for more than one entity, processed in one session. |\n| Import file size greater than 10 MB | Lifting the MVP 10 MB constraint requires load testing and potentially a background job model for very large files. |\n\n---\n\n**End of Document**\n\n*This PRD is a living document. Updates will be tracked via version number and reviewed at the start of each development sprint.*\n\nSegment 5:\nAnchor: docs/intake/synthesis-2026-06-09.md\n\n---\npermalink: m3budgetupload/docs/intake/synthesis-2026-06-09\ntitle: synthesis-2026-06-09\ntype: note\n---\n\nSegment 6:\nAnchor: docs/intake/synthesis-2026-06-09.md#intake-synthesis-create-financial-plan-from-import\n\n# Intake Synthesis: Create Financial Plan From Import\n**Synthesized:** 2026-06-09\n**Sprint Target:** 2-week MVP sprint\n**Product:** M3 coreselect (ProfitStrategy module)\n**Prepared by:** Research Agent\n**Source documents:** 3 (PRD v1.4, CoreWiki platform analysis, prior experiment readout)\n**Conversion method for .docx:** `python3 docx2txt` (pandoc unavailable in this environment)\n\n---\n\nSegment 7:\nAnchor: docs/intake/synthesis-2026-06-09.md#1-document-classification\n\n## 1. Document Classification\n\n| File | Classification | Confidence |\n|---|---|---|\n| `PRD-create-financial-plan-from-import.md` | Full product requirements document (Draft v1.4, May 26 2026) for the \"Create Financial Plan From Import\" feature in ProfitStrategy; includes problem statement, user stories, functional/non-functional requirements, UX flow, tech notes, and open questions. All major open questions are marked resolved. | High |\n| `corewiki-analysis-2026-04-02.md` | Platform/tech-stack documentation analysis synthesized from the M3-LLC-Development/CoreWiki GitHub wiki (16 pages, dated 2026-04-02); covers the full coreselect microservice architecture, development conventions, database patterns, auth, messaging, deployment, and domain model. NOT a standalone feature PRD. | High |\n| `budget-creation-eval-transcript.docx` | Verbatim meeting transcript (May 8 2026, 24m 32s) of an agentic-development experiment readout session in which the core team reviewed a fully-autonomous AI attempt to implement this exact feature; contains graded evaluation findings and team commentary on what worked, failed, and should change. | High |\n\n---\n\nSegment 8:\nAnchor: docs/intake/synthesis-2026-06-09.md#feature-name\n\n### Feature Name\n**Create Financial Plan From Import** (internal code name: the \"Import from File\" flow within the New Budget/Forecast dialog)\n\nSegment 9:\nAnchor: docs/intake/synthesis-2026-06-09.md#elevator-pitch\n\n### Elevator Pitch\nHotel controllers and accountants who already manage their annual budgets in Excel can now create a new plan in M3 ProfitStrategy without re-keying every cell manually. The user downloads a system-generated Excel template pre-filled with their entity's chart of accounts and fiscal period columns, enters dollar amounts offline, then uploads the completed file. The backend validates the file and renders a row-by-row preview. After the user confirms the preview, the system creates the `FinancialPlan` record, populates it with the imported amounts, and runs driver back-calculation — producing a fully-initialized plan indistinguishable from one created via any other starting point. No column mapping is needed because the template structure is fixed and agreed at generation time. (Source: PRD Section 1, Overview)\n\nSegment 10:\nAnchor: docs/intake/synthesis-2026-06-09.md#target-users--personas-prd-section-51\n\n### Target Users / Personas (PRD Section 5.1)\n- **Primary:** Hotel controller or senior accountant — Excel-proficient, COA-familiar, responsible for the property's annual budget or rolling forecast. NOT expected to understand internal system field names, account ID formats, or fiscal period numbering conventions.\n- **Secondary (implied):** M3 system administrators who configure roles and need audit assurance.\n\nSegment 11:\nAnchor: docs/intake/synthesis-2026-06-09.md#core-user-stories-prd-section-52\n\n### Core User Stories (PRD Section 5.2)\n\n- **US-01** — Create a new budget by uploading a completed Excel template (no manual re-entry).\n- **US-02** — Enter plan name and fiscal year before downloading the template so the template is entity- and period-specific.\n- **US-03** — Validate uploaded file against entity's COA; receive structured, row-level error messages on failure.\n- **US-04** — Download a pre-populated `.xlsx` template (account number, account name, blank P1–P12 columns).\n- **US-05** — Receive a clear error summary after a failed upload so corrections are unambiguous.\n- **US-06** — Preview the imported data (full account-by-period grid) before the plan is created.\n- **US-07** — Replace a failed file inline on Step 2, or go Back to Step 1, without losing plan name/year/type.\n- **US-08** — Entity scoping enforced: cannot accidentally import for an entity outside the user's access.\n- **US-09** — Upload files up to 10 MB without browser timeout.\n- **US-10** — Accept `.xlsx` only; other file types rejected before any processing.\n- **US-11** — All-or-nothing import: failed upload produces no partial plan.\n- **US-12** — Import path respects existing `Create` permission on the `BD` module.\n- **US-13** — Audit log modal accessible from the more-actions menu for every plan.\n- **US-14** — Audit log entries for edits include account name and account number of the affected line item.\n- **US-15** — Audit log exportable to Excel via AG Grid context menu.\n- **US-16** — `AuditLogRetentionDays` config value governs retention; null = indefinite.\n\nSegment 12:\nAnchor: docs/intake/synthesis-2026-06-09.md#scope-in-prd-section-31--fr-table\n\n### Scope IN (PRD Section 3.1 + FR table)\n\n1. \"Import from File\" data source option in the New Budget/Forecast dialog alongside Blank, From Actuals, Copy From Existing.\n2. Dynamic Excel template endpoint: entity- and fiscal-year-specific, COA pre-populated (GL accounts only; stat and driver accounts excluded), P1–P12/P13 value columns blank.\n3. Client-side guards: 10 MB size limit, `.xlsx`-only, before any network call.\n4. Backend file validation: structure, account numbers vs. entity COA, no duplicate rows/columns, all amounts numeric-or-blank.\n5. Structured per-row validation response (pass/fail + error messages per row; structural errors as file-level errors).\n6. Two-step modal flow: Step 1 (metadata + file attach) → Step 2 (validation grid + Create).\n7. Full account-by-period AG Grid preview on Step 2 (success and error states).\n8. Plan creation (`FinancialPlan` with `importType: FromFile`) only after user confirms the validated preview.\n9. `InitializeFinancialPlanFromImportAsync()`: Pass 1 (write amounts) + Pass 2 (driver back-calc in topological order) + final full recalculation.\n10. SignalR-based completion detection → redirect to plan detail view.\n11. Rollback on post-confirmation failure; no orphaned plan records.\n12. Idempotency via `DataImportId` field on `FinancialPlan`.\n13. `ImportType.FromFile` enum extension and `FinancialPlanDataSource.IMPORT_DATA` frontend enum alignment.\n14. Audit log: `FinancialPlanAuditLogs` MongoDB collection, 7 audited action types, paginated GET endpoint, AG Grid modal, Excel export, `AuditLogRetentionDays` config.\n15. Budget and Forecast plan types both supported.\n\nSegment 13:\nAnchor: docs/intake/synthesis-2026-06-09.md#scope-out--deferred-prd-section-32--section-12\n\n### Scope OUT / Deferred (PRD Section 3.2 + Section 12)\n\n| Deferred Capability | Notes |\n|---|---|\n| Real-time/API sync with third-party systems (PMS, ERP) | TBD |\n| AI-assisted column mapping | Not applicable — template structure is fixed |\n| Configurable saved mapping templates | Not applicable to template-based flow |\n| Import file size > 10 MB | Requires background-job architecture; future |\n| Export plan data back to Excel | Separate feature |\n| Import of actuals / GL journal data | Separate ingestion pipeline |\n| Approval workflow for imported plans | Existing workflow applies post-import unchanged |\n| Overwrite / merge import into existing plan | Planned for future phase |\n| Bulk import across multiple entities in one file | Future consideration |\n| Audit log purge job | Config value wired; purge mechanism out of scope |\n\nSegment 14:\nAnchor: docs/intake/synthesis-2026-06-09.md#success-metrics-prd-section-4\n\n### Success Metrics (PRD Section 4)\n\n| Metric | Target | Measurement |\n|---|---|---|\n| Adoption: % of net-new plan creations using \"Import from File\" within 6 months | 30% | `importType` field in ProfitStrategy analytics |\n| Time to Value: median time from flow open to fully-populated plan | Under 10 minutes | Timestamp delta |\n| Onboarding Velocity: median days contract → first plan (new customers) | 14 days → 5 days | Customer Success milestones |\n| Import Success Rate: % of import sessions completing on first attempt | ≥70% | Plan creation events filtered by `importType = FromFile` |\n| Retry Rate: % of failed sessions where user re-uploads | <40% | Session-level funnel analysis |\n| Activation: % of existing customers creating ≥1 imported plan within 90 days of launch | 20% | Plan creation events |\n\nSegment 15:\nAnchor: docs/intake/synthesis-2026-06-09.md#hard-constraints-prd-sections-8-9\n\n### Hard Constraints (PRD Sections 8, 9)\n\n**Compliance / Security:**\n- Okta JWT required on all DataImportService and ProfitStrategyService calls (NFR-S-1).\n- Entity scoping via `M3-CUSTOMER-ID` / `M3-ENTITY-ID` headers; MongoDB tenant interceptors filter all reads/writes by `CustomerId` (NFR-S-2).\n- Plan creation enforces existing `Create` permission on `BD` module — no bypass (NFR-S-3, US-12, FR-20).\n- TLS 1.2+ for all API communication (NFR-S-4).\n- Raw uploaded file bytes not persisted beyond validation/parsing unless via established infrastructure (NFR-S-5).\n\n**Performance:**\n- Max accepted file: 10 MB (NFR-P-1).\n- Upload + transmission for 10 MB: under 30 seconds (NFR-P-2).\n- Backend validation of 10 MB: under 60 seconds (NFR-P-3).\n- End-to-end click Create → plan detail page (P95, 10 MB): under 120 seconds (NFR-P-4).\n- Plan detail page load after redirect (P95, broadband): under 3 seconds (NFR-P-6).\n- Frontend polling timeout: 3 minutes before \"taking longer than expected\" message; no false error state (NFR-R-2).\n\n**Data Integrity:**\n- All-or-nothing import: zero partial plan records on any failure (NFR-DI-1, FR-11).\n- Idempotency: second confirmation request does not create a duplicate plan (NFR-DI-3, FR-22).\n\n**Reliability:**\n- MassTransit consumer retries: up to 3× with exponential backoff; dead-letter queue alert to on-call on exhaustion (NFR-R-1).\n\n---\n\nSegment 16:\nAnchor: docs/intake/synthesis-2026-06-09.md#3-tech-stack\n\n## 3. Tech Stack\n\nSource: `corewiki-analysis-2026-04-02.md` (platform wiki analysis, April 2 2026)\n\nSegment 17:\nAnchor: docs/intake/synthesis-2026-06-09.md#languages-and-runtimes\n\n### Languages and Runtimes\n| Layer | Technology |\n|---|---|\n| Backend APIs | ASP.NET Core on .NET 8+ |\n| Frontend | Angular 19.x |\n| State management | NgRx (Redux pattern) |\n| Database query language | T-SQL via Entity Framework Core |\n\nSegment 18:\nAnchor: docs/intake/synthesis-2026-06-09.md#key-libraries-and-services\n\n### Key Libraries and Services\n| Category | Technology | Notes |\n|---|---|---|\n| Message broker | RabbitMQ via CloudAMQP | Topic exchange `CoreSelect`; Outbox Pattern mandatory |\n| Messaging library | `M3.Package.EventBus.RabbitMQ`, `M3.Package.EventBus.Outbox` | Internal NuGet feed |\n| Background jobs | Hangfire | Per-service Hangfire DB |\n| Auth provider | Okta OIDC/JWT | Auth Code + PKCE; Access token 60 min; Refresh 90 days |\n| API gateway | Ocelot | Routes, JWT validation, permission resolution |\n| Caching | Azure Cache for Redis | User roles/permissions |\n| Real-time push | Azure SignalR Service (dual-region East US + West US) | Notification Service is sole hub |\n| Document storage | Azure Blob Storage | Via Document Service + SAS tokens |\n| ORM | Entity Framework Core | `AsNoTracking()` for reads; single `SaveChanges()` per request |\n| Logging / APM | Azure Application Insights + M3 Custom Logger (`M3.Package.Net.Logging`) | |\n| Encryption | `M3.Encryption` NuGet package | Sensitive fields at rest; never return decrypted in responses |\n| Frontend component library | `ng-ui` (internal npm package) | Shared UI components in `projects/ui/` |\n| Data grid | AG Grid Enterprise | Platform dependency; already used throughout |\n| Object mapping | AutoMapper (profiles in `MappingProfiles/`) | Never expose EF entities directly |\n| HTTP resilience | Polly retry (3×, exponential: 2s/4s/8s) + circuit breaker (5 failures, 30s break) | |\n| Schema deployment | DacPac via Azure DevOps Pipelines | No manual SQL scripts in production |\n\n**Note for this feature specifically:** ProfitStrategy uses **MongoDB** (not Azure SQL) for `FinancialPlan` and `FinancialPlanData` documents, with `TenantMongoRepository<T>` for multi-tenancy. The CoreWiki describes Azure SQL as the primary platform database, but the PRD is explicit that this service uses MongoDB. This is a service-level exception to the platform norm and must be verified at sprint kickoff.\n\nSegment 19:\nAnchor: docs/intake/synthesis-2026-06-09.md#deployment-target\n\n### Deployment Target\n- Azure Kubernetes Service (AKS), multi-region (East US + West US)\n- Docker containers as Kubernetes Deployments; 2+ pods per service\n- Rolling zero-downtime deployments\n- ConfigMaps for non-sensitive env vars; Azure Key Vault for secrets via Managed Identity\n- NGINX Ingress Controller for TLS termination\n\nSegment 20:\nAnchor: docs/intake/synthesis-2026-06-09.md#existing-coreselect-platform-conventions-relevant-to-this-feature\n\n### Existing coreselect Platform Conventions Relevant to This Feature\n1. **Multi-tenancy:** Every customer-specific entity needs `CustomerId` with RLS policy (Azure SQL) or `TenantMongoRepository<T>` (MongoDB). EF/Mongo middleware sets tenant context automatically.\n2. **Outbox Pattern:** Never publish directly to RabbitMQ. Wrap DB write + `IMessagePublisher.PublishAsync()` in a transaction.\n3. **Event idempotency:** All MassTransit consumers must be idempotent (at-least-once delivery).\n4. **Thin controllers:** Business logic in service classes only. Controllers validate → call service → map ViewModel → return HTTP status.\n5. **NgRx pattern:** Actions → Effects (API calls) → Reducers → Selectors. Feature modules lazy-loaded.\n6. **SignalR notification flow:** Microservice publishes Integration Event → RabbitMQ → Notification Service → Azure SignalR Service → Angular client.\n7. **Audit logging platform:** The wiki notes `_logger.LogAudit(new M3AuditLog { ... })` publishes to the platform Audit Service. The PRD defines a *separate* `FinancialPlanAuditLogs` collection in ProfitStrategyService — this discrepancy must be resolved (see Open Questions).\n8. **No shared event class library:** Integration event classes must be duplicated on both publisher and subscriber sides. Coordinate deployments.\n9. **Branch naming:** `story/{number}` for feature branches; `team-{team}/feature-{name}` for shared repos. PR requires 2 approvals; squash merge.\n10. **Definition of Done includes:** Unit tests for services/event handlers, QA functional + acceptance + exploratory, BA + PM confirmation, code review approved, wiki updated.\n\nSegment 21:\nAnchor: docs/intake/synthesis-2026-06-09.md#microservices-directly-involved-in-this-feature\n\n### Microservices Directly Involved in This Feature\n| Service | Role |\n|---|---|\n| ProfitStrategyService | Owner of `FinancialPlan`/`FinancialPlanData`; all backend gaps 1–5, 10 |\n| Core Angular (`M3.Core`) | Frontend; all gaps 6–9 |\n| DataImportService | May be referenced for file receipt/storage infrastructure only; column-mapping wizard NOT used |\n| Notification Service | SignalR hub; no changes required |\n| Okta / API Gateway | Auth enforcement; no changes required |\n\n---\n\nSegment 22:\nAnchor: docs/intake/synthesis-2026-06-09.md#4-prior-experiment-learnings\n\n## 4. Prior Experiment Learnings\n\nSource: `budget-creation-eval-transcript.docx` — meeting transcript, May 8 2026, participants: Jahanzeb Jabbar (PM), Joe Crifasi, Casey Harrison, Ashley Brinson, Vijay Gnanasekaran, Shanmuga Sivagnanam, Paul Guerrero.\n\nSegment 23:\nAnchor: docs/intake/synthesis-2026-06-09.md#what-was-tried\n\n### What Was Tried\nA fully-autonomous agentic AI run attempted to implement this exact feature end-to-end — UI modal, Excel template generation, backend import logic, and upload validation — without multi-person team involvement. The team reviewed the output together, graded it across multiple dimensions (A–E letter grades), and convened this readout.\n\nSegment 24:\nAnchor: docs/intake/synthesis-2026-06-09.md#what-worked-validated-assumptions\n\n### What Worked (Validated Assumptions)\n- The AI got the **general design of the create modal right**, likely because it had access to mock-ups. The overall dialog structure was directionally correct.\n- For **manual (non-driver) accounts**, the import worked correctly — values were imported without issues.\n- For **percent-driver accounts referencing a line item** (the simpler case), import worked fine.\n- **Most of the engineering output** (outside the import business logic) was considered close to correct and likely improvable with better prompting — not fundamentally broken.\n- The overall assessment was that the AI is **capable of getting to a good place** with better prompting, context, and team involvement.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "description": "The v0.3.1 classification schema (target gains 'none'), shared by all arms.",
+            "properties": {
+              "target": {
+                "title": "Target",
+                "type": "string"
+              },
+              "kind": {
+                "default": "",
+                "title": "Kind",
+                "type": "string"
+              },
+              "statement": {
+                "minLength": 1,
+                "title": "Statement",
+                "type": "string"
+              },
+              "severity": {
+                "default": "medium",
+                "title": "Severity",
+                "type": "string"
+              },
+              "blocking": {
+                "default": false,
+                "title": "Blocking",
+                "type": "boolean"
+              },
+              "anchor": {
+                "default": "",
+                "title": "Anchor",
+                "type": "string"
+              },
+              "confidence": {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "title": "Confidence",
+                "type": "number"
+              }
+            },
+            "required": [
+              "target",
+              "statement",
+              "confidence"
+            ],
+            "title": "BakeoffItem",
+            "type": "object"
+          },
+          "minItems": 25,
+          "maxItems": 25
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "response": {
+    "result": {
+      "results": [
+        {
+          "anchor": "requirements/PRD-create-financial-plan-from-import.md#93-key-reuse-assets",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Lists the reuse assets, the CreateAsync switch pattern and the unchanged Angular createFinancialPlan, without stating a risk.",
+          "confidence": 0.7,
+          "blocking": false
+        },
+        {
+          "anchor": "requirements/PRD-create-financial-plan-from-import.md#94-implementation-sequence",
+          "target": "ledger",
+          "kind": "contract",
+          "severity": "medium",
+          "statement": "The frontend FinancialPlanDataSource and backend ImportType.FromFile enum values must be checked end-to-end before QA (Gap 10).",
+          "confidence": 0.5,
+          "blocking": false
+        },
+        {
+          "anchor": "requirements/PRD-create-financial-plan-from-import.md#10-open-questions",
+          "target": "ledger",
+          "kind": "state-sync",
+          "severity": "high",
+          "statement": "Engineering must confirm that Pass 1 write events and SignalR notifications do not show a partial plan to the user before Pass 2 and the final recalculation finish.",
+          "confidence": 0.6,
+          "blocking": false
+        },
+        {
+          "anchor": "requirements/PRD-create-financial-plan-from-import.md#11-dependencies",
+          "target": "rr",
+          "kind": "none",
+          "severity": "low",
+          "statement": "The template generation endpoint is called a prerequisite for all frontend import work, which conflicts with the sequencing note that frontend work can run in parallel.",
+          "confidence": 0.35,
+          "blocking": false
+        },
+        {
+          "anchor": "requirements/PRD-create-financial-plan-from-import.md#12-out-of-scope--future-phases",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Lists capabilities deferred out of scope.",
+          "confidence": 0.8,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-06-09.md",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Document front matter only.",
+          "confidence": 0.95,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-06-09.md#intake-synthesis-create-financial-plan-from-import",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Synthesis header metadata.",
+          "confidence": 0.9,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-06-09.md#1-document-classification",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Classifies the source documents.",
+          "confidence": 0.85,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-06-09.md#feature-name",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Gives the feature name.",
+          "confidence": 0.95,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-06-09.md#elevator-pitch",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Feature overview pitch.",
+          "confidence": 0.85,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-06-09.md#target-users--personas-prd-section-51",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Describes the target personas.",
+          "confidence": 0.9,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-06-09.md#core-user-stories-prd-section-52",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Lists the core user stories.",
+          "confidence": 0.8,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-06-09.md#scope-in-prd-section-31--fr-table",
+          "target": "ledger",
+          "kind": "contract",
+          "severity": "medium",
+          "statement": "Scope item 2 says the template is GL accounts only with stat accounts excluded and has P13 columns, which conflicts with the 2026-06-25 reversal that includes Statistic accounts and with the resolved P1–P12 format.",
+          "confidence": 0.45,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-06-09.md#scope-out--deferred-prd-section-32--section-12",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Lists deferred capabilities.",
+          "confidence": 0.8,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-06-09.md#success-metrics-prd-section-4",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Lists success metrics and targets.",
+          "confidence": 0.8,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-06-09.md#hard-constraints-prd-sections-8-9",
+          "target": "ledger",
+          "kind": "perf",
+          "severity": "high",
+          "statement": "A 10 MB import must meet the time budgets: upload under 30s, validation under 60s, end-to-end P95 under 120s.",
+          "confidence": 0.6,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-06-09.md#3-tech-stack",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Section header citing the source.",
+          "confidence": 0.95,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-06-09.md#languages-and-runtimes",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Lists languages and runtimes.",
+          "confidence": 0.9,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-06-09.md#key-libraries-and-services",
+          "target": "oq",
+          "kind": "none",
+          "severity": "medium",
+          "statement": "Confirm at sprint kickoff that ProfitStrategyService uses MongoDB rather than the platform-standard Azure SQL for FinancialPlan documents.",
+          "confidence": 0.45,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-06-09.md#deployment-target",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Describes the deployment target.",
+          "confidence": 0.9,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-06-09.md#existing-coreselect-platform-conventions-relevant-to-this-feature",
+          "target": "oq",
+          "kind": "none",
+          "severity": "medium",
+          "statement": "Should audit logging use the platform Audit Service via LogAudit or the separate FinancialPlanAuditLogs collection defined in the PRD?",
+          "confidence": 0.65,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-06-09.md#microservices-directly-involved-in-this-feature",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Lists the microservices involved and their roles.",
+          "confidence": 0.6,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-06-09.md#4-prior-experiment-learnings",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Header citing the experiment transcript and its participants.",
+          "confidence": 0.9,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-06-09.md#what-was-tried",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Describes the prior autonomous AI experiment.",
+          "confidence": 0.85,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/synthesis-2026-06-09.md#what-worked-validated-assumptions",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Lists what worked in the prior experiment.",
+          "confidence": 0.75,
+          "blocking": false
+        }
+      ]
+    },
+    "usage": {
+      "prompt_tokens": 2,
+      "completion_tokens": 3404
+    },
+    "total_cost_usd": 0.42541219999999996
+  },
+  "duration_s": 32.589,
+  "usage": {
+    "prompt_tokens": 2,
+    "completion_tokens": 3404
+  },
+  "cost_usd": 0.42541219999999996
+}

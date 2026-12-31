@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#rr-13--drawer-to-modal-conversion-exceeds-relocation-effort-resolved-2026-10-23\n\n### RR-13 — Drawer-to-modal conversion exceeds \"relocation\" effort (RESOLVED 2026-10-23)\n- **RESOLVED 2026-10-23:** Validated by DT-014 spike (Core branch pms2dr-dt014-dialog-spike); see decision-register RR-13 and docs/spikes/DT-014-drawer-to-matdialog.md.\n- **Description (historical):** Superseded decision 5 fixes the drawer-to-modal move as a relocation and extension,\n  not a rebuild (PRD 9.6). The existing `MappingCodesCorrectionComponent` may carry drawer-specific\n  layout assumptions that surface during reparenting into the centered modal.\n- **Reuse-assessment evidence (second pass):** the assessment rates the relocation **Low** LOE —\n  the component wraps in `MatDialog` with the same inputs/outputs, and the row model needs only an\n  additive column change (Section 3, rows 1-2). Residual concern is style coupling during\n  reparenting, which the spike still covers cheaply.\n- **Likelihood:** Medium — component reparenting routinely uncovers coupled styles/layout.\n- **Impact:** Medium — Gap 2 sizing error; conversion work underestimated.\n- **Owner:** Outsourced implementation lead (ADO 3207).\n- **BE Epic:** BE-1 (Sprint 1 baseline, E2 modal relocation)\n- **Mitigation:**\n  - Run a reparenting spike during design to validate the relocation assumption.\n  - Keep FR-07 on the standard `showUnsavedChangesDialog` component; no bespoke dialog.\n- **Design gate:** No — spike is a design-phase activity.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0238,
+            "rr": 0.937,
+            "oq": 0.0144,
+            "none": 0.0248
+          },
+          "confidence": 0.8393
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0197,
+            "state-sync": 0.0219,
+            "timezone": 0.0182,
+            "perf": 0.0191,
+            "contract": 0.0249,
+            "ui": 0.0457,
+            "other": 0.0337,
+            "not-applicable": 0.8168
+          },
+          "confidence": 0.6258
+        }
+      },
+      "usage": {
+        "input_tokens": 889,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.129,
+  "usage": {
+    "prompt_tokens": 889,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

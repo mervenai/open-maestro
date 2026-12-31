@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: requirements/PRD-create-financial-plan-from-import.md#1-overview\n\n## 1. Overview\n\nCreate Financial Plan From Import enables hotel controllers and accountants to bootstrap a new budget or forecast in M3's ProfitStrategy product by uploading a completed Excel file instead of entering amounts line by line. Today, users who maintain spreadsheet-based budgets must manually re-key every account-period combination when creating a plan in ProfitStrategy — a process that is slow, error-prone, and a barrier to adoption for properties migrating from spreadsheet workflows. With this feature, a user opens the existing New Budget/Forecast dialog, selects \"Import from File,\" downloads a dynamically-generated Excel template prepopulated with the entity's chart of accounts and fiscal period columns, fills in plan values offline, and uploads the completed template. Because the template structure is fixed and known, no column-mapping step is required. The backend validates the uploaded file, the frontend displays a data preview for confirmation, and on confirmation a `FinancialPlan` record is created in ProfitStrategyService and populated with the imported amounts. If the upload or validation fails, no plan record is created and the user can re-upload without restarting the flow. The flow is sequenced import-first: the plan record is created only after the user confirms the preview — not as a prerequisite to file upload.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0525,
+            "rr": 0.0518,
+            "oq": 0.0248,
+            "none": 0.8709
+          },
+          "confidence": 0.6859
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0346,
+            "state-sync": 0.0189,
+            "timezone": 0.0139,
+            "perf": 0.014,
+            "contract": 0.018,
+            "ui": 0.0292,
+            "other": 0.0324,
+            "not-applicable": 0.839
+          },
+          "confidence": 0.6664
+        }
+      },
+      "usage": {
+        "input_tokens": 735,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.255,
+  "usage": {
+    "prompt_tokens": 735,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

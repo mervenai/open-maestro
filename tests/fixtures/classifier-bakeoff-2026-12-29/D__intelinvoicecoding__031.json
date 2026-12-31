@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#94-gaps-for-the-outsourced-team\n\n### 9.4 Gaps for the Outsourced Team\n\n| Gap | Area | Description |\n|---|---|---|\n| Gap 1 | Invoice coding screen | Issue the suggestion request on invoice open, asynchronously, one request per invoice. Apply results to rendered lines in place. |\n| Gap 2 | Invoice coding screen | Implement the suggested-coding display state, distinct from confirmed coding, with the plain-language source description, accept, and clear affordances. |\n| Gap 3 | Invoice coding screen | Implement accept, change, and clear behavior, with the existing coding edit permission gating all three. |\n| Gap 4 | Invoice coding screen | Implement the silent-degradation path for service unavailability, error, and timeout. No user-visible error under any of those conditions. |\n| Gap 5 | Invoice coding screen | Implement auto-applied coding display for results marked eligible, behind the auto-apply enabled state. Build it; it will not be active at launch. |\n| Gap 6 | Invoice save path | Implement coding outcome reporting on confirmation, off the save path, with the three-way outcome distinction, idempotency key, and retry queue. |\n| Gap 7 | Customer configuration | Implement the customer-level enablement setting, permission gated, defaulting to disabled, with change traceability. |\n| Gap 8 | Central Admin | Implement the global mapping table, add, edit, and activate/deactivate, rendered from API field metadata rather than a hard-coded field list. |\n| Gap 9 | Central Admin | Implement bulk mapping import with per-row validation results, partial commit, and idempotent re-upload. |\n| Gap 10 | Cross-cutting | Implement `data-automation-id` coverage across all new interactive elements per FR-19 and FR-42. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0549,
+            "rr": 0.0889,
+            "oq": 0.028,
+            "none": 0.8282
+          },
+          "confidence": 0.5968
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0447,
+            "state-sync": 0.0189,
+            "timezone": 0.0038,
+            "perf": 0.0053,
+            "contract": 0.0209,
+            "ui": 0.0414,
+            "other": 0.0223,
+            "not-applicable": 0.8427
+          },
+          "confidence": 0.6746
+        }
+      },
+      "usage": {
+        "input_tokens": 875,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.431,
+  "usage": {
+    "prompt_tokens": 875,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

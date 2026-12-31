@@ -1,0 +1,323 @@
+{
+  "request": {
+    "command": [
+      "claude",
+      "-p",
+      "--model",
+      "claude-sonnet-5-5",
+      "--max-turns",
+      "1",
+      "--output-format",
+      "json",
+      "--json-schema",
+      "{\"type\": \"object\", \"properties\": {\"results\": {\"type\": \"array\", \"items\": {\"additionalProperties\": false, \"description\": \"The v0.3.1 classification schema (target gains 'none'), shared by all arms.\", \"properties\": {\"target\": {\"title\": \"Target\", \"type\": \"string\"}, \"kind\": {\"default\": \"\", \"title\": \"Kind\", \"type\": \"string\"}, \"statement\": {\"minLength\": 1, \"title\": \"Statement\", \"type\": \"string\"}, \"severity\": {\"default\": \"medium\", \"title\": \"Severity\", \"type\": \"string\"}, \"blocking\": {\"default\": false, \"title\": \"Blocking\", \"type\": \"boolean\"}, \"anchor\": {\"default\": \"\", \"title\": \"Anchor\", \"type\": \"string\"}, \"confidence\": {\"maximum\": 1.0, \"minimum\": 0.0, \"title\": \"Confidence\", \"type\": \"number\"}}, \"required\": [\"target\", \"statement\", \"confidence\"], \"title\": \"BakeoffItem\", \"type\": \"object\"}, \"minItems\": 25, \"maxItems\": 25}}, \"required\": [\"results\"], \"additionalProperties\": false}",
+      "--append-system-prompt",
+      "You are a pre-blueprint intake classifier for a software consulting engagement. For each numbered segment you classify whether it states a verification risk that belongs in the verification ledger (target 'ledger'), a project risk (target 'rr'), an open question for the blueprint contract (target 'oq'), or none of these (target 'none' — the segment states no risk and no open question worth a register row; use it honestly, most segments are none). For 'ledger', 'kind' must be one of: contract, other, perf, state-sync, timezone, transaction, ui. For any non-ledger target, set 'kind' to 'none'. 'severity' is high, medium, or low. 'statement' is one sentence. 'blocking' is true only when the segment says an unresolved point blocks downstream work. Answer for every segment, in order, as JSON only. 'confidence' is your probability that the target and kind are right, between 0 and 1 — report it honestly; the registers that ratify your drafts are measured against it."
+    ],
+    "prompt": "Classify these segments. Return only the JSON object {\"results\": [<one result object per segment, in order>]}.\n\nSegment 0:\nAnchor: docs/intake/prototype-evaluation-2026-09-19.md#demo-controls-baked-into-the-prototype\n\n### Demo controls (baked into the prototype)\n\n| Prop | Effect |\n|---|---|\n| `allClear` | Shows the \"All clear — nothing needs your review\" empty state |\n| `showTelemetry` | Toggles 30-day alert/firing-rate telemetry on the Coverage tab |\n\nSegment 1:\nAnchor: docs/intake/prototype-evaluation-2026-09-19.md#simulated-data-model\n\n### Simulated data model\n\n- **7 detection rules** (severity + release wave), 24-property portfolio across\n  9 regions (GA/SC/NC), 7 disposition/escalation users, 9 seeded alerts,\n  15 captured events, and 11 fully populated evidence timelines (records).\n- Disposition engine: dismiss/escalate with reason codes, assignee, note;\n  review history per alert; state chips (All/New/Under review/Escalated/Resolved);\n  queue sorted Critical > High > Medium.\n- Coverage engine: per rule-per-property on/off with seeded exception\n  (`sod` × `Residence Inn Perimeter`), \"Watching all 24 / Off everywhere\" states,\n  audit-logged toast on every toggle.\n\n---\n\nSegment 2:\nAnchor: docs/intake/prototype-evaluation-2026-09-19.md#2-coverage-vs-prd-functional-requirements\n\n## 2. Coverage vs PRD Functional Requirements\n\n| PRD Req | Prototype coverage | Notes |\n|---|---|---|\n| FR-01/02 detection engine, per-property enablement | Partial | Coverage toggles modeled; disabling a rule removes its alerts and grid flags live |\n| FR-04 notify-only | Covered | Explicit banner in header |\n| FR-05–FR-11 (7 rules) | Covered | All 7 rules present with matching severities |\n| FR-12 M3-tuned thresholds, not editable | Partial | Threshold shown read-only (`$5,000`); see divergence D1 |\n| FR-13 email delivery | Not shown | Acceptable for UI prototype |\n| FR-14 review queue, lifecycle states, assignee | Covered | Full queue with states + assignment |\n| FR-15 disposition reason codes + audit entry | Covered | Reason required (`canConfirm` gate); review history rendered |\n| FR-16 evidence timeline (before/after) | Covered | 11 record timelines with before→after, actor, flags |\n| FR-18 dashboard tiles/lenses filter grid | Covered | Severity tiles, rule lenses, property picker all filter the grid |\n| FR-19/20 activity grid + filters/search | Covered | Timestamp, user/role, action, module, property, record, before→after, amount, period (closed flag); flagged filter + search |\n| FR-21 export filtered view | **Not shown** | No export control rendered — verify with designer |\n| FR-24 telemetry (dismissal rate, trend) | Covered | 14-day trend (`961 events · 25 flagged`), per-rule firing-rate bars |\n| FR-25–FR-29 entitlements/role gating | Not shown | Prototype runs with all permissions; expected for a demo |\n| FR-30 recipient list management (≤5 emails) | **Not shown** | Coverage tab has rule toggles but no recipient editor — gap |\n\n---\n\nSegment 3:\nAnchor: docs/intake/prototype-evaluation-2026-09-19.md#3-divergences-from-the-prd-need-reconciliation\n\n## 3. Divergences from the PRD (need reconciliation)\n\n| # | Divergence | Prototype | PRD | Risk | Recommendation |\n|---|---|---|---|---|---|\n| D1 | Large-value threshold | Credit memo flagged \"above $5,000 threshold\" | FR-08: **$1,000 flat** (MVP) | Medium — expectation mismatch in demos/stakeholder reviews | Align prototype or PRD; document chosen value |\n| D2 | Rule phasing | Rules split **Launch** (post-close, bank-change, SoD, large-void) vs **Fast-follow** (escalation, after-hours, new-device) | All 7 rules are P0 in Phase-1 MVP (FR-05–FR-11) | High — scope ambiguity; Marketing/CS may quote waves as commitments | Confirm whether waves are an implementation sequencing change; update execution plan + epics if so |\n| D3 | Escalation routing | Escalate modal assigns to a **named admin** from a 7-person list (incl. external CPA `S. Patel`) | FR-17: \"No role-based routing in MVP\"; FR-30 recipient list is per-property emails (≤5) | Medium — user-level routing is richer than MVP scope and mixes recipient models | Decide: named-user assignment (as prototyped) vs email-list notification; note external-party routing is a security review topic |\n| D4 | Dismiss reasons | `Expected/authorized, Duplicate, False positive, Needs follow-up` | PRD references reason codes without a ratified list in the reviewed sections | Low → **Resolved** | **Resolved (2026-09-24, OQ-09):** the prototype's four literal labels are ratified as the base set for FR-15 and FR-24 telemetry; see `docs/intake/risk-register.md` §6 (OQ-09). Flag for contract: wire-code normalization/casing of the four labels is not yet frozen — `docs/template-spec.md` §5.9 uses display variants (`Expected or authorized`, `Duplicate alert`); reconcile display labels vs wire codes when §4.3 of the contract is finalized |\n| D5 | Grid columns | Grid column set confirmed by Risk Registry (OQ-10); see §7 | FR-19 lists field + source columns | Low → Resolved | Prototype is now authoritative source; confirmed column sets documented in §7 |\n\n**Resolution note (2026-09-24 — Product feedback, S. White):** D1, D2, and D3 are now resolved and recorded in `docs/intake/risk-register.md` §2/§6 and `docs/design-decisions.md`:\n- **D1 → R-13 resolved:** the **$5,000** threshold governs (noise reduction); the PRD was the losing artifact and is updated (US-06, FR-08, §9.2). The prototype needs no change.\n- **D2 → R-14 resolved:** **all 7 rules ship in v1**; the Launch/Fast-follow labels are a prototype simplification with no sequencing authority. Execution plan and epics are not re-baselined.\n- **D3 → R-15 resolved:** escalation notifies **all users with the Owner or Admin role**; the named-admin picklist (incl. external CPA `S. Patel`) is superseded for MVP and external recipients are excluded. The per-property recipient list (FR-30) remains for standard alert notification.\n- **D4 → OQ-09 resolved (2026-09-24):** the prototype's four dismiss-reason labels are ratified (see §7 and `docs/intake/risk-register.md` §6); row-level detail above.\n\n---\n\nSegment 4:\nAnchor: docs/intake/prototype-evaluation-2026-09-19.md#strengths-to-carry-into-build\n\n### Strengths to carry into build\n\n- Complete, coherent design-token layer (`--cs-*` palette, type ramp) usable\n  directly as the CSS foundation — matches CoreSelect branding.\n- Interaction model is fully specified by the prototype: filters compose\n  (severity × rule lens × property × flagged × free-text), state is centralized\n  in one component store — maps cleanly to a React/Vue state container.\n- Severity is never color-only (always paired with text label) — good a11y baseline.\n- Empty/edge states are designed: all-clear state, no-match pickers, closed rows.\n\nSegment 5:\nAnchor: docs/intake/prototype-evaluation-2026-09-19.md#gaps--cautions-prototype-only-patterns-do-not-ship-as-is\n\n### Gaps / cautions (prototype-only patterns; do not ship as-is)\n\n- **Interactivity is click-only**: tabs, tiles, pickers, and rows are `div`/\n  `span` elements with click handlers — no `role`, `tabindex`, or keyboard\n  handlers. Build must use native elements (`button`, `input`, `table`) and the\n  Tabs/Dialog ARIA patterns.\n- **No ARIA live regions**: the audit-logged toast and count badges announce\n  nothing to screen readers — use `role=\"status\"`.\n- **No focus indicators or focus management**: drawer/modal need focus trap +\n  restore; filter chips need visible focus.\n- **Trend chart is decorative CSS bars**: needs an accessible alternative\n  (data table or `role=\"img\"` + summary).\n- All markup is inline-styled with no semantic headings/landmarks; production\n  needs heading hierarchy and `nav`/`main` regions.\n- Cosmetic defect: alert `a6` contains a typo key `deta1l` (harmless in demo,\n  fix in source).\n\n---\n\nSegment 6:\nAnchor: docs/intake/prototype-evaluation-2026-09-19.md#5-recommended-updates-to-existing-analysis-documents\n\n## 5. Recommended Updates to Existing Analysis Documents\n\n| Document | Suggested update | Status |\n|---|---|---|\n| `docs/intake/synthesis-2026-09-01.md` | Add prototype reference; note Launch/Fast-follow wave split (D2) pending confirmation | Done (§7, 2026-09-20) |\n| `docs/intake/epics.md` | If D2 confirmed, split Fast-follow rules into a second epic/phase | E1/E2/E4 revised (2026-09-20) |\n| `docs/design-decisions.md` | Record decisions for D1 (threshold value) and D3 (disposition routing model) | **Done (2026-09-24)** — R-13/R-14/R-15 decisions recorded as ADR entries |\n| `docs/intake/risk-register.md` | Add risks: threshold mismatch (D1), scope wave ambiguity (D2), external-CPA escalation routing (D3) | Done (R-13/R-14/R-15, 2026-09-20) |\n| ~~`docs/execution-plan-2026-09-02.md`~~ → `docs/execution-plan-2026-09-01.md` | Prototype resolves open UI-flow questions for Dashboard/Queue/Coverage; mark UX-flow items as validated | Done (09-01 plan Addendum, 2026-09-20). **Correction (2026-09-20):** the original row cited `docs/execution-plan-2026-09-02.md`, which was flagged erroneous on 2026-09-20 (non-provenance; describes a codebase absent from this project) — the recommendation was never applied there and belongs against the authoritative 09-01 plan |\n\n---\n\nSegment 7:\nAnchor: docs/intake/prototype-evaluation-2026-09-19.md#6-verdict\n\n## 6. Verdict\n\nThe prototype is **high-fidelity and PRD-aligned**: it demonstrates the full\nDetect → Review → Disposition loop (FR-14/15/16), the filtering dashboard\n(FR-18/19/20), and watch-coverage administration (FR-30 partial) with realistic\nhospitality data. It is an effective stakeholder-communication artifact and a\nusable interaction spec for build.\n\nThree items need product-owner reconciliation before build: the **threshold\nvalue (D1)**, the **rule release waves (D2)**, and the **escalation/recipient\nmodel (D3)**. Two FRs are unaddressed in the prototype and should be confirmed\nas design-pending rather than dropped: **grid export (FR-21)** and **recipient\nlist management (FR-30)**.\n\n---\n\nSegment 8:\nAnchor: docs/intake/prototype-evaluation-2026-09-19.md#oq-09-prototype-as-authoritative-source\n\n### OQ-09: Prototype as Authoritative Source\n\n**Status:** Confirmed by Risk Registry (2026-09-24)\n\nThe clickable prototype (`PRD/Activity Monitor.html`) is elevated to **authoritative source**\nfor visual design, interaction model, and confirmed feature coverage. All build efforts\nmust reference this prototype as the single source of truth for:\n\n- UI layout, component hierarchy, and spacing\n- Filter interaction patterns and state composition\n- Dashboard/Review Queue/Watch Coverage tab structure and behavior\n- Alert lifecycle visualization and evidence timeline rendering\n- Empty states, error states, and edge-case UX\n\nDivergences from prototype in production build are out-of-scope unless explicitly approved\nby the product owner and documented in design decisions.\n\nSegment 9:\nAnchor: docs/intake/prototype-evaluation-2026-09-19.md#oq-10-confirmed-column-headers-authoritative-set\n\n### OQ-10: Confirmed Column Headers (Authoritative Set)\n\n**Status:** Confirmed by Risk Registry (2026-09-24)\n\nThe following column headers are the authoritative sets for build. Developers must implement\nexactly these columns in the order specified. No field/source columns are required in the MVP.\n\nSegment 10:\nAnchor: docs/intake/prototype-evaluation-2026-09-19.md#dashboard-activity-grid-columns\n\n#### Dashboard Activity Grid Columns\n\n```\nTIMESTAMP, USER, ACTION, MODULE, PROPERTY, RECORD, BEFORE --> AFTER, AMOUNT, PERIOD, ALERT\n```\n\n| Column | Purpose | Prototype example |\n|---|---|---|\n| `TIMESTAMP` | Activity event time | `2026-09-19 14:22:17 UTC` |\n| `USER` | Actor (user name or role) | `RM` / `System` |\n| `ACTION` | Operation type | `Discount`, `Void`, `Refund` |\n| `MODULE` | Business domain | `Invoicing`, `Order`, `Payment` |\n| `PROPERTY` | Property identifier | `Sunrise Hospitality Group / Residence Inn` |\n| `RECORD` | Transaction/record ID | `INV-2026-09-19-00847` |\n| `BEFORE --> AFTER` | State delta | `$1,200.00 → $900.00` |\n| `AMOUNT` | Transaction value | `$900.00` |\n| `PERIOD` | Posting period or timeframe | `2026-09-19 (closed)` |\n| `ALERT` | Alert flag or rule name | `Large-value discount` |\n\nSegment 11:\nAnchor: docs/intake/prototype-evaluation-2026-09-19.md#review-queue-table-columns\n\n#### Review Queue Table Columns\n\n```\nSEVERITY, ALERT, RULE, ACTOR, PROPERTY, RAISED, STATE, ASSIGNED, DISPOSITION\n```\n\n| Column | Purpose | Prototype example |\n|---|---|---|\n| `SEVERITY` | Alert criticality | `Critical`, `High`, `Medium` |\n| `ALERT` | Alert ID or short summary | `a1`, `a3` |\n| `RULE` | Detection rule that fired | `Post-close discount >$1K` |\n| `ACTOR` | User who triggered alert | `jsmith@sunrise.local` |\n| `PROPERTY` | Property scope | `Sunrise / Residence Inn Las Vegas` |\n| `RAISED` | Timestamp alert was created | `2026-09-19 14:25:03 UTC` |\n| `STATE` | Lifecycle state | `New`, `Under review`, `Escalated`, `Resolved` |\n| `ASSIGNED` | Assigned reviewer (if any) | `RM`, `Unassigned` |\n| `DISPOSITION` | Action/outcome | `Approved`, `Dismissed`, `Escalated`, `—` |\n\nSegment 12:\nAnchor: docs/intake/prototype-evaluation-2026-09-19.md#implementation-notes\n\n### Implementation Notes\n\n- Both column sets are **fixed** for MVP; do not add or reorder columns without Design review\n- Sorting/filtering behavior is prototype-defined; build to match interactive behavior\n- Empty cell rendering must match prototype (dashes, empty strings, or muted placeholder text)\n- Responsive behavior on small screens should preserve all columns (horizontal scroll acceptable)\n- **STATE column (2026-09-26):** the ratified prototype values are `New`, `Under review`,\n  `Escalated`, `Resolved`. Whether `Dismissed` exists as a distinct state (PRD FR-14 lists it\n  separately; the prototype maps dismiss → `Resolved`) is **OUTSTANDING — decision D-1**\n  (Product) in `docs/blueprint-design-and-data-contract.md` §10.2. If D-1 option B lands, this\n  column set gains `Dismissed` and this document must be re-ratified via Design review.\n- **`BEFORE --> AFTER` header (2026-09-26):** the ratified header string keeps the ASCII arrow\n  (`-->`) as written above; `docs/template-spec.md` §3 flags a display-layer accessibility\n  correction to `→` for rendering. Wire/export formats follow the ratified string; display may\n  substitute the glyph.\n\n---\n\nSegment 13:\nAnchor: docs/intake/prototype-evaluation-2026-09-19.md#8-alignment-with-blueprint-contract-v2-2026-09-26\n\n## 8. Alignment with Blueprint Contract v2 (2026-09-26)\n\nThe data/API contract was revised to v2 per the adversarial-review verdict\n(`docs/AdversarialAnalysis/BlueprintContractChangeEvaluation.md`). This section records what that\nrevision means for this evaluation — the prototype's authority (OQ-09) is unchanged, and v2\nrealigned its enums and reason-code references to this document.\n\nSegment 14:\nAnchor: docs/intake/prototype-evaluation-2026-09-19.md#what-v2-took-from-this-document\n\n### What v2 took from this document\n\n- **State/action enums (F-01):** v1 of the contract used `Open`/`Acknowledged`, which exist in no\n  source. v2 replaced them with this prototype's sets — states {`New`, `UnderReview`,\n  `Escalated`, `Resolved`} and actions {`Resolve`, `Escalate`} — drafted per the prototype's\n  `OPEN_STATES` and disposition engine.\n- **Reason codes (D4/OQ-09):** v2's §4.3 references the four-item OQ-09 list; the ratified set is\n  this prototype's four literal labels (§3 D4 row). *Cross-doc flag:* v2 §4.3 still says \"pending\n  ratification\" and `docs/template-spec.md` §5.9 uses display variants — both are stale relative\n  to the Risk Registry resolution; wire-code normalization is to be frozen by the contract owner.\n- **Severity (F-01):** the prototype renders four levels incl. `Low`; the PRD §9.2 defaults map\n  rules onto three. Contract v2 proposes the 4-level set; Product to ratify 3 vs. 4 under D-1.\n- **Threshold (D1/R-13):** the $5,000 value governs; contract v2 notes the boundary wording\n  (`above` vs. `≥` $5,000) for the FR-08 sync.\n\nSegment 15:\nAnchor: docs/intake/prototype-evaluation-2026-09-19.md#outstanding-decision-d-1-product--sourced-from-this-document\n\n### Outstanding decision D-1 (Product) — sourced from this document\n\n| Open question | This document's evidence |\n|---|---|\n| Is `Dismissed` a state distinct from `Resolved`? | State chips (§1) list `New/Under review/Escalated/Resolved`; the disposition engine maps dismiss → \"Resolved\"; PRD FR-14 lists Dismissed separately |\n| Exact action enum | Prototype disposition actions: dismiss / escalate with reason codes; contract drafts {`Resolve`, `Escalate`} |\n| Severity: 3 or 4 levels? | §2 FR-05–FR-11 notes severities per rule; §7 example rows show `Critical`, `High`, `Medium`; the severity model supports `Low` (see §1 simulated data) |\n\nPer OQ-09, where the PRD and this prototype conflict on design detail, the prototype wins; D-1 is\nthe formal ratification of that principle for these three enum questions. Until D-1 is signed\noff, the contract remains **Draft — Pending sign-off** and this document's sets are the working\nreference for build.\n\n---\n\n**Target file:** `docs/intake/prototype-evaluation-2026-09-19.md`\n\nSegment 16:\nAnchor: docs/intake/epics.md\n\n---\npermalink: activitymonitor/docs/intake/epics\ntitle: epics\ntype: note\n---\n\nSegment 17:\nAnchor: docs/intake/epics.md#sentry--activity-monitoring-feature-epics\n\n# Sentry — Activity Monitoring: Feature Epics\n\n> ⚠️ **SUPERSEDED (2026-09-23)** — This document defines the legacy 8-epic structure (E1–E8). Please refer to [`docs/epics-revised.md`](../epics-revised.md) for the **authoritative consolidated epic structure (CE-1–CE-4)** and the complete consolidation mapping. This file is retained for historical traceability only.\n\n**Date:** 2026-09-01  \n**Revised:** 2026-09-20 — E1/E2/E4 updated for the 2026-09-19 feedback analysis and prototype evaluation (risk register R-01/R-02, R-14, R-15, R-16)  \n**Note (2026-09-24):** R-13, R-14, and R-15 referenced below are **resolved** — all 7 rules ship in v1 (no wave split), the large-value threshold is $5,000, and escalation notifies all Owner/Admin-role users. See `docs/intake/risk-register.md` §2 and `docs/epics-revised.md`.  \n**Source:** `docs/intake/synthesis-2026-09-01.md`, `docs/execution-plan-2026-09-01.md`, `docs/repo-impact-map.md`, `docs/intake/risk-register.md`, `docs/intake/prototype-evaluation-2026-09-19.md`\n\n---\n\nSegment 18:\nAnchor: docs/intake/epics.md#legacy-epic-structure-e1e8\n\n## Legacy Epic Structure (E1–E8)\n\nThe following 8 epics were consolidated on 2026-09-23 into 4 outcome-aligned epics. See [`docs/epics-revised.md`](../epics-revised.md) for the mapping:\n\nSegment 19:\nAnchor: docs/intake/epics.md#e1--audit-capture-enrichment\n\n### E1 — Audit Capture Enrichment\nExtend the platform audit pipeline so Sentry has the enriched before/after fields, amounts, and entity context required by the tripwire rules. **Revised 2026-09-19 (R-02 resolved, tracked under R-01):** the #243064 scope now includes **create-action capture** in addition to updates and voids, so FR-07 (SoD create-and-approve pairing) ships complete rather than update-only; delivery of the expanded scope is the register's top delivery item. **Owned by Sentry Engineering** (#243064) — the \"Capture team\" referenced here is us, not an external team (corrected 2026-09-29).\n\nSegment 20:\nAnchor: docs/intake/epics.md#e2--detection-engine--tripwire-rules\n\n### E2 — Detection Engine & Tripwire Rules\nBuild the detection engine: MassTransit consumer on `AuditLogCreatedIntegrationEvent`, deterministic tripwire rules, dedup/suppression, and alert store schema with tenant RLS.\n- **Hosting conditional (R-16):** cross-project stakeholder direction places the Sentry endpoint in the **Audit Service**, contradicting the standalone `M3.SentryService` topology of D-01/D1. The topology is pending reconciliation at design kickoff — **no new-repo scaffolding or chart-template copy until resolved**. If an AuditService-hosted reading is ratified, this epic becomes \"Sentry schema + controllers + consumer inside AuditService\" instead of a new service.\n- **Rule wave split (R-14, pending confirmation):** the prototype evaluation proposes a Launch wave (post-close edit, vendor bank change, SoD, large void/credit) with Fast-follow rules (permission escalation, after-hours, new-device) deferred as field-gated follow-ups. If ratified, this epic splits into Launch and Fast-follow epics and the success-metric baseline is recomputed over launch rules only. Epics and the execution plan must not be re-baselined until R-14 is settled.\n\nSegment 21:\nAnchor: docs/intake/epics.md#e3--alert-review-workflow--evidence-timeline\n\n### E3 — Alert Review Workflow & Evidence Timeline\nBuild the triage queue, lifecycle states, reason-coded dispositions, immutable review meta-audit, and evidence timeline (before/after values) in the Sentry API and Core ClientApp.\n\nSegment 22:\nAnchor: docs/intake/epics.md#e4--notifications--escalation\n\n### E4 — Notifications & Escalation\nDeliver per-property alert emails (Critical immediate, lower-severity digest), SignalR real-time push, delivery-outcome logging, and escalation reuse of the recipient list. **Escalation model open (R-15):** the prototype diverges from the PRD — named-admin assignment from a 7-person list (including external CPA recipient) versus FR-17/FR-30's per-property email recipient list with no role-based routing. External-recipient routing is a security-review topic. Design must not assume an escalation model until R-15 resolves at design kickoff.\n\nSegment 23:\nAnchor: docs/intake/epics.md#e5--reporting-hub-sync--reportable-model\n\n### E5 — Reporting Hub Sync & Reportable Model\nImplement the watermarked incremental sync publisher to the Reporting Hub, the reportable audit model, historical backfill, and integrity monitoring.\n\nSegment 24:\nAnchor: docs/intake/epics.md#e6--dashboard-cockpit--activity-grid\n\n### E6 — Dashboard Cockpit & Activity Grid\nBuild the Core ClientApp activity-monitoring module: severity summary, needs-review worklist, watch coverage, all-clear states, server-side AG Grid activity grid, CSV/Excel export, and watch-admin screen.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "description": "The v0.3.1 classification schema (target gains 'none'), shared by all arms.",
+            "properties": {
+              "target": {
+                "title": "Target",
+                "type": "string"
+              },
+              "kind": {
+                "default": "",
+                "title": "Kind",
+                "type": "string"
+              },
+              "statement": {
+                "minLength": 1,
+                "title": "Statement",
+                "type": "string"
+              },
+              "severity": {
+                "default": "medium",
+                "title": "Severity",
+                "type": "string"
+              },
+              "blocking": {
+                "default": false,
+                "title": "Blocking",
+                "type": "boolean"
+              },
+              "anchor": {
+                "default": "",
+                "title": "Anchor",
+                "type": "string"
+              },
+              "confidence": {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "title": "Confidence",
+                "type": "number"
+              }
+            },
+            "required": [
+              "target",
+              "statement",
+              "confidence"
+            ],
+            "title": "BakeoffItem",
+            "type": "object"
+          },
+          "minItems": 25,
+          "maxItems": 25
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "response": {
+    "result": {
+      "results": [
+        {
+          "target": "none",
+          "statement": "Demo control props table for the prototype; no risk or question.",
+          "confidence": 0.93,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": "demo-controls-baked-into-the-prototype"
+        },
+        {
+          "target": "none",
+          "statement": "Descriptive summary of the prototype's simulated data model.",
+          "confidence": 0.9,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": "simulated-data-model"
+        },
+        {
+          "target": "rr",
+          "statement": "Prototype does not show FR-21 export or FR-30 recipient list management, leaving requirement coverage gaps to verify with the designer.",
+          "confidence": 0.55,
+          "kind": "none",
+          "severity": "medium",
+          "blocking": false,
+          "anchor": "2-coverage-vs-prd-functional-requirements"
+        },
+        {
+          "target": "none",
+          "statement": "Divergences D1-D5 are recorded as resolved, with the exception of the wire-code normalization of dismiss reason labels, which is covered by later segments.",
+          "confidence": 0.5,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": "3-divergences-from-the-prd-need-reconciliation"
+        },
+        {
+          "target": "none",
+          "statement": "Strengths list to carry into build; no risk stated.",
+          "confidence": 0.92,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": "strengths-to-carry-into-build"
+        },
+        {
+          "target": "ledger",
+          "statement": "Prototype is click-only with no ARIA live regions, focus management, or semantic markup, so the build must verify keyboard and screen-reader accessibility.",
+          "confidence": 0.8,
+          "kind": "ui",
+          "severity": "medium",
+          "blocking": false,
+          "anchor": "gaps--cautions-prototype-only-patterns-do-not-ship-as-is"
+        },
+        {
+          "target": "none",
+          "statement": "Status table of document updates, all recorded as done.",
+          "confidence": 0.88,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": "5-recommended-updates-to-existing-analysis-documents"
+        },
+        {
+          "target": "none",
+          "statement": "Verdict summary of the prototype evaluation; items were later resolved.",
+          "confidence": 0.8,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": "6-verdict"
+        },
+        {
+          "target": "none",
+          "statement": "OQ-09 is confirmed, making the prototype the authoritative source; it is a decision, not an open item.",
+          "confidence": 0.82,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": "oq-09-prototype-as-authoritative-source"
+        },
+        {
+          "target": "none",
+          "statement": "OQ-10 is confirmed and fixes the column headers as authoritative.",
+          "confidence": 0.85,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": "oq-10-confirmed-column-headers-authoritative-set"
+        },
+        {
+          "target": "none",
+          "statement": "Column specification for the dashboard activity grid.",
+          "confidence": 0.8,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": "dashboard-activity-grid-columns"
+        },
+        {
+          "target": "none",
+          "statement": "Column specification for the review queue table.",
+          "confidence": 0.8,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": "review-queue-table-columns"
+        },
+        {
+          "target": "oq",
+          "statement": "Whether Dismissed exists as a state distinct from Resolved is outstanding as decision D-1 and would require re-ratifying the column set.",
+          "confidence": 0.8,
+          "kind": "none",
+          "severity": "high",
+          "blocking": false,
+          "anchor": "implementation-notes"
+        },
+        {
+          "target": "none",
+          "statement": "Section introducing alignment with contract v2; no risk stated.",
+          "confidence": 0.88,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": "8-alignment-with-blueprint-contract-v2-2026-09-26"
+        },
+        {
+          "target": "ledger",
+          "statement": "Contract v2 enums and reason-code wire normalization are unfrozen, and v2 4.3 and template-spec 5.9 are stale or inconsistent with the ratified labels, so contract consistency needs verification.",
+          "confidence": 0.7,
+          "kind": "contract",
+          "severity": "medium",
+          "blocking": false,
+          "anchor": "what-v2-took-from-this-document"
+        },
+        {
+          "target": "oq",
+          "statement": "D-1 asks Product to decide whether Dismissed is distinct from Resolved, the exact action enum, and whether severity has 3 or 4 levels, and the contract remains Draft until it is signed off.",
+          "confidence": 0.9,
+          "kind": "none",
+          "severity": "high",
+          "blocking": true,
+          "anchor": "outstanding-decision-d-1-product--sourced-from-this-document"
+        },
+        {
+          "target": "none",
+          "statement": "Front matter metadata for the epics document.",
+          "confidence": 0.97,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": "docs/intake/epics.md"
+        },
+        {
+          "target": "none",
+          "statement": "Header notes that the epics document is superseded and that R-13/14/15 are resolved.",
+          "confidence": 0.85,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": "sentry--activity-monitoring-feature-epics"
+        },
+        {
+          "target": "none",
+          "statement": "Introductory pointer to the consolidated epics.",
+          "confidence": 0.95,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": "legacy-epic-structure-e1e8"
+        },
+        {
+          "target": "rr",
+          "statement": "E1 depends on delivery of the expanded #243064 audit capture scope including create-action capture, which is the top delivery item for FR-07.",
+          "confidence": 0.6,
+          "kind": "none",
+          "severity": "high",
+          "blocking": false,
+          "anchor": "e1--audit-capture-enrichment"
+        },
+        {
+          "target": "rr",
+          "statement": "Hosting topology for the Sentry endpoint (Audit Service vs standalone service) is unresolved (R-16) and blocks scaffolding; the rule wave split is also pending.",
+          "confidence": 0.6,
+          "kind": "none",
+          "severity": "high",
+          "blocking": true,
+          "anchor": "e2--detection-engine--tripwire-rules"
+        },
+        {
+          "target": "none",
+          "statement": "Description of the alert review workflow epic scope.",
+          "confidence": 0.92,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": "e3--alert-review-workflow--evidence-timeline"
+        },
+        {
+          "target": "rr",
+          "statement": "Escalation model is open (R-15) with external-recipient routing a security-review topic, and design must not assume a model until it is resolved.",
+          "confidence": 0.6,
+          "kind": "none",
+          "severity": "high",
+          "blocking": true,
+          "anchor": "e4--notifications--escalation"
+        },
+        {
+          "target": "none",
+          "statement": "Description of the reporting hub sync epic scope.",
+          "confidence": 0.92,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": "e5--reporting-hub-sync--reportable-model"
+        },
+        {
+          "target": "none",
+          "statement": "Description of the dashboard cockpit epic scope.",
+          "confidence": 0.92,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": "e6--dashboard-cockpit--activity-grid"
+        }
+      ]
+    },
+    "usage": {
+      "prompt_tokens": 2,
+      "completion_tokens": 2435
+    },
+    "total_cost_usd": 0.20194620000000002
+  },
+  "duration_s": 20.164,
+  "usage": {
+    "prompt_tokens": 2,
+    "completion_tokens": 2435
+  },
+  "cost_usd": 0.20194620000000002
+}

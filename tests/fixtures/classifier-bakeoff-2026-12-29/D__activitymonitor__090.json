@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#21-backend-audit-capture-pipeline-fr-01-fr-23\n\n### 2.1 Backend: Audit Capture Pipeline (FR-01, FR-23)\n\n| Asset | File(s) | Fit | LOE | Notes / Mismatch |\n|---|---|---|---|---|\n| `ISendAuditLog` audit publisher (shared package) | Registered in every service via `services.AddM3LoggingSupport<SendAuditLog>(Configuration)` — e.g. `M3Repo/CoreService/M3.CoreService.API/Startup.cs:78`, `M3Repo/AccessManagementService/M3.AccessManagementService.API/Startup.cs:75`, `M3Repo/DataLibraryService/DataLibraryService.API/Startup.cs:72`, `M3Repo/NotificationService/M3.NotificationService/Startup.cs:55` | Publisher wired everywhere — no new plumbing needed to send audit events. | **High** (as publisher) | Contract is `M3AuditLog` (`M3Repo/AuditService/M3.Events/SubscriptionEvents/SendAuditLogEvent.cs:39-52`): 10 fields, none of them before/after or amount. **Payload extension is prerequisite (#243064).** |\n| `SendAuditLog` → `SendAuditLogEvent` (MassTransit) → `SendAuditLogEventConsumer` → `AuditDbContext.AuditLog` write → `AuditLogCreatedIntegrationEvent` publish | `M3Repo/AuditService/M3.Events/SubscriptionEvents/SendAuditLogEvent.cs`; `M3Repo/AuditService/M3.AuditService.Messaging/Consumers/SendAuditLogEventConsumer.cs`; `M3Repo/AuditService/M3.AuditService.Service/AuditLogService/AuditLogService.cs:61-80`; `M3Repo/AuditService/M3.Events/PublishEvents/AuditLogCreatedIntegrationEvent.cs` | End-to-end write path already publishes a \"row created\" event → the detection engine subscribes to that, no polling. | **High** | `AuditLogCreatedIntegrationEvent.AuditLogMessageData` currently carries only `CustomerId / ModuleCode / SubModuleCode / Id` (`AuditLogCreatedIntegrationEvent.cs:33-39`). If the detection engine can key off `(CustomerId, ModuleCode, Id)` and re-read the row, that's fine. If we want the full record on the wire, extend the DTO. |\n| `AuditLog` EF model + table + RLS | `M3Repo/AuditService/M3.AuditService.DataAccess/Models/AuditLog.cs`; `M3Repo/AuditService/M3.AuditService.Database/dbo/Tables/AuditLog.sql`; RLS via `dbo.fn_tenantAccessPredicate` on `CustomerId` (`M3Repo/AuditService/M3.AuditService.Database/Security/tenantAccessPolicy.sql`); session-context tenanting via `SessionCtxConnectionInterceptor` (`M3Repo/AuditService/M3.AuditService.DataAccess/Interceptors.cs`) | Tenant isolation is enforced at DB level — Sentry alert tables should copy this pattern (same `CustomerId DEFAULT session_context` + same policy). | **High** (RLS pattern) | Schema itself is a **mismatch** for FR-16 evidence timeline: no `FieldName`, `OldValue`, `NewValue`, `Amount`. Depends on #243064. |\n| MassTransit consumer test harness | `M3Repo/AuditService/M3.AuditService.Test/Helpers/MockMassTransitMessagePublisher` (implements `IMessagePublisher` and records `PublishedEvents`); `TestDbContextFactory.NewInMemoryContext()`; `SendAuditLogEventHandlerTest.cs`, `SendAdminAuditLogEventConsumerTest.cs` | Direct template for testing the new detection-engine consumer. | **High** | None — copy pattern verbatim. |\n| Reference: audit-capture consumer already used in a real feature | `M3Repo/ProfitStrategyService/M3.ProfitStrategyService.Service/FinancialPlanCommentService.cs:60-88` (FR-23/S8 — plan comment audit); also `FinancialPlanService.cs`, `FinancialPlanDataService.cs`, and `FinancialPlanCommentServiceAuditTests.cs` | **Corrects a claim in synthesis-2026-09-01.md §5:** Financial Plans DO wire `ISendAuditLog` today, so plan activity already flows to the Audit Log. What's missing is the **enriched fields**, not the pipe. | **High** (as pattern) | The comment audit uses fire-and-forget with try/catch (line 62-87) — exactly the resilience pattern to require in the enrichment work. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0624,
+            "rr": 0.0598,
+            "oq": 0.057,
+            "none": 0.8208
+          },
+          "confidence": 0.5792
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0298,
+            "state-sync": 0.051,
+            "timezone": 0.0051,
+            "perf": 0.0057,
+            "contract": 0.0436,
+            "ui": 0.0056,
+            "other": 0.0426,
+            "not-applicable": 0.8166
+          },
+          "confidence": 0.6276
+        }
+      },
+      "usage": {
+        "input_tokens": 1475,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.727,
+  "usage": {
+    "prompt_tokens": 1475,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

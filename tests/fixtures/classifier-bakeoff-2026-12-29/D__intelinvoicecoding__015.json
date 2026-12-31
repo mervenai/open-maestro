@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#63-branch-b-coding-service-unavailable-slow-or-erroring\n\n### 6.3 Branch B: Coding Service Unavailable, Slow, or Erroring\n\nThe coding service is down, returns an error, or does not respond within the configured client timeout.\n\nThe invoice coding screen renders and functions normally. No suggestions appear. **No error message, banner, toast, or icon is shown to the user** - from the clerk's perspective the invoice simply has nothing suggested, which is indistinguishable from a genuine no-suggestion result.\n\nThe failure is logged client-side with a correlation identifier for diagnostics. Coding outcomes are still reported on save, recording that no suggestion was present.\n\nThe clerk codes the invoice manually and saves it through the normal workflow. Nothing about the invoice is degraded or flagged.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0908,
+            "rr": 0.2077,
+            "oq": 0.0161,
+            "none": 0.6854
+          },
+          "confidence": 0.3619
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0191,
+            "state-sync": 0.0195,
+            "timezone": 0.0015,
+            "perf": 0.0155,
+            "contract": 0.0225,
+            "ui": 0.0671,
+            "other": 0.0172,
+            "not-applicable": 0.8376
+          },
+          "confidence": 0.6661
+        }
+      },
+      "usage": {
+        "input_tokens": 647,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.307,
+  "usage": {
+    "prompt_tokens": 647,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

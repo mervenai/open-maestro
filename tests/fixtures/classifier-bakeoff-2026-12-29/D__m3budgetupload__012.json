@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: requirements/PRD-create-financial-plan-from-import.md#62-failure-branch-a-template-download-fails\n\n### 6.2 Failure Branch A: Template Download Fails\n\nTemplate download failure is expected to be rare (the endpoint generates a deterministic file from data already available to the system). If the \"Download .xlsx template\" request fails, the frontend surfaces an inline error message within the dialog: \"The template could not be generated. Please try again.\" A retry button re-triggers the download request. The user remains on Step 1 and does not lose their plan name or fiscal year selection.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0507,
+            "rr": 0.0484,
+            "oq": 0.0133,
+            "none": 0.8876
+          },
+          "confidence": 0.7239
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0117,
+            "state-sync": 0.0109,
+            "timezone": 0.0035,
+            "perf": 0.0048,
+            "contract": 0.0219,
+            "ui": 0.1981,
+            "other": 0.0142,
+            "not-applicable": 0.7349
+          },
+          "confidence": 0.5203
+        }
+      },
+      "usage": {
+        "input_tokens": 589,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.258,
+  "usage": {
+    "prompt_tokens": 589,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

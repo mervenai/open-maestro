@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#r-19---closed-fr-12-confidence-restriction-confirmed-2026-09-25\n\n### R-19 — ✅ CLOSED: FR-12 Confidence Restriction Confirmed (2026-09-25)\n\n**Original description:** The central visual of the prototype is a confidence bar with `% match` and three color bands (90/70 thresholds), plus a `confidenceDisplay` prop (`Bar + %` / `% only`) suggesting a deliberate, discussed choice. PRD FR-12 and §9.2 state confidence is \"logged and reported, never displayed.\" If stakeholders approved the prototype as-is, the requirement — not the mockup — is what changed. Either way the discrepancy must be dispositioned before the E8 `@m3/ui` suggested-state primitives are specced, or implementation inherits the contradiction silently.\n\n**Resolution (M3 team ruling, 2026-09-25):** FR-12 text is **unchanged**. Raw confidence percentages and confidence bands are never displayed to users. Confidence remains available for logging, outcome reporting, and DnA decisioning/configuration — backend only. The UI displays only the plain-language source/reason per FR-12. The prototype's confidence bar/`% match` is an incorrect visual artifact that must be removed from the prototype (not a requirement change). **Impact:** E8 `@m3/ui` primitives spec proceeds against FR-12 as written; the `confidence` field remains in the §9.2 response payload for logging and outcome reporting (FR-23) but is never rendered. Evidence: `docs/prd/risks-and-open-questions.md` (R-19 decision recorded 2026-09-25).\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0657,
+            "rr": 0.5075,
+            "oq": 0.0718,
+            "none": 0.355
+          },
+          "confidence": 0.1907
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0078,
+            "state-sync": 0.015,
+            "timezone": 0.0024,
+            "perf": 0.0021,
+            "contract": 0.0501,
+            "ui": 0.2082,
+            "other": 0.0264,
+            "not-applicable": 0.688
+          },
+          "confidence": 0.4517
+        }
+      },
+      "usage": {
+        "input_tokens": 854,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.187,
+  "usage": {
+    "prompt_tokens": 854,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

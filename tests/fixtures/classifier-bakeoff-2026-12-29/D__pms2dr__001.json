@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#31-goals-phase-1-mvp---outsourced-team-scope\n\n### 3.1 Goals (Phase 1 MVP - Outsourced Team Scope)\n\n1. Surface unmapped PMS/POS codes through a \"Review Unmapped Codes\" button on the Daily Revenue page, replacing the entry point inside the Validate & Balance modal.\n2. Present the existing unmapped-codes workflow in a centered modal, carrying current manual mapping, skip, save, and validation behavior across unchanged.\n3. Allow the user to run AI auto-mapping on demand from inside the modal, and populate the grid with the returned Mapped Type, Name, Multiplier, and Confidence Level.\n4. Display Confidence Level with the defined color bands, and make it filterable and sortable, so the user can clear high-confidence rows quickly and concentrate on low-confidence ones.\n5. Ensure AI suggestions never overwrite a mapping the user has entered or edited.\n6. Clear the Confidence Level and mark a row as a manual selection whenever the user overrides any part of an AI-suggested mapping.\n7. Handle AI endpoint unavailability and timeout without blocking the user, leaving the full manual mapping workflow intact.\n8. Save confirmed mappings through the existing persistence route, with required-field validation.\n9. Capture an audit record of every mapping decision - who, when, the action taken, what the AI suggested, and what was actually saved - viewable by authorized users.\n10. Capture, as a separate backend record, what the AI suggested and whether that suggestion was used, so the model can improve.\n11. Govern access with the existing Daily Revenue mapping edit permission, and provide a feature toggle that can disable AI automapping without disabling manual mapping.\n12. Build and verify the entire flow against the DnA mock service, and switch to the live endpoint by configuration alone.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0688,
+            "rr": 0.0685,
+            "oq": 0.033,
+            "none": 0.8297
+          },
+          "confidence": 0.5985
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0296,
+            "state-sync": 0.0276,
+            "timezone": 0.0179,
+            "perf": 0.0255,
+            "contract": 0.0368,
+            "ui": 0.0365,
+            "other": 0.0477,
+            "not-applicable": 0.7784
+          },
+          "confidence": 0.5583
+        }
+      },
+      "usage": {
+        "input_tokens": 872,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.183,
+  "usage": {
+    "prompt_tokens": 872,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

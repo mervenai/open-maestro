@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#rr-15--ui-mockup-is-not-machine-reviewable--converted-2026-09-19-fourth-pass\n\n### RR-15 — ~~UI mockup is not machine-reviewable~~ — **CONVERTED 2026-09-19 (fourth pass)**\n- **Status:** **CONVERTED.** `requirements/PMS to Daily Report Auto-Mapping.html` (1.5 MB clickable\n  HTML prototype, uploaded 2026-09-19) supersedes the 1-page image-based PDF\n  (`PMS to Daily Report - UI.pdf`). The prototype is fully machine-reviewable: 399 lines of UTF-8\n  HTML embedding the CoreSelect design-system tokens (source `CoreSelect_DesignSystem_05-01-26.fig`\n  noted in its CSS), interactive state logic (screens, audit log, auto-map progress steps\n  \"Analyzing COA\" → \"Finalizing Mapping\", save/override flows, unsaved-changes guard), full UI\n  copy, and a tooltip token (`--cs-tooltip-bg`). The original premise — no machine-reviewable\n  mockup — no longer holds.\n- **Disposition:** The UI-mockup review is **re-run against the HTML prototype** (fourth pass, see\n  Verification Addendum). Its surviving substance — spec-vs-artifact copy fidelity — is carried\n  forward as **RR-20**, verified immediately with a real conflict found (FR-12 band\n  colors/thresholds).\n- **Verification:** file presence/size, UTF-8 HTML detection, CoreSelect tokens\n  (`--cs-pink-100: #EA4C6E`, `--cs-success-100: #8DBF00`), and the `confColorFor` band function\n  confirmed by direct inspection (Verification Addendum, Pass 4).",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0636,
+            "rr": 0.2987,
+            "oq": 0.0061,
+            "none": 0.6316
+          },
+          "confidence": 0.323
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0071,
+            "state-sync": 0.005,
+            "timezone": 0.0016,
+            "perf": 0.0013,
+            "contract": 0.0237,
+            "ui": 0.3603,
+            "other": 0.0273,
+            "not-applicable": 0.5737
+          },
+          "confidence": 0.3832
+        }
+      },
+      "usage": {
+        "input_tokens": 887,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.222,
+  "usage": {
+    "prompt_tokens": 887,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

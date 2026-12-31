@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-06-09.md#risk-7-2-week-timeline-breadth\n\n### Risk 7: 2-Week Timeline Breadth\n**Description:** The feature spans 10 engineering gaps across two repos (frontend + backend), a new MongoDB collection (audit log), a new MassTransit consumer, a new backend endpoint (template generation), a new service method (`InitializeFinancialPlanFromImportAsync`), two enum extensions, a two-step modal UI, AG Grid integration, and SignalR wiring. The prior experiment took one agent one unspecified session and produced a D-grade result. A quad-team human sprint should produce higher quality, but the scope is still substantial for 2 weeks including QA and the Definition of Done.\n**Impact:** High — incomplete delivery at sprint end creates release risk and stakeholder disappointment.\n**Mitigation:** Prioritize the P0 requirements strictly. The audit log (FR-23 through FR-28) is all P1 — consider whether it can be parked as a follow-on sprint if P0 scope runs long. Timebox daily stand-up check against the implementation sequence in PRD Section 9.4.\n**Owner:** PM / Engineering",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.013,
+            "rr": 0.954,
+            "oq": 0.0157,
+            "none": 0.0173
+          },
+          "confidence": 0.8813
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0183,
+            "state-sync": 0.0218,
+            "timezone": 0.0143,
+            "perf": 0.014,
+            "contract": 0.0158,
+            "ui": 0.0235,
+            "other": 0.0221,
+            "not-applicable": 0.8702
+          },
+          "confidence": 0.7255
+        }
+      },
+      "usage": {
+        "input_tokens": 721,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.131,
+  "usage": {
+    "prompt_tokens": 721,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

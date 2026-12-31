@@ -90,6 +90,10 @@ select = ["E", "F", "I", "W", "N", "UP"]
 # Ground-truth statements quoted verbatim from client registers; wrapping the
 # source strings would alter the matching text the pilot scores against.
 "src/open_maestro/classifier_pilot.py" = ["E501"]
+# Same content class as classifier_pilot.py: ground truth for the two added
+# bake-off features is quoted verbatim from their registers (plan amendment
+# 2026-12-31); wrapping the source strings would alter the scored text.
+"scripts/run_classifier_bakeoff.py" = ["E501"]
 # Inline HTML/CSS template f-strings; wrapping would alter rendered markup.
 "src/open_maestro/milestones/dashboard.py" = ["E501"]
 # models must import first: submodules import names back from the package.

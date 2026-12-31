@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#9-m3-feedback-impact-on-gaps-2026-09-19\n\n## 9. M3 Feedback Impact on Gaps (2026-09-19)\n\nSource: `docs/intake/M3 Feature Risk Register AI Automapping -  PMS Mapping.csv`. Feedback that\nchanges the status of gaps identified in Section 7:\n\n- **Gap 1 (feature-toggle infrastructure):** mechanism **decided** — D4 ratifies an AppConfiguration\n  key `PmsAIMapping:Enabled` with FR-40 audit wire-in, and OQ-03 feedback grounds control in the\n  existing Mapping Module edit permission + Subscription Feature-set (plus a pipeline-variable\n  disable path). The gap remains net-new *implementation*, but no longer requires invention of a\n  mechanism — the exhaustive-grep finding in Section 7 stands as evidence that the build starts\n  from zero code, not from an unknown design.\n- **Gap 2 (audit query endpoint):** unchanged as net-new, but D6 ratifies JSON-in-`Message` encoding,\n  so the endpoint design must include server-side projection of that JSON payload. OQ-02 feedback\n  fixes the UI entry point: an \"Unmapped Codes\" button on the Daily Revenue main page opens the\n  mapping modal.\n- **Gap 3 (training-record persistence):** ✅ **OQ-01 RESOLVED 2026-10-15:** Capture architecture **decided** — MappingService results table (PERSIST-TABLE) is the source of record. NO Merven-built training-record delivery mechanism or event publication. Training is DnA's downstream responsibility. Capture failure never blocks save (platform outbox pattern for audit only).\n- **Gap 4 (contract-version header):** unchanged — still net-new. D1 ratifies the MappingService\n  proxy hosting under `/api/map/*` (retiring the PRD §9.2 path) but does not add version-header\n  enforcement; it remains in contract v1 scope.\n- **Confidence-scale mismatch (Section 5):** requirement **ratified** — C1/D8 confirms integer 0-100\n  with PRD FR-12/FR-13 bands (0-50 red, 51-79 orange, 80-100 green). The COA 0-1 normalization\n  documented in this assessment remains an implementation trap when cloning, now with an\n  unambiguous target scale.\n- **RR-18 role verification (not in Section 7):** ✅ **reclassified 2026-10-15:** D5 (accept `DR-MAP` permission) is an OWNED Merven backend code change. Sprint 1 baseline, no longer external confirmation. Runtime role verification remains a SEPARATE pre-release check. Tracked as RR-18. *(Superseded 2026-10-21: Merven ruled No on the widening — D-11; the raw-data GET stays Reload-gated; the Owner gap went to M3 as D-11b and was decided 2026-10-21 by Billy Kopec: the Owner default role gains DRI Reload.)*\n- **Volume input for Gap 5 (payload builder/batching):** OQ-04 answered — design to a **1,500-code**\n  ceiling per onboarding push, and carry a never-mapped-code distinguisher in the agent's return\n  (contract v1 scope).",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0648,
+            "rr": 0.6064,
+            "oq": 0.1102,
+            "none": 0.2186
+          },
+          "confidence": 0.2425
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0262,
+            "state-sync": 0.019,
+            "timezone": 0.0031,
+            "perf": 0.0044,
+            "contract": 0.0215,
+            "ui": 0.0237,
+            "other": 0.0205,
+            "not-applicable": 0.8816
+          },
+          "confidence": 0.7482
+        }
+      },
+      "usage": {
+        "input_tokens": 1237,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.135,
+  "usage": {
+    "prompt_tokens": 1237,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

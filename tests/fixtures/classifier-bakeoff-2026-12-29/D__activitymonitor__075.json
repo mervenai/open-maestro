@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#oq-10--activity-grid-and-review-queue-column-headers--resolved-2026-09-24\n\n### OQ-10 — Activity grid and Review Queue column headers — RESOLVED (2026-09-24)\n\n- **Description:** FR-19 (activity grid) and FR-20 (review queue / alert list) reference grid columns but the exact column set and labels were unconfirmed. The prototype grid shows some columns but the complete label set was not explicitly listed.\n- **Resolution (2026-09-24):** **Exact column headers are ratified** per the prototype-as-authoritative-source principle:\n\n  **Dashboard (Activity Grid) — FR-19 columns:**\n  - `TIMESTAMP` — audit log event timestamp (local time zone per property)\n  - `USER` — user ID / name of the actor\n  - `ACTION` — audit action code (Update, Void, Approve, Create, etc.)\n  - `MODULE` — module/domain code (e.g., FinancialPlan, Account, BankAccount)\n  - `PROPERTY` — property/customer ID\n  - `RECORD` — record ID affected by the action (e.g., financial plan ID, account ID)\n  - `BEFORE --> AFTER` — field value change visualization (before value → after value, or N/A if not applicable)\n  - `AMOUNT` — transaction/payment amount if applicable, blank otherwise\n  - `PERIOD` — financial period if applicable\n  - `ALERT` — tripwire/alert ID if rule triggered on this action; blank if no alert\n\n  **Review Queue (Alert List / Assignment Queue) — FR-20 columns:**\n  - `SEVERITY` — alert classification (Critical, High, Medium, Low; derived from rule severity per rule design)\n  - `ALERT` — alert ID / rule name trigger (e.g., \"Large Void (>$5000)\", \"Post-Close Account Change\")\n  - `RULE` — rule code (FR-08, FR-09, etc.) for internal reference\n  - `ACTOR` — user ID / name of the person initiating the action that triggered the alert\n  - `PROPERTY` — property/customer ID affected by the alert\n  - `RAISED` — timestamp when alert was triggered\n  - `STATE` — alert state (New, Under Review, Escalated, Dismissed, Resolved; per FR-14, FR-18)\n  - `ASSIGNED` — person/team assigned to handle the alert (if applicable); blank if not yet assigned (per R-15 escalation/recipient model)\n  - `DISPOSITION` — final outcome (Accepted, Denied, Override, etc.; per FR-18 close action)\n\n- **Consequence:** Design team has the exact column spec for both grids; implementation can proceed directly from this list without ambiguity.\n- **Design-blocker: No** — resolved at intake phase; column labels locked for design and build.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0118,
+            "rr": 0.0137,
+            "oq": 0.1036,
+            "none": 0.8709
+          },
+          "confidence": 0.6927
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0088,
+            "state-sync": 0.015,
+            "timezone": 0.0304,
+            "perf": 0.0026,
+            "contract": 0.0187,
+            "ui": 0.0489,
+            "other": 0.0205,
+            "not-applicable": 0.8551
+          },
+          "confidence": 0.6977
+        }
+      },
+      "usage": {
+        "input_tokens": 1130,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.341,
+  "usage": {
+    "prompt_tokens": 1130,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

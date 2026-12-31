@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#7-explicit-gaps-net-new\n\n## 7. Explicit Gaps (Net-New)\n\n| Gap | Evidence | LOE | Notes |\n|---|---|---|---|\n| **Feature-toggle infrastructure** (FR-37..40) | Grep for `IFeatureManager`, `Microsoft.FeatureManagement`, `IsFeatureEnabled`, `FeatureFlag`, `feature_flag`, `LaunchDarkly`, `Unleash` across `Core`, `ConfigurationService`, `DailyReportService`, `NotificationService` returns only `ConfigurationService/README.md` (no code); frontend grep for `FeatureToggle`/`useFeatureFlag` returns zero | **High** | Must be built or a hidden pattern must be surfaced. Requires: toggle store, no-deployment-change mechanism, and toggle-change audit trail (traceability). See RR-05 |\n| **Mapping-audit query endpoint by Entity + DR date** (US-14, FR-32) | No controller found returning `EntityMappingAudit` by (`entityId`, `drInputDate`); `entity-mapping-audit.model.ts` exists but is client-side | **Medium** | Add a new read endpoint on `DailyReportService` (co-located with the existing `EntityLineItemMappingController`); model can inherit the client-side shape after extension for `Assigned`/`Edited`/`Skipped` |\n| **Training-record persistence** (FR-26..29) | No existing store for AI-suggestion-vs-saved-value records was found | **Medium** | ✅ **OQ-01 RESOLVED 2026-10-15:** MappingService results table (PERSIST-TABLE) is the training source of record. No Merven training-record delivery mechanism or event publication required. Training step is DnA's downstream responsibility. |\n| **Contract-version header enforcement** (FR-21) | The COA proxy accepts any additive JSON but does not enforce `X-*-Contract-Version` | **Low-Medium** | Add versioned header parsing and pass-through in the new PMS proxy |\n| **Frontend correlation-ID emitter service** | Shape proven (`core-ai-panel`), extractor helper not found | **Low** | Small helper backed by `shared/services/guid-service.ts` |\n| **Late-response reconciliation by correlation-ID** (Risk 7 / NFR-DI-1) | No reference implementation | **Medium** | New; snapshot user-edited rows at request time and discard stale responses whose correlation-ID no longer matches the outstanding request |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0804,
+            "rr": 0.1835,
+            "oq": 0.2933,
+            "none": 0.4428
+          },
+          "confidence": 0.0963
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0328,
+            "state-sync": 0.0276,
+            "timezone": 0.0039,
+            "perf": 0.0141,
+            "contract": 0.0878,
+            "ui": 0.0134,
+            "other": 0.0312,
+            "not-applicable": 0.7892
+          },
+          "confidence": 0.5813
+        }
+      },
+      "usage": {
+        "input_tokens": 1018,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.192,
+  "usage": {
+    "prompt_tokens": 1018,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

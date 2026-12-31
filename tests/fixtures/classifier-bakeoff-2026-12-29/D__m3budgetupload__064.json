@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-06-09.md#6-open-questions-for-the-user\n\n## 6. Open Questions for the User\n\nThese are concrete questions that block planning finalization. They are ordered by sprint-blocking severity.\n\n**OQ-1 (Sprint-blocking): Where exactly does file parsing happen — Angular or backend?**\nThe prior experiment's most-cited architectural anti-pattern was doing all file parsing on the backend. The PRD's FR-06 specifies \"The backend must validate the uploaded file's structure,\" and NFR-S-5 states \"raw uploaded file bytes must not be persisted beyond the validation and parsing step.\" However, the CoreWiki notes that the existing Data Import module uses an Angular-side CSV reader to parse files and sends a structured JSON payload to the backend. The PRD also explicitly states \"DataImportService column-mapping wizard...is NOT used.\" Does this feature send the raw `.xlsx` bytes to a backend endpoint for parsing and validation, or does Angular parse the file client-side (e.g., via a library like SheetJS/xlsx.js) and POST a JSON payload? The answer affects which repos are touched, what the API contract looks like, and where the file-size / security boundary is enforced.\n\n**OQ-2 (Sprint-blocking): What is the source and format of the idempotency token (`DataImportId`)?**\nFR-22 and NFR-DI-3 require that duplicate confirmation requests do not create a second plan. PRD Gap 4 specifies adding a `DataImportId` field to `FinancialPlan` as the idempotency key. Is this token generated client-side (UUID created when the user clicks Continue after attaching a file) and sent with the upload request, or is it issued server-side (returned with the validation response) and echoed back on Create? The answer determines the API contract for both the validation endpoint and the plan creation event.\n\n**OQ-3 (Sprint-blocking): Does the platform Audit Service handle `FinancialPlanAuditLogs`, or is this a separate MongoDB collection owned by ProfitStrategyService?**\nThe CoreWiki documents a platform-level Audit Service that consumes `M3AuditLog` events published via the outbox. The PRD (FR-23) defines a separate `FinancialPlanAuditLogs` MongoDB collection in ProfitStrategyService. These appear to be two different systems. Is the intent to use the platform Audit Service for financial plan audit events (publishing `M3AuditLog` entries), or to build a bespoke audit collection within ProfitStrategyService? Using the platform service would reduce implementation work but requires verifying it supports the plan-specific `ActionType` enum and paginated retrieval by `planId`. Building bespoke is more work but gives more control. This decision affects FR-23 through FR-28 and the overall P1 scope estimate.\n\n**OQ-4: Is there an existing `DataImportId` / upload session concept in ProfitStrategyService today?**\nPRD Gap 4 says \"Add an optional `DataImportId` field to `FinancialPlan` as an idempotency key.\" Does ProfitStrategyService already issue or consume any form of upload session identifier (e.g., from DataImportService), or is this a net-new concept with no existing infrastructure? If DataImportService is used for file storage, its session/file IDs may be the natural idempotency token.\n\n**OQ-5: What is the exact API endpoint ownership — ProfitStrategyService or a dedicated import controller?**\nPRD Section 9.1 and 9.2 say the template generation endpoint should be in \"ProfitStrategyService or a dedicated import controller\" and the upload validation endpoint similarly. Is there an existing controller in ProfitStrategyService for import-related operations, or will these be new controllers? Does the team have a preference for scoping the import endpoints within an existing controller (e.g., a `BudgetsController`) vs. a new `BudgetImportController`?\n\n**OQ-6: What entity-specific variation exists in fiscal period count (P12 vs. P13)?**\nPRD FR-03 states columns are \"P1 through P12/P13 for fiscal period values\" — different entities may have different fiscal calendars. What is the source of truth for how many fiscal periods a given entity has? Is this a field on the entity record in Customer Service, a query against Core Service's Fiscal Periods, or something else? This matters for template generation correctness and for the validation endpoint's column header check.\n\n**OQ-7: What does \"partial upload\" behavior look like in QA testing?**\nFR-06 states \"Partial uploads (file contains fewer rows than the entity's full COA) are permitted — accounts absent from the file are initialized to `$0` in the created plan.\" This is a silent behavior. Does the UI communicate to the user that missing accounts will be zero-filled, or is this invisible? If a user uploads a file with only 50 of their 150 accounts, they may not realize the other 100 are being zeroed. Should Step 2 show a count like \"50 accounts imported, 100 accounts defaulted to $0\"?\n\n**OQ-8: Casey Harrison's Excel template design — is it available and should it be used as the source of truth for template layout?**\nIn the transcript, Casey mentioned having \"a different [template] I'd have to look and see how... I don't know that that is like refined yet.\" Is this artifact available to the team today? If so, it should be reviewed and either adopted as the canonical template design or explicitly superseded by a new design decision, before any backend template generation work begins.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0125,
+            "rr": 0.0215,
+            "oq": 0.9452,
+            "none": 0.0208
+          },
+          "confidence": 0.8592
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0402,
+            "state-sync": 0.0222,
+            "timezone": 0.0169,
+            "perf": 0.0102,
+            "contract": 0.0296,
+            "ui": 0.052,
+            "other": 0.0211,
+            "not-applicable": 0.8078
+          },
+          "confidence": 0.6103
+        }
+      },
+      "usage": {
+        "input_tokens": 1669,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.188,
+  "usage": {
+    "prompt_tokens": 1669,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

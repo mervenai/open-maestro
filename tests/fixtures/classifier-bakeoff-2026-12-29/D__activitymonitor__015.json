@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#64-watch-administration-system-administrator--owner-only\n\n### 6.4 Watch Administration (System Administrator / Owner only)\n\nA System Administrator or Owner opens the per-property watch-administration screen. For a given property they can toggle each rule on/off and add/edit up to five alert-recipient email addresses. Changes are audit-logged. Users without the System Administrator or Owner role do not see these controls, and the backend rejects any direct attempt to change them.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0584,
+            "rr": 0.0323,
+            "oq": 0.0226,
+            "none": 0.8867
+          },
+          "confidence": 0.7215
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0203,
+            "state-sync": 0.0231,
+            "timezone": 0.0145,
+            "perf": 0.0137,
+            "contract": 0.0264,
+            "ui": 0.0344,
+            "other": 0.033,
+            "not-applicable": 0.8346
+          },
+          "confidence": 0.6582
+        }
+      },
+      "usage": {
+        "input_tokens": 573,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.442,
+  "usage": {
+    "prompt_tokens": 573,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

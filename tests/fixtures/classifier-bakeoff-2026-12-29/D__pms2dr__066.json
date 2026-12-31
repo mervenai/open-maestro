@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-09-17.md#what-changes-in-section-9s-verdict\n\n### What changes in Section 9's verdict\n\nSection 9 recorded that the UI mockup (\"Requirements/PMS to Daily Report - UI.pdf\") \"could not be\nmachine-reviewed\" and that the PRD was the sole verifiable source. The prototype **invalidates\nthat premise**: it is machine-reviewable UTF-8 HTML embedding the CoreSelect design system\n(`CoreSelect_DesignSystem_05-01-26.fig` source noted in its CSS), interactive state logic\n(screens, audit log, auto-map progress steps \"Analyzing COA\" through \"Finalizing Mapping\",\nsave/override/unsaved-changes flows), and the full UI copy surface (\"Review Unmapped Codes\"\nmodal, \"Confidence Level\" header, \"Reload PMS\", override confirmations). The UI-mockup review is\ntherefore **re-run against the prototype**; the review's surviving substance — spec-vs-artifact\ncopy fidelity — continues as register **RR-20**.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0681,
+            "rr": 0.0734,
+            "oq": 0.0093,
+            "none": 0.8492
+          },
+          "confidence": 0.6417
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "ui",
+          "probabilities": {
+            "transaction": 0.0058,
+            "state-sync": 0.0051,
+            "timezone": 0.0011,
+            "perf": 0.0008,
+            "contract": 0.0202,
+            "ui": 0.4944,
+            "other": 0.0237,
+            "not-applicable": 0.4489
+          },
+          "confidence": 0.368
+        }
+      },
+      "usage": {
+        "input_tokens": 700,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.336,
+  "usage": {
+    "prompt_tokens": 700,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

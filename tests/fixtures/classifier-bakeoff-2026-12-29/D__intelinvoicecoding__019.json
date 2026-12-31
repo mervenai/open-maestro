@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#72-suggestion-display-and-review\n\n### 7.2 Suggestion Display and Review\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-11 | A suggested coding must be displayed in a visually distinct state from confirmed coding, and must be labeled as a suggestion requiring review. | P0 | Design to supply the suggested-state treatment. |\n| FR-12 | Each suggestion must display a plain-language description of why it was suggested, derived from the source and evidence returned by the service. Internal source tier numbers and raw confidence values must not be shown to the user. | P0 | The service returns both a machine source code and a display-ready description; use the description. |\n| FR-13 | A suggested coding must not be submitted as the line's coding until the user accepts it, or until it is automatically applied under FR-16. | P0 | |\n| FR-14 | The user must be able to accept a suggested coding in a single action. On acceptance the suggested state is removed and the value becomes the line's coding. | P0 | |\n| FR-15 | The user must be able to replace a suggested coding by selecting any valid GL coding directly in the coding field, and must be able to clear a suggestion, leaving the field empty for manual coding. | P0 | |\n| FR-16 | Where the service returns a result marked eligible for automatic application **and** automatic application is enabled, the coding must be applied without user action and labeled as system-applied. It must remain editable. Results not marked eligible must never be auto-applied regardless of confidence. | P0 | Branch C. Disabled by default; must be built but will not be active at launch. |\n| FR-17 | Where the user lacks invoice coding edit permission, suggested and confirmed coding must be displayed read-only, with accept and clear affordances not rendered and the coding selector disabled. | P0 | Branch D. |\n| FR-18 | The suggestion layer must not alter the appearance or behavior of invoice lines that received no suggestion. Those lines must render exactly as they do today. | P0 | |\n| FR-19 | Every new or updated interactive element introduced by the suggestion layer must expose a unique `data-automation-id` following the agreed naming convention. Identifiers must remain stable when a value changes from suggested to confirmed, and when visibility or enabled state changes. | P0 | Consistent with existing M3 automation identifier requirements. |\n| FR-20 | Where the service returns a coding target consisting of more than one segment, or a split across more than one target with an allocation, the display must render the full target as returned. | P1 | Dependent on OQ-02. Build to the contract's target array shape regardless. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0252,
+            "rr": 0.0274,
+            "oq": 0.0301,
+            "none": 0.9173
+          },
+          "confidence": 0.7917
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0109,
+            "state-sync": 0.0177,
+            "timezone": 0.0036,
+            "perf": 0.0034,
+            "contract": 0.028,
+            "ui": 0.1041,
+            "other": 0.0192,
+            "not-applicable": 0.8131
+          },
+          "confidence": 0.6268
+        }
+      },
+      "usage": {
+        "input_tokens": 1081,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.249,
+  "usage": {
+    "prompt_tokens": 1081,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

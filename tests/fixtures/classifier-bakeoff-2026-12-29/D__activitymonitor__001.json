@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#product-requirements-document-sentry--activity-monitoring\n\n# Product Requirements Document: Sentry — Activity Monitoring\n\n**Document Status:** Draft v1.0\n**Last Updated:** August 21, 2026\n**Author:** Product Management (Sean White)\n**Audience:** Engineering, QA, Design, Product Management\n**Related Documents:** ADO Initiative #241840 (Sentry — Financial Integrity Monitoring, Phase 1), ADO Epic #237828 (Sentry — Activity Monitoring), Sentry Epic Spec (`M3-Work/Sentry/sentry-epic-spec.html`), Sentry Competitive One-Pager, ADO Feature #243064 (Enhanced Audit Log Change Tracking — capture dependency)\n\n> *Revision note (decision wave 2026-09-19/20; addendum appended 2026-09-22; further updates 2026-09-24):* Status Addendum §13 appended. The body is preserved as Draft v1.0 (2026-08-21); where they conflict, §13 and `docs/intake/risk-register.md` govern. **UI Column Headers §14 appended (OQ-09, OQ-10)**: The interactive prototype is the authoritative UI source; all column headers for the Dashboard and Review Queue are specified verbatim in §14.\n>\n> *Revision note (blueprint v3.1 rebase, 2026-09-29):* Terminology corrected (System Administrator, not Admin, per RB-4); §7.3 two-path module rollout mechanism added (per RB-2); Appendix A permission attribute shapes added (per F-20 + RB-5, codes pending D-2); D-1 outstanding caveats added for the 3-level severity enum (F-01) and the alert state machine (§9.2, FR-14, FR-20, §6.3, §14.2). No requirements or decisions changed. See `docs/PRD-REBASING-PLAN.md`.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0531,
+            "rr": 0.062,
+            "oq": 0.1231,
+            "none": 0.7618
+          },
+          "confidence": 0.4695
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0267,
+            "state-sync": 0.0342,
+            "timezone": 0.0199,
+            "perf": 0.019,
+            "contract": 0.0187,
+            "ui": 0.0389,
+            "other": 0.0389,
+            "not-applicable": 0.8037
+          },
+          "confidence": 0.6022
+        }
+      },
+      "usage": {
+        "input_tokens": 944,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.489,
+  "usage": {
+    "prompt_tokens": 944,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

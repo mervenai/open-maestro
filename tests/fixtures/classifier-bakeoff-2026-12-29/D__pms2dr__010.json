@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#product-requirements-document-ai-automapping---pms-to-daily-report-mapping\n\n# Product Requirements Document: AI Automapping - PMS to Daily Report Mapping\n\n**Document Status:** Draft v1.6 (Contract Frozen Internally)\n**Last Updated:** November 5, 2026\n**Revision Note (v1.1):** Section 9.2 updated to ratified decisions D1 (endpoint path) and D2 (`Request-Id` correlation); NFR-S-1 credential wording aligned to deployed code (D-DT-3); OQ-03/OQ-04 marked resolved per 2026-09-19 M3 feedback; raw-data permission widening (D4/D5), training-capture direction (D7), audit delivery-semantics caveat (D-EF-4), and the never-mapped-code distinguisher (RR-01 residual 3) recorded. No other requirement semantics changed.\n**Revision Note (2026-10-20):** Client answers applied — FQ-2 (Ross): Section 9.3 forced scenarios rewritten as documented **test methods** instead of trigger values (US-18, §9.5, §11 aligned); FQ-1 (Ross): the DnA mock is a real routable endpoint with the same OAuth auth and request/response shapes (§9.3); RR-20 (Joe): orange band uses CoreSelect \"Warning 100\" `#FFB938` for the bar and \"Warning 120\" `#D49A2F` for the text (§6.1, FR-12); DT-1 (Shanmuga): request/trace IDs are generated within the application, not passed by the Angular client, and the API gateway returns the trace ID in a response header (FR-20, §6.3, §9.2). Open follow-ups are tracked in `docs/decision-register-v1.0.csv` (FQ-1a, FQ-2a, FQ-2b, RR-20a, DT-1a, DT-1b).\n**Revision Note (2026-10-21, user-answers pass):** (1) **A4:** the ≤30-code chunking was dropped on a relayed single-call answer — *superseded later the same day by Ross Serven's written answer (≤500 codes per DnA call; DnA contract 0.6.0), see the A4-500 note below* — §9.2, §9.3, NFR-P-7 and OQ-04 updated. (2) **D5 / RR-18:** Merven ruled No on widening raw-data access (D-11, 2026-10-21; internal, not M3-ratified) — FR-09 notes and §11 updated; the Owner gap (DR-MAP Edit without Reload) is an open question to M3 (D-11b) *(decided later the same day by Billy Kopec — see the note below)*. (3) **RR-19:** Merven accepted reload-only toggle propagation internally (FR-39 divergence), but M3 Product sign-off is still required. Requirement wording is unchanged.\n\n**Revision Note (2026-10-20, follow-up pass):** FQ-2a **decided** (user / Merven): AI-endpoint errors are never passed through; upstream 4xx/5xx → 502, 503 → 503, timeout → 504, and any failed batch fails the whole request (§9.2 error responses, §9.3 expected statuses). FQ-2b **resolved** from the DnA mock guide: triggers go in `mapping_code`, with exact per-row vs whole-call behaviour and delays (§9.3). DT-1b **resolved** (code-backed): `correlationId` is no longer sent by the client; the server assigns it from the platform trace ID and returns it, and the client carries it into the save (FR-20, §9.2). Still open: FQ-1a, RR-20a, DT-1a.\n**Revision Note (2026-10-20, RR-20a pass):** RR-20a **resolved** from the clickable prototype plus a user risk acceptance (on behalf of Merven / client side). \"Bar\" is the horizontal confidence bar under the percentage label, not a cell border, so the \"color border\" wording in US-05, §6.1 and FR-12 is corrected. Red and green use one colour for both the bar and the text; orange is the only split pair (RR-20). The WCAG contrast shortfall of the band colours is recorded as an accepted risk, with no design change (§6.1, FR-12). Band thresholds and colours are unchanged.\n**Revision Note (v1.2, 2026-10-20):** OQ-02 (change history view placement) **resolved** (Merven): an expandable \"Audit Log\" panel on the Daily Revenue page, below the Daily Revenue grid (register OQ-06). The row moves to the resolved items in Section 10, and the FR-32 note now states the placement, the system events in the same log, and the AG Grid Excel export. No requirement wording changed. v1.1 archived at `Requirements/archive/prd-v1.1/`.\n**Revision Note (v1.4, 2026-10-21):** v1.4 — aligned to contract v1.4 DRAFT; records the 2026-10-21 rulings (A4 final: up to 500 codes per DnA call, Ross Serven / DnA contract 0.6.0; D-11 / RR-18 = No, with the Owner gap decided by Billy Kopec (M3) as D-11b; see the 2026-10-21 notes above and below). Requirement wording is unchanged apart from notes and the DnA call-size text in NFR-P-7, §9.2, §9.3 and OQ-04; no requirement was added or removed. The later 2026-10-21 Merven-resolutions pass (500 per-run cap, FR-34 deviation note, entry-point confirmation) adds notes only and keeps v1.4. The version moves v1.2 → v1.4 to match the contract numbering (there is no PRD v1.3).\n\n**Revision Note (2026-10-21, OQ-08 / D-11b / A4-500 pass):** (1) **A4 (Ross Serven, DnA — client, written):** \"Confirmed: up to 500 codes per request.\" DnA contract **0.6.0** (`Requirements/DnA/openapi-v0.6.0.yaml`, `dataframe_records` `maxItems: 500`; `openapi.yaml` 0.5.1 is superseded). Requests of ≤500 codes go to DnA in one call; the proxy splits a larger set into ≤500-code calls; the QA mock accepts 500. This supersedes the relayed single-call answer; NFR-P-7, §9.2, §9.3 and OQ-04 updated. Open notes (not decided): partial-failure semantics when more than one call is needed; 500-code call wall-clock vs NFR-P-2. Per-run figures (~1,000 request cap; 1,500 grid ceiling) unchanged. (2) **D-11b (Billy Kopec, M3 — client):** the Owner default role gains `DRI` Reload; the AI entry point (Run Auto Mapping) is shown only to users with both the Daily Revenue mapping edit permission and `Reload` (FR-09 / FR-35 notes, §11). No AI-specific permission is introduced. (3) **OQ-08 (Merven, internal):** audit records use the existing `Code Mapping …` labels; the FR-30 action values Assigned / Edited / Skipped are unchanged. Requirement wording is unchanged.\n**Revision Note (2026-10-21, Merven resolutions pass):** All items are **Decided by Merven 2026-10-21 (internal, not M3-ratified)**; requirement wording is unchanged and only notes are added. (1) **Per-run cap:** Merven lowered the per-run cap from the client's ~1,000 (A4, 2026-10-15 — kept as history) to **500 codes**, so every Run Auto Mapping request is exactly one DnA call; codes above 500 stay unmapped until a later run (deliberate re-run stays out of scope); the grid ceiling of 1,500 is unchanged (NFR-P-7, §9.2, §9.3, OQ-04 notes). (2) **AI entry point:** Billy's \"AI entry point\" (D-11b) is the Run Auto Mapping button; the Review Unmapped Codes entry point still needs only the mapping edit permission (FR-09, FR-35 notes). The server-side AI request also requires `Reload` (D-12). (3) **FR-34:** audit records of AI-assisted saves stay on the existing fire-and-forget platform audit path. This is a Merven-accepted deviation from FR-34; FR-34's text is not changed; it needs M3 Product acknowledgement (register FR-34-DEV; FR-34 note). (4) **Multiple AI calls** run sequentially; under the 500 cap that path is not reached (§9.2). (5) The 500-code call time against NFR-P-2 and the client timeout is measured in the QA / test phase.\n**Revision Note (2026-10-21, D-14 pass):** **Decided by Merven 2026-10-21 (internal, not M3-ratified)**; notes only — no requirement text is changed. **D-14:** the saved AI result set reaches the MappingService results store through an outbox event that DailyReportService writes in the line-item save transaction and publishes after the commit; a MappingService consumer writes it idempotently. The results store is eventually consistent, and the save never waits on it. Notes added under §8.3 (NFR-DI-4) and §8.4 (NFR-R-4). The audit write is unchanged (fire-and-forget after commit; FR-34 note, FR-34-DEV).\n**Revision Note (2026-10-22, G6):** G6 answered by Shanmuga Sivagnanam (M3 Eng): no naming convention exists for automation-ID values. Merven decided (internal, not M3-ratified) to use the platform attribute `data-automation` with static, page-unique values and no row indexes. Notes only: FR-41 text is unchanged and carries a note that the attribute is `data-automation`.\n\n**Revision Note (v1.5, 2026-10-22):** Build Planning phase completed; contract v1.4 frozen internally on 2026-10-22 (pending M3 ratification for Sprint 1 start, CONTRACT-V1 post-freeze condition). **Build Planning Outcomes (2026-10-22):** All Build Planning artifacts finalized (phased implementation plan, traceability matrix with 47 Jira stories DT-001..DT-047 mapped to 41 FRs verified, test fixtures created for request/response/error/confidence-band/save-payload scenarios). Build Planning criteria 1-3 met (requirements audit, story mapping and dependencies, test fixtures created). Criterion 4 (smoke tests) deferred to Sprint 1 QA phase. **Merven Internal Decisions (2026-10-21/2026-10-22, not M3-ratified):** All previously recorded (A4-500, D-11b, D-12, D-14, OQ-08, G6; see revision notes 2026-10-21). **Outstanding M3 Acknowledgements Required:** FR-34-DEV (M3 Product sign-off on fire-and-forget audit path deviation; register open); RR-19 (M3 Product sign-off on reload-only toggle propagation; register open). **Outstanding Items:** OQ-06 (system events inventory needed before DT-036/DT-037 sizing; register open; affects Schedule/Notifications stories). **Requirement Semantics:** No requirement text changed in v1.5; all additions are notes and cross-references only. All 41 FRs, 8 targets, 31 NFRs, and user stories 1-18 remain in place. Notes added to FR-09, FR-25, FR-30, FR-32, FR-34, FR-35, FR-41, NFR-P-7, NFR-DI-4, NFR-R-4, Section 9.2, Section 9.6, and Section 11 to reflect Build Planning decisions and dependencies.\n\n**Revision Note (v1.6, 2026-11-05):** DnA inner contract bumped **0.6.0 → 0.7.0** (published by DnA 2026-10-21, Matt Wilson, agreed at the 2026-10-19 Amigos meeting; `Requirements/DnA/openapi-v0.7.0.yaml` + `CHANGELOG-v0.7.0.md` + `mock-v0.7.0.yml`. The CHANGELOG marks it \"draft; not deployed\", **but the QA mock `pms-mapping-mock` already enforces it** — so 0.6.0 callers fail every call: DnA 400 → proxy 502). **Inner-contract changes (invisible at the Section 9.2 outer boundary):** (1) request `params.line_items` columns gain the integer `LineItemId` in first position — `[LineItemId, LineItemText, LineItemTypeName]`; (2) each response prediction gains the **required integer `line_item_id`**, the canonical link back to a sent candidate; (3) the `line_item_type_name` enum contracts to `LineItem | InformationalItem | OneSided` (drops `GroupHeading`, `Formula`); (4) `multiplier` becomes a real value from other customers' mappings (e.g. -1 for a refund; the QA mock still returns constant 1); (5) `info.version` / `contract_version` = 0.7.0 (informational only). **MappingService conformance — decision D-48, user-approved 2026-11-05 (supersedes A5):** predictions resolve to candidates by **exact `line_item_id` match only**; A5's text matching and duplicate-text tie-break are retired (blueprint §3.4 step 7 and §4.5 carry dated supersede markers); an unknown `line_item_id` is skipped with a logged warning — never a 502; only `LineItem` / `InformationalItem` candidates are still sent (`OneSided` is receive-only). **Outer contract v1.4: UNCHANGED — no requirement text changed in v1.6; notes and DnA-version citations only** (NFR-P-7, §9.2, §9.3, OQ-04 now cite 0.7.0; the 500-code `maxItems` is unchanged). **Visible-to-QA effects:** (a) duplicate Daily Report line-item names no longer suppress a suggestion; (b) `multiplier` may be non-1 against the live endpoint — render and save it as a decimal (the mock still returns 1); (c) until the MappingService conformance build is live, Run Auto Mapping shows the Branch B message on every run (FR-19) — the fix is entirely in MappingService; **no client change**. **Open items M3 should resolve while writing user stories and test conditions (all PROPOSED, pending M3 answers — see `docs/decision-register-v1.0.csv` and the blueprint comment threads):** D-40 (drop the client two-saved-runs guard), D-43/D-44 (declare the AI route under DR / DR-AIMAP / View — reworks the FR-09 / FR-35 permission story), D-45 (FR-34-DEV audit logging), D-46 (persistence: DailyReportInputMapping as the AI mapping record; withdraws the MappingService results store), D-47 (Review Unmapped Codes save route is PUT /api/dr/DailyReportInput).\n\n**Author:** Product Management\n**Audience:** Outsourced Development Team, M3 Data & AI (DnA), Engineering, QA, Design, Product Management\n**Related Documents:** ADO Epic 173568 (M3 internal traceability only - the outsourced team does not require ADO access)\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0427,
+            "rr": 0.0697,
+            "oq": 0.4862,
+            "none": 0.4014
+          },
+          "confidence": 0.2056
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0867,
+            "state-sync": 0.0584,
+            "timezone": 0.0052,
+            "perf": 0.0108,
+            "contract": 0.0582,
+            "ui": 0.0162,
+            "other": 0.0352,
+            "not-applicable": 0.7293
+          },
+          "confidence": 0.4833
+        }
+      },
+      "usage": {
+        "input_tokens": 4363,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.4,
+  "usage": {
+    "prompt_tokens": 4363,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

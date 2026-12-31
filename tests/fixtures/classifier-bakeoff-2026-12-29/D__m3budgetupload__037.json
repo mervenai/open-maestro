@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-06-09.md#core-user-stories-prd-section-52\n\n### Core User Stories (PRD Section 5.2)\n\n- **US-01** — Create a new budget by uploading a completed Excel template (no manual re-entry).\n- **US-02** — Enter plan name and fiscal year before downloading the template so the template is entity- and period-specific.\n- **US-03** — Validate uploaded file against entity's COA; receive structured, row-level error messages on failure.\n- **US-04** — Download a pre-populated `.xlsx` template (account number, account name, blank P1–P12 columns).\n- **US-05** — Receive a clear error summary after a failed upload so corrections are unambiguous.\n- **US-06** — Preview the imported data (full account-by-period grid) before the plan is created.\n- **US-07** — Replace a failed file inline on Step 2, or go Back to Step 1, without losing plan name/year/type.\n- **US-08** — Entity scoping enforced: cannot accidentally import for an entity outside the user's access.\n- **US-09** — Upload files up to 10 MB without browser timeout.\n- **US-10** — Accept `.xlsx` only; other file types rejected before any processing.\n- **US-11** — All-or-nothing import: failed upload produces no partial plan.\n- **US-12** — Import path respects existing `Create` permission on the `BD` module.\n- **US-13** — Audit log modal accessible from the more-actions menu for every plan.\n- **US-14** — Audit log entries for edits include account name and account number of the affected line item.\n- **US-15** — Audit log exportable to Excel via AG Grid context menu.\n- **US-16** — `AuditLogRetentionDays` config value governs retention; null = indefinite.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0394,
+            "rr": 0.0265,
+            "oq": 0.0181,
+            "none": 0.916
+          },
+          "confidence": 0.789
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.062,
+            "state-sync": 0.0173,
+            "timezone": 0.0104,
+            "perf": 0.0123,
+            "contract": 0.02,
+            "ui": 0.0231,
+            "other": 0.028,
+            "not-applicable": 0.8269
+          },
+          "confidence": 0.6456
+        }
+      },
+      "usage": {
+        "input_tokens": 917,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.215,
+  "usage": {
+    "prompt_tokens": 917,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

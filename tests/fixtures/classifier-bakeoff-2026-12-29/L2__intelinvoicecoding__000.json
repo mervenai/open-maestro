@@ -1,0 +1,323 @@
+{
+  "request": {
+    "command": [
+      "claude",
+      "-p",
+      "--model",
+      "claude-sonnet-5-5",
+      "--max-turns",
+      "1",
+      "--output-format",
+      "json",
+      "--json-schema",
+      "{\"type\": \"object\", \"properties\": {\"results\": {\"type\": \"array\", \"items\": {\"additionalProperties\": false, \"description\": \"The v0.3.1 classification schema (target gains 'none'), shared by all arms.\", \"properties\": {\"target\": {\"title\": \"Target\", \"type\": \"string\"}, \"kind\": {\"default\": \"\", \"title\": \"Kind\", \"type\": \"string\"}, \"statement\": {\"minLength\": 1, \"title\": \"Statement\", \"type\": \"string\"}, \"severity\": {\"default\": \"medium\", \"title\": \"Severity\", \"type\": \"string\"}, \"blocking\": {\"default\": false, \"title\": \"Blocking\", \"type\": \"boolean\"}, \"anchor\": {\"default\": \"\", \"title\": \"Anchor\", \"type\": \"string\"}, \"confidence\": {\"maximum\": 1.0, \"minimum\": 0.0, \"title\": \"Confidence\", \"type\": \"number\"}}, \"required\": [\"target\", \"statement\", \"confidence\"], \"title\": \"BakeoffItem\", \"type\": \"object\"}, \"minItems\": 25, \"maxItems\": 25}}, \"required\": [\"results\"], \"additionalProperties\": false}",
+      "--append-system-prompt",
+      "You are a pre-blueprint intake classifier for a software consulting engagement. For each numbered segment you classify whether it states a verification risk that belongs in the verification ledger (target 'ledger'), a project risk (target 'rr'), an open question for the blueprint contract (target 'oq'), or none of these (target 'none' — the segment states no risk and no open question worth a register row; use it honestly, most segments are none). For 'ledger', 'kind' must be one of: contract, other, perf, state-sync, timezone, transaction, ui. For any non-ledger target, set 'kind' to 'none'. 'severity' is high, medium, or low. 'statement' is one sentence. 'blocking' is true only when the segment says an unresolved point blocks downstream work. Answer for every segment, in order, as JSON only. 'confidence' is your probability that the target and kind are right, between 0 and 1 — report it honestly; the registers that ratify your drafts are measured against it."
+    ],
+    "prompt": "Classify these segments. Return only the JSON object {\"results\": [<one result object per segment, in order>]}.\n\nSegment 0:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md\n\n---\npermalink: intelinvoicecoding/prd/original-prd/prd-intelligent-invoice-coding\ntitle: PRD-intelligent-invoice-coding\ntype: note\n---\n\nSegment 1:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#product-requirements-document-intelligent-invoice-coding\n\n# Product Requirements Document: Intelligent Invoice Coding\n\n**Document Status:** Draft v1.0\n**Last Updated:** August 21, 2026\n**Author:** Product Management\n**Audience:** Outsourced Development Team, M3 Data & Analytics (DnA), Engineering, QA, Design, Product Management\n**Related Documents:** ADO Epic 227128 (M3 internal traceability only - outsourced team does not require ADO access)\n\n---\n\nSegment 2:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#1-overview\n\n## 1. Overview\n\nIntelligent Invoice Coding enables accounts payable users in M3 Core to have GL coding suggested automatically for invoice lines instead of coding every line by hand. A hotel that buys the same produce from the same vendor every week currently re-codes those lines on every invoice. With this feature, the system evaluates each invoice line against coding knowledge derived from the customer's own three years of confirmed coding history and returns a suggested GL coding, its source, and a confidence value. The AP user reviews the suggestion, accepts or changes it, and the confirmed result is reported back so that coding knowledge stays current and every suggestion is auditable.\n\n**This project is split across two teams.** The coding knowledge itself - the data model, the derivation of mappings from history, the matching logic, and the accuracy measurement - is owned and built by the **M3 Data & Analytics (DnA) team**. Everything the AP user and the administrator touch - the invoice coding experience, suggestion display and review, outcome reporting, customer configuration, and Central Admin mapping management - is owned and built by the **outsourced development team**.\n\nThe two halves meet at a single versioned HTTP contract. To remove the dependency wait, **the DnA team stands up a mock endpoint implementing the full contract and returning deterministic fake results before outsourced Sprint 1 begins.** The outsourced team builds and tests against the mock from day one and switches to the live service by configuration only, with no code change.\n\nThis document is the complete requirement set for the outsourced team. It is self-contained: no ADO access is needed to build from it.\n\n---\n\nSegment 3:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#21-current-pain\n\n### 2.1 Current Pain\n\nAn accounts payable clerk at a hotel management company codes every invoice line to a GL account by hand. The work is overwhelmingly repetitive - the same properties buy the same items from the same vendors week after week - but the system provides no assistance beyond an exact-match on identical line text, which fails as soon as a vendor changes wording, size, or pack quantity. A line previously coded as \"10oz raspberries\" is not recognized when it arrives as \"12oz raspberries,\" so the clerk codes it again from scratch.\n\nA full-service property processing several hundred invoice lines a week re-makes the same coding decisions continuously. Coding also drifts between clerks and between properties, because nothing captures or reuses the decision that was already made.\n\nSegment 4:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#22-business-impact\n\n### 2.2 Business Impact\n\n- **Manual effort:** AP coding is one of the highest-volume repetitive tasks in the accounting workflow, and almost all of it is re-deciding what has already been decided.\n- **Coding inconsistency:** The same item is coded differently across clerks, properties, and periods, which degrades reporting quality and creates reconciliation work later.\n- **Coding errors:** Manual entry at volume produces misdirected coding that is expensive to find and correct after posting.\n- **Onboarding friction:** New customers and new clerks have no assistance from the coding knowledge the organization already holds.\n- **Competitive exposure:** Competing AP automation products offer coding assistance.\n\n---\n\nSegment 5:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#31-goals-phase-1-mvp---outsourced-team-scope\n\n### 3.1 Goals (Phase 1 MVP - Outsourced Team Scope)\n\n1. Request GL coding suggestions from the DnA coding service for invoice lines during the existing invoice coding workflow, only when the capability is enabled for the customer.\n2. Display a returned suggestion as a suggestion - visually and semantically distinct from coding the user has confirmed - and never treat it as final until the user acts on it.\n3. Display the source of every suggestion so the user can see why a coding was proposed, and so Support can troubleshoot it.\n4. Allow the user to accept, change, or clear a suggested coding, subject to existing invoice coding edit permissions.\n5. Handle the no-suggestion and low-confidence cases without obstructing the user, and allow invoice processing to continue unchanged.\n6. Degrade gracefully and invisibly when the coding service is unavailable, slow, or returns an error. Invoice processing must never be blocked by the coding service.\n7. Report every confirmed coding outcome back to the DnA service, distinguishing a suggestion the user accepted from a suggestion the user changed from coding entered with no suggestion present.\n8. Provide a customer-level administrative control to enable or disable Intelligent Invoice Coding.\n9. Provide a Central Admin screen for authorized M3 administrators to view, add, edit, activate, deactivate, and bulk-import global invoice coding mappings.\n10. Build and verify the entire flow against the DnA mock endpoint, and switch to the live service by configuration alone.\n\nSegment 6:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#32-non-goals-explicitly-out-of-scope-for-the-outsourced-team\n\n### 3.2 Non-Goals (Explicitly Out of Scope for the Outsourced Team)\n\n| Out of Scope | Rationale |\n|---|---|\n| Deriving coding mappings from historical coding | Owned by M3 DnA (see Section 9.1) |\n| Line description normalization logic | Owned by M3 DnA |\n| Match evaluation, precedence order, and confidence scoring | Owned by M3 DnA |\n| Vendor identity resolution across entities | Owned by M3 DnA |\n| The cross-customer coding category taxonomy | Owned by M3 DnA; also gated on governance approval |\n| Coding accuracy measurement and acceptance gates | Owned by M3 DnA |\n| Confidence threshold values and tuning | Owned by M3 DnA; exposed to the outsourced team only as response values |\n| Trained statistical or machine learning models | Not in Phase 1 for either team |\n| Receipt coding suggestion, review, or capture | Deferred to a separate receipt capability |\n| Customer-facing management of learned customer mappings | Deferred; Phase 1 exposes global mappings in Central Admin only |\n| Cross-customer sharing of customer-specific coding | Excluded by design |\n| Automatic creation of missing GL accounts | Excluded by design |\n| Vendor master governance or cleanup workflows | Separate capability |\n| Payment or approval workflow changes | Existing workflow applies; no changes required |\n| Bulk re-coding of already-posted invoices | Future consideration |\n\n---\n\nSegment 7:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#4-success-metrics\n\n## 4. Success Metrics\n\n| Category | Metric | Target | Measurement Method |\n|---|---|---|---|\n| **Adoption** | Percentage of enabled customers whose AP users receive at least one coding suggestion per week | 80% of enabled customers | Coding suggestion request events by customer |\n| **Coverage** | Percentage of invoice lines receiving a suggestion, on enabled customers | Reported, not targeted in Phase 1 | Suggestion response outcomes; target set by DnA after accuracy measurement |\n| **Acceptance** | Percentage of presented suggestions accepted without change | 70% or greater | Coding outcome events where outcome is `AcceptedSuggestion` |\n| **Manual Effort** | Median time to code an invoice on enabled customers, versus baseline before enablement | Reduce by 40% | Invoice coding session duration, pre- and post-enablement |\n| **Reliability** | Percentage of invoice coding sessions where a coding service failure was visible to the user | Under 0.5% | Client error events correlated to coding service failures |\n| **Outcome Capture** | Percentage of confirmed invoice codings for which an outcome was successfully reported | 99% or greater | Confirmed coding count versus outcome events received |\n| **Parallel Delivery** | Outsourced Sprint 1 starts without waiting on the live coding service | Achieved | Mock endpoint available before Sprint 1 start |\n\n---\n\nSegment 8:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#51-primary-persona\n\n### 5.1 Primary Persona\n\nThe primary user is an **accounts payable clerk** at a hotel management company, processing vendor invoices for one or more properties. They know their vendors and their chart of accounts well. They are not expected to understand matching logic, confidence values, or the internal names of coding sources. Where the system explains why it suggested something, that explanation must be in plain language.\n\nA secondary persona is the **property or corporate controller**, who reviews coding accuracy and decides whether the capability is enabled. A third is the **authorized M3 administrator**, who maintains the global mapping library in Central Admin.\n\nSegment 9:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#52-stories\n\n### 5.2 Stories\n\n| ID | Story | Acceptance Criteria |\n|---|---|---|\n| US-01 | As an AP clerk, I want the system to suggest a GL coding for invoice lines so that I do not re-code the same items every week. | When Intelligent Invoice Coding is enabled, opening an invoice for coding requests suggestions for its lines and displays any that are returned. |\n| US-02 | As an AP clerk, I want to see clearly that a coding is a suggestion and not yet confirmed so that I do not mistake it for a decision I already made. | A suggested coding is visually distinct from confirmed coding and is labeled as requiring review. It is not submitted as the line's coding until the user accepts it or the system auto-applies it under FR-16. |\n| US-03 | As an AP clerk, I want to know why a coding was suggested so that I can judge whether to trust it. | Each suggestion displays a plain-language source description and, where available, the supporting evidence returned by the service. Internal tier numbers are not shown. |\n| US-04 | As an AP clerk, I want to accept a suggested coding in one action so that the common case is fast. | Accepting a suggestion applies it as the line's coding and removes the suggestion state. |\n| US-05 | As an AP clerk, I want to change a suggested coding to a different account so that I stay responsible for the final result. | Selecting a different valid GL coding replaces the suggestion. The replacement becomes the line's confirmed coding. |\n| US-06 | As an AP clerk, I want to clear a suggestion I disagree with so that I can code the line from scratch. | Clearing a suggestion empties the coding field and leaves the line available for manual coding. |\n| US-07 | As an AP clerk, when the system has nothing useful to suggest I want it to stay out of my way so that I can just code the line. | Where the service returns no suggestion, no coding value is populated, no error is shown, and the line is available for manual coding. |\n| US-08 | As an AP clerk, I want invoice processing to work normally when the coding service is having problems so that my work is never blocked. | If the coding service is unavailable, times out, or errors, the invoice coding screen loads and functions normally with no suggestions and no user-visible error. |\n| US-09 | As an AP clerk without coding edit rights, I want coding values to be read-only so that I cannot change something I am not authorized to change. | Where the user lacks invoice coding edit permission, suggested and confirmed coding are displayed read-only and cannot be accepted, changed, or cleared. |\n| US-10 | As an accounting organization, we want our coding decisions captured so that suggestions improve and every suggestion is auditable. | On confirmation of an invoice line's coding, an outcome is reported identifying whether a suggestion was shown, its source and confidence, and whether the user accepted it, changed it, or coded with no suggestion present. |\n| US-11 | As an accounting organization, we want a failure to report an outcome to never cost us the invoice so that AP work is never lost. | An outcome reporting failure does not prevent the invoice from being saved. The failure is logged and the outcome is retried. |\n| US-12 | As an authorized administrator, I want to turn Intelligent Invoice Coding on or off for my organization so that we adopt it when we are ready. | An authorized user can view and change a customer-level enablement setting. The setting persists and governs whether suggestions are requested for future invoices. |\n| US-13 | As an authorized administrator, I want unauthorized users unable to change the setting so that enablement is controlled. | A user without the required permission sees the setting as read-only and cannot change it. |\n| US-14 | As an authorized M3 administrator, I want to see the global invoice coding mappings in Central Admin so that I can maintain the baseline library. | Central Admin displays the global mapping table with each mapping's values and its active or inactive status. |\n| US-15 | As an authorized M3 administrator, I want to add and edit global mappings so that I can maintain baseline coding knowledge. | An authorized administrator can add a mapping with valid values and edit an existing mapping. Saved changes are reflected in the table. |\n| US-16 | As an authorized M3 administrator, I want to activate and deactivate global mappings so that I can retire a mapping without deleting its record. | Changing a mapping's status persists. Inactive mappings remain visible in Central Admin but are not eligible for new coding suggestions. |\n| US-17 | As an authorized M3 administrator, I want to import many global mappings at once so that I do not enter them one at a time. | An authorized administrator can upload a supported file. Valid rows are added. Invalid rows are identified and are not added. Valid rows are not rejected because another row failed. |\n| US-18 | As an authorized M3 administrator, I want invalid mapping values rejected with a clear reason so that I can correct them. | Where required information is missing or invalid, the mapping is not saved and the specific fields requiring correction are identified. |\n| US-19 | As a QA engineer, I want to exercise every suggestion scenario on demand so that I can test the full flow before the live service exists. | The mock endpoint returns deterministic results for a given input and supports forced scenarios (no suggestion, low confidence, auto-apply eligible, split coding, error, timeout) via documented trigger values. |\n\n---\n\nSegment 10:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#6-ux-flow\n\n## 6. UX Flow\n\nThis section describes the invoice coding experience with suggestions enabled. The existing invoice coding workflow is otherwise unchanged: this feature adds a suggestion layer to it and does not replace it.\n\nSegment 11:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#61-happy-path\n\n### 6.1 Happy Path\n\n**Invoice opened for coding**\n\nAn AP clerk opens an invoice for coding in Core. Intelligent Invoice Coding is enabled for the customer. The frontend issues a single coding suggestion request for the invoice, containing the invoice header context and all lines requiring coding. The request is asynchronous and does not block the coding screen from rendering.\n\nLines render immediately in their normal state. As the response arrives, lines that received a suggestion update in place.\n\n**Suggestion displayed**\n\nFor each line that received a suggestion, the coding field shows the suggested GL coding in a visually distinct suggested state, with:\n\n- A label identifying the value as a suggestion requiring review\n- A plain-language description of why it was suggested, for example \"You have coded this item to this account 47 times\" or \"Suggested from a similar item from this vendor\"\n- Accept and Clear affordances\n- The normal coding selector, so the user can type or pick a different account directly\n\nLines that received no suggestion render exactly as they do today, with an empty coding field and no message.\n\n**User accepts**\n\nThe clerk reviews the suggested coding and accepts it. The suggested state is removed and the value becomes the line's coding, identical in appearance and behavior to a coding the clerk entered manually.\n\n**User changes**\n\nWhere the clerk disagrees, they select a different GL coding directly in the field. The suggested state is removed and the selected value becomes the line's coding. The original suggestion is retained in component state for outcome reporting but is not applied.\n\n**Invoice saved**\n\nThe clerk saves the invoice through the existing invoice workflow. On save, the frontend reports one coding outcome per confirmed line, identifying for each line whether a suggestion had been shown, its source and confidence, and whether the clerk accepted it, changed it, or coded with no suggestion present.\n\nOutcome reporting is fire-and-forget. The invoice save completes on its own path and is never gated on the outcome report succeeding.\n\nSegment 12:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#62-branch-a-no-suggestion-returned\n\n### 6.2 Branch A: No Suggestion Returned\n\nThe coding service returns an explicit no-suggestion result for a line. This is a normal and expected outcome, not an error.\n\nThe line renders with an empty coding field, no suggestion label, and no message. The clerk codes it manually. On save, an outcome is reported recording that no suggestion was present.\n\nThe frontend must not populate a placeholder, a default, or a best-guess coding value in this case.\n\nSegment 13:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#63-branch-b-coding-service-unavailable-slow-or-erroring\n\n### 6.3 Branch B: Coding Service Unavailable, Slow, or Erroring\n\nThe coding service is down, returns an error, or does not respond within the configured client timeout.\n\nThe invoice coding screen renders and functions normally. No suggestions appear. **No error message, banner, toast, or icon is shown to the user** - from the clerk's perspective the invoice simply has nothing suggested, which is indistinguishable from a genuine no-suggestion result.\n\nThe failure is logged client-side with a correlation identifier for diagnostics. Coding outcomes are still reported on save, recording that no suggestion was present.\n\nThe clerk codes the invoice manually and saves it through the normal workflow. Nothing about the invoice is degraded or flagged.\n\nSegment 14:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#64-branch-c-auto-applied-coding\n\n### 6.4 Branch C: Auto-Applied Coding\n\nWhere the service returns a result marked as eligible for automatic application, and automatic application is enabled, the coding is applied to the line without user action.\n\nThe line renders with the coding populated and labeled as system-applied. It remains fully editable by a user with coding edit permission. The clerk can change or clear it exactly as with any other coding.\n\nAutomatic application is disabled by default and remains disabled until M3 DnA confirms measured accuracy supports enabling it. The outsourced team must build support for this state, but it will not be active at launch.\n\nSegment 15:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#65-branch-d-user-lacks-coding-edit-permission\n\n### 6.5 Branch D: User Lacks Coding Edit Permission\n\nA user without invoice coding edit permission opens an invoice.\n\nSuggested and confirmed coding values are displayed read-only. Accept and Clear affordances are not rendered. The coding selector is disabled. The user can see what was suggested and what was applied but cannot change it.\n\nNo coding outcome is reported for a line the user did not confirm.\n\nSegment 16:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#66-branch-e-capability-disabled-for-the-customer\n\n### 6.6 Branch E: Capability Disabled for the Customer\n\nIntelligent Invoice Coding is disabled for the customer.\n\n**No coding suggestion request is issued at all.** The invoice coding screen behaves exactly as it does today. No suggestion UI is rendered and no outcome reporting occurs.\n\nEnabling the setting affects invoices opened after the change. Invoices already open in a user's session are not retroactively populated with suggestions.\n\nSegment 17:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#67-branch-f-central-admin-global-mapping-import-with-invalid-rows\n\n### 6.7 Branch F: Central Admin Global Mapping Import With Invalid Rows\n\nAn authorized M3 administrator uploads a mapping file in Central Admin. Some rows fail validation.\n\nThe screen reports how many rows were accepted and how many were rejected, and lists the rejected rows with the specific reason for each. Accepted rows are saved. Rejected rows are not saved and do not prevent the accepted rows from being saved.\n\nThe administrator corrects the rejected rows and re-uploads. Re-uploading a corrected file does not duplicate the rows that were already accepted.\n\n---\n\nSegment 18:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#71-coding-suggestion-integration\n\n### 7.1 Coding Suggestion Integration\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-01 | When an invoice is opened for coding and Intelligent Invoice Coding is enabled for the customer, the frontend must request coding suggestions for the invoice's uncoded lines from the DnA coding suggestion endpoint. | P0 | See Section 9.2 for the contract. |\n| FR-02 | The suggestion request must be issued as a single request per invoice containing all lines requiring coding, not one request per line. | P0 | Performance requirement; see NFR-P-1. |\n| FR-03 | The suggestion request must be asynchronous and must not block rendering of the invoice coding screen. Lines must render immediately and update in place when the response arrives. | P0 | |\n| FR-04 | No suggestion request may be issued when Intelligent Invoice Coding is disabled for the customer. | P0 | Branch E. Not merely hidden in the UI - the request must not be made. |\n| FR-05 | No suggestion may be requested for an invoice line whose coding the user has already confirmed in the current session. | P0 | Prevents a later response overwriting a user decision. |\n| FR-06 | The frontend must handle an explicit no-suggestion result for a line by leaving the coding field empty, with no message and no placeholder or default value. | P0 | Branch A. A no-suggestion result is a normal outcome, not an error. |\n| FR-07 | If the coding service is unavailable, returns an error, or does not respond within the configured client timeout, the invoice coding screen must function normally with no suggestions and **no user-visible error indication of any kind**. | P0 | Branch B. Explicitly includes no banner, toast, icon, or inline message. |\n| FR-08 | Every suggestion request and response must carry a correlation identifier, logged client-side and passed to the service, so that a suggestion can be traced end to end. | P0 | |\n| FR-09 | The frontend must send the contract version it is built against on every request, and must tolerate additive fields in the response without failing. | P0 | Section 9.2. Prevents the mock-to-live switch and later contract additions from breaking the client. |\n| FR-10 | The coding service base URL must be environment configuration, so that switching from the mock endpoint to the live service requires no code change. | P0 | Section 9.3. |\n\nSegment 19:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#72-suggestion-display-and-review\n\n### 7.2 Suggestion Display and Review\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-11 | A suggested coding must be displayed in a visually distinct state from confirmed coding, and must be labeled as a suggestion requiring review. | P0 | Design to supply the suggested-state treatment. |\n| FR-12 | Each suggestion must display a plain-language description of why it was suggested, derived from the source and evidence returned by the service. Internal source tier numbers and raw confidence values must not be shown to the user. | P0 | The service returns both a machine source code and a display-ready description; use the description. |\n| FR-13 | A suggested coding must not be submitted as the line's coding until the user accepts it, or until it is automatically applied under FR-16. | P0 | |\n| FR-14 | The user must be able to accept a suggested coding in a single action. On acceptance the suggested state is removed and the value becomes the line's coding. | P0 | |\n| FR-15 | The user must be able to replace a suggested coding by selecting any valid GL coding directly in the coding field, and must be able to clear a suggestion, leaving the field empty for manual coding. | P0 | |\n| FR-16 | Where the service returns a result marked eligible for automatic application **and** automatic application is enabled, the coding must be applied without user action and labeled as system-applied. It must remain editable. Results not marked eligible must never be auto-applied regardless of confidence. | P0 | Branch C. Disabled by default; must be built but will not be active at launch. |\n| FR-17 | Where the user lacks invoice coding edit permission, suggested and confirmed coding must be displayed read-only, with accept and clear affordances not rendered and the coding selector disabled. | P0 | Branch D. |\n| FR-18 | The suggestion layer must not alter the appearance or behavior of invoice lines that received no suggestion. Those lines must render exactly as they do today. | P0 | |\n| FR-19 | Every new or updated interactive element introduced by the suggestion layer must expose a unique `data-automation-id` following the agreed naming convention. Identifiers must remain stable when a value changes from suggested to confirmed, and when visibility or enabled state changes. | P0 | Consistent with existing M3 automation identifier requirements. |\n| FR-20 | Where the service returns a coding target consisting of more than one segment, or a split across more than one target with an allocation, the display must render the full target as returned. | P1 | Dependent on OQ-02. Build to the contract's target array shape regardless. |\n\nSegment 20:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#73-coding-outcome-reporting\n\n### 7.3 Coding Outcome Reporting\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-21 | On confirmation of an invoice line's coding, the frontend must report a coding outcome to the DnA outcome endpoint identifying the invoice, the line, the coding posted, and the user. | P0 | Section 9.2. |\n| FR-22 | The reported outcome must distinguish three cases explicitly: a suggestion was shown and accepted unchanged; a suggestion was shown and the user posted different coding; no suggestion was present. | P0 | This distinction cannot be reconstructed later and is the highest-value data the feature produces. |\n| FR-23 | Where a suggestion was shown, the outcome must include the suggested coding, its source, and its confidence as returned by the service, in addition to the coding actually posted. | P0 | |\n| FR-24 | Outcome reporting must be fire-and-forget. A failure to report an outcome must not prevent the invoice from being saved and must not be surfaced to the user. | P0 | |\n| FR-25 | A failed outcome report must be logged and queued for retry. Retries must be idempotent so that a duplicate report does not create a duplicate outcome record. | P0 | Idempotency key defined in Section 9.2. |\n| FR-26 | No outcome may be reported for a line the user did not confirm, including lines viewed read-only. | P0 | |\n\nSegment 21:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#74-customer-configuration\n\n### 7.4 Customer Configuration\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-27 | A customer-level configuration setting must allow an authorized user to enable or disable Intelligent Invoice Coding. The setting must display its current state. | P0 | Core-owned configuration. See OQ-01. |\n| FR-28 | The setting must default to disabled for all customers at release. | P0 | |\n| FR-29 | The configured state must persist and must be displayed correctly when the configuration is next viewed. | P0 | |\n| FR-30 | The configured state must govern whether suggestions are requested for invoices opened after the change. Invoices already open in a user's session must not be retroactively populated. | P0 | Branch E. |\n| FR-31 | A user without permission to manage the configuration must see it as read-only and must not be able to change it. | P0 | |\n| FR-32 | Changes to the configuration must be traceable, recording the previous value, the new value, the user, and the timestamp. | P0 | |\n\nSegment 22:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#75-central-admin-global-mapping-management\n\n### 7.5 Central Admin Global Mapping Management\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-33 | Central Admin must display the global invoice coding mapping table, showing each mapping's values and its active or inactive status. The table must support paging and sorting. | P0 | Backed by DnA mapping endpoints; see Section 9.2. |\n| FR-34 | An authorized M3 administrator must be able to add a global mapping by entering valid values. The saved mapping must appear in the table. | P0 | |\n| FR-35 | An authorized M3 administrator must be able to edit an existing global mapping. Saved changes must be reflected in the table. | P0 | |\n| FR-36 | An authorized M3 administrator must be able to change a mapping's active status. Inactive mappings must remain visible in Central Admin. | P0 | |\n| FR-37 | Where required mapping information is missing or invalid, the mapping must not be saved, and the specific fields requiring correction must be identified to the administrator. | P0 | |\n| FR-38 | An authorized M3 administrator must be able to upload a file containing multiple global mappings. The file must be validated before rows are committed. | P0 | File format and columns per OQ-03. |\n| FR-39 | On import, valid rows must be saved and invalid rows must be rejected with a per-row reason. Rejecting one row must not prevent valid rows from being saved. | P0 | Branch F. Partial commit is the required behavior. |\n| FR-40 | Import must be idempotent with respect to mapping uniqueness. Re-uploading a file containing rows already accepted must not create duplicates. | P0 | Uniqueness is defined by the DnA mapping contract. |\n| FR-41 | All global mapping management functions must be restricted to authorized M3 administrators. A user without that authorization must not be able to view or change global mappings. | P0 | This is an M3-internal authorization scope, distinct from customer-level permissions. |\n| FR-42 | Every new or updated interactive element in the Central Admin mapping screen must expose a unique `data-automation-id` following the agreed naming convention. Dynamically generated table rows must expose predictable identifiers allowing an individual mapping to be located. | P0 | |\n\n---\n\nSegment 23:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#81-performance\n\n### 8.1 Performance\n\n| ID | Requirement | Target |\n|---|---|---|\n| NFR-P-1 | Coding suggestion request, one request per invoice of up to 50 lines, round trip as observed by the client | Under 500 ms at P95 (service budget is 150 ms at P95; remainder is network and client overhead) |\n| NFR-P-2 | Client timeout on the coding suggestion request, after which the invoice proceeds with no suggestions | 3 seconds |\n| NFR-P-3 | Invoice coding screen initial render, unaffected by the suggestion request | No measurable regression against current baseline |\n| NFR-P-4 | Suggestion state applied to rendered lines after response received | Under 200 ms |\n| NFR-P-5 | Coding outcome reporting on invoice save, as observed by the user | Zero perceived impact; asynchronous and off the save path |\n| NFR-P-6 | Central Admin global mapping table, page load at page size 50 | Under 2 seconds at P95 |\n\nSegment 24:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#82-security\n\n### 8.2 Security\n\n| ID | Requirement | Detail |\n|---|---|---|\n| NFR-S-1 | Authentication | All coding service calls require a valid bearer token. Unauthenticated requests are rejected with HTTP 401. |\n| NFR-S-2 | Customer scoping | Every request carries the customer and entity context. The client must never request or display coding knowledge for a customer or entity outside the authenticated user's access. |\n| NFR-S-3 | Authorization - invoice coding | Accepting, changing, or clearing coding requires the existing invoice coding edit permission. The suggestion layer must not create a path that bypasses it. |\n| NFR-S-4 | Authorization - customer configuration | Changing the customer-level enablement setting requires the applicable administrative permission. |\n| NFR-S-5 | Authorization - Central Admin | Global mapping management requires M3 administrator authorization. This is a separate scope from any customer-level permission and must not be satisfiable by a customer administrator. |\n| NFR-S-6 | Data in transit | All communication with the coding service uses TLS 1.2 or higher. |\n| NFR-S-7 | Client-side data handling | Suggestion payloads must not be persisted in browser storage beyond the active invoice session. Coding knowledge must not be cached across users or across customers. |",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "description": "The v0.3.1 classification schema (target gains 'none'), shared by all arms.",
+            "properties": {
+              "target": {
+                "title": "Target",
+                "type": "string"
+              },
+              "kind": {
+                "default": "",
+                "title": "Kind",
+                "type": "string"
+              },
+              "statement": {
+                "minLength": 1,
+                "title": "Statement",
+                "type": "string"
+              },
+              "severity": {
+                "default": "medium",
+                "title": "Severity",
+                "type": "string"
+              },
+              "blocking": {
+                "default": false,
+                "title": "Blocking",
+                "type": "boolean"
+              },
+              "anchor": {
+                "default": "",
+                "title": "Anchor",
+                "type": "string"
+              },
+              "confidence": {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "title": "Confidence",
+                "type": "number"
+              }
+            },
+            "required": [
+              "target",
+              "statement",
+              "confidence"
+            ],
+            "title": "BakeoffItem",
+            "type": "object"
+          },
+          "minItems": 25,
+          "maxItems": 25
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "response": {
+    "result": {
+      "results": [
+        {
+          "target": "none",
+          "statement": "Document front matter with no risk or question.",
+          "confidence": 0.97,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": ""
+        },
+        {
+          "target": "none",
+          "statement": "Document header metadata with no risk or question.",
+          "confidence": 0.96,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": ""
+        },
+        {
+          "target": "rr",
+          "statement": "The outsourced team depends on DnA standing up a full-contract mock endpoint before Sprint 1 begins.",
+          "confidence": 0.4,
+          "kind": "none",
+          "severity": "medium",
+          "blocking": false,
+          "anchor": "1-overview"
+        },
+        {
+          "target": "none",
+          "statement": "Describes current pain only; no risk or open question.",
+          "confidence": 0.9,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": ""
+        },
+        {
+          "target": "none",
+          "statement": "Business impact narrative; no register item.",
+          "confidence": 0.9,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": ""
+        },
+        {
+          "target": "none",
+          "statement": "Goals list; no risk stated.",
+          "confidence": 0.9,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": ""
+        },
+        {
+          "target": "none",
+          "statement": "Non-goals table defining scope boundaries.",
+          "confidence": 0.9,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": ""
+        },
+        {
+          "target": "none",
+          "statement": "Success metrics table; no risk stated.",
+          "confidence": 0.88,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": ""
+        },
+        {
+          "target": "none",
+          "statement": "Persona description.",
+          "confidence": 0.95,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": ""
+        },
+        {
+          "target": "none",
+          "statement": "User stories with acceptance criteria; no risk or open question.",
+          "confidence": 0.85,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": ""
+        },
+        {
+          "target": "none",
+          "statement": "Section intro.",
+          "confidence": 0.95,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": ""
+        },
+        {
+          "target": "none",
+          "statement": "Happy-path flow description.",
+          "confidence": 0.8,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": ""
+        },
+        {
+          "target": "none",
+          "statement": "No-suggestion branch behavior specified.",
+          "confidence": 0.85,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": ""
+        },
+        {
+          "target": "none",
+          "statement": "Service-failure branch behavior specified.",
+          "confidence": 0.75,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": ""
+        },
+        {
+          "target": "none",
+          "statement": "Auto-apply branch is specified as disabled at launch.",
+          "confidence": 0.7,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": ""
+        },
+        {
+          "target": "none",
+          "statement": "Permission branch behavior specified.",
+          "confidence": 0.88,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": ""
+        },
+        {
+          "target": "none",
+          "statement": "Disabled-capability branch behavior specified.",
+          "confidence": 0.85,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": ""
+        },
+        {
+          "target": "ledger",
+          "statement": "Bulk mapping import must partially commit valid rows and re-upload must not duplicate accepted rows.",
+          "confidence": 0.4,
+          "kind": "transaction",
+          "severity": "medium",
+          "blocking": false,
+          "anchor": "67-branch-f-central-admin-global-mapping-import-with-invalid-rows"
+        },
+        {
+          "target": "ledger",
+          "statement": "Late suggestion responses must not overwrite a line the user already confirmed, and the client must tolerate contract version changes.",
+          "confidence": 0.4,
+          "kind": "state-sync",
+          "severity": "medium",
+          "blocking": false,
+          "anchor": "71-coding-suggestion-integration"
+        },
+        {
+          "target": "oq",
+          "statement": "Rendering of multi-segment or split coding targets depends on unresolved OQ-02.",
+          "confidence": 0.4,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": "72-suggestion-display-and-review"
+        },
+        {
+          "target": "ledger",
+          "statement": "Outcome report retries must be idempotent so duplicates do not create duplicate outcome records.",
+          "confidence": 0.45,
+          "kind": "transaction",
+          "severity": "medium",
+          "blocking": false,
+          "anchor": "73-coding-outcome-reporting"
+        },
+        {
+          "target": "none",
+          "statement": "Customer configuration requirements; the OQ-01 reference is only a pointer.",
+          "confidence": 0.6,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": ""
+        },
+        {
+          "target": "ledger",
+          "statement": "Mapping import must be idempotent and partial-commit, with file format still pending OQ-03.",
+          "confidence": 0.35,
+          "kind": "transaction",
+          "severity": "medium",
+          "blocking": false,
+          "anchor": "75-central-admin-global-mapping-management"
+        },
+        {
+          "target": "ledger",
+          "statement": "Suggestion round trip must meet under 500 ms P95 for 50 lines, with a 3 s timeout and Central Admin load under 2 s.",
+          "confidence": 0.55,
+          "kind": "perf",
+          "severity": "medium",
+          "blocking": false,
+          "anchor": "81-performance"
+        },
+        {
+          "target": "none",
+          "statement": "Security requirements listed as specified; no risk or open question stated.",
+          "confidence": 0.5,
+          "kind": "none",
+          "severity": "low",
+          "blocking": false,
+          "anchor": ""
+        }
+      ]
+    },
+    "usage": {
+      "prompt_tokens": 2,
+      "completion_tokens": 2862
+    },
+    "total_cost_usd": 0.21698420000000002
+  },
+  "duration_s": 24.311,
+  "usage": {
+    "prompt_tokens": 2,
+    "completion_tokens": 2862
+  },
+  "cost_usd": 0.21698420000000002
+}

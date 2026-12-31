@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#rr-04--oq-04-volume-ceiling--answered-2026-09-19-1500-codes-sizing-work-remains\n\n### RR-04 — OQ-04 volume ceiling — **ANSWERED 2026-09-19 (1,500 codes)**; sizing work remains\n- **Description:** The max expected unmapped code count per Daily Report date (especially new-entity\n  onboarding) was unresolved (PRD lines 522, 323). **Third-pass update:** M3 feedback (Billy, after\n  discussions with Implementation) sets the ceiling at **1,500 codes during a single onboarding push**.\n  The feedback adds a qualification: several source Systems send codes that are **never mapped for any\n  Entity**, and the agent's return should distinguish those to keep details accurate.\n- **Reuse-assessment evidence (second pass):** a batching design fits inside the existing payload\n  builder — COA's `chunk<T>` / `normalizeToLength<T>` helpers\n  (`coa-mapping-ai-payload.ts`) already implement positional preservation and chunking (Section 5).\n- **Likelihood:** Low — the ceiling is now known; only engineering sizing remains.\n- **Impact:** Medium — 1,500 codes must still fit the 10s P95 target (NFR-P-2) and payload limits.\n- **Owner:** Product / Implementation (answered); sizing owned by outsourced implementation lead.\n- **BE Epic:** BE-2 (AI auto-mapping experience, E15/E5/E7/E4/E6)\n- **Mitigation:**\n  - Size the suggestion request for a 1,500-code payload; run synthetic volume tests at that ceiling early.\n  - Carry the never-mapped-code distinguisher into contract v1 scope (see RR-01 residual 3).\n  - Keep the batching/paging design option (modeled on the COA payload helpers) ready if synthetic\n    tests miss NFR-P-2 at 1,500 codes.\n- **Design gate:** No (cleared 2026-09-19 by OQ-04 feedback).",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.022,
+            "rr": 0.8728,
+            "oq": 0.0522,
+            "none": 0.053
+          },
+          "confidence": 0.6903
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.013,
+            "state-sync": 0.0147,
+            "timezone": 0.0082,
+            "perf": 0.0236,
+            "contract": 0.0177,
+            "ui": 0.0151,
+            "other": 0.02,
+            "not-applicable": 0.8877
+          },
+          "confidence": 0.7599
+        }
+      },
+      "usage": {
+        "input_tokens": 961,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.193,
+  "usage": {
+    "prompt_tokens": 961,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

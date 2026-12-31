@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/artifact-consistency-review.md#notes-observations-below-the-80-confidence-threshold--no-action-required\n\n## Notes (observations below the 80% confidence threshold — no action required)\n\n- **Example returns fewer predictions than `top_k` allows.** The request sets `top_k: 3` with 3 candidate line items supplied, but the response example returns only 2 predictions per row (both files agree, so this is *not* a cross-file inconsistency). The schema permits it (\"up to top_k\", `RowResult.predictions` line 189/196), but a consumer reading the example may expect 3. Worth a one-line confirm from DnA/Ross at next contract touch — e.g., whether the model applies a relevance threshold. Flagged as a question, not a finding.\n- `client_request_id` appears in the request example but is not echoed in the response example or schema. The contract only promises it is \"logged with the request and response for tracing\" — consistent as written, but verify DnA actually logs it on the response side.\n- The samples doc header links to an external Azure DevOps changelog and auth wiki; URLs could not be verified from this environment (no credentials). Accept as-provided from DnA.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0754,
+            "rr": 0.0347,
+            "oq": 0.7509,
+            "none": 0.139
+          },
+          "confidence": 0.4534
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0097,
+            "state-sync": 0.0731,
+            "timezone": 0.0028,
+            "perf": 0.0043,
+            "contract": 0.2697,
+            "ui": 0.0194,
+            "other": 0.0452,
+            "not-applicable": 0.5758
+          },
+          "confidence": 0.3282
+        }
+      },
+      "usage": {
+        "input_tokens": 739,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.215,
+  "usage": {
+    "prompt_tokens": 739,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#bottom-line\n\n## Bottom Line\n\n- **Nothing to reuse from `IntelInvoiceCoding` itself** — it is greenfield.\n- **Substantial, high-quality reuse available from `M3CodeRepo`**: the `ng-ui` component library, controller/import patterns, cross-cutting attributes, and Playwright harness together cover most Gap-10 scaffolding needs and shave an estimated 1.5 sprints off the outsourced timeline.\n- **Three explicit \"do not reuse\" boundaries** must be written into the technical design: outcome reporting is not an event, the DnA coding service is not `MappingService`, and the mapping form must be metadata-driven rather than DTO-driven.\n- **Two dependencies to resolve in Sprint 0**: the host-application/versioning model for `ng-ui` consumption, and OQ-03 (final global-mapping field set) before the metadata-driven form is written.\n\nArtifact saved to `docs/intake/reuse-assessment.md`.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.019,
+            "rr": 0.0489,
+            "oq": 0.5832,
+            "none": 0.3489
+          },
+          "confidence": 0.2861
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0095,
+            "state-sync": 0.0154,
+            "timezone": 0.0044,
+            "perf": 0.0062,
+            "contract": 0.0124,
+            "ui": 0.0136,
+            "other": 0.013,
+            "not-applicable": 0.9255
+          },
+          "confidence": 0.837
+        }
+      },
+      "usage": {
+        "input_tokens": 678,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.358,
+  "usage": {
+    "prompt_tokens": 678,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

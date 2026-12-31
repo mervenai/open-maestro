@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/epics.md#feature-epics--ai-automapping-pms-to-daily-report-mapping\n\n# Feature Epics — AI Automapping: PMS to Daily Report Mapping\n\n| Field | Value |\n|---|---|\n| Version | **v4 — 2026-09-23** (breadth consolidation: 16 narrow epics (E1–E16) consolidated into **4 broad epics (BE-1..BE-4)**; all scope, decisions, and acceptance criteria preserved via the traceability map below; supersedes v3 of 2026-09-23, v2 of 2026-09-20, and the auto-generated E-title-only scaffold) |\n| Epic seed | `docs/execution-plan-2026-09-20.md` §8 (execution plan, ratified 2026-09-20) + `docs/intake/synthesis-2026-09-17.md` §2.1 (scope IN) |\n| Verification basis | 20/20 intake-claim re-verifications **PASSED**, 0 failed claims (execution plan §3.1); all four PRD architecture domains code-verified with corrections (§4); go/no-go = **GO for design** (§9) |\n| Traceability | Legacy epic IDs **E1–E16 retained** as scope-item tags inside the broad epics (map below); E-IDs ↔ RR-IDs ↔ D-IDs chain intact |\n| Milestone | `default/execution-planning` — this file is the intentional epic breakdown referenced by the intake-exit handoff note (`.open-maestro/milestones.yaml`) |\n\n> **Register-sync note (2026-10-15).** This is a 2026-09-23 epic snapshot; several dependency/status\n> tags below are superseded by the current decision register (`docs/decision-register-v1.0.csv`, the\n> source of truth). As of 2026-10-15: **RR-02 RESOLVED** (DnA mock delivered — BE-2/BE-3 no longer\n> mock-blocked), **OQ-01 RESOLVED** (training is DnA-downstream from the §5.3 MappingService results\n> store; **no Merven training-record delivery mechanism / outbox event** is built — the \"delivery\n> agreement / records accumulate via outbox\" phrasing below is retired), **DT-2 RESOLVED** (toggle\n> propagation, dual property), **OQ-02/RR-17 RESOLVED**, **RR-18 reclassified** (owned Merven backend\n> code change, Sprint 1 baseline, still open; its runtime role verification is a separate pre-release\n> check), and **contract v1 ratification is handled via email** (CONTRACT-V1 removed from the\n> register). Still open: DT-1, RR-20, FQ-1, FQ-2, RR-19.\n>\n> **Client-answer sync (2026-10-20).** **DT-1, RR-20, FQ-1, FQ-2 → RESOLVED-WITH-FOLLOW-UP**\n> (Shanmuga / Joe / Ross): IDs are platform-generated and the client sends no `Request-Id` (gateway\n> returns `traceId`); orange band bar `#FFB938` / text `#D49A2F`; the DnA mock is a routable endpoint\n> with the same auth/shapes; PRD §9.3 uses test methods instead of new trigger tokens. New follow-ups:\n> FQ-1a, FQ-2a, FQ-2b, RR-20a, DT-1a, DT-1b (FQ-2a and DT-1b block contract freeze — blueprint §8.1).\n> *Update 2026-10-20 (follow-up pass):* FQ-2a DECIDED (no pass-through of upstream errors: 4xx/5xx → 502, 503 → 503, timeout → 504; any failed batch fails the request); FQ-2b RESOLVED (DnA docs); DT-1b RESOLVED (code-backed: body `correlationId` removed, server-assigned). Remaining freeze blockers: design-006 + category ② ratification only.\n> Still open: RR-19 plus those follow-ups.\n>\n> *Update 2026-10-20 (ratification pass):* category ② rows A1, A2, A3, A7, A8, A10, B1, B4 ratified by the user / Merven (substance unchanged). Remaining freeze blocker: design-006 only. Not frozen. *(Superseded: the design-005 sign-off of 2026-10-20 is **Rejected**; see `docs/design-signoff.md`.)*\n>\n> *Update 2026-10-21 (Merven rulings + user answers; internal, not M3-ratified):* **D5 / RR-18 / D-11 = No** — raw-data GET is NOT widened and stays Reload-gated; the residual Owner gap (DR-MAP Edit without Reload cannot load raw codes) went to M3 as **D-11b** and was **decided by Billy Kopec (M3 — client) 2026-10-21**: the Owner default role gains DRI Reload via the default-role JSON, and the AI entry point needs DR-MAP Edit + DRI Reload (seed-change owner open: D-11c). **RR-19:** Merven accepted reload-only propagation internally, but it stays a must-close item pending M3 Product sign-off (signer not named). **A4 (final 2026-10-21, Ross Serven, DnA — client, written):** up to 500 codes per DnA request (DnA contract 0.6.0, `Requirements/DnA/openapi-v0.6.0.yaml`); one call for ≤500 codes, split into ≤500-code calls above 500 (supersedes the relayed single-call answer). **DT-1b** runtime validation deferred to Merven (no date; not a gate).\n>\n> *Update 2026-10-21 (Merven resolutions; internal, not M3-ratified):* per-run AI request cap lowered to **500 codes** (one DnA call per run; was ~1,000); **D-11c** decided — Merven owns the Owner seed change + backfill (DT-012); **D-12** decided — the AI POST requires DR-MAP Edit AND DRI Reload; **OQ-08** — audit writes stay fire-and-forget, a deviation from PRD FR-34 that needs M3 Product acknowledgement (**FR-34-DEV**, next to RR-19); **FQ-2a** — DnA calls sequential if ever more than one; the 500-code timeout is measured at QA.\n>\n> *Update 2026-10-23 (client):* **RR-19** and **FR-34-DEV** ratified by Billy Kopec (M3 Product), relayed by the user: reload-only toggle propagation (FR-39 divergence) and fire-and-forget audit writes (FR-34 deviation) are M3-accepted. His remark that permission / Feature enable-disable changes raise a UI relog-or-refresh alert is a client statement, not code-verified.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.1426,
+            "rr": 0.2623,
+            "oq": 0.1576,
+            "none": 0.4375
+          },
+          "confidence": 0.0738
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0645,
+            "state-sync": 0.0745,
+            "timezone": 0.006,
+            "perf": 0.0134,
+            "contract": 0.0383,
+            "ui": 0.0448,
+            "other": 0.0516,
+            "not-applicable": 0.7069
+          },
+          "confidence": 0.4466
+        }
+      },
+      "usage": {
+        "input_tokens": 2220,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.177,
+  "usage": {
+    "prompt_tokens": 2220,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

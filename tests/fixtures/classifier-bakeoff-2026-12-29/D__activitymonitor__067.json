@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#r-10--dedup-and-digest-semantics-undefined\n\n### R-10 — Dedup and digest semantics undefined\n\n- **Description:** FR-03 dedup key/time window and FR-13 non-Critical digest cadence/grouping are undefined in the PRD (\"may be batched\") — synthesis OQ-06/OQ-07. These decisions shape the alert store schema, queue UX, and notification fan-out.\n- **Likelihood:** Medium · **Impact:** Medium\n- **Owner:** Product + Sentry Engineering\n- **Status (2026-09-19): Open — no direct feedback; unchanged.** The reframed R-07 question rides along with this resolution (same controller interviews).\n- **Mitigation:**\n  - Decide in design kickoff: propose dedup key `(rule, record, property)` with a 24h suppression window and hourly digest for High/Medium, daily for Low — validate with 2–3 controller interviews.\n- **Status (2026-10-09, v3.7): RATIFIED — gate cleared.** Product + Architecture ratified the ADR-D5 defaults (decision-register-v3.7 R-10 / design-decisions.md v3.7): dedup key `(rule, record, property)`; 24-hour suppression window with an occurrence counter (no new row inside the window); digest cadence **Critical → immediate, High + Medium → hourly, Low → daily (reserved — no v1 Low severity per D-1)**. Values remain tunable at kickoff; the key structure is frozen. The alert-store schema and review-queue UX (FR-13) are unblocked.\n- **Design-blocker: Cleared.**",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.027,
+            "rr": 0.8445,
+            "oq": 0.0635,
+            "none": 0.065
+          },
+          "confidence": 0.6295
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0352,
+            "state-sync": 0.0325,
+            "timezone": 0.0102,
+            "perf": 0.0079,
+            "contract": 0.0146,
+            "ui": 0.0146,
+            "other": 0.0185,
+            "not-applicable": 0.8665
+          },
+          "confidence": 0.719
+        }
+      },
+      "usage": {
+        "input_tokens": 845,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.405,
+  "usage": {
+    "prompt_tokens": 845,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

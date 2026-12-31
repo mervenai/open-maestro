@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/prototype-evaluation-2026-09-19.md#dashboard-activity-grid-columns\n\n#### Dashboard Activity Grid Columns\n\n```\nTIMESTAMP, USER, ACTION, MODULE, PROPERTY, RECORD, BEFORE --> AFTER, AMOUNT, PERIOD, ALERT\n```\n\n| Column | Purpose | Prototype example |\n|---|---|---|\n| `TIMESTAMP` | Activity event time | `2026-09-19 14:22:17 UTC` |\n| `USER` | Actor (user name or role) | `RM` / `System` |\n| `ACTION` | Operation type | `Discount`, `Void`, `Refund` |\n| `MODULE` | Business domain | `Invoicing`, `Order`, `Payment` |\n| `PROPERTY` | Property identifier | `Sunrise Hospitality Group / Residence Inn` |\n| `RECORD` | Transaction/record ID | `INV-2026-09-19-00847` |\n| `BEFORE --> AFTER` | State delta | `$1,200.00 → $900.00` |\n| `AMOUNT` | Transaction value | `$900.00` |\n| `PERIOD` | Posting period or timeframe | `2026-09-19 (closed)` |\n| `ALERT` | Alert flag or rule name | `Large-value discount` |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0505,
+            "rr": 0.0262,
+            "oq": 0.0275,
+            "none": 0.8958
+          },
+          "confidence": 0.7418
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0212,
+            "state-sync": 0.0284,
+            "timezone": 0.0204,
+            "perf": 0.0158,
+            "contract": 0.0242,
+            "ui": 0.0416,
+            "other": 0.035,
+            "not-applicable": 0.8134
+          },
+          "confidence": 0.6195
+        }
+      },
+      "usage": {
+        "input_tokens": 787,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.331,
+  "usage": {
+    "prompt_tokens": 787,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

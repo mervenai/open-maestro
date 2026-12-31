@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/epics.md#e2--detection-engine--tripwire-rules\n\n### E2 — Detection Engine & Tripwire Rules\nBuild the detection engine: MassTransit consumer on `AuditLogCreatedIntegrationEvent`, deterministic tripwire rules, dedup/suppression, and alert store schema with tenant RLS.\n- **Hosting conditional (R-16):** cross-project stakeholder direction places the Sentry endpoint in the **Audit Service**, contradicting the standalone `M3.SentryService` topology of D-01/D1. The topology is pending reconciliation at design kickoff — **no new-repo scaffolding or chart-template copy until resolved**. If an AuditService-hosted reading is ratified, this epic becomes \"Sentry schema + controllers + consumer inside AuditService\" instead of a new service.\n- **Rule wave split (R-14, pending confirmation):** the prototype evaluation proposes a Launch wave (post-close edit, vendor bank change, SoD, large void/credit) with Fast-follow rules (permission escalation, after-hours, new-device) deferred as field-gated follow-ups. If ratified, this epic splits into Launch and Fast-follow epics and the success-metric baseline is recomputed over launch rules only. Epics and the execution plan must not be re-baselined until R-14 is settled.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0126,
+            "rr": 0.1956,
+            "oq": 0.7366,
+            "none": 0.0552
+          },
+          "confidence": 0.4453
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0282,
+            "state-sync": 0.0368,
+            "timezone": 0.0064,
+            "perf": 0.0061,
+            "contract": 0.0205,
+            "ui": 0.0064,
+            "other": 0.0277,
+            "not-applicable": 0.8679
+          },
+          "confidence": 0.722
+        }
+      },
+      "usage": {
+        "input_tokens": 742,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.409,
+  "usage": {
+    "prompt_tokens": 742,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

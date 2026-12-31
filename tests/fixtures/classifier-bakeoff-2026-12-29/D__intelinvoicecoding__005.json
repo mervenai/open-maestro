@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#51-primary-persona\n\n### 5.1 Primary Persona\n\nThe primary user is an **accounts payable clerk** at a hotel management company, processing vendor invoices for one or more properties. They know their vendors and their chart of accounts well. They are not expected to understand matching logic, confidence values, or the internal names of coding sources. Where the system explains why it suggested something, that explanation must be in plain language.\n\nA secondary persona is the **property or corporate controller**, who reviews coding accuracy and decides whether the capability is enabled. A third is the **authorized M3 administrator**, who maintains the global mapping library in Central Admin.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0313,
+            "rr": 0.0234,
+            "oq": 0.0414,
+            "none": 0.9039
+          },
+          "confidence": 0.7603
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0182,
+            "state-sync": 0.0196,
+            "timezone": 0.0187,
+            "perf": 0.0187,
+            "contract": 0.0176,
+            "ui": 0.0318,
+            "other": 0.0318,
+            "not-applicable": 0.8436
+          },
+          "confidence": 0.6748
+        }
+      },
+      "usage": {
+        "input_tokens": 613,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.191,
+  "usage": {
+    "prompt_tokens": 613,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

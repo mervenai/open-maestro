@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#72-access--entitlement-functional-requirements\n\n### 7.2 Access & Entitlement Functional Requirements\n\nThe following requirements define how Sentry is entitled per customer and permissioned per role.\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-25 | Register an **Activity Monitoring** module (under Application = Core Select) in the role-permission grid, with three sub-modules exposing View/Edit/Create: **Alerts & Dashboard** (View), **Alert Review** (View/Edit), **Watch Coverage** (View/Edit/Create). | P0 | |\n| FR-26 | Permission semantics: Alerts & Dashboard View = dashboard/alerts/grid incl. export; Alert Review Edit = dismiss/escalate/resolve; Watch Coverage Edit/Create = manage rule on/off and alert recipients. | P0 | |\n| FR-27 | Default role mappings must grant **Watch Coverage Edit/Create only to System Administrator and Owner** roles. | P0 | Enforces the watch-admin access restriction. |\n| FR-28 | Register **\"Sentry - Activity Monitoring\"** as a Feature in Central Admin Feature Management (available platform-wide) and ensure it is assignable within subscription plans. Per-customer access is controlled by **Subscriptions**, not the feature toggle. | P0 | The feature toggle makes it available to all customers; Subscriptions configure which customers have it. |\n| FR-29 | The Activity Monitoring module and every action must be gated by **both** feature entitlement (via subscription) **and** role permission, enforced **server-side** — hidden/disabled UI controls must be backed by API authorization. | P0 | No UI-only enforcement. |\n| FR-30 | The per-property watch-administration screen must allow enabling/disabling each rule per property and managing the per-property alert-recipient list (up to five emails); all changes audit-logged; access restricted to System Administrator / Owner and enforced server-side. | P0 | |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0682,
+            "rr": 0.0252,
+            "oq": 0.0145,
+            "none": 0.8921
+          },
+          "confidence": 0.735
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0149,
+            "state-sync": 0.0165,
+            "timezone": 0.0091,
+            "perf": 0.0092,
+            "contract": 0.0588,
+            "ui": 0.0357,
+            "other": 0.0413,
+            "not-applicable": 0.8145
+          },
+          "confidence": 0.6235
+        }
+      },
+      "usage": {
+        "input_tokens": 893,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.391,
+  "usage": {
+    "prompt_tokens": 893,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

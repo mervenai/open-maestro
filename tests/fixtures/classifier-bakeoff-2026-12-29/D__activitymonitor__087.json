@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#23-backend-alerts-workflow-persistence-fr-13fr-16-fr-24\n\n### 2.3 Backend: Alerts, Workflow, Persistence (FR-13..FR-16, FR-24)\n\n| Asset | File(s) | Fit | LOE | Notes |\n|---|---|---|---|---|\n| Email notification event + consumer + SMTP client | `M3Repo/NotificationService/M3.Events/SubscriptionEvents/SendEmailNotificationIntegrationEvent.cs`; `M3Repo/NotificationService/M3.NotificationService.Messaging/Consumers/SendEmailNotificationIntegrationEventConsumer.cs`; `M3Repo/NotificationService/M3.NotificationService.Common/SmtpEmail/SmtpEmail.cs` | Contract is `{ToAddress, Subject, Body, IsHtml}` — publish one event per recipient. | **High** | No multi-recipient / To+CC list on the event; per-property \"up to 5 recipients\" needs fan-out in the alert service (loop + N events). Discards on invalid address (`SendEmailNotificationIntegrationEventConsumer.cs:40-46`) — Sentry needs delivery-outcome telemetry (Risk 7). |\n| SignalR real-time push | Server: `M3Repo/NotificationService/M3.NotificationService.HubConfiguration/NotificationHub/NotificationHub.cs`; client: `M3Repo/Core/M3.Core/ClientApp/src/app/shared/services/signal-r.service.ts` (28+ existing message types); `@microsoft/signalr@8.0.7` | Reusable channel for pushing new-alert notifications to dashboard cockpit without polling. | **High** | Add one new `NotificationMessageType` for alerts. |\n| Central Admin Feature registration | Angular UI: `M3Repo/CentralAdmin/M3.CentralAdmin/ClientApp/src/app/modules/features/{container,components}`; API: `M3Repo/AccessManagementService/M3.AccessManagementService.API/Controllers/FeatureController.cs` (`[SuperAdmin]` gated) | Existing surface for creating \"Sentry - Activity Monitoring\" Feature and associating Modules/Subscriptions. | **High** | None — data-only registration. |\n| HangFire scheduled/one-shot jobs | `M3Repo/CoreService/M3.CoreService.Service/Jobs/*` (20+ jobs); DB schema `M3Repo/CoreService/M3.CoreService.Database/HangFire/Tables/*.sql`; scheduling pattern from `M3Repo/DataLibraryService/DataLibraryService.API/Controllers/OutboxSyncController.cs:19-21` (`BackgroundJob.Schedule<Job>(x => x.Start(), TimeSpan.FromSeconds(0))`) | Digest cadence (FR-13), tuning telemetry rollups (FR-24), retention cleanup. | **High** | None. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0261,
+            "rr": 0.0933,
+            "oq": 0.0164,
+            "none": 0.8642
+          },
+          "confidence": 0.6752
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0133,
+            "state-sync": 0.0333,
+            "timezone": 0.005,
+            "perf": 0.0083,
+            "contract": 0.0189,
+            "ui": 0.0075,
+            "other": 0.0237,
+            "not-applicable": 0.89
+          },
+          "confidence": 0.7651
+        }
+      },
+      "usage": {
+        "input_tokens": 1058,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.291,
+  "usage": {
+    "prompt_tokens": 1058,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

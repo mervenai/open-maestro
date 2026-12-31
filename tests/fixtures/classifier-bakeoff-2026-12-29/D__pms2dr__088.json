@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#6-reuse-assessment-integration-second-pass-2026-09-17\n\n## 6. Reuse Assessment Integration (second pass, 2026-09-17)\n\nThe first pass of this register was written before `docs/intake/reuse-assessment.md` existed and\nleaned on the synthesis inventory as an interim basis. That artifact is now complete and verified;\nits material findings are folded in as follows:\n\n| Reuse-assessment finding | Register effect |\n|---|---|\n| COA proxy does not enforce `X-*-Contract-Version` (Gap 4) | Added to RR-01 mitigation and contract-v1 scope |\n| Feature-toggle gap confirmed by exhaustive grep (Section 7, Gap 1) | RR-05 likelihood hardened to High on confirmed evidence (later superseded by D4 ratification, pass 3) |\n| No stale-response reconciliation reference exists (Gap 6) | RR-07 confirmed net-new, Medium LOE |\n| Save path atomic-by-construction confirmed independently (Section 4) | RR-08 confidence raised; residual unchanged |\n| Audit model lacks Assigned/Edited/Skipped (Section 3) | RR-10 gains a prerequisite task (model extension) |\n| No audit query endpoint by (entityId, drInputDate) (Gap 2) | RR-11 scope sharpened; co-location and permission precedent identified |\n| Drawer-to-modal relocation rated Low LOE (Section 3) | RR-13 residual narrowed to style coupling; spike retained |\n| Training-record persistence net-new, Medium (Gap 3) | RR-09/RR-14 storage decisions confirmed in scope |\n| **COA confidence 0-1 vs PRD integer 0-100** | **New RR-17**, verified in code that pass (downgraded pass 3 after D8 resolution) |\n| Reuse ceiling 60-70% FE / 40-50% BE (Section 1) | Net risk-reducing posture: \"clone the COA pattern, retarget to PMS models\" |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0272,
+            "rr": 0.9179,
+            "oq": 0.0134,
+            "none": 0.0415
+          },
+          "confidence": 0.7935
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0485,
+            "state-sync": 0.0277,
+            "timezone": 0.0155,
+            "perf": 0.0159,
+            "contract": 0.0333,
+            "ui": 0.0191,
+            "other": 0.0309,
+            "not-applicable": 0.8091
+          },
+          "confidence": 0.6123
+        }
+      },
+      "usage": {
+        "input_tokens": 938,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.242,
+  "usage": {
+    "prompt_tokens": 938,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

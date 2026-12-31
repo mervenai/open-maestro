@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#91-team-ownership-split\n\n### 9.1 Team Ownership Split\n\nTwo teams deliver this project. The boundary is the contract in Section 9.2. Nothing crosses it.\n\n| Area | Owner | ADO reference (M3 internal) |\n|---|---|---|\n| AI recommendation model and algorithms | **M3 DnA** | 241 |\n| Confidence score calculation | **M3 DnA** | 241 |\n| AI suggestion endpoint (live) | **M3 DnA** | 241 |\n| **Endpoint contract and mock service** | **M3 DnA** | 243424 |\n| Mapper accuracy assessment against test data | **M3 DnA** | 2580 |\n| Ingestion of training records into model improvement | **M3 DnA** | - |\n| Review Unmapped Codes entry point and modal | **Outsourced** | 3207 |\n| Grid, columns, manual mapping, skip, validation | **Outsourced** | 3207 |\n| Run Auto Mapping action and progress window integration | **Outsourced** | 240448 |\n| Suggestion population, confidence display, filter and sort | **Outsourced** | 240448 |\n| Manual override, no-overwrite, and skip behavior | **Outsourced** | 240448 |\n| Orchestration and connector to the AI endpoint | **Outsourced** | 3251 |\n| Save, persistence, and Daily Revenue reload | **Outsourced** | 3260 |\n| Training signal capture | **Outsourced** | 3260, 239151 |\n| Audit log capture and change history view | **Outsourced** | 239151 |\n| Access control and feature toggle | **Outsourced** | 243425 |\n| Contract conformance, parity, and regression testing | **Outsourced** | 3246 |\n\nADO identifiers are listed for M3-internal traceability. **The outsourced team does not require ADO access.** This document is the authoritative requirement source for outsourced scope.\n\nNote on orchestration: stories 3251 and 3260 sit under the DnA feature in ADO but are Core application work - retrieving raw mapping data, filtering already-assigned codes, calling the endpoint, and persisting results. **Those are outsourced scope.** M3 DnA owns the AI recommendation endpoint and the model behind it, and nothing else in the request path.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0441,
+            "rr": 0.0396,
+            "oq": 0.0241,
+            "none": 0.8922
+          },
+          "confidence": 0.7336
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0275,
+            "state-sync": 0.0236,
+            "timezone": 0.0188,
+            "perf": 0.0186,
+            "contract": 0.0392,
+            "ui": 0.0266,
+            "other": 0.0324,
+            "not-applicable": 0.8133
+          },
+          "confidence": 0.6192
+        }
+      },
+      "usage": {
+        "input_tokens": 1071,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.134,
+  "usage": {
+    "prompt_tokens": 1071,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

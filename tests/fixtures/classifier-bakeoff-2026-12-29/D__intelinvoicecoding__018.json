@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#67-branch-f-central-admin-global-mapping-import-with-invalid-rows\n\n### 6.7 Branch F: Central Admin Global Mapping Import With Invalid Rows\n\nAn authorized M3 administrator uploads a mapping file in Central Admin. Some rows fail validation.\n\nThe screen reports how many rows were accepted and how many were rejected, and lists the rejected rows with the specific reason for each. Accepted rows are saved. Rejected rows are not saved and do not prevent the accepted rows from being saved.\n\nThe administrator corrects the rejected rows and re-uploads. Re-uploading a corrected file does not duplicate the rows that were already accepted.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0758,
+            "rr": 0.0666,
+            "oq": 0.0105,
+            "none": 0.8471
+          },
+          "confidence": 0.6372
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.2891,
+            "state-sync": 0.0107,
+            "timezone": 0.0035,
+            "perf": 0.0018,
+            "contract": 0.0186,
+            "ui": 0.0689,
+            "other": 0.0214,
+            "not-applicable": 0.586
+          },
+          "confidence": 0.3516
+        }
+      },
+      "usage": {
+        "input_tokens": 613,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.289,
+  "usage": {
+    "prompt_tokens": 613,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

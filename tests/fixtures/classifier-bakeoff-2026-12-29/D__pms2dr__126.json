@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/epics.md#milestone-tracking-note\n\n## Milestone Tracking Note\n\nThis file replaces the auto-generated scaffold and constitutes the intentional epic breakdown for `default/execution-planning`, seeded from execution plan §8 as directed by the intake-exit handoff. v4 consolidates the 16 narrow epics into 4 broad epics **without renumbering the legacy IDs** — E1–E16 live on as scope-item tags inside BE-1..BE-4, so the traceability chain (E-IDs ↔ RR-IDs ↔ D-IDs ↔ execution-plan §8 items) remains intact without editing the source-of-truth execution plan. If scope items are later split or moved between broad epics, update the inventory table and this map in the same change.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0256,
+            "rr": 0.0306,
+            "oq": 0.0185,
+            "none": 0.9253
+          },
+          "confidence": 0.8109
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0274,
+            "state-sync": 0.0313,
+            "timezone": 0.0194,
+            "perf": 0.0188,
+            "contract": 0.0259,
+            "ui": 0.0226,
+            "other": 0.0346,
+            "not-applicable": 0.82
+          },
+          "confidence": 0.6312
+        }
+      },
+      "usage": {
+        "input_tokens": 630,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.158,
+  "usage": {
+    "prompt_tokens": 630,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

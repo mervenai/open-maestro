@@ -1,0 +1,116 @@
+{
+  "request": {
+    "command": [
+      "kimi",
+      "-m",
+      "kimi-code/k3",
+      "-p",
+      "You are a pre-blueprint intake classifier for a software consulting engagement. For each numbered segment you classify whether it states a verification risk that belongs in the verification ledger (target 'ledger'), a project risk (target 'rr'), an open question for the blueprint contract (target 'oq'), or none of these (target 'none' — the segment states no risk and no open question worth a register row; use it honestly, most segments are none). For 'ledger', 'kind' must be one of: contract, other, perf, state-sync, timezone, transaction, ui. For any non-ledger target, set 'kind' to 'none'. 'severity' is high, medium, or low. 'statement' is one sentence. 'blocking' is true only when the segment says an unresolved point blocks downstream work. Answer for every segment, in order, as JSON only. 'confidence' is your probability that the target and kind are right, between 0 and 1 — report it honestly; the registers that ratify your drafts are measured against it.\n\nClassify these segments. Return only the JSON object {\"results\": [<one result object per segment, in order>]}.\n\nSegment 0:\nAnchor: docs/intake/epics.md#dependencies--gates\n\n## Dependencies & Gates\n\n| Dependency | Gates | Owner | Type |\n|---|---|---|---|\n| ~~DnA mock service dated commitment + forced-scenario trigger docs (RR-02)~~ | **BE-2, BE-3** | DnA | ✅ RR-02 RESOLVED 2026-10-15 — DnA delivered the mock endpoint + trigger docs; residual FQ-2 answered 2026-10-20 (test methods) |\n| Contract v1 publication + PRD §9.2 doc fixes (path + header name + NFR-S-1 credential wording + header value format) (RR-01) | BE-2; before Sprint 1 start (part of BE-1) | Product + DnA + outsourced co-sign | External |\n| ~~DT-1: `Request-Id` vs Ocelot `TraceId` header-path verification (plan §3.2-1)~~ ✅ answered 2026-10-20 (client): platform-generated IDs, gateway `traceId` response header; follow-ups DT-1a/DT-1b | BE-2 correlation design | Design phase | Internal |\n| ~~DT-2: verify/measure toggle propagation~~ | BE-1 sign-off (RR-19) | M3 Engineering → Product | ✅ RESOLVED 2026-10-15 (code-verified): dual property — TTL-bounded server gate + reload-only client display |\n| ~~D5 raw-data `DR-MAP` change (RR-18, owned Merven code, Sprint 1 baseline)~~ **not made — D-11 = No (Merven, 2026-10-21; internal, not M3-ratified)**; separate runtime role verification stays; Owner gap closed by D-11b (Billy Kopec, 2026-10-21: Owner seed gains DRI Reload) | BE-1 | Merven for the seed change + backfill (D-11c, decided 2026-10-21); M3 Engineering (runtime role check) | Was reclassified 2026-10-15 as an owned code change; superseded by the 2026-10-21 ruling. Role verification is a separate pre-release check that now documents who is affected |\n| ~~OQ-01 training-record delivery mechanism~~ | BE-3 | Impl + DnA | ✅ RESOLVED 2026-10-15 — training is DnA-downstream from the §5.3 results store; **no Merven delivery mechanism** is built |\n| OQ-02 change-history placement final confirmation | BE-3 history-view build | Design/Product | Internal; **AuditService capability gate resolved PARTIAL (code-confirmed 2026-09-22):** entity filters exist (`GetParamsForAuditLog.Id/ModuleCode/SubModuleCode`) but **no date filter** — either add one in AuditService or give the change-history view its own query path |\n\nSegment 1:\nAnchor: docs/intake/epics.md#design-entry-checklist-must-be-scheduled-inside-design-plan-9\n\n## Design-Entry Checklist (must be scheduled inside design; plan §9)\n\n- [x] DT-1 — resolve the `Request-Id` vs Ocelot `TraceId` header-path question → ✅ 2026-10-20 (client): IDs platform-generated; no FE emitter; gateway returns `traceId`. Open: DT-1a (exposure/verification) → BE-2; DT-1b (body `correlationId` origin) ✅ resolved 2026-10-20 (server-assigned)\n- [x] DT-2 — toggle propagation timing **RESOLVED 2026-10-15** (code-verified: dual property — TTL-bounded server gate + reload-only client display) → feeds RR-19 → BE-1\n- [ ] RR-13 — reparenting spike (drawer → centered modal) before BE-1 modal build\n- [ ] RR-08 — duplicate-validation confirmation on the modal save path → BE-3\n- [ ] Contract v1 draft — D9 route name, never-mapped flag, header enforcement, 0–100 confidence, **NFR-S-1 credential wording**, and **header value format clause** → BE-1\n- [x] RR-20 — FR-12 thresholds stay as ratified; `#EB8329` token decision recorded → ✅ 2026-10-20: bar `#FFB938`, text `#D49A2F`. Open: RR-20a (contrast) → BE-1\n- [ ] AuditService capability gate follow-through (OQ-02, resolved PARTIAL 2026-09-22): no date filter in `GetParamsForAuditLog` — add one in AuditService or give the FR-32..34 change-history view its own query path → BE-3\n- [ ] Save-path audit delivery semantics (FR-34): specify an awaited sender/outbox for save-path audit events; never the `async void` `M3CustomLogger.Log` tenant sink (D6 caveat) → BE-3 *(2026-10-21: Merven decided to keep the fire-and-forget path — deviation pending M3 Product acknowledgement, FR-34-DEV; → 2026-10-23: ratified by M3 Product, Billy Kopec)*\n\nSegment 2:\nAnchor: docs/intake/epics.md#legacy-traceability-map-v3-e-ids--v4-broad-epics\n\n## Legacy Traceability Map (v3 E-IDs → v4 broad epics)\n\n| Legacy ID | Consolidated into | Plan §8 item |\n|---|---|---|\n| E1, E2, E3, E11, E12, E14 (contract) | BE-1 | 8.1 #1–6 |\n| E15, E5, E7, E4, E6 | BE-2 | 8.2 #7–9 |\n| E8, E9, E10, E16 | BE-3 | 8.2 #10–12 |\n| E13, E14 (parity/regression), Phase C | BE-4 | 8.3–8.4 |\n\nSegment 3:\nAnchor: docs/intake/epics.md#milestone-tracking-note\n\n## Milestone Tracking Note\n\nThis file replaces the auto-generated scaffold and constitutes the intentional epic breakdown for `default/execution-planning`, seeded from execution plan §8 as directed by the intake-exit handoff. v4 consolidates the 16 narrow epics into 4 broad epics **without renumbering the legacy IDs** — E1–E16 live on as scope-item tags inside BE-1..BE-4, so the traceability chain (E-IDs ↔ RR-IDs ↔ D-IDs ↔ execution-plan §8 items) remains intact without editing the source-of-truth execution plan. If scope items are later split or moved between broad epics, update the inventory table and this map in the same change."
+    ],
+    "prompt": "Classify these segments. Return only the JSON object {\"results\": [<one result object per segment, in order>]}.\n\nSegment 0:\nAnchor: docs/intake/epics.md#dependencies--gates\n\n## Dependencies & Gates\n\n| Dependency | Gates | Owner | Type |\n|---|---|---|---|\n| ~~DnA mock service dated commitment + forced-scenario trigger docs (RR-02)~~ | **BE-2, BE-3** | DnA | ✅ RR-02 RESOLVED 2026-10-15 — DnA delivered the mock endpoint + trigger docs; residual FQ-2 answered 2026-10-20 (test methods) |\n| Contract v1 publication + PRD §9.2 doc fixes (path + header name + NFR-S-1 credential wording + header value format) (RR-01) | BE-2; before Sprint 1 start (part of BE-1) | Product + DnA + outsourced co-sign | External |\n| ~~DT-1: `Request-Id` vs Ocelot `TraceId` header-path verification (plan §3.2-1)~~ ✅ answered 2026-10-20 (client): platform-generated IDs, gateway `traceId` response header; follow-ups DT-1a/DT-1b | BE-2 correlation design | Design phase | Internal |\n| ~~DT-2: verify/measure toggle propagation~~ | BE-1 sign-off (RR-19) | M3 Engineering → Product | ✅ RESOLVED 2026-10-15 (code-verified): dual property — TTL-bounded server gate + reload-only client display |\n| ~~D5 raw-data `DR-MAP` change (RR-18, owned Merven code, Sprint 1 baseline)~~ **not made — D-11 = No (Merven, 2026-10-21; internal, not M3-ratified)**; separate runtime role verification stays; Owner gap closed by D-11b (Billy Kopec, 2026-10-21: Owner seed gains DRI Reload) | BE-1 | Merven for the seed change + backfill (D-11c, decided 2026-10-21); M3 Engineering (runtime role check) | Was reclassified 2026-10-15 as an owned code change; superseded by the 2026-10-21 ruling. Role verification is a separate pre-release check that now documents who is affected |\n| ~~OQ-01 training-record delivery mechanism~~ | BE-3 | Impl + DnA | ✅ RESOLVED 2026-10-15 — training is DnA-downstream from the §5.3 results store; **no Merven delivery mechanism** is built |\n| OQ-02 change-history placement final confirmation | BE-3 history-view build | Design/Product | Internal; **AuditService capability gate resolved PARTIAL (code-confirmed 2026-09-22):** entity filters exist (`GetParamsForAuditLog.Id/ModuleCode/SubModuleCode`) but **no date filter** — either add one in AuditService or give the change-history view its own query path |\n\nSegment 1:\nAnchor: docs/intake/epics.md#design-entry-checklist-must-be-scheduled-inside-design-plan-9\n\n## Design-Entry Checklist (must be scheduled inside design; plan §9)\n\n- [x] DT-1 — resolve the `Request-Id` vs Ocelot `TraceId` header-path question → ✅ 2026-10-20 (client): IDs platform-generated; no FE emitter; gateway returns `traceId`. Open: DT-1a (exposure/verification) → BE-2; DT-1b (body `correlationId` origin) ✅ resolved 2026-10-20 (server-assigned)\n- [x] DT-2 — toggle propagation timing **RESOLVED 2026-10-15** (code-verified: dual property — TTL-bounded server gate + reload-only client display) → feeds RR-19 → BE-1\n- [ ] RR-13 — reparenting spike (drawer → centered modal) before BE-1 modal build\n- [ ] RR-08 — duplicate-validation confirmation on the modal save path → BE-3\n- [ ] Contract v1 draft — D9 route name, never-mapped flag, header enforcement, 0–100 confidence, **NFR-S-1 credential wording**, and **header value format clause** → BE-1\n- [x] RR-20 — FR-12 thresholds stay as ratified; `#EB8329` token decision recorded → ✅ 2026-10-20: bar `#FFB938`, text `#D49A2F`. Open: RR-20a (contrast) → BE-1\n- [ ] AuditService capability gate follow-through (OQ-02, resolved PARTIAL 2026-09-22): no date filter in `GetParamsForAuditLog` — add one in AuditService or give the FR-32..34 change-history view its own query path → BE-3\n- [ ] Save-path audit delivery semantics (FR-34): specify an awaited sender/outbox for save-path audit events; never the `async void` `M3CustomLogger.Log` tenant sink (D6 caveat) → BE-3 *(2026-10-21: Merven decided to keep the fire-and-forget path — deviation pending M3 Product acknowledgement, FR-34-DEV; → 2026-10-23: ratified by M3 Product, Billy Kopec)*\n\nSegment 2:\nAnchor: docs/intake/epics.md#legacy-traceability-map-v3-e-ids--v4-broad-epics\n\n## Legacy Traceability Map (v3 E-IDs → v4 broad epics)\n\n| Legacy ID | Consolidated into | Plan §8 item |\n|---|---|---|\n| E1, E2, E3, E11, E12, E14 (contract) | BE-1 | 8.1 #1–6 |\n| E15, E5, E7, E4, E6 | BE-2 | 8.2 #7–9 |\n| E8, E9, E10, E16 | BE-3 | 8.2 #10–12 |\n| E13, E14 (parity/regression), Phase C | BE-4 | 8.3–8.4 |\n\nSegment 3:\nAnchor: docs/intake/epics.md#milestone-tracking-note\n\n## Milestone Tracking Note\n\nThis file replaces the auto-generated scaffold and constitutes the intentional epic breakdown for `default/execution-planning`, seeded from execution plan §8 as directed by the intake-exit handoff. v4 consolidates the 16 narrow epics into 4 broad epics **without renumbering the legacy IDs** — E1–E16 live on as scope-item tags inside BE-1..BE-4, so the traceability chain (E-IDs ↔ RR-IDs ↔ D-IDs ↔ execution-plan §8 items) remains intact without editing the source-of-truth execution plan. If scope items are later split or moved between broad epics, update the inventory table and this map in the same change.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "description": "The v0.3.1 classification schema (target gains 'none'), shared by all arms.",
+            "properties": {
+              "target": {
+                "title": "Target",
+                "type": "string"
+              },
+              "kind": {
+                "default": "",
+                "title": "Kind",
+                "type": "string"
+              },
+              "statement": {
+                "minLength": 1,
+                "title": "Statement",
+                "type": "string"
+              },
+              "severity": {
+                "default": "medium",
+                "title": "Severity",
+                "type": "string"
+              },
+              "blocking": {
+                "default": false,
+                "title": "Blocking",
+                "type": "boolean"
+              },
+              "anchor": {
+                "default": "",
+                "title": "Anchor",
+                "type": "string"
+              },
+              "confidence": {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "title": "Confidence",
+                "type": "number"
+              }
+            },
+            "required": [
+              "target",
+              "statement",
+              "confidence"
+            ],
+            "title": "BakeoffItem",
+            "type": "object"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "response": {
+    "results": [
+      {
+        "target": "rr",
+        "kind": "none",
+        "severity": "high",
+        "statement": "Contract v1 publication with PRD §9.2 doc fixes (RR-01) remains an unresolved external dependency that gates BE-2 and must land before Sprint 1 start.",
+        "blocking": true,
+        "confidence": 0.62
+      },
+      {
+        "target": "oq",
+        "kind": "none",
+        "severity": "medium",
+        "statement": "The AuditService capability gate is only partially resolved: GetParamsForAuditLog has no date filter, so it is still open whether to add one or give the FR-32..34 change-history view its own query path.",
+        "blocking": false,
+        "confidence": 0.5
+      },
+      {
+        "target": "none",
+        "kind": "none",
+        "severity": "low",
+        "statement": "The traceability map is bookkeeping that consolidates legacy E-IDs into broad epics without stating any risk or open question.",
+        "blocking": false,
+        "confidence": 0.9
+      },
+      {
+        "target": "none",
+        "kind": "none",
+        "severity": "low",
+        "statement": "The milestone tracking note documents an intentional consolidation decision and maintenance convention with no risk or open question.",
+        "blocking": false,
+        "confidence": 0.9
+      }
+    ]
+  },
+  "duration_s": 73.04,
+  "usage": {
+    "prompt_tokens": 0,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

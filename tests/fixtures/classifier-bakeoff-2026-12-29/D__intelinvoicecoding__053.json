@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#risk-register--intelligent-invoice-coding\n\n# Risk Register — Intelligent Invoice Coding\n\n**Date:** 2026-08-30\n**Last updated:** 2026-09-25 — R-18 and R-19 closed via M3 team ruling; R-07 partially resolved and narrowed (DnA inference contract v0.1.0 delivered 2026-09-25, draft/not deployed; Endpoint 2/3 contracts still owed); risk count updated\n**Author:** Product Owner\n**Sources:** `PRD/PRD-intelligent-invoice-coding.md` (Draft v1.0), `docs/intake/synthesis-2026-08-30.md`, `docs/intake/reuse-assessment.md`, `docs/research/prototype-evaluation-2026-09-19.md` (2026-09-19 addendum), `docs/prd/risks-and-open-questions.md` (2026-09-25 ruling closure)\n**Milestone:** Intake & Discovery (register of record; maintained per the cadence rule in Section 5)\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.045,
+            "rr": 0.786,
+            "oq": 0.0424,
+            "none": 0.1266
+          },
+          "confidence": 0.5169
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0211,
+            "state-sync": 0.0215,
+            "timezone": 0.0122,
+            "perf": 0.013,
+            "contract": 0.0326,
+            "ui": 0.0143,
+            "other": 0.0247,
+            "not-applicable": 0.8606
+          },
+          "confidence": 0.7071
+        }
+      },
+      "usage": {
+        "input_tokens": 736,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.586,
+  "usage": {
+    "prompt_tokens": 736,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

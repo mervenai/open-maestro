@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#1-executive-summary\n\n## 1. Executive Summary\n\nThe `IntelInvoiceCoding` project itself is **greenfield** — the repository contains only the PRD (`PRD/PRD-intelligent-invoice-coding.md` and the UI PDF) and no source, tests, or infrastructure. There is therefore **no in-project code to reuse**.\n\nHowever, the surrounding workspace under `/Users/jj/projects/` contains a mature **M3 .NET microservices ecosystem** — most notably `M3CodeRepo` — that provides substantial reusable material spanning:\n\n- Service scaffolding (build, CI, Helm chart, cross-cutting attributes)\n- Angular 19 shared component library (`ng-ui`) with list, form, file-upload, snackbar, auth, and automation-id primitives that map directly to PRD requirements\n- Controller patterns for CRUD + bulk import + audit-traced updates\n- Cross-cutting `M3.Package.Api.Common` attributes and extensions (customer scoping, trace IDs, user info, module registration)\n- Integration event scaffolding (`M3.Events`), Audit and Configuration service clients, Playwright E2E harness\n\nUsing these accelerates delivery of Gaps 1–10 in Section 9.4 of the PRD, particularly the **Central Admin global mapping screen (Gaps 8–9)** and **cross-cutting `data-automation-id` coverage (Gap 10)**, which are essentially \"assemble existing primitives\" rather than \"build from scratch.\"\n\nTwo contract mismatches deserve attention up-front: (a) the outsourced team must **not** wire outcome reporting through the existing `M3.Events` bus (the PRD mandates HTTP fire-and-forget to the DnA endpoint), and (b) the existing `MappingService` is a superficially similar but **different** service that must not be confused with the DnA-owned coding service defined in PRD Section 9.2.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0779,
+            "rr": 0.2564,
+            "oq": 0.0337,
+            "none": 0.632
+          },
+          "confidence": 0.2966
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0065,
+            "state-sync": 0.0323,
+            "timezone": 0.0017,
+            "perf": 0.0014,
+            "contract": 0.3117,
+            "ui": 0.0081,
+            "other": 0.012,
+            "not-applicable": 0.6263
+          },
+          "confidence": 0.418
+        }
+      },
+      "usage": {
+        "input_tokens": 880,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.345,
+  "usage": {
+    "prompt_tokens": 880,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

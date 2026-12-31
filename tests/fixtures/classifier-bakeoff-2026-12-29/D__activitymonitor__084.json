@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#22-backend-detection-engine-signals-fr-05fr-12\n\n### 2.2 Backend: Detection Engine Signals (FR-05..FR-12)\n\n| Rule | Existing signal | File | Fit | LOE | Contract Mismatch |\n|---|---|---|---|---|---|\n| FR-05 Post-close edit | `AuditLogCreatedIntegrationEvent` + closing status; closing model in `M3Repo/Core/M3.Core/ClientApp/src/app/modules/closing/` and closing tasks in `M3Repo/NotificationService/M3.Events/SubscriptionEvents/ClosingTaskNotificationIntegrationEvent.cs` | Consumer pattern | **Medium** | Post-close \"period\" state must be joined at evaluation time; no property-period lookup service surfaces this today. Audit event doesn't carry period-open/period-closed state. |\n| FR-06 Vendor bank-detail change | `VendorBankAccount` table exists in reporting sync list only (`M3Repo/M3.AzureDataSync/sync-database-tables.json:AccountsPayable`); no dedicated integration event | Detect via generic `AuditLogCreatedIntegrationEvent` filtered by ModuleCode + field | **Medium** | Requires field-name in audit payload (blocked by #243064). |\n| FR-07 SoD (create-and-approve, void-and-approve) | Void events exist: `VoidInvoiceIntegrationEvent`, `VoidPaymentIntegrationEvent`, `VoidReceiptIntegrationEvent`, `VoidRegisterIntegrationEvent`, `VoidReceiptPaymentIntegrationEvent` (all in `M3Repo/NotificationService/M3.Events/SubscriptionEvents/`); post events: `PostInvoiceIntegrationEvent`, `PostJournalEntryIntegrationEvent`, `PostReceiptIntegrationEvent`, `PostRegisterIntegrationEvent` | Rich event set for approval side | **Medium** | No **create-action** capture path (OQ-02) — SoD pair (creator vs approver) can only be resolved for update+approve, not create+approve. |\n| FR-08 Large voids/credits (threshold) | Void events above | Consumer subscribes to void events | **Medium–Low** | Void events **do not carry Amount** — verified: `grep -n \"Amount\" VoidInvoiceIntegrationEvent.cs` returns nothing. Detection engine must re-fetch the source record for the amount, or amount must be added to the audit payload. |\n| FR-09 Permission escalation | `UserRoleUpdatedIntegrationEvent` (`M3Repo/AccessManagementService/M3.Events/PublishEvents/UserRoleUpdatedIntegrationEvent.cs`) with `{CustomerUserId, CustomerId, UserId, RoleId}`; also `AccessGroupCreatedIntegrationEvent`, `SubscriptionUpdatedIntegrationEvent` | Direct signal | **High** | Missing \"elevated to what\" delta — old/new role IDs not on the event. Consumer must diff via `Role` / `RolePermission` snapshot. |\n| FR-10 After-hours change | No per-property timezone data anywhere in the domain (`grep -rn \"TimeZone\" M3Repo/**/DataAccess/Models` returns 0 matches); only `JobTimeZone` app-config setting (`M3Repo/CoreService/M3.CoreService.Messaging/IntegrationEvents/Consumers/EntityManagementIntegrationEventConsumer.cs:20-35`) | Nothing reusable | **Low** | New timezone attribute needed on Entity/Property, or acceptance of \"customer default TZ\" only. |\n| FR-11 New-device sign-in | Okta is the IdP (`M3Repo/CoreService/M3.CoreService.API/Model/OktaConfigurationSettings.cs`); no sign-in / device / IP event on the bus (verified: `grep -l \"login\\|SignIn\\|LoggedIn\" M3Repo/AccessManagementService/M3.Events` → no matches) | Nothing reusable | **Low** | New Okta System Log or event-hook integration required (OQ-04). |\n| FR-12 (7th tripwire, per PRD numbering) | Depends on chosen rule — deferred | — | — | Confirm rule definition. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0309,
+            "rr": 0.085,
+            "oq": 0.6354,
+            "none": 0.2487
+          },
+          "confidence": 0.2983
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0121,
+            "state-sync": 0.0646,
+            "timezone": 0.0273,
+            "perf": 0.0046,
+            "contract": 0.0314,
+            "ui": 0.0062,
+            "other": 0.0314,
+            "not-applicable": 0.8224
+          },
+          "confidence": 0.6382
+        }
+      },
+      "usage": {
+        "input_tokens": 1332,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.365,
+  "usage": {
+    "prompt_tokens": 1332,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

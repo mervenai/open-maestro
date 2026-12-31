@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-06-09.md#risk-2-frontend-backend-integration-gaps-signalr--enum-alignment\n\n### Risk 2: Frontend-Backend Integration Gaps (SignalR + Enum Alignment)\n**Description:** The prior experiment had a complete failure at the SignalR notification layer — the plan was created but the frontend never received the completion signal. Additionally, PRD Gap 10 calls out frontend/backend enum alignment (`FinancialPlanDataSource.IMPORT_DATA` vs `ImportType.FromFile`) as a distinct risk. Two separate repos increase integration friction.\n**Impact:** High — without SignalR, users see no redirect after plan creation; without enum alignment, the entire import path fails silently.\n**Mitigation:** Implement and test the SignalR path in a joint frontend/backend session before QA. Define and document the enum numeric/string mapping explicitly before either side implements. Include an explicit integration test that verifies the full round-trip: file upload → validation → Create → SignalR event → plan detail redirect.\n**Owner:** Engineering",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0202,
+            "rr": 0.9453,
+            "oq": 0.0088,
+            "none": 0.0257
+          },
+          "confidence": 0.8596
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0128,
+            "state-sync": 0.082,
+            "timezone": 0.0065,
+            "perf": 0.0055,
+            "contract": 0.0247,
+            "ui": 0.0234,
+            "other": 0.0168,
+            "not-applicable": 0.8283
+          },
+          "confidence": 0.6509
+        }
+      },
+      "usage": {
+        "input_tokens": 689,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.191,
+  "usage": {
+    "prompt_tokens": 689,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

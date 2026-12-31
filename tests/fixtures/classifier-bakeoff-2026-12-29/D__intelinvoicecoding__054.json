@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#2-open-risk-register-17-active\n\n## 2. Open Risk Register (17 active)\n\n| ID | Risk | Likelihood | Impact | Exposure | Owner | Design Blocker |\n|---|---|---|---|---|---|---|\n| R-01 | Visible error on coding-service failure (silent-degradation regression) | Medium | Critical | **Critical** | Outsourced Tech Lead | No |\n| R-02 | Suggestion overwrites user-confirmed coding (race condition) | Medium | High | High | Outsourced Tech Lead | No |\n| R-03 | Outcome reports lost on browser close / crash | Medium | Medium-High | High | Outsourced Tech Lead | No |\n| R-04 | Outcome reporting wired through `M3.Events` instead of HTTP | Medium | High | High | Outsourced Tech Lead | No |\n| R-05 | Mock / live service contract drift | Medium | High | High | DnA + Outsourced (joint) | No |\n| R-06 | DnA mock endpoint not delivered before outsourced Sprint 1 | Medium | High | High | DnA Lead | No (schedule blocker) |\n| R-07 | Contract v1 (PRD §9.2) not published and agreed | Medium | High | High | Product Owner + DnA | **Yes** |\n| R-08 | `ng-ui` consumption / hosting model unresolved (IQ-01) | Medium | High | High | M3 Core Platform + Outsourced | **Yes** |\n| R-09 | Physical code location and ownership unresolved (IQ-02) | Medium | High | High | M3 Engineering Leadership | **Yes** |\n| R-10 | Permission codes unnamed for coding edit and Central Admin (IQ-03) | Medium | Medium-High | High | M3 AccessManagement Owner | **Yes** |\n| R-11 | Multi-segment / split-target display undecided (OQ-02) | Medium | High | High | Finance / Product | **Yes** |\n| R-12 | Global-mapping field metadata schema unfinalized (OQ-03) | Medium | Medium | Medium | DnA | **Yes** (Central Admin only) |\n| R-13 | Suggestion latency exceeds budget; feature effectively invisible | Medium | Medium | Medium | DnA (service) / Outsourced (client) | No |\n| R-14 | Suggestion payloads persisted in browser storage (NFR-S-7 breach) | Low | High | Medium | Outsourced Tech Lead | No |\n| R-15 | `data-automation-id` gaps erode E2E / walk-me coverage | High | Medium | High | Outsourced QA Lead | No |\n| R-16 | Scope creep from deferred capabilities (auto-apply enablement, customer mapping admin) | Medium | Medium | Medium | Product Owner | No |\n| R-17 | Team-ownership confusion between internal `MappingService` and DnA coding service | Medium | Medium | Medium | Product Owner + Outsourced Lead | No |\n\n*Design-phase active blockers: R-07 through R-12 (6 risks). Closed risks (R-18, R-19) documented in Section 6.*\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.033,
+            "rr": 0.7997,
+            "oq": 0.1174,
+            "none": 0.0499
+          },
+          "confidence": 0.5425
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0147,
+            "state-sync": 0.0255,
+            "timezone": 0.0059,
+            "perf": 0.0068,
+            "contract": 0.0171,
+            "ui": 0.0159,
+            "other": 0.0153,
+            "not-applicable": 0.8988
+          },
+          "confidence": 0.7824
+        }
+      },
+      "usage": {
+        "input_tokens": 1194,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.389,
+  "usage": {
+    "prompt_tokens": 1194,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

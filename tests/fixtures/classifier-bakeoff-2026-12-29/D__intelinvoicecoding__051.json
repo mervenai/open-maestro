@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#1-purpose-and-method\n\n## 1. Purpose and Method\n\nThis register consolidates every delivery, technical, data-integrity, and coordination risk identified across the PRD, the intake synthesis, and the reuse assessment. It is the risk-of-record for the Intake & Discovery milestone and feeds the Sprint 0 kickoff agenda.\n\n**Scoring scales:**\n\n- **Likelihood:** Low / Medium / High — probability the risk materializes during Phase 1 delivery.\n- **Impact:** Low / Medium / High / Critical — severity if it materializes, measured against the PRD's target outcomes (70% acceptance, 40% session-time reduction, 99% outcome capture, <0.5% visible failures) and the delivery timeline.\n- **Exposure:** Likelihood × Impact qualitative rating (Critical > High > Medium > Low).\n- **Design blocker:** \"Yes\" means the risk must be resolved (or a decision taken) **before the design phase exits**; proceeding past it would force rework of committed designs.\n\nRisks carry stable IDs (`R-01`…). Requirement references (`FR-##`, `NFR-x-#`) and open questions (`OQ-##`, `IQ-##`) are preserved from the PRD and synthesis for traceability.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0215,
+            "rr": 0.2849,
+            "oq": 0.0119,
+            "none": 0.6817
+          },
+          "confidence": 0.3953
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0168,
+            "state-sync": 0.012,
+            "timezone": 0.0093,
+            "perf": 0.0094,
+            "contract": 0.0118,
+            "ui": 0.0116,
+            "other": 0.0189,
+            "not-applicable": 0.9102
+          },
+          "confidence": 0.8054
+        }
+      },
+      "usage": {
+        "input_tokens": 744,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.365,
+  "usage": {
+    "prompt_tokens": 744,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

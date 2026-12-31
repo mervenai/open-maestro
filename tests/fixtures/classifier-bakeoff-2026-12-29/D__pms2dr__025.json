@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#73-save-and-persistence\n\n### 7.3 Save and Persistence\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-23 | Clicking Save New Code Mapping must validate that all required fields are provided on every non-skipped row. Rows failing validation must be identified and no mappings persisted. | P0 | Branch D. |\n| FR-24 | A processing indicator must display during save, and the user must not be able to change the screen while the save is in progress. | P0 | |\n| FR-25 | On successful validation the client must persist all mappings through the existing `PUT EntityLineItemMapping` route, then reload Daily Revenue with the newly mapped codes. | P0 | Line-item mappings persist through the existing `PUT EntityLineItemMapping` route (DailyReportService) — this path is unchanged. **In addition (Product directive 2026-10-15), the saved AI mapping result set is persisted server-side in MappingService (its own DbContext, invoked on save), following the same persistence *mechanism* as the IntelInvoiceCoding (IIC) project — not copying its schema** (authoritative for saved AI mapping results). Settled at the mechanism level: server-side MappingService persistence (the stateless AI proxy persists nothing); tenant isolation via a `CustomerId` column + SQL Server Row-Level Security with the new table(s) registered in the RLS security policy (the concrete A6 control); and reuse of the platform audit convention (`IAuditModel`) and the outbox pattern. This is a new persistence surface for the *result/outcome* record; the line-item save path is unchanged. The table name(s), single-vs-split layout, and column set remain **feature-specific** (not defaulted to IIC's schema); the three persistence decisions are now **RESOLVED (2026-10-15):** OPEN-PERSIST-1 — the confidence column is **nullable** (non-null integer 0–100 for AI-suggestion rows; null for overridden rows per FR-16, skipped rows per FR-17, and no-suggestion rows per FR-11 — consistent with the `SuggestedConfidence: int?` save field above); OPEN-PERSIST-2 — **persist only the resolved selection**, not the ranked candidate list (candidate list is transient); OPEN-PERSIST-3 — **overwrite in place, no AI-decision history table**. See blueprint §5.3 and decision-register PERSIST-TABLE. **Note (D-14, Merven 2026-10-21; internal, not M3-ratified):** the saved AI result set reaches MappingService through an outbox event (eventually consistent; see NFR-DI-4, NFR-R-4). |\n| FR-26 | On save, the system must determine for each affected code whether the values being saved differ from the values the AI suggested, and must record what the AI suggested and whether that suggestion was used. Where the suggestion was not used, what the user saved instead must also be recorded. | P0 | This distinction cannot be reconstructed after the fact. It is the training signal for the AI service. |\n| FR-27 | The records described in FR-26 are backend records and **must not be displayed on the audit log**. | P0 | The audit log is a separate, user-facing artifact; see 7.5. |\n| FR-28 | These records must be made available to the M3 DnA team. The mechanism and timing for doing so are to be proposed by the implementation team and agreed with M3 DnA. | P0 | Deliberately not prescribed. See OQ-01. |\n| FR-29 | A failure to capture or transmit a training record must not prevent the mappings themselves from being saved. The failure must be logged. | P0 | Mapping persistence takes precedence over the training signal. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0355,
+            "rr": 0.0319,
+            "oq": 0.5795,
+            "none": 0.3531
+          },
+          "confidence": 0.2837
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.1653,
+            "state-sync": 0.0465,
+            "timezone": 0.0039,
+            "perf": 0.0067,
+            "contract": 0.0621,
+            "ui": 0.04,
+            "other": 0.0499,
+            "not-applicable": 0.6256
+          },
+          "confidence": 0.3473
+        }
+      },
+      "usage": {
+        "input_tokens": 1333,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.191,
+  "usage": {
+    "prompt_tokens": 1333,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#3-full-register-summary-view\n\n## 3. Full Register (summary view)\n\n| ID | Risk | L | I | Sev | Owner | BE Epic | Gate |\n|---|---|---|---|---|---|---|---|\n| RR-01 | Contract v1 residual: doc fixes + header + never-mapped flag | L | M | Med | Product + DnA | BE-1 | No |\n| RR-02 | Mock service slips past Sprint 1 start | M | H | High | DnA | BE-2, BE-3 | No |\n| RR-03 | Mock/live behavioral divergence | M | H | High | Outsourced QA | BE-2, BE-4 | No |\n| RR-04 | OQ-04 volume ceiling — **answered (1,500)**; sizing work remains | L | M | Low | Product / Impl | BE-2 | No |\n| RR-05 | Toggle implementation on AppConfiguration (mechanism ratified) | L | M | Med | M3 Eng lead | BE-1 | No |\n| RR-06 | ~~OQ-03: toggle scope undecided~~ **RESOLVED** | — | — | — | Product | BE-1 | No |\n| RR-07 | Late AI response overwrites user input | L | H | Med | Outsourced impl | BE-2 | No |\n| RR-08 | Save-path atomicity / duplicate-validation gap | L | H | Med | Outsourced impl + M3 DR svc | BE-3 | No |\n| RR-09 | Training record diverges from what user saw | M | H | High | Outsourced impl | BE-3 | No |\n| RR-10 | Audit action misclassified (Assigned/Edited/Skipped) | M | M | Med | Outsourced impl | BE-3 | No |\n| RR-11 | Change history view has no data source | H | M | Med | Outsourced impl + M3 platform | BE-3 | No |\n| RR-12 | Regression in existing Daily Revenue workflows | M | H | High | Outsourced QA | BE-1, BE-4 | No |\n| RR-13 | ~~Drawer-to-modal conversion exceeds \"relocation\"~~ **RESOLVED 2026-10-23** (validated by DT-014 spike) | — | — | — | Outsourced impl | BE-1 | No |\n| RR-14 | ~~OQ-01 training-record delivery mechanism~~ **RESOLVED 2026-10-15** (training DnA-downstream; no Merven delivery mechanism) | L | L | Low | Impl team + DnA | BE-3 | No |\n| ~~RR-15~~ | ~~UI mockup not machine-reviewable~~ **CONVERTED** — superseded by RR-20 | — | — | — | — | — | No |\n| RR-16 | ~~Reuse assessment artifact missing~~ **CLOSED** | — | — | — | Intake owner | — | No |\n| RR-17 | Confidence scale mismatch (COA 0-1 vs PMS 0-100) | L | M | Low | Outsourced impl | BE-2 | No |\n| RR-18 | Default roles may lack Reload permission (403 on raw-data GET) — mitigated 2026-10-21 by D-11b (Owner seed gains Reload) | L | H | Med | M3 Eng | BE-1 | No |\n| RR-19 | Reload-only toggle propagation needs Product sign-off — ✅ ratified by M3 Product 2026-10-23 | M | L | Low | Product | BE-1 | No |\n| RR-20 | Prototype confidence bands conflict with ratified FR-12 (verified) — **token decided 2026-10-20** (bar `#FFB938`, text `#D49A2F`; follow-up RR-20a RESOLVED 2026-10-20 — contrast risk accepted) | **H** | M | **High** | Design lead + Outsourced impl | BE-2, BE-4 | **No** — blocks UI build, not design |\n| RR-21 | Prototype copy fidelity: unverified exact-copy strings and leftover COA copy | **H** | L | Med | Design lead + Outsourced impl | BE-2 | No |\n\nL = Likelihood, I = Impact, Sev = Severity, Gate = blocks design phase. BE Epic = related consolidated broad epic(s) per `docs/intake/epics.md` v4.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0337,
+            "rr": 0.9105,
+            "oq": 0.0223,
+            "none": 0.0335
+          },
+          "confidence": 0.7758
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.047,
+            "state-sync": 0.019,
+            "timezone": 0.0091,
+            "perf": 0.0089,
+            "contract": 0.0171,
+            "ui": 0.0597,
+            "other": 0.0213,
+            "not-applicable": 0.8179
+          },
+          "confidence": 0.6298
+        }
+      },
+      "usage": {
+        "input_tokens": 1523,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.17,
+  "usage": {
+    "prompt_tokens": 1523,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

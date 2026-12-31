@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#93-the-mock-service\n\n### 9.3 The Mock Service\n\nM3 DnA delivers a mock implementation of the Section 9.2 contract **before outsourced Sprint 1 begins.** Its purpose is to remove the dependency on the AI recommendation engine entirely: the outsourced team builds, tests, and completes acceptance against the mock, then switches to the live endpoint by configuration alone.\n\nMock behavior:\n\n- **Full contract fidelity.** Same route, same request and response shapes, same authentication, same headers, same status codes as the live endpoint. **Confirmed by DnA (FQ-1, client 2026-10-20):** the mock is a real routable endpoint (`pms-mapping-mock`) that uses the same OAuth bearer-token authentication and the same request and response shapes as the real endpoint, so switching mock to live is a configuration change only. The QA mock accepts up to 500 codes per call (Ross Serven, 2026-10-21; DnA contract 0.7.0 since 2026-11-05 — was 0.6.0 — `maxItems: 500` unchanged). **Note (v1.6, 2026-11-05):** the QA mock already enforces DnA v0.7.0 (integer `LineItemId` in `params.line_items` columns; integer `line_item_id` on every prediction; `line_item_type_name` ∈ `LineItem | InformationalItem | OneSided`; `contract_version` \"0.7.0\"). These are inner-contract (proxy ↔ DnA) fields and do not change anything the client sends or receives at the Section 9.2 boundary.\n- **Deterministic.** A given code produces the same suggestion every time, so automated tests are stable. Results are seeded from the code value.\n- **Usable mapping values.** Suggested Mapped Type and Name values are drawn from the target entity's actual line item set, so the grid, the type-ahead filtering, and the save path are all exercised with values that resolve. A mock returning unresolvable identifiers would not exercise the save path and would give false confidence.\n- **Deliberate confidence spread.** Across a typical code set the mock returns a mix across all three bands - roughly 30% green, 35% orange, 25% red, and 10% with `hasSuggestion: false` - so color rendering, filtering, sorting, and the no-suggestion path are exercised without special setup.\n- **Forced scenarios - test methods (FQ-2, client 2026-10-20).** QA can force each outcome on demand using the documented methods below. **No new trigger values are needed;** the delivered `Requirements/DnA/mock.yml` tokens (`MOCK_EMPTY`, `MOCK_HIGH`, `MOCK_MEDIUM`, `MOCK_LOW`, `MOCK_400`, `MOCK_SLOW`, `MOCK_TIMEOUT`) are used where the mock supports a scenario, and the rest are tested by other means. Every failure scenario ends in the same Branch B experience (FR-19).\n  - **How a trigger is used (FQ-2b, resolved 2026-10-20 from the DnA mock guide, 2026-10-14):**\n    - The trigger value goes in a row's `code`, which the proxy sends as DnA `mapping_code`. Triggers work only on the `pms-mapping-mock` endpoint; a real endpoint treats them as ordinary text.\n    - `MOCK_EMPTY`, `MOCK_HIGH`, `MOCK_MEDIUM` and `MOCK_LOW` affect **only their own row**.\n    - `MOCK_400`, `MOCK_SLOW` and `MOCK_TIMEOUT` change the whole AI call. One such row therefore affects every row in the request, because a request of ≤500 codes is a single DnA call (A4 final 2026-10-21; above 500 the set is split into ≤500-code calls and a trigger row affects the call that contains it). Because any failed call fails the whole request (FQ-2a), one `MOCK_400` or `MOCK_TIMEOUT` row is enough to test Branch B for any request of up to 500 codes. *(Note, 2026-10-21: requests are capped at 500 codes per run, so the above-500 case no longer reaches the AI endpoint.)*\n- **Contract version parity.** The mock reports the same contract version as the live endpoint it stands in for.\n\n| Scenario | Expected client outcome | Expected API status | Test method (exact field / value) | Where |\n|---|---|---|---|---|\n| Natural confidence spread | Mix of green / orange / red / no suggestion | 200 | Send ordinary codes (no trigger). Results are deterministic per input, spread about 30 % high / 35 % medium / 25 % low / 10 % empty (`mock.yml`) | Hosted mock |\n| All results in one confidence band | All rows in that band (FR-12) | 200 | `code` = `MOCK_HIGH` (confidence 80-100), `MOCK_MEDIUM` (51-79) or `MOCK_LOW` (0-50) on every row; the ranges equal the FR-12 bands | Hosted mock |\n| No suggestions returned | Every row empty, no Confidence Level (FR-11, Branch A) | 200 | `code` = `MOCK_EMPTY` on every row | Hosted mock |\n| Partial response | `MOCK_EMPTY` rows return no suggestion (`hasSuggestion: false`); the rest return normally (NFR-R-2, Branch A) | 200 | `code` = `MOCK_EMPTY` on **some** rows (per-row trigger) | Hosted mock |\n| Endpoint error | Branch B message (FR-19) | **502** (`AI_UNAVAILABLE`) - never 400 | `code` = `MOCK_400` on any one row. The mock returns HTTP 400 for that whole call (every model-raised error comes back from Databricks as 400) | Hosted mock |\n| ~~One failing row in a set above 500 codes (two DnA calls of ≤500)~~ **Request above the 500-code per-run cap** (Merven, 2026-10-21) | The client never sends more than 500 codes; a direct API call with more is rejected before any AI call. *(The former multi-call scenario is moot.)* | **400** (`VALIDATION_ERROR`) | Send 501 or more codes directly to the API | Any environment |\n| HTTP 401 (unauthorized at the AI endpoint) | Branch B message (FR-19); the user's session is **not** treated as expired | **502** (`AI_UNAVAILABLE`) - never 401 | Send an invalid token; Databricks returns the real 401. The token for the AI endpoint is obtained server-side, so this needs a deliberately invalid service credential in a non-production environment, or a direct call to the mock | Hosted mock |\n| HTTP 503 (AI endpoint starting / at capacity) | Branch B message (FR-19) | **503** (`AI_UNAVAILABLE`) | **The hosted mock cannot return 503.** Serve the DnA OpenAPI file locally with Prism (`npx @stoplight/prism-cli@5 mock openapi.yaml`) and send `Prefer: code=503`, or use a local test double | Local tests only |\n| HTTP 500 / other 5xx, connection failure, malformed or short response | Branch B message (FR-19) | **502** (`AI_UNAVAILABLE`) | **Cannot be produced on Databricks** (and 500 is not in the DnA OpenAPI, so Prism cannot emit it). Test with a local test double or stubbed endpoint | Local tests only |\n| Delay beyond the client timeout (NFR-P-3) | Branch B message after the 30 s timeout (FR-19) | **504** (`AI_TIMEOUT`) | `code` = `MOCK_TIMEOUT` on any one row; the mock responds after 35 s, past the 30 s timeout | Hosted mock |\n| Slow response within the timeout | Progress window shown, then suggestions | 200 | `code` = `MOCK_SLOW` on any one row; normal 200 after 24 s (6 s inside the 30 s timeout) | Hosted mock |\n\nSources: `Requirements/DnA/mock.yml`; DnA \"PMS Mapping and Invoice Coding: contracts and QA mock endpoints\" guide (2026-10-14), pp. 8-9, 15-16. FQ-2a and FQ-2b are closed. The remaining DnA unknowns do not affect this table, provided QA uses one whole-call trigger per call: which trigger wins when several whole-call triggers share one call, and whether `mapping_description` can also carry a trigger.\n\nRequirements on the outsourced team relating to the mock:\n\n- All Phase 1 acceptance testing may be completed against the mock. Sign-off does not require the live AI endpoint.\n- The endpoint base URL must be environment configuration (FR-22). Switching to live must require no code change and no rebuild of application logic.\n- Logs must record which endpoint was in use (NFR-O-4).\n- Any behavior that works against the mock but fails against the live endpoint is a defect on whichever side deviated from the contract (NFR-R-5).",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0633,
+            "rr": 0.0371,
+            "oq": 0.304,
+            "none": 0.5956
+          },
+          "confidence": 0.2701
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0133,
+            "state-sync": 0.0115,
+            "timezone": 0.0032,
+            "perf": 0.0162,
+            "contract": 0.2501,
+            "ui": 0.0176,
+            "other": 0.0436,
+            "not-applicable": 0.6445
+          },
+          "confidence": 0.4066
+        }
+      },
+      "usage": {
+        "input_tokens": 2691,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.164,
+  "usage": {
+    "prompt_tokens": 2691,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

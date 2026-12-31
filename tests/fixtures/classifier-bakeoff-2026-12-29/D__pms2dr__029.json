@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#85-observability\n\n### 8.5 Observability\n\n| ID | Concern | Requirement |\n|---|---|---|\n| NFR-O-1 | Suggestion request logging | Every AI suggestion request must log its correlation identifier, entity, Daily Report date, mapping system, code count, response status, and elapsed time. Endpoint failures log at `Warning` where the user was shown the unavailable message and could proceed manually, and `Error` where the client could not recover. |\n| NFR-O-2 | Training record logging | A failure to capture or deliver a training record must log at `Error` with enough context to reconstruct the record for later reconciliation. |\n| NFR-O-3 | Structured context | All log entries must include customer, entity, Daily Report date, and where applicable code identifiers, plus the contract version in use. |\n| NFR-O-4 | Environment identification | Logs must record whether the client was pointed at the mock service or the live endpoint, so no test result is misattributed. |\n| NFR-O-5 | Tuning feedback | Where testing identifies inconsistent, inaccurate, or systematically low-confidence results, the outcome patterns must be documented and provided to the M3 DnA team. |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0622,
+            "rr": 0.0304,
+            "oq": 0.0087,
+            "none": 0.8987
+          },
+          "confidence": 0.75
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0153,
+            "state-sync": 0.0183,
+            "timezone": 0.004,
+            "perf": 0.0087,
+            "contract": 0.0333,
+            "ui": 0.0082,
+            "other": 0.0472,
+            "not-applicable": 0.865
+          },
+          "confidence": 0.7169
+        }
+      },
+      "usage": {
+        "input_tokens": 750,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.117,
+  "usage": {
+    "prompt_tokens": 750,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

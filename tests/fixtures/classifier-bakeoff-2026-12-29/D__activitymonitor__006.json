@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#4-success-metrics\n\n## 4. Success Metrics\n\n| Category | Metric | Target | Measurement Method |\n|---|---|---|---|\n| **Time to Awareness** | Time from a high-risk change to it being surfaced for review | Same-day (from \"next audit / never\") | Timestamp delta: event → alert |\n| **Coverage** | Percentage of monitored (tripwire) risk conditions that raise an alert | 100% | Rule-firing validation in test |\n| **Disposition** | Percentage of raised alerts that reach a documented disposition | 100% | Alert disposition events |\n| **Precision (actionability)** | Percentage of alerts actioned rather than dismissed as false positive | ≥ 75% | Dismissal-rate telemetry, reason-code breakdown |\n| **Detection latency** | Time from event to alert generation | Within ~1 hour (≈30 min average; revised 2026-10-13 per NFR-RENEG-1, aligned 2026-10-25) | Backend timing telemetry |\n| **Reportable-data freshness** | Reporting Hub current relative to source activity | Within ~1 hour (hourly sync; revised 2026-10-13 per NFR-RENEG-1, aligned 2026-10-25) | Sync reconciliation telemetry |\n| **Adoption** | Sentry dashboard used as a routine controller check-in | Regular usage by entitled customers | Dashboard usage analytics |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0316,
+            "rr": 0.0283,
+            "oq": 0.0198,
+            "none": 0.9203
+          },
+          "confidence": 0.7989
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0172,
+            "state-sync": 0.042,
+            "timezone": 0.0136,
+            "perf": 0.041,
+            "contract": 0.0202,
+            "ui": 0.0161,
+            "other": 0.0243,
+            "not-applicable": 0.8256
+          },
+          "confidence": 0.6421
+        }
+      },
+      "usage": {
+        "input_tokens": 803,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.764,
+  "usage": {
+    "prompt_tokens": 803,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

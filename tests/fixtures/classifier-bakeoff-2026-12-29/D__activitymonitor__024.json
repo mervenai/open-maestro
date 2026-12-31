@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#91-critical-dependency--audit-capture-243064\n\n### 9.1 Critical Dependency — Audit Capture (#243064)\n\nSentry's detection, evidence timeline, reportable model, and grid all depend on the **source-side audit capture** delivered by **Feature #243064 \"Enhanced Audit Log Change Tracking\" (Billy Kopec, Sentry Engineering — the audit-capture work is owned by the Sentry team itself; the \"Capture team\" label used elsewhere in this document refers to us, corrected 2026-09-29)**, which enriches the AuditLog with before/after field values and transaction metadata:\n\n- **#243066** — AuditLog schema for before/after + transaction metadata.\n- **#243068** — field-level before/after on `PUT FiscalYear, UserAccess, VendorAccount, JournalEntries, Invoices, Registers, DailyReportHistory`.\n- **#243069** — void metadata on `Invoice/Void, InvoicePayment/Void, BankCheck/Void`.\n\nThese endpoints directly enable ~5 of the 7 tripwires (Bank Change = VendorAccount; Permission = UserAccess; Void/Credit = Void APIs; Post-Close = JE/Invoice/Register/DailyReport/FiscalYear; After-Hours = timestamps). Sentry's own capture-coverage story (#241832) was **closed as a duplicate** of #243064; dependency links now run from #243064's stories into Sentry's detection, rules, evidence, model, and grid stories.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0672,
+            "rr": 0.1164,
+            "oq": 0.0192,
+            "none": 0.7972
+          },
+          "confidence": 0.5385
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0405,
+            "state-sync": 0.0456,
+            "timezone": 0.0138,
+            "perf": 0.0138,
+            "contract": 0.0296,
+            "ui": 0.0159,
+            "other": 0.0475,
+            "not-applicable": 0.7933
+          },
+          "confidence": 0.5849
+        }
+      },
+      "usage": {
+        "input_tokens": 828,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.287,
+  "usage": {
+    "prompt_tokens": 828,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

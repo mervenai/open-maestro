@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#32-non-goals-explicitly-out-of-scope-for-the-outsourced-team\n\n### 3.2 Non-Goals (Explicitly Out of Scope for the Outsourced Team)\n\n| Out of Scope | Rationale |\n|---|---|\n| The AI model, its algorithms, and its training | Owned by M3 DnA (see Section 9.1) |\n| Confidence score calculation | Owned by M3 DnA; consumed by the client as a returned value |\n| AI model retraining pipelines | Excluded at epic level for Phase 1 |\n| Accuracy assessment of mapper output against test data | A DnA internal evaluation activity |\n| The mock service itself | Delivered by M3 DnA; consumed by the outsourced team |\n| Re-running auto mapping after an initial run | Covered by existing application functionality; not introduced here |\n| Export of the unmapped codes grid | Excluded by design |\n| Changes to Daily Report posting logic | Mapping feeds existing posting; posting itself is unchanged |\n| Support for new or unapproved Mapping Systems | Existing supported Mapping System definitions apply |\n| A dedicated AI-specific user permission | Superseded - existing Daily Revenue mapping edit permission governs access |\n| A *new bespoke* per-customer AI toggle | Not built - customer-level enablement follows the **existing subscription Feature-set** (gateway `SubscriptionValidator`), per M3 feedback A9-part2 (2026-10-15) and the 2026-09-19 OQ-03 answer. The `PmsAIMapping:Enabled` global toggle is the kill-switch; the subscription Feature-set gates per-customer. (The *dedicated AI user permission* remains superseded; subscription-level gating is **not** removed - it is the customer-level mechanism.) |\n| Changes to other modules that use AI | Scope is Daily Revenue only |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0377,
+            "rr": 0.0421,
+            "oq": 0.0234,
+            "none": 0.8968
+          },
+          "confidence": 0.744
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0166,
+            "state-sync": 0.018,
+            "timezone": 0.0174,
+            "perf": 0.017,
+            "contract": 0.0285,
+            "ui": 0.019,
+            "other": 0.0294,
+            "not-applicable": 0.8541
+          },
+          "confidence": 0.6945
+        }
+      },
+      "usage": {
+        "input_tokens": 895,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.181,
+  "usage": {
+    "prompt_tokens": 895,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: requirements/PRD-create-financial-plan-from-import.md#92-architecture-notes\n\n### 9.2 Architecture Notes\n\n**Template Generation**\n\nA new backend endpoint is required to generate the entity- and fiscal-year-specific Excel template on demand. This endpoint must query the entity's active COA accounts and fiscal period structure and return a populated `.xlsx` file. The template is generated at request time (not cached) to ensure it reflects the current COA state.\n\n**Template Parsing and Validation**\n\nThe backend receives the uploaded `.xlsx` file and validates it against the expected structure: column headers must match fiscal periods for the selected entity and fiscal year; account numbers must match the entity's active COA. No column-mapping logic is needed — the structure is fixed and agreed at template generation time.\n\n**Driver Back-Calculation**\n\n`InitializeFinancialPlanWithActualsAsync` in `FinancialPlanDataService.cs` handles post-import population via a two-pass algorithm. Pass 1 imports raw amounts into `FinancialPlanData` documents. Pass 2 runs in topological sort order to reverse-calculate driver values: `Percent = (DependentTotal / ReferenceAmount) × 100`; `StatRate = DependentTotal / ReferenceAmount`. A final full recalculation resolves cascading formula dependencies. The following edge cases must be handled explicitly — they are silent failure risks if not addressed:\n\n- Items with a missing `ReferenceItemId`\n- Zero denominators (divide-by-zero in Percent and StatRate calculations)\n- Items with no configured driver type\n\n**DataImportService Scope**\n\nThe DataImportService \"Budget Import\" seeded field schema and `DataImportMappingComponent` column-mapping wizard are NOT used in this flow. DataImportService may still be referenced for file receipt or storage if that infrastructure is convenient for the backend implementation, but the column-mapping workflow is bypassed entirely.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0555,
+            "rr": 0.1384,
+            "oq": 0.0134,
+            "none": 0.7927
+          },
+          "confidence": 0.5344
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0274,
+            "state-sync": 0.0186,
+            "timezone": 0.0044,
+            "perf": 0.0096,
+            "contract": 0.033,
+            "ui": 0.012,
+            "other": 0.0412,
+            "not-applicable": 0.8538
+          },
+          "confidence": 0.695
+        }
+      },
+      "usage": {
+        "input_tokens": 857,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.137,
+  "usage": {
+    "prompt_tokens": 857,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

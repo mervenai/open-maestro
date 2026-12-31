@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/research/prototype-evaluation-2026-09-19.md#34-mapping-screen-introduces-entity-scoped-mappings-and-match-types-affects-b5-d6\n\n### 3.4 Mapping screen introduces entity-scoped mappings and match types (affects B5, D6)\n\nThe prototype's `autocoding` page adds concepts absent from contract Endpoint 3 and from FR-33..FR-42:\n\n- **Entity Mappings per row** — `All Entities (5)` / `Some Entities (3)` multi-select. Global mappings in the PRD are M3-administered and customer-agnostic (NFR-S-5); per-entity scoping of *global* mappings is a data-model question for DnA (touches OQ-03/B5 and the mapping data model itself).\n- **Matching Type** (`Exact` / `Similar` / `Contains`) per mapping row — plausibly mirrors DnA's match evaluation precedence (ADO 243120) but is not in the published field set.\n- The page lives under **Settings → Invoice Auto-Coding** inside the Core-styled app, while **D6 parked** Central Admin mapping management in the `CentralAdmin` host. If the prototype reflects intent, D6 needs revisiting (host + navigation + the B7 module-naming constraint `invoice-coding-mappings`).",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0465,
+            "rr": 0.1509,
+            "oq": 0.531,
+            "none": 0.2716
+          },
+          "confidence": 0.1742
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0068,
+            "state-sync": 0.0092,
+            "timezone": 0.003,
+            "perf": 0.0019,
+            "contract": 0.2486,
+            "ui": 0.0706,
+            "other": 0.022,
+            "not-applicable": 0.6379
+          },
+          "confidence": 0.3992
+        }
+      },
+      "usage": {
+        "input_tokens": 765,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.517,
+  "usage": {
+    "prompt_tokens": 765,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

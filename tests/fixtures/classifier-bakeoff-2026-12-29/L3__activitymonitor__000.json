@@ -1,0 +1,323 @@
+{
+  "request": {
+    "command": [
+      "claude",
+      "-p",
+      "--model",
+      "claude-opus-5-5",
+      "--max-turns",
+      "1",
+      "--output-format",
+      "json",
+      "--json-schema",
+      "{\"type\": \"object\", \"properties\": {\"results\": {\"type\": \"array\", \"items\": {\"additionalProperties\": false, \"description\": \"The v0.3.1 classification schema (target gains 'none'), shared by all arms.\", \"properties\": {\"target\": {\"title\": \"Target\", \"type\": \"string\"}, \"kind\": {\"default\": \"\", \"title\": \"Kind\", \"type\": \"string\"}, \"statement\": {\"minLength\": 1, \"title\": \"Statement\", \"type\": \"string\"}, \"severity\": {\"default\": \"medium\", \"title\": \"Severity\", \"type\": \"string\"}, \"blocking\": {\"default\": false, \"title\": \"Blocking\", \"type\": \"boolean\"}, \"anchor\": {\"default\": \"\", \"title\": \"Anchor\", \"type\": \"string\"}, \"confidence\": {\"maximum\": 1.0, \"minimum\": 0.0, \"title\": \"Confidence\", \"type\": \"number\"}}, \"required\": [\"target\", \"statement\", \"confidence\"], \"title\": \"BakeoffItem\", \"type\": \"object\"}, \"minItems\": 25, \"maxItems\": 25}}, \"required\": [\"results\"], \"additionalProperties\": false}",
+      "--append-system-prompt",
+      "You are a pre-blueprint intake classifier for a software consulting engagement. For each numbered segment you classify whether it states a verification risk that belongs in the verification ledger (target 'ledger'), a project risk (target 'rr'), an open question for the blueprint contract (target 'oq'), or none of these (target 'none' — the segment states no risk and no open question worth a register row; use it honestly, most segments are none). For 'ledger', 'kind' must be one of: contract, other, perf, state-sync, timezone, transaction, ui. For any non-ledger target, set 'kind' to 'none'. 'severity' is high, medium, or low. 'statement' is one sentence. 'blocking' is true only when the segment says an unresolved point blocks downstream work. Answer for every segment, in order, as JSON only. 'confidence' is your probability that the target and kind are right, between 0 and 1 — report it honestly; the registers that ratify your drafts are measured against it."
+    ],
+    "prompt": "Classify these segments. Return only the JSON object {\"results\": [<one result object per segment, in order>]}.\n\nSegment 0:\nAnchor: PRD/PRD-sentry-activity-monitoring.md\n\n---\npermalink: activitymonitor/prd/prd-sentry-activity-monitoring\ntitle: PRD-sentry-activity-monitoring\ntype: note\n---\n\n> **Superseded by PRD v2.0.** This v1.0 document (21 Aug 2026) is kept for reference only and is not maintained. The current requirements are in [`PRD-sentry-activity-monitoring-v2.2.md`](PRD-sentry-activity-monitoring-v2.2.md) (v2.1, 2026-11-10); where the two differ, v2.0 governs.\n\nSegment 1:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#product-requirements-document-sentry--activity-monitoring\n\n# Product Requirements Document: Sentry — Activity Monitoring\n\n**Document Status:** Draft v1.0\n**Last Updated:** August 21, 2026\n**Author:** Product Management (Sean White)\n**Audience:** Engineering, QA, Design, Product Management\n**Related Documents:** ADO Initiative #241840 (Sentry — Financial Integrity Monitoring, Phase 1), ADO Epic #237828 (Sentry — Activity Monitoring), Sentry Epic Spec (`M3-Work/Sentry/sentry-epic-spec.html`), Sentry Competitive One-Pager, ADO Feature #243064 (Enhanced Audit Log Change Tracking — capture dependency)\n\n> *Revision note (decision wave 2026-09-19/20; addendum appended 2026-09-22; further updates 2026-09-24):* Status Addendum §13 appended. The body is preserved as Draft v1.0 (2026-08-21); where they conflict, §13 and `docs/intake/risk-register.md` govern. **UI Column Headers §14 appended (OQ-09, OQ-10)**: The interactive prototype is the authoritative UI source; all column headers for the Dashboard and Review Queue are specified verbatim in §14.\n>\n> *Revision note (blueprint v3.1 rebase, 2026-09-29):* Terminology corrected (System Administrator, not Admin, per RB-4); §7.3 two-path module rollout mechanism added (per RB-2); Appendix A permission attribute shapes added (per F-20 + RB-5, codes pending D-2); D-1 outstanding caveats added for the 3-level severity enum (F-01) and the alert state machine (§9.2, FR-14, FR-20, §6.3, §14.2). No requirements or decisions changed. See `docs/PRD-REBASING-PLAN.md`.\n\n---\n\nSegment 2:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#1-overview\n\n## 1. Overview\n\nSentry — Activity Monitoring is an always-on financial-integrity monitor for M3 CoreSelect. It watches every change made to a customer's financials — who did what, and when — and surfaces the risky activity for human review, turning a passive audit log into an active watch. Phase 1 delivers a curated set of deterministic \"tripwire\" rules (post-close edits, vendor bank-detail changes, segregation-of-duties conflicts, large voids/credits, permission escalations, after-hours changes, and new-device sign-ins) that raise alerts as the activity happens. Sentry is **notify-only**: it never blocks an action and never accuses a person; a reviewer always decides. Alerts appear on a dashboard cockpit and are emailed to a per-property recipient list, where a reviewer can investigate the record's full change history (chain of custody), then dismiss, escalate, or resolve with a reason. Alongside detection, the dashboard hosts a full, filterable, exportable **activity grid** of *all* events — not just flagged ones — and that audit activity is made reportable by synchronizing it to Reporting Hub. Rules ship on by default with M3-tuned thresholds, so the capability works with zero configuration and zero dedicated staff — fitting the smallest independent owner-operator as naturally as the largest managed portfolio. Access is governed by M3's standard model: Sentry is registered as the **Activity Monitoring** module in the role-permission grid and as a platform **Feature** in Central Admin (available platform-wide), with per-customer access controlled by Subscriptions. Only System Administrator and Owner roles can manage the watch (rule toggles and alert recipients).\n\n---\n\nSegment 3:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#21-current-pain\n\n### 2.1 Current Pain\n\nProtecting the integrity of financial data is one of the highest-stakes, least-supported parts of hospitality accounting. When a change is made to a customer's books today — a figure edited after a period is closed, a vendor's bank account altered, an invoice both created and approved by the same user — nothing surfaces it. CoreSelect records activity in an audit log, but that log is **passive**: it stores everything and surfaces nothing. Catching an improper or fraudulent change depends on someone remembering to go look, and then knowing what to look for. Hotel operators are unusually exposed: high staff turnover, distributed properties, night-audit cash handling, and broad system access mean the opportunity for error or fraud is constant, while the oversight capacity is thin. A management company accountable for owners' money cannot personally watch every change across dozens of properties; an independent owner-operator often has no one whose job is oversight at all.\n\nSegment 4:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#22-business-impact\n\n### 2.2 Business Impact\n\n- **Undetected risk:** Post-close adjustments, redirected vendor payments, and suspicious voids can sit undetected until the next audit — or forever. For a small operator, a single undetected fraud can be existential.\n- **Investigation cost:** When something is discovered, reconstructing \"who did what, when\" from a passive log is slow and manual.\n- **Trust and accountability gap:** Management companies are accountable to owners and brands but lack a tool that demonstrably watches the financials on their behalf.\n- **Competitive exposure and differentiation:** No competitor — hospitality-native or horizontal ERP — actively monitors financial *activity* (who did what). They apply anomaly detection only to transactions and KPIs. This is both a gap in the market and an opening: Sentry is the first hospitality-native watch over financial activity itself, a renewal-defending trust capability.\n\n---\n\nSegment 5:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#31-goals-phase-1-mvp\n\n### 3.1 Goals (Phase 1 MVP)\n\n1. Detect known-risky financial activity as it happens via a curated, always-on set of deterministic **tripwire rules** (all seven in the MVP), and raise contextual alerts — notify-only, never blocking.\n2. Ship the tripwire rules **on by default** with **M3-tuned thresholds**, so the capability works with zero configuration.\n3. Provide an **alert review workflow** — a triage queue where a reviewer investigates the record's full change history (chain of custody) and records a reasoned dismiss / escalate / resolve, with every review captured as its own audit entry.\n4. Provide a **dashboard cockpit** (severity summary, needs-review worklist, watch coverage, all-clear state) over a **full activity grid** of all events, filterable and searchable by user and record, and **exportable to file**.\n5. Deliver alerts to a **per-property email recipient list** (up to five addresses), configured on the per-property watch-administration screen; **escalation** instead emails the **single recipient the reviewer selects from the property's Watch Coverage recipient list** (revised 2026-10-13 per D-5/R-15).\n6. Make audit activity **reportable** by synchronizing the AuditLog to **Reporting Hub** (reportable model, incremental sync, historical backfill, integrity monitoring), covering all monitored modules that feed the grid.\n7. Govern access through M3's standard model: register **Activity Monitoring** in the role-permission grid (View/Edit/Create per role) and as a platform **Feature** in Central Admin; restrict watch administration to **System Administrator and Owner** roles.\n8. Provide **dismissal-rate-per-rule telemetry** so M3 can tune thresholds between releases (Phase-1 \"learning\" is human-in-the-loop; the system does not self-tune).\n\nSegment 6:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#32-non-goals-explicitly-out-of-scope-for-phase-1\n\n### 3.2 Non-Goals (Explicitly Out of Scope for Phase 1)\n\n| Out of Scope | Rationale |\n|---|---|\n| Behavioral / statistical baselines that learn per property, role, and user (Layer 2) | Later initiative; Phase-1 reason-coded dispositions become its training data |\n| AI / natural-language reasoning and pattern-of-life detection (Layer 3) | Later initiative |\n| Any automated action or blocking | Sentry is notify-only; a human always decides |\n| Customer-authored rules and customer threshold editing | Thresholds are M3-tuned in Phase 1 |\n| Grid printing and saved views | Export (CSV/Excel) is in; printing/saved views deferred |\n| Named-user or multi-recipient escalation *routing* beyond the single reviewer-selected recipient | MVP escalation emails the single recipient the reviewer selects from the property's Watch Coverage recipient list (revised 2026-10-13 per D-5/R-15); finer-grained routing deferred |\n| Third-party property-owner (investor) alerting and views | The owner-*operator* persona is in scope; the third-party investor is not |\n| Ingestion of activity from systems outside M3 | Sentry watches M3 financial activity only |\n| Dedicated user-centric activity timeline (single-view \"everything this person did\") | Covered functionally by filtering the activity grid by user; dedicated view deferred |\n| Historical backfill of source audit *capture* | Owned by the capture feature (#243064); Sentry backfills the reportable dataset |\n\n---\n\nSegment 7:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#4-success-metrics\n\n## 4. Success Metrics\n\n| Category | Metric | Target | Measurement Method |\n|---|---|---|---|\n| **Time to Awareness** | Time from a high-risk change to it being surfaced for review | Same-day (from \"next audit / never\") | Timestamp delta: event → alert |\n| **Coverage** | Percentage of monitored (tripwire) risk conditions that raise an alert | 100% | Rule-firing validation in test |\n| **Disposition** | Percentage of raised alerts that reach a documented disposition | 100% | Alert disposition events |\n| **Precision (actionability)** | Percentage of alerts actioned rather than dismissed as false positive | ≥ 75% | Dismissal-rate telemetry, reason-code breakdown |\n| **Detection latency** | Time from event to alert generation | Within ~1 hour (≈30 min average; revised 2026-10-13 per NFR-RENEG-1, aligned 2026-10-25) | Backend timing telemetry |\n| **Reportable-data freshness** | Reporting Hub current relative to source activity | Within ~1 hour (hourly sync; revised 2026-10-13 per NFR-RENEG-1, aligned 2026-10-25) | Sync reconciliation telemetry |\n| **Adoption** | Sentry dashboard used as a routine controller check-in | Regular usage by entitled customers | Dashboard usage analytics |\n\n---\n\nSegment 8:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#51-primary-personas\n\n### 5.1 Primary Personas\n\n- **Controller / Regional Controller** — the primary reviewer, responsible for financial integrity across one or many properties. Works the alert queue, investigates, and dispositions.\n- **Independent Owner-Operator / Small-Portfolio Owner** — wears every hat, has no dedicated oversight staff; relies on Sentry as a second set of eyes. Highest relative exposure to a single loss.\n- **System Administrator / Owner** — the only roles that can manage the watch (turn rules on/off, set alert recipients) per property.\n- **Staff Accountant / AP Clerk** — subjects of monitoring (their activity is watched), not primary users.\n\nSegment 9:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#52-stories\n\n### 5.2 Stories\n\n| ID | Story | Acceptance Criteria |\n|---|---|---|\n| US-01 | As a controller, I want risky financial activity flagged automatically as it happens, so that I learn of it the same day instead of at the next audit. | When a monitored condition occurs (any of the seven tripwires), Sentry raises an alert with severity, actor, record, and context; the alert appears in the review queue and on the dashboard. |\n| US-02 | As a controller, I want Sentry to never block a user's action, so that legitimate work is never interrupted and no one is falsely accused. | When a rule trips, the user's original action still completes; only a review alert is raised. |\n| US-03 | As a controller, I want an edit to a *closed* period flagged, so that post-close tampering is caught. | A change to any figure in a Closed/Locked period raises a **Critical** \"Post-Close Period Edit\" alert. |\n| US-04 | As a controller, I want a change to a vendor's bank/payment detail flagged, so that redirected-payment fraud is caught. | A change to a vendor's bank account, routing, or remittance detail raises a **Critical** \"Vendor Bank / Payment Detail Change\" alert. |\n| US-05 | As a controller/auditor, I want same-user create-and-approve flagged, so that segregation-of-duties violations surface. | When the same user creates/enters and approves/posts the same transaction, a **High** \"Segregation-of-Duties\" alert is raised. |\n| US-06 | As a controller, I want large voids/credits/adjustments flagged, so that skim-style leakage is caught. | A void, credit memo, or adjustment above the M3-tuned threshold ($5,000 MVP) raises a **High** \"Large-Value Void / Credit\" alert. |\n| US-07 | As a controller, I want permission escalations, after-hours financial changes, and new-device sign-ins flagged, so that privilege, timing, and access risks are covered. | Permission/role escalation → **High**; after-hours financial change (outside 7a–7p property local) → **Medium**; new-device/new-location sign-in → **Medium**. |\n| US-08 | As a reviewer, I want to investigate an alert against the record's full change history, so that I can judge whether it's legitimate before acting. | From an alert, opening its detail shows the record's complete change timeline — every change, by whom, when, with before/after values and flags. |\n| US-09 | As a reviewer, I want to dismiss or escalate an alert with a reason, so that the outcome is documented and feeds tuning. | Disposition requires a reason code (Expected/Authorized, Duplicate, False Positive, Needs Follow-up); the dismissal/escalation, reviewer, and timestamp are recorded as their own audit entry. |\n| US-10 | As a reviewer, I want to escalate an alert I can't clear, so that it's raised in priority and the right person is emailed immediately. | Escalation moves the alert to a higher-priority state and immediately emails the single recipient the reviewer selects from the property's Watch Coverage recipient list (revised 2026-10-13 per D-5/R-15); the escalation is recorded in the alert's history. |\n| US-11 | As a controller, I want a dashboard that shows Sentry's state at a glance, so that I know in seconds whether anything needs me. | The dashboard shows counts by severity, a needs-review worklist, and watch coverage; when nothing is open, it shows a clear all-clear state. |\n| US-12 | As a controller or owner-operator, I want a grid of ALL activity, filterable by user or record, so that I can investigate anything, flagged or not. | The dashboard hosts a full activity grid (newest first) with columns per OQ-10 (Dashboard): **TIMESTAMP, USER, ACTION, MODULE, PROPERTY, RECORD, BEFORE --> AFTER, AMOUNT, PERIOD, ALERT**. The grid is filterable/searchable by user and by record; the summary tiles filter it; flagged rows are emphasized and link to their alert. |\n| US-13 | As an auditor, I want to export the filtered activity view to file, so that I can hand a record to an auditor. | The grid supports export of the current filtered view to CSV/Excel (export only, not printing). |\n| US-14 | As a System Administrator or Owner, I want a per-property screen to turn rules on/off and set who gets that property's alerts, so that I can tune coverage and routing per location. | On the per-property watch-administration screen, an admin can enable/disable each rule per property and add/edit up to five alert-recipient emails per property; changes are audit-logged. Only System Administrator and Owner roles can access these controls (enforced server-side). |\n| US-15 | As a customer administrator, I want Sentry represented in the role grid, so that I can grant View/Edit/Create per role. | Under Core Select, an **Activity Monitoring** module appears with sub-modules **Alerts & Dashboard** (View), **Alert Review** (View/Edit), and **Watch Coverage** (View/Edit/Create); Watch Coverage Edit/Create defaults to System Administrator / Owner only. |\n| US-16 | As M3 platform admin, I want \"Sentry - Activity Monitoring\" registered as a Feature, so that it's available platform-wide and assignable to customers via subscriptions. | The feature appears in Central Admin Feature Management (available platform-wide) and can be added to subscription plans; per-customer access is controlled by Subscriptions, and enforced server-side. |\n| US-17 | As an audit reviewer, I want audit activity available in Reporting Hub, so that reports and the activity grid reflect complete, current data. | AuditLog activity is synchronized to Reporting Hub (incremental + historical backfill) with integrity monitoring; no gaps between source and Reporting Hub. |\n| US-18 | As M3 product/ops, I want dismissal-rate-per-rule telemetry, so that noisy rules can be tuned between releases. | Telemetry shows dismissal rate per rule with reason breakdown, plus an activity-volume trend with flagged events highlighted. |\n\n---\n\nSegment 10:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#6-ux-flow\n\n## 6. UX Flow\n\nSentry adds a new module (\"Activity Monitoring\") for entitled customers. The primary surfaces are the **dashboard cockpit**, the **activity grid** beneath it, the **alert review** flow, and the **per-property watch-administration** screen. Detection runs server-side and is not a user-initiated flow. **The interactive prototype is the authoritative source for all UI layouts and column headers** (OQ-09).\n\nSegment 11:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#61-happy-path--detect--review--disposition\n\n### 6.1 Happy Path — Detect → Review → Disposition\n\n**A monitored change occurs.** A user performs an action that a tripwire watches (e.g., edits room revenue in a closed period). The user's action completes normally. Server-side, Sentry's detection engine evaluates the captured event against the rules active for that property, and — because the rule is enabled and the condition matches — generates a **Critical \"Post-Close Period Edit\"** alert with actor, record, before/after, period, and timestamp.\n\n**Notification.** The alert appears on the dashboard's needs-review worklist and severity tiles, and — because it is Critical — an email is sent immediately to the property's configured recipient list (up to five addresses). Lower-severity alerts may be batched into a digest.\n\n**Review.** A controller opens Sentry, sees the alert at the top of the needs-review worklist, and clicks it. The alert detail opens the involved record's **evidence timeline** (chain of custody): the PMS import that created the figure, the period close, and the after-hours post-close edit — each with who/when and before→after values.\n\n**Disposition.** The controller determines the edit was unauthorized and clicks **Escalate**, selecting a reason. The alert moves to a higher-priority state, the single recipient the reviewer selects from the property's Watch Coverage recipient list is emailed immediately (revised 2026-10-13 per D-5/R-15), and the escalation is recorded as its own audit entry. (Had it been legitimate, the controller would **Dismiss** with a reason such as \"Expected/Authorized.\")\n\n**All-clear.** When no alerts are open, the dashboard shows a clear all-clear state confirming the watch is active.\n\nSegment 12:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#62-investigate-all-activity-grid\n\n### 6.2 Investigate All Activity (Grid)\n\nBelow the summary/review band, the controller uses the **activity grid** to investigate beyond alerts. They filter by a user (or search a record — invoice, vendor, JE, account) and see all of that person's/record's activity, newest first, with before→after values and field names; flagged rows are emphasized and link to their alert. Filters persist in the URL for bookmarking and sharing. Clicking any grid row opens a drawer showing that record's full evidence timeline (all changes to that record from monitoring start to now, newest first) with any alerts tied to that record marked within. They **export** the filtered view to Excel to hand to an auditor.\n\n**CR-114 to CR-119 (2026-11-09):** moved to PRD v2.0 (`PRD-sentry-activity-monitoring-v2.2.md`: FR-60 to FR-65, US-08, US-12, US-26 and US-40); this document is not maintained.\n\nSegment 13:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#63-review-queue--alert-triage\n\n### 6.3 Review Queue / Alert Triage\n\nThe **Review Queue** displays all raised alerts with columns per OQ-10 (Review Queue): **SEVERITY, ALERT, RULE, ACTOR, PROPERTY, RAISED, STATE, ASSIGNED, DISPOSITION**. A reviewer triages the queue, moving alerts through lifecycle states (New, Under Review, Dismissed, Escalated, Resolved, Closed) and recording dispositions with reason codes. **Manual Under Review** and a **reviewer-selected assignee on escalate** are in v1 (revised 2026-10-13 per D-1). The six-state model (incl. Closed), manual Under Review, and reviewer-selected assignee on escalate are ratified 2026-10-13 (D-1); see blueprint v3.1 §10 for the draft diagram.\n\nSegment 14:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#64-watch-administration-system-administrator--owner-only\n\n### 6.4 Watch Administration (System Administrator / Owner only)\n\nA System Administrator or Owner opens the per-property watch-administration screen. For a given property they can toggle each rule on/off and add/edit up to five alert-recipient email addresses. Changes are audit-logged. Users without the System Administrator or Owner role do not see these controls, and the backend rejects any direct attempt to change them.\n\nSegment 15:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#65-not-entitled--no-permission\n\n### 6.5 Not Entitled / No Permission\n\nIf the customer's subscription does not include Sentry, the Activity Monitoring module is not available in the UI and the API rejects requests. If the customer is entitled but a user's role lacks a permission (e.g., View on Alert Review but not Edit), the user can view alerts but cannot dismiss/escalate/resolve, and direct API attempts are rejected.\n\n---\n\nSegment 16:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#7-functional-requirements\n\n## 7. Functional Requirements\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-01 | An always-on detection engine must evaluate captured financial-activity events against the rules active for the relevant property/entity and generate alert records (severity, actor, record, timestamp, context). | P0 | Consumes the enriched AuditLog (see #243064 dependency). |\n| FR-02 | Detection must honor per-property/per-entity rule enablement; a rule disabled for a property must not raise alerts there. | P0 | |\n| FR-03 | Detection must deduplicate/group repeat firings of the same condition on the same record to avoid flooding the queue. | P0 | |\n| FR-04 | Detection is notify-only: the user's original action always completes; Sentry never blocks or reverses it. | P0 | Hard constraint. |\n| FR-05 | **Post-Close Period Edit** rule: any create/modify/delete to a figure in a Closed/Locked period raises a **Critical** alert. | P0 | |\n| FR-06 | **Vendor Bank / Payment Detail Change** rule: a change to a vendor's bank account, routing, or remittance detail raises a **Critical** alert. | P0 | Source: `PUT VendorAccount` (per #243064). |\n| FR-07 | **Segregation-of-Duties** rule: the same user creating/entering and approving/posting the same transaction raises a **High** alert. | P0 | Requires create-action capture (gap — see §10). Capture model (D-7, 2026-10-13): a separate audit row per action on the backend (linked by record ID; the create row has no before value); the front end groups by record ID. |\n| FR-08 | **Large-Value Void / Credit / Adjustment** rule: a void, credit memo, or adjustment above the M3-tuned threshold raises a **High** alert. | P0 | Threshold $5,000 flat (MVP; revised from $1,000 on 2026-09-24 per R-13 to reduce alert noise). Source: Void APIs (#243069). |\n| FR-09 | **Permission / Role Escalation** rule: a user's role/rights elevated to gain approve/post/delete capability raises a **High** alert. | P0 | Source: `PUT UserAccess`. |\n| FR-10 | **After-Hours Financial Change** rule: a financial create/modify/delete/approve outside the property's business hours (default 7:00a–7:00p local) raises a **Medium** alert. | P0 | Business hours M3-tuned per property. |\n| FR-11 | **New-Device / New-Location Sign-In** rule: a sign-in from an unrecognized device/location raises a **Medium** alert. | P0 | Sign-in/auth signal, separate from AuditLog field changes. |\n| FR-12 | All rules ship **on by default** with **M3-tuned thresholds**; thresholds are not customer-editable. | P0 | See ratified defaults in §9. |\n| FR-13 | Alerts must be delivered to (a) the dashboard and (b) email to the affected property's recipient list; Critical alerts email immediately, lower severities may digest. | P0 | |\n| FR-14 | A review queue must list open alerts ranked by severity, with lifecycle states (New, Under Review, Dismissed, Escalated, Resolved, Closed), reviewer assignment, and columns per OQ-10 (Review Queue): **SEVERITY, ALERT, RULE, ACTOR, PROPERTY, RAISED, STATE, ASSIGNED, DISPOSITION**. **Manual Under Review** and a **reviewer-selected assignee on escalate** are in v1. | P0 | **Ratified 2026-10-13 (D-1):** six-state model (incl. Closed), manual Under Review, and reviewer-selected assignee on escalate all in v1. State-machine semantics (e.g., is Escalated terminal? can an alert move from Escalated to Resolved?): see blueprint v3.1 §10 for the draft state-machine diagram and §4.3 for the Dismiss/Escalate action semantics. |\n| FR-15 | Disposition (dismiss/escalate/resolve) must require a **reason code** and write the review action (actor, timestamp, reason, outcome) as its own immutable audit entry. | P0 | Reason data seeds Layer-2 tuning. |\n| FR-16 | From an alert, a reviewer must be able to open the involved record's full **evidence timeline** (chain of custody) with before/after values, actor, timestamp, and flags. | P0 | Consumes #243068 before/after capture. |\n| FR-17 | Escalation must move the alert to a higher-priority state, immediately email the **single recipient the reviewer selects from the property's Watch Coverage recipient list** (not all Owner/System Administrator-role users) for the affected property, and record the escalation in the alert's history. | P0 | Single reviewer-selected recipient from the property's Watch Coverage list (revised 2026-10-13 per D-5/R-15); no broadcast fan-out, no named-user assignment, no external recipients in MVP. Standard alert notification still uses the per-property recipient list (FR-13/FR-30). |\n| FR-18 | The dashboard must present a severity summary, a needs-review worklist, watch coverage, and an all-clear state; the summary tiles/lenses must filter the activity grid. | P0 | |\n| FR-19 | The dashboard must host a full **activity grid** of all captured events (newest first) with columns per OQ-10 (Dashboard): **TIMESTAMP, USER, ACTION, MODULE, PROPERTY, RECORD, BEFORE --> AFTER, AMOUNT, PERIOD, ALERT**. | P0 | OQ-10 columns are authoritative; prototype is source of truth. |\n| FR-20 | The activity grid must be filterable and searchable by user and by record (and by module, property, date range, action, risk/flag, source); flagged rows are emphasized and link to their alert; a row opens the record's evidence timeline. | P0 | Severity filter uses the 3-level enum {Critical, High, Medium} per blueprint v3.1 F-01. **OUTSTANDING (D-1):** 3-level scope pending product ratification; 4-level prototypes are deprecated. |\n| FR-21 | The activity grid must support **export** of the current filtered view to file (CSV/Excel). Printing and saved views are out of scope. | P0 | AG Grid built-in export. |\n| FR-22 | The AuditLog must be synchronized to Reporting Hub: a reportable data model, ongoing incremental sync (idempotent/resumable, no duplicates), historical backfill, and integrity/failure monitoring (reconciliation, no gaps). | P0 | Feature #242885. |\n| FR-23 | Audit activity must be captured and available across the MVP monitored module set for the grid: Accounts Payable, Bank/Reconciliation, Daily Revenue, GL/Journal Entries, Vendors, User/Permission Management, and Financial Plans. | P0 | Depends on capture (#243064) + coverage story #242890. Financial Plans capture is a known gap. |\n| FR-24 | M3 must be able to view **dismissal-rate-per-rule** telemetry (with reason breakdown) and an activity-volume trend with flagged events highlighted. | P1 | Drives threshold tuning between releases. |\n\nSegment 17:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#72-access--entitlement-functional-requirements\n\n### 7.2 Access & Entitlement Functional Requirements\n\nThe following requirements define how Sentry is entitled per customer and permissioned per role.\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-25 | Register an **Activity Monitoring** module (under Application = Core Select) in the role-permission grid, with three sub-modules exposing View/Edit/Create: **Alerts & Dashboard** (View), **Alert Review** (View/Edit), **Watch Coverage** (View/Edit/Create). | P0 | |\n| FR-26 | Permission semantics: Alerts & Dashboard View = dashboard/alerts/grid incl. export; Alert Review Edit = dismiss/escalate/resolve; Watch Coverage Edit/Create = manage rule on/off and alert recipients. | P0 | |\n| FR-27 | Default role mappings must grant **Watch Coverage Edit/Create only to System Administrator and Owner** roles. | P0 | Enforces the watch-admin access restriction. |\n| FR-28 | Register **\"Sentry - Activity Monitoring\"** as a Feature in Central Admin Feature Management (available platform-wide) and ensure it is assignable within subscription plans. Per-customer access is controlled by **Subscriptions**, not the feature toggle. | P0 | The feature toggle makes it available to all customers; Subscriptions configure which customers have it. |\n| FR-29 | The Activity Monitoring module and every action must be gated by **both** feature entitlement (via subscription) **and** role permission, enforced **server-side** — hidden/disabled UI controls must be backed by API authorization. | P0 | No UI-only enforcement. |\n| FR-30 | The per-property watch-administration screen must allow enabling/disabling each rule per property and managing the per-property alert-recipient list (up to five emails); all changes audit-logged; access restricted to System Administrator / Owner and enforced server-side. | P0 | |\n\nSegment 18:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#73-module-rollout-mechanism\n\n### 7.3 Module Rollout Mechanism\n\nWhen Sentry's Activity Monitoring module and permissions are first registered (by Product/Engineering), they are rolled out to customers via a **two-path mechanism**:\n\n1. **New Tenants (DefaultRole JSON Templates):** When a new customer subscribes, the M3 system copies the DefaultRole template set (System Administrator, Owner, General Manager, etc.). The Sentry Activity Monitoring module/permissions are **seeded into each template** as part of the DefaultRoleJob initialization (per CE-4 milestone architecture; see `docs/ce4-platform-enablement.md`).\n\n2. **Existing Tenants (PostDeploy backfill):** *(Revised 2026-11-03, CR-15 and CR-18; a Merven decision, not M3-approved.)* When Sentry launches to an existing customer base, new PostDeploy SQL scripts in the AccessManagementService database project (in the style of `INSERT_AutoRolloverModuleAndPermission.sql` and `INSERT_InvoiceEmailAliasPermission.sql`) insert the Activity Monitoring module/permission grants into existing roles. A role is matched by its exact default role name, for all customers regardless of subscription; an existing role-permission row is never reactivated, and a renamed role gets nothing and is logged. The `PUT /api/RoleAdmin/DefaultRolesPermission` endpoint (per-customer Hangfire fan-out, `RolePermissionUpdateTask`) is **not** used for Sentry: it targets every role in the customer, which D-2 rejects (broadcast grants).\n\nThe DefaultRoleJob continues to apply template deltas on subscription lifecycle events (new roles, updated templates). Accepted behaviour (CR-20): when it runs on a re-subscription it reactivates a customer's revocation of a Sentry permission (`DefaultRoleJob.cs:173-177`). The rollout mechanism is specified here and in register rows CR-15 and CR-18 to CR-20 (`docs/decision-register-v4.5.csv`); the earlier pointer to \"blueprint v3.1 §2 rule A-8\" is stale, because the current blueprint does not specify the rollout.\n\n---\n\nSegment 19:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#81-performance\n\n### 8.1 Performance\n\n| ID | Requirement | Target |\n|---|---|---|\n| NFR-P-1 | Detection latency (event → alert generated) | Within ~1 hour (≈30 min average; hourly Databricks load) (revised 2026-10-13 per NFR-RENEG-1) |\n| NFR-P-2 | Rule evaluation impact on source transactions | Negligible; must not degrade source-transaction performance |\n| NFR-P-3 | Reporting Hub freshness (incremental sync) | Within ~1 hour (hourly sync) (revised 2026-10-13 per NFR-RENEG-1) |\n| NFR-P-4 | Activity grid load and filter at portfolio scale | Without noticeable delay |\n| NFR-P-5 | Grid export of large filtered sets | Completes without blocking the UI |\n| NFR-P-6 | Notification dispatch after an alert is raised | Prompt (Critical immediate) |\n\nSegment 20:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#82-security\n\n### 8.2 Security\n\n| ID | Requirement | Detail |\n|---|---|---|\n| NFR-S-1 | Authentication | All API calls require a valid Okta JWT; unauthenticated requests rejected. |\n| NFR-S-2 | Entity scoping | Users see and act only on properties/activity they are authorized to view; enforced via existing entity-scoping (e.g., `UserEntityLoader`) and tenant filters. |\n| NFR-S-3 | Authorization | Access gated by feature entitlement (subscription) + role permission; enforced server-side. |\n| NFR-S-4 | Watch administration | Only System Administrator and Owner roles may change rule enablement or alert recipients; backend enforces. |\n| NFR-S-5 | Notify-only posture | Sentry takes no action on a user's behalf; it never blocks, reverses, or auto-remediates. |\n| NFR-S-6 | Data in transit | TLS 1.2+ for all API and sync communication. |\n\nSegment 21:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#83-data-integrity\n\n### 8.3 Data Integrity\n\n| ID | Requirement | Detail |\n|---|---|---|\n| NFR-DI-1 | Immutable review record | Each disposition (reason, reviewer, timestamp, outcome) is recorded as its own audit entry and is not editable. |\n| NFR-DI-2 | No silent data loss in sync | Reporting Hub sync reconciles counts/fields against source; gaps are detected and reported; backfill reconciles on completion. |\n| NFR-DI-3 | Deduplication | Repeat firings on the same record are grouped, not duplicated, in the queue. |\n| NFR-DI-4 | Capture completeness | A rule is enabled only when its monitored event types/fields are captured; monitored event types/fields must be present before a dependent rule is enabled. |\n\nSegment 22:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#84-reliability\n\n### 8.4 Reliability\n\n| ID | Requirement | Detail |\n|---|---|---|\n| NFR-R-1 | Sync resilience | Incremental sync is idempotent/resumable; failures are retried with backoff and dead-lettered with an on-call alert. |\n| NFR-R-2 | Backfill resumability | Historical backfill is batched and resumable; interruption does not duplicate loaded records. |\n| NFR-R-3 | Notification delivery | Delivery successes/failures are logged; a failed notification does not lose the alert (it remains on the dashboard). |\n| NFR-R-4 | Audit-write isolation | An audit/review write failure must not fail the primary operation (fire-and-forget with logged failure). |\n\nSegment 23:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#85-observability\n\n### 8.5 Observability\n\n| ID | Concern | Requirement |\n|---|---|---|\n| NFR-O-1 | Detection & pipeline logging | Alert generation, rule firings, dedup, sync runs/failures, and denied-access attempts are logged via standard `ILogger` with structured context (rule, actor, record, property, customer). Unmatched/skip cases logged at `Warning`; failures at `Error`. |\n| NFR-O-2 | Tuning telemetry | Dismissal-rate-per-rule (with reason breakdown) and activity-volume trend are captured to drive threshold tuning. |\n\n---\n\nSegment 24:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#9-technical-notes\n\n## 9. Technical Notes\n\nEngineers should read the ADO stories for field-level detail. This section highlights items most likely to affect sprint planning.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "description": "The v0.3.1 classification schema (target gains 'none'), shared by all arms.",
+            "properties": {
+              "target": {
+                "title": "Target",
+                "type": "string"
+              },
+              "kind": {
+                "default": "",
+                "title": "Kind",
+                "type": "string"
+              },
+              "statement": {
+                "minLength": 1,
+                "title": "Statement",
+                "type": "string"
+              },
+              "severity": {
+                "default": "medium",
+                "title": "Severity",
+                "type": "string"
+              },
+              "blocking": {
+                "default": false,
+                "title": "Blocking",
+                "type": "boolean"
+              },
+              "anchor": {
+                "default": "",
+                "title": "Anchor",
+                "type": "string"
+              },
+              "confidence": {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "title": "Confidence",
+                "type": "number"
+              }
+            },
+            "required": [
+              "target",
+              "statement",
+              "confidence"
+            ],
+            "title": "BakeoffItem",
+            "type": "object"
+          },
+          "minItems": 25,
+          "maxItems": 25
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "response": {
+    "result": {
+      "results": [
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Superseded v1.0 notice pointing to the v2.x PRD; states no risk of its own.",
+          "blocking": false,
+          "confidence": 0.6
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#product-requirements-document-sentry--activity-monitoring",
+          "target": "oq",
+          "kind": "none",
+          "severity": "medium",
+          "statement": "Permission attribute codes are pending D-2, and the D-1 caveats on the 3-level severity enum and the alert state machine are still outstanding.",
+          "blocking": false,
+          "confidence": 0.5
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#1-overview",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Product overview with no risk or open question.",
+          "blocking": false,
+          "confidence": 0.8
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#21-current-pain",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Problem statement only.",
+          "blocking": false,
+          "confidence": 0.85
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#22-business-impact",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Business impact narrative only.",
+          "blocking": false,
+          "confidence": 0.85
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#31-goals-phase-1-mvp",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Lists the Phase 1 goals and raises no new risk.",
+          "blocking": false,
+          "confidence": 0.75
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#32-non-goals-explicitly-out-of-scope-for-phase-1",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Scope exclusions with rationale.",
+          "blocking": false,
+          "confidence": 0.8
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#4-success-metrics",
+          "target": "ledger",
+          "kind": "perf",
+          "severity": "medium",
+          "statement": "Detection latency (~1 hour, about 30 min average) and hourly Reporting Hub freshness targets must be checked with timing telemetry.",
+          "blocking": false,
+          "confidence": 0.4
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#51-primary-personas",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Persona descriptions only.",
+          "blocking": false,
+          "confidence": 0.85
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#52-stories",
+          "target": "ledger",
+          "kind": "timezone",
+          "severity": "medium",
+          "statement": "The after-hours rule (outside 7a–7p in the property's local time) needs per-property timezone evaluation to be verified, including DST edges.",
+          "blocking": false,
+          "confidence": 0.5
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#6-ux-flow",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Names the prototype as the authoritative UI source; no risk.",
+          "blocking": false,
+          "confidence": 0.7
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#61-happy-path--detect--review--disposition",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Happy-path narrative.",
+          "blocking": false,
+          "confidence": 0.65
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#62-investigate-all-activity-grid",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Grid investigation flow; the CRs have moved to v2.0.",
+          "blocking": false,
+          "confidence": 0.65
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#63-review-queue--alert-triage",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "The six-state lifecycle is ratified under D-1; the diagram is a draft.",
+          "blocking": false,
+          "confidence": 0.5
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#64-watch-administration-system-administrator--owner-only",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Watch-admin access restriction enforced by the backend.",
+          "blocking": false,
+          "confidence": 0.55
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#65-not-entitled--no-permission",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Behavior when a customer is not entitled or a user lacks permission.",
+          "blocking": false,
+          "confidence": 0.65
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#7-functional-requirements",
+          "target": "rr",
+          "kind": "none",
+          "severity": "high",
+          "statement": "Detection depends on audit capture (#243064), which has known gaps for create actions (SoD rule) and Financial Plans, and the 3-level severity scope is still outstanding under D-1.",
+          "blocking": false,
+          "confidence": 0.4
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#72-access--entitlement-functional-requirements",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Access and entitlement requirements.",
+          "blocking": false,
+          "confidence": 0.65
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#73-module-rollout-mechanism",
+          "target": "rr",
+          "kind": "none",
+          "severity": "medium",
+          "statement": "The existing-tenant PostDeploy rollout is a Merven decision that M3 has not approved; renamed roles get no grants, and DefaultRoleJob reactivates revoked Sentry permissions on re-subscription.",
+          "blocking": false,
+          "confidence": 0.45
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#81-performance",
+          "target": "ledger",
+          "kind": "perf",
+          "severity": "medium",
+          "statement": "Performance targets such as negligible source impact and grid load 'without noticeable delay' at portfolio scale are unquantified and need measurable verification.",
+          "blocking": false,
+          "confidence": 0.5
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#82-security",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Standard security requirements.",
+          "blocking": false,
+          "confidence": 0.6
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#83-data-integrity",
+          "target": "ledger",
+          "kind": "state-sync",
+          "severity": "medium",
+          "statement": "The Reporting Hub sync must reconcile counts and fields against the source with no gaps, and this must be verified, including after backfill.",
+          "blocking": false,
+          "confidence": 0.45
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#84-reliability",
+          "target": "ledger",
+          "kind": "transaction",
+          "severity": "medium",
+          "statement": "Fire-and-forget audit/review writes may conflict with the requirement for an immutable disposition record; the failure semantics need verification.",
+          "blocking": false,
+          "confidence": 0.4
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#85-observability",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Logging and telemetry requirements.",
+          "blocking": false,
+          "confidence": 0.7
+        },
+        {
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#9-technical-notes",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Introductory pointer to the ADO stories.",
+          "blocking": false,
+          "confidence": 0.85
+        }
+      ]
+    },
+    "usage": {
+      "prompt_tokens": 2,
+      "completion_tokens": 3512
+    },
+    "total_cost_usd": 0.0825668
+  },
+  "duration_s": 33.246,
+  "usage": {
+    "prompt_tokens": 2,
+    "completion_tokens": 3512
+  },
+  "cost_usd": 0.0825668
+}

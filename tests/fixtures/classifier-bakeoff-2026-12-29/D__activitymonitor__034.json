@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#11-dependencies\n\n## 11. Dependencies\n\n| Dependency | Type | Requirement |\n|---|---|---|\n| **Audit Capture (#243064)** | Internal feature (critical) | Enriched AuditLog with before/after values + transaction metadata; enables detection, evidence timeline, reportable model, and grid. Financial Plans + create-action gaps must be closed. |\n| **Reporting Hub** | Internal platform | Ingests the reportable audit dataset that powers the grid and audit reporting. |\n| **Role-permission framework/grid** | Internal platform | Hosts the new Activity Monitoring module and View/Edit/Create per role. |\n| **Central Admin — Feature Management & Subscriptions** | Internal platform | Registers the \"Sentry - Activity Monitoring\" feature (platform-wide) and assigns it per customer via Subscriptions. |\n| **AG Grid Enterprise** | Frontend library | Activity grid and its built-in export (already a platform dependency). |\n| **Notification/email infrastructure** | Internal | Delivers per-property alert emails (up to five recipients) and escalation emails. |\n| **Okta OIDC + entity scoping** | Infrastructure | Authentication and entity-scoped authorization; no configuration changes expected. |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0497,
+            "rr": 0.0445,
+            "oq": 0.0204,
+            "none": 0.8854
+          },
+          "confidence": 0.7183
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0187,
+            "state-sync": 0.0253,
+            "timezone": 0.0174,
+            "perf": 0.0168,
+            "contract": 0.0209,
+            "ui": 0.0177,
+            "other": 0.0363,
+            "not-applicable": 0.8469
+          },
+          "confidence": 0.681
+        }
+      },
+      "usage": {
+        "input_tokens": 741,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.331,
+  "usage": {
+    "prompt_tokens": 741,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

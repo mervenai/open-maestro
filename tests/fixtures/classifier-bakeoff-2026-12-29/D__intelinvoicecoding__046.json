@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-08-30.md#53-do-not-reuse-boundaries-contract-mismatches-to-flag-up-front\n\n### 5.3 Do-Not-Reuse Boundaries (contract mismatches to flag up front)\n\n1. **Outcome reporting must NOT flow through `M3.Events`** — PRD FR-24 mandates HTTP fire-and-forget, not the existing outbox/message-bus pattern. Reference `M3.Events` only for inspiration on retry / idempotency mechanics.\n2. **The existing internal `MappingService` is NOT the DnA coding service** — superficially similar, organizationally distinct. Namespace the new HTTP client (e.g., `IIntelligentCodingClient`) so it cannot be confused.\n3. **Mapping form must be metadata-driven** (FR-33, §9.2) — the opposite of the existing DTO-driven controllers. Build a small new field-metadata renderer; do not hard-code the field list.\n4. **Bulk-import row-result shape is owned by DnA** — surface DnA's per-row accepted/rejected reasons; do not translate them into internal shapes.\n5. **Auth conventions may differ** — the DnA coding service may use different headers than the internal `[CustomerIdHeader]` middleware; treat the DnA client as a plain `HttpClient` with contract-defined headers only.\n6. **`ng-ui` hosting/versioning is unresolved (IQ-01)** — Sprint 0 must confirm the consumption model before Angular work begins.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0204,
+            "rr": 0.0596,
+            "oq": 0.7711,
+            "none": 0.1489
+          },
+          "confidence": 0.4943
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0319,
+            "state-sync": 0.1079,
+            "timezone": 0.0059,
+            "perf": 0.0047,
+            "contract": 0.18,
+            "ui": 0.015,
+            "other": 0.033,
+            "not-applicable": 0.6216
+          },
+          "confidence": 0.3518
+        }
+      },
+      "usage": {
+        "input_tokens": 797,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.389,
+  "usage": {
+    "prompt_tokens": 797,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

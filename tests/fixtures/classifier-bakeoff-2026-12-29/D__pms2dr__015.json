@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#67-branch-f-user-lacks-dr-mapping-edit-permission\n\n### 6.7 Branch F: User Lacks DR Mapping Edit Permission\n\nA user without Daily Revenue mapping edit permission opens the Daily Revenue module.\n\nThe Review Unmapped Codes button does not display. The modal cannot be opened by any route. PMS code mappings cannot be viewed or modified, and the audit history is not accessible.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.3029,
+            "rr": 0.1065,
+            "oq": 0.0227,
+            "none": 0.5679
+          },
+          "confidence": 0.2349
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0049,
+            "state-sync": 0.014,
+            "timezone": 0.0024,
+            "perf": 0.0015,
+            "contract": 0.0466,
+            "ui": 0.3268,
+            "other": 0.0458,
+            "not-applicable": 0.558
+          },
+          "confidence": 0.3402
+        }
+      },
+      "usage": {
+        "input_tokens": 569,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.172,
+  "usage": {
+    "prompt_tokens": 569,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

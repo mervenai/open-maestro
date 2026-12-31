@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/epics.md#dependencies--gates\n\n## Dependencies & Gates\n\n| Dependency | Gates | Owner | Type |\n|---|---|---|---|\n| ~~DnA mock service dated commitment + forced-scenario trigger docs (RR-02)~~ | **BE-2, BE-3** | DnA | ✅ RR-02 RESOLVED 2026-10-15 — DnA delivered the mock endpoint + trigger docs; residual FQ-2 answered 2026-10-20 (test methods) |\n| Contract v1 publication + PRD §9.2 doc fixes (path + header name + NFR-S-1 credential wording + header value format) (RR-01) | BE-2; before Sprint 1 start (part of BE-1) | Product + DnA + outsourced co-sign | External |\n| ~~DT-1: `Request-Id` vs Ocelot `TraceId` header-path verification (plan §3.2-1)~~ ✅ answered 2026-10-20 (client): platform-generated IDs, gateway `traceId` response header; follow-ups DT-1a/DT-1b | BE-2 correlation design | Design phase | Internal |\n| ~~DT-2: verify/measure toggle propagation~~ | BE-1 sign-off (RR-19) | M3 Engineering → Product | ✅ RESOLVED 2026-10-15 (code-verified): dual property — TTL-bounded server gate + reload-only client display |\n| ~~D5 raw-data `DR-MAP` change (RR-18, owned Merven code, Sprint 1 baseline)~~ **not made — D-11 = No (Merven, 2026-10-21; internal, not M3-ratified)**; separate runtime role verification stays; Owner gap closed by D-11b (Billy Kopec, 2026-10-21: Owner seed gains DRI Reload) | BE-1 | Merven for the seed change + backfill (D-11c, decided 2026-10-21); M3 Engineering (runtime role check) | Was reclassified 2026-10-15 as an owned code change; superseded by the 2026-10-21 ruling. Role verification is a separate pre-release check that now documents who is affected |\n| ~~OQ-01 training-record delivery mechanism~~ | BE-3 | Impl + DnA | ✅ RESOLVED 2026-10-15 — training is DnA-downstream from the §5.3 results store; **no Merven delivery mechanism** is built |\n| OQ-02 change-history placement final confirmation | BE-3 history-view build | Design/Product | Internal; **AuditService capability gate resolved PARTIAL (code-confirmed 2026-09-22):** entity filters exist (`GetParamsForAuditLog.Id/ModuleCode/SubModuleCode`) but **no date filter** — either add one in AuditService or give the change-history view its own query path |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0409,
+            "rr": 0.0305,
+            "oq": 0.8632,
+            "none": 0.0654
+          },
+          "confidence": 0.6694
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0236,
+            "state-sync": 0.0862,
+            "timezone": 0.0054,
+            "perf": 0.0063,
+            "contract": 0.0446,
+            "ui": 0.0176,
+            "other": 0.0529,
+            "not-applicable": 0.7634
+          },
+          "confidence": 0.5381
+        }
+      },
+      "usage": {
+        "input_tokens": 1169,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.239,
+  "usage": {
+    "prompt_tokens": 1169,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

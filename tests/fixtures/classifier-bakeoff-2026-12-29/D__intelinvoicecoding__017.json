@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#71-coding-suggestion-integration\n\n### 7.1 Coding Suggestion Integration\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-01 | When an invoice is opened for coding and Intelligent Invoice Coding is enabled for the customer, the frontend must request coding suggestions for the invoice's uncoded lines from the DnA coding suggestion endpoint. | P0 | See Section 9.2 for the contract. |\n| FR-02 | The suggestion request must be issued as a single request per invoice containing all lines requiring coding, not one request per line. | P0 | Performance requirement; see NFR-P-1. |\n| FR-03 | The suggestion request must be asynchronous and must not block rendering of the invoice coding screen. Lines must render immediately and update in place when the response arrives. | P0 | |\n| FR-04 | No suggestion request may be issued when Intelligent Invoice Coding is disabled for the customer. | P0 | Branch E. Not merely hidden in the UI - the request must not be made. |\n| FR-05 | No suggestion may be requested for an invoice line whose coding the user has already confirmed in the current session. | P0 | Prevents a later response overwriting a user decision. |\n| FR-06 | The frontend must handle an explicit no-suggestion result for a line by leaving the coding field empty, with no message and no placeholder or default value. | P0 | Branch A. A no-suggestion result is a normal outcome, not an error. |\n| FR-07 | If the coding service is unavailable, returns an error, or does not respond within the configured client timeout, the invoice coding screen must function normally with no suggestions and **no user-visible error indication of any kind**. | P0 | Branch B. Explicitly includes no banner, toast, icon, or inline message. |\n| FR-08 | Every suggestion request and response must carry a correlation identifier, logged client-side and passed to the service, so that a suggestion can be traced end to end. | P0 | |\n| FR-09 | The frontend must send the contract version it is built against on every request, and must tolerate additive fields in the response without failing. | P0 | Section 9.2. Prevents the mock-to-live switch and later contract additions from breaking the client. |\n| FR-10 | The coding service base URL must be environment configuration, so that switching from the mock endpoint to the live service requires no code change. | P0 | Section 9.3. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.1138,
+            "rr": 0.0474,
+            "oq": 0.0102,
+            "none": 0.8286
+          },
+          "confidence": 0.6026
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0114,
+            "state-sync": 0.0122,
+            "timezone": 0.0028,
+            "perf": 0.0158,
+            "contract": 0.0754,
+            "ui": 0.0626,
+            "other": 0.0285,
+            "not-applicable": 0.7913
+          },
+          "confidence": 0.5853
+        }
+      },
+      "usage": {
+        "input_tokens": 1035,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.272,
+  "usage": {
+    "prompt_tokens": 1035,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

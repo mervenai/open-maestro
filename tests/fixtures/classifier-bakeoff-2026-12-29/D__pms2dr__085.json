@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#rr-20--prototype-confidence-band-ui-conflicts-with-ratified-fr-12--new-verified\n\n### RR-20 — Prototype confidence-band UI conflicts with ratified FR-12 — NEW (verified)\n- **Description:** The clickable prototype implements `confColorFor(conf)`: green `#8DBF00` at\n  **≥85**, orange `#D49A2F` at/above a **configurable** `lowConfidenceThreshold` prop (default\n  **60**), red `#D0091A` below it. The ratified requirement (C1/D8 per PRD FR-12, line 256) is a\n  **fixed** three-band scheme: 0-50% red `#EA4C6E`, 51-79% orange `#EB8329`, 80-100% green\n  `#8DBF00`. Four conflicts, all verified by direct inspection: (1) green threshold 85 vs 80;\n  (2) orange `#D49A2F` vs `#EB8329`; (3) red `#D0091A` vs `#EA4C6E`; (4) configurable threshold\n  (default 60) vs fixed bands. Additional finding: the ratified orange `#EB8329` is **not** a\n  CoreSelect design-system token, while the prototype's colors are — so even \"fix the prototype\"\n  requires a token decision first.\n- **Likelihood:** **High** — the conflict exists in the artifact today; this is certainty of\n  presence, not a probability estimate.\n- **Impact:** Medium — visible UI defect (wrong band colors, wrong filter/sort bucketing at the\n  50/80 boundaries) plus avoidable rework if the prototype is used as the build reference; same\n  failure mode as the original RR-17 concern.\n- **Owner:** Design lead (reconcile) + Outsourced implementation (build to the ratified spec).\n- **BE Epic:** BE-2 (AI auto-mapping experience, E3 confidence column), BE-4 (QA & conformance, E14 parity/regression)\n- **Mitigation:**\n  - Design lead reconciles against the prototype now that it is machine-reviewable: the PRD\n    (ratified FR-12) wins per the original RR-15 rule.\n  - If Product prefers the prototype's scheme (e.g., configurable threshold), amend FR-12\n    explicitly **before** build — do not let the prototype become the spec by default.\n  - If FR-12 stays as ratified, decide whether `#EB8329` becomes a new CoreSelect token or the\n    substitution `--cs-warning-120` (`#D49A2F`) is acceptable; record the token decision.\n    **✅ Decided 2026-10-20 (client — Joe):** bar `--cs-warning-100` `#FFB938` (\"Warning 100\"),\n    text `--cs-warning-120` `#D49A2F` (\"Warning 120\"). Follow-up RR-20a: `#D49A2F` on white is\n    2.48:1 (below WCAG AA) — Design to acknowledge or adjust before final UI.\n    **✅ RR-20a RESOLVED 2026-10-20 (prototype inspection + user risk acceptance):** the contrast\n    shortfall is an **accepted risk** (user, on behalf of Merven / client side; no design change).\n    Text on white: red `#EA4C6E` 3.65:1, orange `#D49A2F` 2.48:1, green `#8DBF00` 2.19:1, all below\n    AA 4.5:1. Bar on white: red 3.65:1, orange `#FFB938` 1.71:1, green 2.19:1 (3:1 non-text).\n    From the prototype (`confColorFor`, confidence cell): \"Bar\" = the horizontal confidence progress\n    bar under the % label, not a border. Red and green use one colour for both bar and text. Detail:\n    contract §3.10, C-66/C-67.\n  - Build to the ratified bands; add a band/scale conformance check to the contract test suite\n    (shares RR-17's fixture).\n- **Design gate:** No — does not block the Design Blueprint (contract/spec artifacts), but\n  **must be reconciled before UI implementation slices exit design**; flag on the build-entry\n  checklist alongside RR-01/04/05/06/17/19.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.135,
+            "rr": 0.7957,
+            "oq": 0.034,
+            "none": 0.0353
+          },
+          "confidence": 0.5383
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0036,
+            "state-sync": 0.0083,
+            "timezone": 0.0023,
+            "perf": 0.0029,
+            "contract": 0.1783,
+            "ui": 0.3335,
+            "other": 0.0264,
+            "not-applicable": 0.4447
+          },
+          "confidence": 0.2475
+        }
+      },
+      "usage": {
+        "input_tokens": 1569,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.201,
+  "usage": {
+    "prompt_tokens": 1569,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

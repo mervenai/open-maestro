@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#risk-register--ai-automapping-pms-to-daily-report-mapping\n\n# Risk Register — AI Automapping: PMS to Daily Report Mapping\n\n| Field | Value |\n|---|---|\n| Register date | 2026-09-17 (second pass); 2026-09-19 (third pass, M3 feedback); 2026-09-19 (fourth pass, clickable-prototype integration); 2026-09-23 (fifth pass, consistency propagation: NFR watchlist coverage, DI-6, tally reconciliation, RR-21); 2026-09-23 (sixth pass, epic consolidation mapping: BE-1..BE-4 epic references added to Section 3 summary table) |\n| Milestone | Intake & Discovery |\n| Inputs | `Requirements/PRD-ai-automapping-pms-to-daily-report.md` (Draft v1.0, authoritative); `docs/intake/synthesis-2026-09-17.md` (verified); `docs/intake/reuse-assessment.md` (verified, closes RR-16); `docs/intake/epics.md` v4 (consolidated epic structure: BE-1..BE-4 broad epics with legacy E-ID traceability); `docs/intake/M3 Feature Risk Register AI Automapping -  PMS Mapping.csv` (M3 feedback on design decisions & open items, received 2026-09-19); `requirements/PMS to Daily Report Auto-Mapping.html` (clickable HTML prototype, 2026-09-19, machine-reviewable) |\n| Refinement over synthesis | Synthesis Section 6 Risk 6 (save atomicity) downgraded on code evidence 2026-09-17 — see RR-08 and Verification Addendum |\n| Reuse assessment integration | Second pass (2026-09-17) folds the completed reuse assessment into the register: RR-16 closed with evidence, new RR-17 (confidence-scale mismatch) added from verified code inspection, RR-01/05/08/10/11/13 updated with reuse-assessment findings — see Section 6 |\n| M3 feedback integration | Third pass (2026-09-19) folds the M3 feedback CSV into the register: D1/D2/D4/D6/D7 ratifications and OQ-02/03/04/05 feedback clear or downgrade all four design-gate blockers; RR-06 resolved; RR-18 (role-permission 403 verification) and RR-19 (reload-only toggle confirmation) added — see Section 7 |\n| Epic consolidation mapping | Sixth pass (2026-09-23) adds BE epic references to register summary table (Section 3). Epic consolidation (docs/intake/epics.md v4, dated 2026-09-23) consolidates 16 legacy narrow epics (E1–E16) into 4 broad epics (BE-1..BE-4) while preserving full scope and decisions via traceability map. Summary table now includes \"BE Epic\" column mapping each risk to its affected broad epic(s), restoring the RR ↔ E-ID ↔ BE epic traceability chain. |\n| Register status | 21 entries: 0 design-gate blockers, 17 managed-in-design/build, 1 converted (RR-15 reclassified to RR-20), 2 closed/resolved (RR-16, RR-06); tally reconciled 2026-09-23 against `risk-register-snapshot.csv.md` (17+1+2=20); RR-21 added (prototype copy fidelity); BE epic mapping layer added (sixth pass, 2026-09-23) for traceability |\n| **Register-sync note (2026-10-15)** | This intake risk register is superseded on live status by the current decision register (`docs/decision-register-v1.0.csv`, source of truth). As of 2026-10-15: **RR-02 RESOLVED** (DnA mock delivered — residual FQ-2 only); **RR-14 / OQ-01 RESOLVED** (training is DnA-downstream from the §5.3 MappingService results store — **no Merven training-record delivery mechanism / outbox event**; the \"capture via outbox / delivery still open\" phrasing is retired); **RR-18 reclassified** (owned Merven backend code change, Sprint 1 baseline, still open; runtime role verification is a separate pre-release check) *(superseded 2026-10-21: Merven ruled No on the widening — D-11; the Owner gap went to M3 as D-11b and was decided 2026-10-21 by Billy Kopec: Owner seed gains DRI Reload — see the RR-18 entry)*; **RR-17 / OQ-02 RESOLVED**; **DT-2 RESOLVED**; contract v1 ratification handled via email (CONTRACT-V1 removed from the register). **2026-10-20 client answers:** **RR-20 RESOLVED-WITH-FOLLOW-UP** (Joe — orange bar `#FFB938` \"Warning 100\", text `#D49A2F` \"Warning 120\"; contrast follow-up RR-20a — **RR-20a RESOLVED 2026-10-20**: WCAG contrast shortfall of all FR-12 band colours accepted by the user on behalf of Merven / client side, no design change; from the prototype, \"Bar\" = the horizontal confidence bar and red/green use one colour for bar and text); **FQ-1 / FQ-2 RESOLVED-WITH-FOLLOW-UP** (Ross — mock is routable with the same auth/shapes; no new trigger tokens, PRD §9.3 test methods); **DT-1 RESOLVED-WITH-FOLLOW-UP** (Shanmuga — IDs platform-generated, gateway returns `traceId`). The historical per-pass text below is retained for the record. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0643,
+            "rr": 0.8491,
+            "oq": 0.0366,
+            "none": 0.05
+          },
+          "confidence": 0.6387
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0991,
+            "state-sync": 0.0353,
+            "timezone": 0.0128,
+            "perf": 0.0128,
+            "contract": 0.0234,
+            "ui": 0.0346,
+            "other": 0.0438,
+            "not-applicable": 0.7382
+          },
+          "confidence": 0.4972
+        }
+      },
+      "usage": {
+        "input_tokens": 1887,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.225,
+  "usage": {
+    "prompt_tokens": 1887,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

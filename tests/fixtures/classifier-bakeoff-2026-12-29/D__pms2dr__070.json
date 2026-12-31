@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#rr-05--feature-toggle-implementation-on-appconfiguration-mechanism-ratified\n\n### RR-05 — Feature-toggle implementation on AppConfiguration (mechanism ratified)\n- **Description:** FR-37..40 require a no-deployment, traceable kill switch (PRD lines 303-306).\n  **Third-pass update:** M3 feedback D4 **ratifies** the mechanism: an AppConfiguration key\n  `PmsAIMapping:Enabled` (no-deploy toggle) with audit wire-in for FR-40. Known limitation: a toggle\n  flip reaches clients only on next app reload (bootstrap read + 5-min server TTL), not live — tracked\n  as RR-19. OQ-03 feedback further grounds control in existing permissions and the Subscription\n  Feature-set (see RR-06).\n- **Reuse-assessment evidence (second pass):** the infrastructure gap was confirmed by exhaustive grep\n  (`IFeatureManager`, `Microsoft.FeatureManagement`, `IsFeatureEnabled`, `FeatureFlag`,\n  `feature_flag`, `LaunchDarkly`, `Unleash` — no code matches; reuse assessment Sections 1 and 7).\n  The D4 decision selects the ConfigurationService-style pattern over a feature-flag platform,\n  which keeps the build inside existing conventions but remains net-new implementation work.\n- **Likelihood:** Low — the mechanism decision is ratified; remaining risk is ordinary implementation.\n- **Impact:** Medium — net-new implementation inside Sprint 1 scope (Gap 12), including toggle audit storage.\n- **Owner:** M3 Engineering lead (implementation); Product owns the RR-19 propagation sign-off.\n- **BE Epic:** BE-1 (Sprint 1 baseline, E12 feature toggle)\n- **Mitigation:**\n  - Implement `PmsAIMapping:Enabled` per D4, including toggle-change audit storage (FR-40) in the\n    design slice, not as an afterthought.\n  - Honor the OQ-03 feedback: gate behavior on the existing Mapping Module edit permission and the\n    Subscription Feature-set; keep the pipeline-variable disable path until validation completes.\n- **Design gate:** No (cleared 2026-09-19 by D4 ratification).",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0267,
+            "rr": 0.8824,
+            "oq": 0.0264,
+            "none": 0.0645
+          },
+          "confidence": 0.7123
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0105,
+            "state-sync": 0.0214,
+            "timezone": 0.0055,
+            "perf": 0.0067,
+            "contract": 0.0115,
+            "ui": 0.0092,
+            "other": 0.015,
+            "not-applicable": 0.9202
+          },
+          "confidence": 0.8261
+        }
+      },
+      "usage": {
+        "input_tokens": 963,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.17,
+  "usage": {
+    "prompt_tokens": 963,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

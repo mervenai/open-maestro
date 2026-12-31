@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/epics.md#sentry--activity-monitoring-feature-epics\n\n# Sentry — Activity Monitoring: Feature Epics\n\n> ⚠️ **SUPERSEDED (2026-09-23)** — This document defines the legacy 8-epic structure (E1–E8). Please refer to [`docs/epics-revised.md`](../epics-revised.md) for the **authoritative consolidated epic structure (CE-1–CE-4)** and the complete consolidation mapping. This file is retained for historical traceability only.\n\n**Date:** 2026-09-01  \n**Revised:** 2026-09-20 — E1/E2/E4 updated for the 2026-09-19 feedback analysis and prototype evaluation (risk register R-01/R-02, R-14, R-15, R-16)  \n**Note (2026-09-24):** R-13, R-14, and R-15 referenced below are **resolved** — all 7 rules ship in v1 (no wave split), the large-value threshold is $5,000, and escalation notifies all Owner/Admin-role users. See `docs/intake/risk-register.md` §2 and `docs/epics-revised.md`.  \n**Source:** `docs/intake/synthesis-2026-09-01.md`, `docs/execution-plan-2026-09-01.md`, `docs/repo-impact-map.md`, `docs/intake/risk-register.md`, `docs/intake/prototype-evaluation-2026-09-19.md`\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0333,
+            "rr": 0.5626,
+            "oq": 0.0228,
+            "none": 0.3813
+          },
+          "confidence": 0.2848
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0215,
+            "state-sync": 0.0254,
+            "timezone": 0.0158,
+            "perf": 0.014,
+            "contract": 0.0151,
+            "ui": 0.0189,
+            "other": 0.0203,
+            "not-applicable": 0.869
+          },
+          "confidence": 0.723
+        }
+      },
+      "usage": {
+        "input_tokens": 845,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.466,
+  "usage": {
+    "prompt_tokens": 845,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}
