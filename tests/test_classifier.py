@@ -511,3 +511,53 @@ class TestArm1Batching:
         assert len(results) == 30
         assert runtime.structured_completion_with_usage.call_count == 2  # 25 + 5
         assert provider.last_usage["prompt_tokens"] == 2
+
+
+class TestAbstentionChannel:
+    """The v0.3.1 classify-time abstention channel (MAE-323, DN-C4/X-C4)."""
+
+    def test_intake_item_accepts_none_target(self) -> None:
+        item = IntakeItem.model_validate(_item_dict(0.9, target="none", kind="none"))
+        assert item.target == "none"
+
+    def test_sidecar_schema_still_rejects_none(self) -> None:
+        # DN-C4: the sidecar schema is unchanged — none rows are never candidates.
+        fields = _item_dict(0.9, target="none", kind="none")
+        fields["id"] = "CL-1"
+        with pytest.raises(Exception, match="none"):
+            ClassificationCandidate.model_validate(fields)
+
+    def test_arm1_prompt_instructs_none_and_honest_confidence(self) -> None:
+        prompt = classifier._CLASSIFY_SYSTEM_PROMPT
+        assert "'none'" in prompt
+        assert "most segments are none" in prompt
+        assert "give low confidence to segments that make no register-worthy claim" in prompt
+
+    def test_run_classify_filters_none_from_sidecar(self, tmp_path: Path) -> None:
+        doc = tmp_path / "requirements"
+        doc.mkdir()
+        prd = doc / "prd.md"
+        prd.write_text(
+            "# PRD\n\nThe import must be atomic.\n\n## Tech stack\n\nASP.NET Core on .NET 8.\n",
+            encoding="utf-8",
+        )
+        provider = _StubProvider(
+            [
+                _item_dict(0.95, target="ledger", kind="transaction"),
+                _item_dict(0.98, target="none", kind="none", statement="Tech stack only."),
+            ]
+        )
+        summary = run_classify(tmp_path, [prd], provider)
+        assert summary.segments == 2
+        assert summary.candidates == 1
+        sidecar = load_candidates(tmp_path / "docs/intake/classifier-candidates.yaml")
+        assert len(sidecar.candidates) == 1
+        assert sidecar.candidates[0].target == "ledger"
+        run_log = (tmp_path / "docs/intake/classifier-candidates.yaml").read_text(encoding="utf-8")
+        assert "ledger" in run_log
+        # the run log records the abstention count; the sidecar never sees none
+        logs = list((tmp_path / "docs/intake").glob("classifier-*.md"))
+        assert len(logs) == 1
+        text = logs[0].read_text(encoding="utf-8")
+        assert "segments abstained (target none): 1" in text
+        assert "| none |" not in text

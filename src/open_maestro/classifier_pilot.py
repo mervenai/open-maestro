@@ -470,6 +470,7 @@ class ArmFeatureResult:
     feature: str
     error: str = ""
     items: list[ClassifiedItem] = field(default_factory=list)
+    none_count: int = 0  # v0.3.1: segments the provider abstained on (target none)
     usage: dict[str, int] = field(
         default_factory=lambda: {"prompt_tokens": 0, "completion_tokens": 0}
     )
@@ -651,17 +652,24 @@ def run_arm_over_feature(
         item.model_copy(update={"anchor": item.anchor or segment.anchor})
         for item, segment in zip(validated, segments, strict=True)
     ]
+    # v0.3.1: band precision and all scoring are computed over candidates
+    # only — classify-time `none` results are filtered before scoring (X-C4).
+    candidates = [item for item in classified if item.target != "none"]
+    result.none_count = len(classified) - len(candidates)
     result.items = [
         ClassifiedItem(
             item=item,
             anchor=item.anchor,
             route=route_confidence(item.confidence, PILOT_SETTINGS),
         )
-        for item in classified
+        for item in candidates
     ]
     result.usage = dict(getattr(provider, "last_usage", result.usage))
     result.duration_s = float(getattr(provider, "last_duration_s", 0.0))
     result.cost_usd = _arm_cost(arm, provider, result.usage)
+    if result.cost_usd is None:
+        # Non-registry arms that meter their own cost (clef input tokens).
+        result.cost_usd = getattr(provider, "last_cost_usd", None)
     _score(result, feature)
     return result
 
@@ -869,7 +877,10 @@ def render_report(report: PilotReport) -> str:
                 lines.append(f"ERROR: {r.error}")
                 lines.append("")
                 continue
-            lines.append(f"- segments classified: {r.segments}; candidates: {len(r.items)}")
+            lines.append(
+                f"- segments classified: {r.segments}; candidates: {len(r.items)}; "
+                f"abstained (none): {r.none_count}"
+            )
             usage_line = (
                 f"- usage: {r.usage['prompt_tokens']} prompt / "
                 f"{r.usage['completion_tokens']} completion tokens; "
@@ -964,14 +975,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--arm2",
         default="none",
-        choices=["none", "systemone"],
+        choices=["none", "systemone", "clef"],
         help="Arm 2 provider; 'none' records arm 2 deferred (DN-C3 fallback)",
     )
     parser.add_argument(
         "--arm2-base-url", default=None, help="Base URL of the arm-2 systemone member"
     )
     parser.add_argument(
-        "--arm2-api-key-env", default=None, help="Env var holding the arm-2 API key"
+        "--arm2-api-key-env",
+        default=None,
+        help="Env var holding the arm-2 API key (clef arm: defaults to CF_API_KEY)",
     )
     parser.add_argument(
         "--out",
@@ -980,7 +993,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    from open_maestro.classifier import SystemOneClassifyProvider, build_classify_provider
+    from open_maestro.classifier import (
+        ClefClassifyProvider,
+        SystemOneClassifyProvider,
+        build_classify_provider,
+    )
 
     arms: dict[str, ClassifyProvider] = {}
     arm2_status, arm2_reason = "deferred", ""
@@ -1009,6 +1026,24 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         arms["arm 2 (decision-model class member via /v1/systemone adapter)"] = (
             SystemOneClassifyProvider(args.arm2_base_url, api_key)
+        )
+        arm2_status = "ran"
+    elif args.arm2 == "clef":
+        import os
+
+        account = os.environ.get("CF_ACCOUNT_ID", "")
+        email = os.environ.get("CF_EMAIL", "")
+        key_env = args.arm2_api_key_env or "CF_API_KEY"
+        api_key = os.environ.get(key_env, "")
+        if not (account and email and api_key):
+            print(
+                "Error: --arm2 clef requires CF_ACCOUNT_ID, CF_EMAIL and "
+                f"{key_env} set in the environment",
+                file=sys.stderr,
+            )
+            return 2
+        arms["arm 2 (@cf/cloudflare/clef-flash on Workers AI)"] = ClefClassifyProvider(
+            account, email, api_key
         )
         arm2_status = "ran"
     else:
