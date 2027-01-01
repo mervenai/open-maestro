@@ -38,13 +38,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Hub-mode decision
 - (D-10) Hub deployments (e.g., Vercel + SaaS MCP registry) are out of scope for this release; MAE-306 (hub-mode fallback) gates the use case. Single-player operator consoles with local registries are supported; a hub operator using a Vercel console with an online MCP server is a future release. Traceability links: `docs/decisions/d-10-hub-mode-decision.md`.
 
-## [Unreleased]
+## [4.5.0] - 2027-01-01
 
 ### Added
-- TBD
+- (h1; MAE-307–MAE-314) **Hosted demo on Hetzner.** `maestro --ui --demo` consoles behind a password-gated front door at https://demo.merven.ai: demo-only public origin with Secure cookie, idle exit with clean SSE shutdown, and the demo refuses Projects open (H1); the launcher front door — password page with bounded hashing, one console per visitor, cookie-routed proxy with unbuffered SSE, reaper and caps — with a hardened Caddy/Compose image (H2); Hetzner provisioning scripts with context/token isolation, cloud-init and firewall (H3a); `deploy.sh` with wheel-artifact provenance, `remote-status` and `rotate-password`, and the co-hosting runbook `docs/ops/demo-host-hetzner.md` (H3b). Live QA and a security scan both GO (2026-12-10).
+- (pv V1; MAE-317) **Verification ledger.** A machine-checked ledger for intake/design "verify X" risks (`docs/intake/verification-ledger.yaml`) so every risk maps to a build task and an existing test before coding starts; `maestro --verify-ledger` (exit 0/1/2). The five recurring Class-B defect rules join the code-review-standards rubric and code-critic, wired into intake-003, design-005, build-001/005, impl-000, qa-001/002 (incl. `m3-ui-checklist.ts`).
+- (pv V2; MAE-318) **Project governance config.** `.open-maestro/project.yaml` (`prototype_authority: binding|vision`, default binding; `common_components`; `prototype_frames`) with strict validation and atomic writes; playbook context injects `{prototype_authority}` and `{common_components}`; design-003 and impl-000 enforce binding divergences and D-n rulings; `maestro --project-config` and `--set-prototype-authority`.
+- (pv V3; MAE-319) **UI-conformance review gate.** The ui-conformance review persona and profile (blockers==0, missing_components==0) under `review/ui_screen.py` and `maestro --review-ui`, running in the staged deep_review environment without altering deep-review doc gates; playbook impl-006 writes `docs/ui-conformance-{epic_id}.md` with per-state renders and a DOM snapshot.
+- (classifier C1/C3; MAE-321, MAE-322, MAE-323) **Pre-blueprint classifier layer** (`docs/build-plan-pre-blueprint-classifier.md`, ratified v0.3.0; v0.3.1 amendment in force 2026-01-01). `maestro classify <path...>` drafts ledger/risk/open-question candidates from intake artifacts with per-item confidence and 0.9/0.6 routing (DN-C2), a candidates sidecar ratified by the registers (DN-C4), and a vendor-agnostic provider protocol. A two-arm ground-truth pilot harness measures precision/calibration/cost against completed client registers (MAE-322; X-C4). MAE-323 ships the v0.3.1 abstention channel (`target: none`, filtered pre-sidecar) and `ClefClassifyProvider`, the arm-2 adapter for `@cf/cloudflare/clef-flash` on Cloudflare Workers AI ($0.038/M input; the account runs on the Workers AI free tier — actual cash $0 — with list price kept as the conservative cost basis). The 2027-01-01 live re-pilot measured arm 1 (deepseek-flash chat LLM) STOP — ≥0.9-band precision 0.10/0.11 with +0.80/+0.82 overconfidence and one feature over the $0.05/intake bound — and arm 2 (clef-flash) GO (band precision 1.00 where measurable, $0.005/intake, seconds); the X-C4 wiring gate opens on arm 2 only, landing as inert drafts, enablement gated on the standalone DN-C5 hold-out. Member selection basis: the 4-arm pre-build bake-off (`docs/qa/classifier-bakeoff-2026-12-31.md`, owner ruling 2026-01-01) measured the decision model superior to kimi-code/k3, claude-sonnet-5-5 and claude-opus-5-5 on every measured axis across four features.
 
-### Removed
-- TBD
+### Changed
+- (h1; MAE-313) The demo gate lets real browsers through: same-origin `Referrer-Policy` fix after live QA found the gate blocked first-party requests.
+- (demo docs) The client demo script and the Gates & Review run-sheet steps match the actual UI.
+- `scripts/sync_jira.sh` remains the CSV→Jira bridge; the Jira API token currently 401s (rotate `~/.config/maestro/jira.env` to re-enable — the CSV stays the source of truth).
 
 ## [4.3.0] - 2026-12-06
 
