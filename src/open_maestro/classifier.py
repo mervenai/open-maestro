@@ -729,9 +729,12 @@ def parse_clef_answers(response: dict[str, Any], item: str) -> dict[str, Any]:
         raise ClassificationError("clef target answer has no numeric confidence") from exc
     kind = "none"
     if target == "ledger":
-        kind = kind_answer.get("choice")
-        if kind not in CATEGORIES:
-            raise ClassificationError(f"clef kind choice {kind!r} is not a ledger category")
+        # DN-C4: kind is free text at draft time and is validated against the
+        # ledger categories at promotion time — an inconsistent joint answer
+        # (ledger + "not-applicable") stays verbatim and is scored/handled
+        # downstream, never a whole-run refusal.
+        raw_kind = kind_answer.get("choice")
+        kind = raw_kind if isinstance(raw_kind, str) and raw_kind else "other"
     usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
     return {
         "target": target,

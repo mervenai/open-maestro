@@ -285,6 +285,19 @@ class TestGoNoGo:
         assert go_no_go([self._result(0.9, duration=900.0)])[0] == "ADJUST"
         assert go_no_go([self._result(None)])[0] == "STOP"
 
+    def test_vacuous_band_does_not_gate_arm(self) -> None:
+        # v0.3.1: a feature with zero >=0.9-band candidates is undecidable
+        # (vacuous), recorded, and non-gating; the arm verdict rests on the
+        # measurable features.
+        verdict, reasons = go_no_go([self._result(None), self._result(0.9)])
+        assert verdict == "GO"
+        assert any("vacuous" in reason for reason in reasons)
+
+    def test_all_vacuous_is_stop(self) -> None:
+        verdict, reasons = go_no_go([self._result(None), self._result(None)])
+        assert verdict == "STOP"
+        assert any("undecidable" in reason for reason in reasons)
+
     def test_worst_feature_gates_the_arm(self) -> None:
         verdict, reasons = go_no_go([self._result(0.95), self._result(0.75)])
         assert verdict == "ADJUST"
@@ -354,13 +367,31 @@ class TestClefMapping:
         assert provider.last_usage == {"prompt_tokens": 485 + 501, "completion_tokens": 0}
         assert provider.last_cost_usd == pytest.approx(round(0.038 * 986 / 1_000_000, 6))
 
-    def test_bad_choice_refused(self) -> None:
+    def test_bad_target_choice_refused(self) -> None:
         fx = self._probes()
         response = json.loads(json.dumps(fx["response_risk_segment"]))
         response["result"]["answers"]["target"]["choice"] = "banana"
         provider = ClefClassifyProvider("", "", "", transport=lambda request: response)
         with pytest.raises(ClassificationError, match="out of vocabulary"):
             provider.classify(IntakeItem, [fx["request_risk_segment"]["state"]])
+
+    def test_inconsistent_ledger_kind_kept_verbatim(self) -> None:
+        # A joint answer pairing ledger with "not-applicable" is tolerated —
+        # kind is free text at draft time and validates at promotion (DN-C4).
+        fx = self._probes()
+        response = json.loads(json.dumps(fx["response_risk_segment"]))
+        response["result"]["answers"]["target"]["choice"] = "ledger"
+        response["result"]["answers"]["target"]["probabilities"] = {
+            "ledger": 0.9,
+            "rr": 0.05,
+            "oq": 0.02,
+            "none": 0.03,
+        }
+        response["result"]["answers"]["kind"]["choice"] = "not-applicable"
+        provider = ClefClassifyProvider("", "", "", transport=lambda request: response)
+        results = provider.classify(IntakeItem, [fx["request_risk_segment"]["state"]])
+        assert results[0]["target"] == "ledger"
+        assert results[0]["kind"] == "not-applicable"  # verbatim, promotion-time validated
 
     def test_transport_failure_wrapped(self) -> None:
         def transport(request: dict[str, Any]) -> dict[str, Any]:

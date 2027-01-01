@@ -750,20 +750,32 @@ def go_no_go(arm_results: list[ArmFeatureResult]) -> tuple[str, list[str]]:
     or cost overage without a precision failure — thresholds or provider
     choice move, then re-pilot. STOP: precision below 0.70, or the arm could
     not run at all.
+
+    v0.3.1: with the abstention channel, a calibrated arm may produce zero
+    >=0.9-band candidates on a feature. The precision bound is undecidable
+    there (vacuously true over the empty band), recorded as such, and does
+    not gate the arm; if NO ran feature has a measurable band, the arm's
+    precision is undecidable and the verdict is STOP.
     """
     reasons: list[str] = []
     ran = [r for r in arm_results if not r.error]
     if not ran:
         return "STOP", ["the arm produced no measurable result on any feature"]
+    measurable = [r for r in ran if r.band_total > 0]
+    if not measurable:
+        return "STOP", reasons + [
+            "no >=0.9-band candidates on any feature — band precision undecidable"
+        ]
     worst_precision = 1.0
     for r in ran:
-        precision = r.band_precision
         label = f"{r.feature}: "
-        if precision is None:
-            reasons.append(label + "no candidates in the >=0.9 band to measure")
-            worst_precision = 0.0
+        if r.band_total == 0:
+            reasons.append(
+                label + "no candidates in the >=0.9 band — precision undecidable (vacuous)"
+            )
             continue
-        worst_precision = min(worst_precision, precision)
+        precision = r.band_precision
+        worst_precision = min(worst_precision, precision)  # type: ignore[arg-type]
         cost_text = f"cost ${r.cost_usd:.4f}" if r.cost_usd is not None else "cost n/a"
         reasons.append(
             f"{label}band precision {precision:.2f} over {r.band_total} candidate(s), {cost_text}"
@@ -829,7 +841,10 @@ def render_report(report: PilotReport) -> str:
     lines: list[str] = [
         "# Classifier pilot report — two-arm ground-truth comparison",
         "",
-        f"Generated: {report.generated_at} (UTC) — MAE-322, slice C3 of the ratified pre-blueprint classifier plan (v0.3.0).",
+        f"Generated: {report.generated_at} (UTC) — MAE-322 harness, slice C3 of the pre-blueprint "
+        "classifier plan; this run is the MAE-323 re-pilot of the v0.3.1 amendment (plan v0.3.6, "
+        "in force 2026-01-01): arm 1 classifies with the `none` abstention target, arm 2 runs the "
+        "selected `@cf/cloudflare/clef-flash` adapter, and the >=0.9 band is scored over candidates only.",
         "",
         "## Method",
         "",
@@ -892,15 +907,21 @@ def render_report(report: PilotReport) -> str:
             )
             lines.append(usage_line)
             lines.append(f"- classify wall-clock: {r.duration_s:.1f}s")
-            lines.append(
-                f"- >=0.9 band precision: {r.band_precision:.2f} ({r.band_correct}/{r.band_total}); "
-                f"ledger-only band precision: "
-                + (
-                    f"{r.ledger_band_precision:.2f} ({r.ledger_band_correct}/{r.ledger_band_total})"
-                    if r.ledger_band_total
-                    else "n/a (no ledger candidates in band)"
+            if r.band_precision is not None:
+                lines.append(
+                    f"- >=0.9 band precision: {r.band_precision:.2f} ({r.band_correct}/{r.band_total}); "
+                    f"ledger-only band precision: "
+                    + (
+                        f"{r.ledger_band_precision:.2f} ({r.ledger_band_correct}/{r.ledger_band_total})"
+                        if r.ledger_band_total
+                        else "n/a (no ledger candidates in band)"
+                    )
                 )
-            )
+            else:
+                lines.append(
+                    "- >=0.9 band precision: n/a (no candidates in band); "
+                    "ledger-only band precision: n/a"
+                )
             lines.append(
                 f"- band mean reported confidence: {r.band_mean_confidence:.2f} "
                 f"(overconfidence gap vs band precision: {r.band_mean_confidence - (r.band_precision or 0):+.2f})"
