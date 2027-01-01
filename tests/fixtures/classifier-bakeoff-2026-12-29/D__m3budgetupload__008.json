@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: requirements/PRD-create-financial-plan-from-import.md#52-stories\n\n### 5.2 Stories\n\n| ID | Story | Acceptance Criteria |\n|---|---|---|\n| US-01 | As a hotel controller, I want to create a new budget plan by uploading a completed Excel template so that I do not have to re-enter data I already have. | \"Import from File\" is a selectable data source in the New Budget/Forecast dialog alongside Blank, From Actuals, and Copy From Existing. |\n| US-02 | As a hotel controller, I want to enter the plan name and fiscal year before downloading the template so that the resulting plan is immediately identifiable and the template reflects the correct entity and period structure. | The dialog collects plan name (required, max 150 chars) and fiscal year (required, from allowed list) before the template download is initiated. |\n| US-03 | As a hotel controller, I want the system to validate my uploaded template against the entity's chart of accounts so that I know immediately whether my account numbers are recognized. | The backend validates every account number in the uploaded file against the entity's active COA; unrecognized account numbers produce a structured error identifying the offending value. |\n| US-04 (Download-Template) | As a financial planning user, I want to download a prepopulated Excel template for my selected entity and fiscal year so that I know exactly which accounts and periods to enter values for. | Template contains account number, account name, and one column per fiscal period. Template is pre-filled with the entity's active COA accounts. Value columns are blank. |\n| US-05 | As a hotel controller, I want to see a clear summary of what failed after uploading my file so that I can fix errors without guessing what went wrong. | After a failed upload, Step 2 of the dialog shows a Validation Status column and an Error Messages column in the data grid. Failed rows show a red \"Fail\" badge and a plain-language error message per row. Structural errors (missing columns, duplicate period columns) appear in the file card subtitle rather than per-row. No plan is created on failure. |\n| US-06 (Preview) | As a financial planning user, I want to see a preview of the imported data before the plan is created so that I can confirm the file was interpreted correctly before committing. | Step 2 shows a data grid with accounts (account number, account name), imported values per period, and a Validation Status column. If all rows pass, the \"Create\" button is enabled. User can click Back to return to Step 1 (file is cleared) without losing plan name, fiscal year, or plan type selection. |\n| US-07 (Retry) | As a financial planning user, when my uploaded file fails validation I want to fix my file and re-upload without having to restart the entire flow so that I do not lose my plan configuration. | After validation failure on Step 2, user can click \"Replace\" (on the file card) or \"Replace file\" (in the summary row) to select a new file inline on Step 2; validation re-runs automatically. Alternatively, user can click Back to return to Step 1 with the file cleared. Plan name, fiscal year, and plan type remain populated throughout. |\n| US-08 | As a hotel controller, I want the system to validate that the entity I am importing for is one I have access to, so that I cannot accidentally create a plan for the wrong property. | The entity is pre-filled from the user's current entity context and validated against `UserEntityLoader`; users cannot import for entities outside their access. |\n| US-09 | As a hotel controller, I want to upload files up to 10 MB without the browser timing out so that my full annual budget file submits reliably. | Files up to 10 MB upload successfully. Files exceeding 10 MB are rejected before upload with a clear error message stating the size limit. |\n| US-10 | As a hotel controller, I want to import an Excel file so that I can use the standard template format provided by the system. | The file upload step accepts `.xlsx`. Other file types are rejected before any processing with a clear error message. |\n| US-11 | As a hotel controller, I want to understand that an upload with validation errors was fully rejected and not partially applied, so that I know what remediation is needed. | If any validation error is found, the entire upload is rejected and no plan is created. The error display explicitly states that no data was imported and the user must correct and re-upload. |\n| US-12 | As a system administrator, I want plan creation via import to respect existing entity-level role permissions so that users cannot create plans for entities they are not authorized to access. | Plan creation triggered by a confirmed import enforces the same `Create` permission on the Profit Strategy `BD` module that governs all other plan creation paths. |\n| US-13 | As a hotel controller, I want to view an audit log of all changes made to a financial plan so that I can track who made changes and when. | An \"Audit Log\" option appears in the more actions menu for every plan on the module landing page and in the plan toolbar. Clicking it opens a modal showing the audit log for that plan. (See FR-26, FR-27) |\n| US-14 | As a hotel controller, I want the audit log to show me which line item was updated so that I can quickly identify the source of a change without digging into the plan data. | Plan Edited entries include the account name and account number of the affected line item in the action description. Field-level change details (old value / new value) are not shown. (See FR-24) |\n| US-15 | As a hotel controller, I want to export the audit log to Excel so that I can share a record of changes with stakeholders or management. | Right-clicking the AG Grid in the audit log modal exposes a native AG Grid context menu with an Export to Excel option. The exported file includes all columns: Action Type, Action Description, Username, Timestamp. (See FR-27) |\n| US-16 | As a M3 system administrator, I want audit log retention to be governed by a backend configuration value so that storage can be managed without a code change if needed in the future. | A `AuditLogRetentionDays` configuration value exists in the service's app settings. When null or absent, records are retained indefinitely. When set to a positive integer, records older than that many days are eligible for purge (purge mechanism is out of scope). (See FR-28) |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0508,
+            "rr": 0.0247,
+            "oq": 0.015,
+            "none": 0.9095
+          },
+          "confidence": 0.7741
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0588,
+            "state-sync": 0.0157,
+            "timezone": 0.006,
+            "perf": 0.0152,
+            "contract": 0.0206,
+            "ui": 0.0272,
+            "other": 0.0389,
+            "not-applicable": 0.8176
+          },
+          "confidence": 0.6286
+        }
+      },
+      "usage": {
+        "input_tokens": 1894,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.154,
+  "usage": {
+    "prompt_tokens": 1894,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

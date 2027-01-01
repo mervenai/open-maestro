@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#75-central-admin-global-mapping-management\n\n### 7.5 Central Admin Global Mapping Management\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-33 | Central Admin must display the global invoice coding mapping table, showing each mapping's values and its active or inactive status. The table must support paging and sorting. | P0 | Backed by DnA mapping endpoints; see Section 9.2. |\n| FR-34 | An authorized M3 administrator must be able to add a global mapping by entering valid values. The saved mapping must appear in the table. | P0 | |\n| FR-35 | An authorized M3 administrator must be able to edit an existing global mapping. Saved changes must be reflected in the table. | P0 | |\n| FR-36 | An authorized M3 administrator must be able to change a mapping's active status. Inactive mappings must remain visible in Central Admin. | P0 | |\n| FR-37 | Where required mapping information is missing or invalid, the mapping must not be saved, and the specific fields requiring correction must be identified to the administrator. | P0 | |\n| FR-38 | An authorized M3 administrator must be able to upload a file containing multiple global mappings. The file must be validated before rows are committed. | P0 | File format and columns per OQ-03. |\n| FR-39 | On import, valid rows must be saved and invalid rows must be rejected with a per-row reason. Rejecting one row must not prevent valid rows from being saved. | P0 | Branch F. Partial commit is the required behavior. |\n| FR-40 | Import must be idempotent with respect to mapping uniqueness. Re-uploading a file containing rows already accepted must not create duplicates. | P0 | Uniqueness is defined by the DnA mapping contract. |\n| FR-41 | All global mapping management functions must be restricted to authorized M3 administrators. A user without that authorization must not be able to view or change global mappings. | P0 | This is an M3-internal authorization scope, distinct from customer-level permissions. |\n| FR-42 | Every new or updated interactive element in the Central Admin mapping screen must expose a unique `data-automation-id` following the agreed naming convention. Dynamically generated table rows must expose predictable identifiers allowing an individual mapping to be located. | P0 | |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0344,
+            "rr": 0.0162,
+            "oq": 0.0617,
+            "none": 0.8877
+          },
+          "confidence": 0.7243
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.284,
+            "state-sync": 0.009,
+            "timezone": 0.0024,
+            "perf": 0.0024,
+            "contract": 0.0327,
+            "ui": 0.0308,
+            "other": 0.0161,
+            "not-applicable": 0.6226
+          },
+          "confidence": 0.3949
+        }
+      },
+      "usage": {
+        "input_tokens": 1007,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.35,
+  "usage": {
+    "prompt_tokens": 1007,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

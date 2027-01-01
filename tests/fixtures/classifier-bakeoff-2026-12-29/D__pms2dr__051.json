@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-09-17.md#prd-source-checks\n\n### PRD source checks\n\n| Claim in this synthesis | Check performed | Result |\n|---|---|---|\n| Four superseded decisions (Section 3) | `grep -n \"RESOLVED 2026-08-24\"` on the PRD | Confirmed at PRD lines 524-527 (entry point, permission, save label, training mechanism) |\n| Open questions OQ-01..OQ-05 with owners and impacts | Read of PRD Section 10 | Confirmed; wording matches Section 4 of this synthesis |\n| Contract shape, confidence as integer 0-100, exact UI copy | Read of PRD Sections 7-9 | Confirmed (FR-01..41, NFR tables, Section 9.2 contract) |\n| Linked artifact `PMS to Daily Report - UI.pdf` | Metadata (`mdls`) + PDF stream inspection | 1-page, image-based mockup; no extractable text layer and no PDF text tooling in this environment, so its content could not be machine-reviewed. The PRD states it is self-contained and authoritative for outsourced scope; treat it as the requirement source of record |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.1046,
+            "rr": 0.0465,
+            "oq": 0.0987,
+            "none": 0.7502
+          },
+          "confidence": 0.4475
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0085,
+            "state-sync": 0.0077,
+            "timezone": 0.0025,
+            "perf": 0.0038,
+            "contract": 0.0629,
+            "ui": 0.0616,
+            "other": 0.0535,
+            "not-applicable": 0.7995
+          },
+          "confidence": 0.6
+        }
+      },
+      "usage": {
+        "input_tokens": 752,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.177,
+  "usage": {
+    "prompt_tokens": 752,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

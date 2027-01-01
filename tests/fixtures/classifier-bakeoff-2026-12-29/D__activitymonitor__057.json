@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-09-01.md#7-status-addendum--2026-09-20-post-feedback--prototype-evaluation\n\n## 7. Status Addendum — 2026-09-20 (post-feedback & prototype evaluation)\n\nThis snapshot's open-question and next-step tables were superseded by the 2026-09-19 feedback analysis and the prototype evaluation. Statuses below are from the authoritative sources: `docs/intake/risk-register.md` and `docs/intake/prototype-evaluation-2026-09-19.md`.\n\n**Open-question resolutions:**\n\n| OQ | Status | Detail |\n|---|---|---|\n| OQ-01 | **Resolved — excluded** | Financial Plans are excluded from this effort; capture-extension question moot. FR-23 grid module set updated accordingly (risk register OQ-01; execution plan A3). |\n| OQ-02 | **Resolved — scope expanded** | Create/approve capture added to #243064 scope; the update-only fallback in §4 Risk 2 is retired. FR-07 ships full SoD; delivery tracked under R-01 (risk register R-02; execution plan D-07). |\n| OQ-04 | **In progress** | Okta System Log access being pursued with IT approval; descope fallback retained and timeboxed (risk register R-04). |\n| OQ-05 | **Resolved, then reopened by R-16** | Hosting was ratified as a standalone detection service (design decision D-01/D1). Cross-project feedback then directed: *\"the Audit Service for the Sentry endpoint\"* — D-01/D1 is now **conditional** pending reconciliation at design kickoff (risk register R-16). **No new-repo scaffolding until resolved.** |\n| OQ-06/07 | Carried as R-10 | Dedup key/window + digest cadence are a design-kickoff blocker in the risk register (R-07 noise package validated in the same stakeholder interviews). |\n| OQ-08 | Carried as R-12 | Reporting Hub PII/retention governance tracked as R-12; must cover device/geo if Okta System Log access lands. |\n\n**Correction to §5:** reuse-assessment §2.1 corrected the \"no audit-capture integration in code\" claim for `ProfitStrategyService` — `FinancialPlanCommentService` wires `ISendAuditLog` today (fire-and-forget with try/catch), so Financial Plans activity already flows to the Audit Log. The actual gap is the **enriched fields** (before/after, field, amount), not the capture pipe. §3 OQ-1 and the §5 \"confirmed gaps\" line above were written from the superseded finding and should be read with this correction.\n\n**Prototype evaluation (2026-09-19):** recorded in `docs/intake/prototype-evaluation-2026-09-19.md`. Its divergences generated risk-register items R-13 (threshold $1,000 vs $5,000), R-14 (Launch/Fast-follow wave split vs all-7-rules MVP — §2's \"all 7 rules in Phase-1\" is the challenged position), and R-15 (named-admin/external-CPA escalation vs FR-17/FR-30 recipient-list model). **Resolved (2026-09-24, Product feedback):** R-13 → threshold ratified at **$5,000**; R-14 → **all 7 rules ship in v1**, no wave split, so §2 and epics are **not** re-baselined; R-15 → escalation notifies **all Owner/Admin-role users**, external recipients excluded.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0267,
+            "rr": 0.7201,
+            "oq": 0.1278,
+            "none": 0.1254
+          },
+          "confidence": 0.4017
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0169,
+            "state-sync": 0.0203,
+            "timezone": 0.0055,
+            "perf": 0.005,
+            "contract": 0.0105,
+            "ui": 0.0114,
+            "other": 0.0191,
+            "not-applicable": 0.9113
+          },
+          "confidence": 0.8078
+        }
+      },
+      "usage": {
+        "input_tokens": 1322,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.343,
+  "usage": {
+    "prompt_tokens": 1322,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

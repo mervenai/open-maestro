@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/research/prototype-evaluation-2026-09-19.md#6-bottom-line\n\n## 6. Bottom line\n\nThe prototype is a useful, coherent vision artifact that validates the accept/replace interaction model, the outcome-state data shapes, and the mapping-table concept — but it **contradicts FR-12 (confidence display)**, **conflicts with frozen D1 (embed point) via a net-new upload/creation flow**, and **pre-empts parked D6** by staging mapping management inside Core settings. It also hands the PO two concrete B1 contract inputs (tax-group suggestions, entity-scoped mappings) that should go to DnA while contract v1 is still unwritten.\n\n**Next steps:**\n\n1. ~~PO ruling on the prototype's status (vision artifact vs delta scope) — resolves R-18 and unblocks the suggested-state design spec.~~ **Done 2026-09-25** — M3 ruled the prototype a vision/design artifact (R-18 closed); D1 stands; prototype file to be visually corrected. See §3.1 annotation and `docs/prd/risks-and-open-questions.md`.\n2. ~~FR-12 disposition on confidence display — resolves R-19 before E8 primitives are specced.~~ **Done 2026-09-25** — M3 ruled FR-12 unchanged (R-19 closed); confidence is never user-facing; prototype confidence display to be removed from `PRD/Invoice Auto Coding.html`. See §3.2 annotation and `docs/prd/risks-and-open-questions.md`.\n3. Forward the two contract inputs (tax group, entity scoping) + match-type field question into the B1 contract-v1 discussion with DnA.\n4. Carry B3 (split targets) into the design review untested — the prototype provides no evidence for it.\n5. No change to `.open-maestro/milestones.yaml`: Execution Planning status (50%) and blocker R-07 are unaffected; this artifact feeds Sprint 0 gate content only.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0125,
+            "rr": 0.0716,
+            "oq": 0.0476,
+            "none": 0.8683
+          },
+          "confidence": 0.6819
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0125,
+            "state-sync": 0.0132,
+            "timezone": 0.0062,
+            "perf": 0.0033,
+            "contract": 0.0273,
+            "ui": 0.0366,
+            "other": 0.0174,
+            "not-applicable": 0.8835
+          },
+          "confidence": 0.7523
+        }
+      },
+      "usage": {
+        "input_tokens": 916,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.291,
+  "usage": {
+    "prompt_tokens": 916,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

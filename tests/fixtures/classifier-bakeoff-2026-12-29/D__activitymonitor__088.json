@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#27-cross-cutting\n\n### 2.7 Cross-cutting\n\n| Asset | File(s) | Fit | LOE | Notes |\n|---|---|---|---|---|\n| Tenant context (`TenantContext`, session_context on connection, RLS predicate function) | `M3Repo/AuditService/M3.AuditService.DataAccess/Interceptors.cs`, `M3Repo/AuditService/M3.AuditService.Database/Security/tenantAccessPolicy.sql`, `dbo/Functions/fn_tenantAccessPredicate.sql` | Copy verbatim onto Sentry's alert + rule-config tables. | **High** | Predicate whitelists `datasync-user` — inherit for Reporting Hub sync path. |\n| MassTransit + IMessagePublisher abstraction | `M3Repo/AuditService/M3.AuditService.Service/AuditLogService/AuditLogService.cs:69-80` (publish); consumer pattern in `SendAuditLogEventConsumer.cs` | Standard bus contract used across every service. | **High** | None. |\n| Chart / Helm deployment scaffolding | Each repo has `Chart/templates/` — e.g. `M3Repo/AuditService/Chart/templates/` | Deploy new \"Sentry Service\" pod via same chart template. | **High** | None. |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0318,
+            "rr": 0.0262,
+            "oq": 0.0209,
+            "none": 0.9211
+          },
+          "confidence": 0.8006
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0213,
+            "state-sync": 0.0327,
+            "timezone": 0.0168,
+            "perf": 0.0171,
+            "contract": 0.0208,
+            "ui": 0.0167,
+            "other": 0.0297,
+            "not-applicable": 0.8449
+          },
+          "confidence": 0.6771
+        }
+      },
+      "usage": {
+        "input_tokens": 748,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.264,
+  "usage": {
+    "prompt_tokens": 748,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

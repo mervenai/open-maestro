@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/epics.md#consolidation-reference\n\n## Consolidation Reference\n\n**See [`docs/epics-revised.md`](../epics-revised.md) for:**\n- Full definitions of the **CE-1, CE-2, CE-3, CE-4** consolidated epics\n- Detailed mapping showing how E1–E8 absorbed into CE-1–CE-4\n- Updated execution plan and sequencing\n- Service impact reorganization",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0212,
+            "rr": 0.0214,
+            "oq": 0.0175,
+            "none": 0.9399
+          },
+          "confidence": 0.846
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0206,
+            "state-sync": 0.0214,
+            "timezone": 0.0178,
+            "perf": 0.0152,
+            "contract": 0.0183,
+            "ui": 0.0168,
+            "other": 0.0255,
+            "not-applicable": 0.8644
+          },
+          "confidence": 0.7142
+        }
+      },
+      "usage": {
+        "input_tokens": 562,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.393,
+  "usage": {
+    "prompt_tokens": 562,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

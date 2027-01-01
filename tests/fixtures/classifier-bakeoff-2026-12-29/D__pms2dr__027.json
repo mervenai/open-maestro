@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#83-data-integrity\n\n### 8.3 Data Integrity\n\n| ID | Requirement | Detail |\n|---|---|---|\n| NFR-DI-1 | User authority | A mapping the user has entered or edited is authoritative. No AI response, including a late-arriving one, may overwrite it. |\n| NFR-DI-2 | No implied mapping | Where no suggestion is returned for a code, no mapping value may be written to that row by the suggestion layer. |\n| NFR-DI-3 | Decision fidelity | The recorded action must accurately reflect what happened. An Assigned action must never be recorded where the user changed a suggested value, and the reverse. |\n| NFR-DI-4 | Atomic save | Save is all-or-nothing across the grid. If validation fails on any non-skipped row, no mappings are persisted, no audit records are written, and no training records are captured. |\n| NFR-DI-5 | Training record integrity | A training record must reflect the suggestion actually presented to the user, not a re-derived or re-requested one. |\n| NFR-DI-6 | Confidence integrity | The Confidence Level displayed must be the value returned by the endpoint, unmodified. The client must not recalculate, round, or infer confidence. |\n\n**Note on NFR-DI-4 (D-14, Decided by Merven 2026-10-21 (internal, not M3-ratified); requirement text unchanged):** \"all-or-nothing\" is delivered by one DailyReportService transaction holding the line-item mapping writes and an outbox event row. It is **not** a transaction across services: the saved AI result set (the training-record source, MappingService results store) is written afterwards from that event and is eventually consistent. A save that fails validation or rolls back writes no event, so no results record is captured — which is what NFR-DI-4 requires. Contract §5.2 / §5.3.\n\n**Note on NFR-DI-3 (2026-10-22; requirement text unchanged):** register **DT-6** (Option B, user 2026-10-20) overrides NFR-DI-3 for codes saved from the Review Unmapped Codes modal: the recorded action compares the **saved values** (Mapped Type, Name, Multiplier) with the AI suggestion, **not the edit history**. A value changed and then changed back before save is recorded as `Assigned`. See contract §5.2 / §6.2 and template-spec §2.2.5.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.1094,
+            "rr": 0.2819,
+            "oq": 0.0171,
+            "none": 0.5916
+          },
+          "confidence": 0.2555
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.4283,
+            "state-sync": 0.0175,
+            "timezone": 0.0016,
+            "perf": 0.0015,
+            "contract": 0.0199,
+            "ui": 0.029,
+            "other": 0.0335,
+            "not-applicable": 0.4687
+          },
+          "confidence": 0.3208
+        }
+      },
+      "usage": {
+        "input_tokens": 1046,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.144,
+  "usage": {
+    "prompt_tokens": 1046,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

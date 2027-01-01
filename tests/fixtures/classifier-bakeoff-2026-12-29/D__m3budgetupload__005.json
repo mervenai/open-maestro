@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: requirements/PRD-create-financial-plan-from-import.md#31-goals-phase-1-mvp\n\n### 3.1 Goals (Phase 1 MVP)\n\n1. Allow users to create a new financial plan (budget or forecast) by uploading a completed Excel template through a lightweight import flow built into the New Budget/Forecast dialog.\n2. Provide a dynamically-generated, entity- and fiscal-year-specific Excel template prepopulated with COA account numbers, account names, and fiscal period columns (values blank) for the user to fill in.\n3. Accept upload of the completed template and validate structure, account numbers, and period headers without requiring column mapping.\n4. Display a data preview (accounts and values) after upload so the user can confirm the file was interpreted correctly before the plan is created.\n5. Create the `FinancialPlan` record only after user confirmation of the preview; no orphaned plan records are created on failure.\n6. Populate the new plan's `FinancialPlanData` documents with imported amounts, matched to the entity's GL accounts and fiscal periods. Default driver types are applied and backwards calculated driver inputs are saved.\n7. Surface clear, structured error feedback for validation failures so users can correct their source file and re-upload without restarting the flow.\n8. Provide a per-plan audit log accessible from the more-actions menu, recording all changes (plan creation, edits, status transitions, finalization, and sharing) with action type, description, username, and timestamp.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0437,
+            "rr": 0.0356,
+            "oq": 0.0245,
+            "none": 0.8962
+          },
+          "confidence": 0.7425
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0383,
+            "state-sync": 0.0191,
+            "timezone": 0.0138,
+            "perf": 0.0133,
+            "contract": 0.0188,
+            "ui": 0.0249,
+            "other": 0.031,
+            "not-applicable": 0.8408
+          },
+          "confidence": 0.6699
+        }
+      },
+      "usage": {
+        "input_tokens": 774,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.208,
+  "usage": {
+    "prompt_tokens": 774,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#21-current-pain\n\n### 2.1 Current Pain\n\nPMS and POS systems send transaction codes into M3 Daily Revenue for each Daily Report date. Any code with no associated Daily Report line item is \"unmapped,\" and the revenue or expense attached to it cannot be posted until a user maps it.\n\nToday the user resolves those codes through the \"Mapping Codes Correction Form\" - a side drawer reached indirectly from inside the Validate & Balance modal. For every unmapped code the user selects a Mapped Type, finds and selects the correct line item Name, and sets a Multiplier, entirely from their own knowledge of the property's code set. The system offers no assistance and no starting point.\n\nVolume is highest exactly when the user is least equipped to handle it. During onboarding of a new entity the entire code set is unmapped, and the person doing the mapping is often the least familiar with the property. Established properties see a steady trickle whenever a PMS adds or renames a code, and each one blocks the Daily Report until resolved.\n\nThe entry point compounds the problem. Burying the workflow inside Validate & Balance means users meet unmapped codes at the point they are trying to close the day rather than when they open it, and the side drawer layout constrains how much of the grid is usable at once.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0539,
+            "rr": 0.6571,
+            "oq": 0.0191,
+            "none": 0.2699
+          },
+          "confidence": 0.3438
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.009,
+            "state-sync": 0.0095,
+            "timezone": 0.003,
+            "perf": 0.009,
+            "contract": 0.0114,
+            "ui": 0.035,
+            "other": 0.0243,
+            "not-applicable": 0.8988
+          },
+          "confidence": 0.783
+        }
+      },
+      "usage": {
+        "input_tokens": 758,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.291,
+  "usage": {
+    "prompt_tokens": 758,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

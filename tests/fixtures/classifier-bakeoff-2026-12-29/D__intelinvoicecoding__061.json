@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#r-06--dna-mock-endpoint-delay-prd-11-blocking-dependency\n\n### R-06 — DnA mock endpoint delay (PRD §11, blocking dependency)\n\n**Description.** The mock is the PRD's one explicitly **blocking** dependency: it must implement the full §9.2 contract with deterministic results and documented forced-scenario triggers before outsourced Sprint 1. Delay collapses the parallel-delivery model the whole plan depends on.\n\n**Mitigations:**\n\n- Hard-gate outsourced Sprint 1 planning on mock availability; track in the Sprint 0 checklist.\n- DnA publishes mock stub + forced-scenario doc + example payloads at least 3 business days before Sprint 1 planning.\n- Contingency: outsourced team self-hosts a stub built against the published §9.2 contract and swaps when the DnA mock arrives.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0233,
+            "rr": 0.9389,
+            "oq": 0.0141,
+            "none": 0.0237
+          },
+          "confidence": 0.8438
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0168,
+            "state-sync": 0.0219,
+            "timezone": 0.0145,
+            "perf": 0.022,
+            "contract": 0.0531,
+            "ui": 0.0214,
+            "other": 0.0326,
+            "not-applicable": 0.8177
+          },
+          "confidence": 0.6279
+        }
+      },
+      "usage": {
+        "input_tokens": 662,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.466,
+  "usage": {
+    "prompt_tokens": 662,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

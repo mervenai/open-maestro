@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-09-01.md#sentry--activity-monitoring-intake-synthesis\n\n# Sentry — Activity Monitoring: Intake Synthesis\n\n**Date:** 2026-09-01\n**Revision (2026-09-20):** status addendum appended as §7 after the 2026-09-19 stakeholder feedback analysis and prototype evaluation. The original Sep-1 snapshot below is preserved as written; where it conflicts with §7, §7 governs.\n**Source documents:** `PRD/PRD-sentry-activity-monitoring.md` (Draft v1.0, 2026-08-21, Sean White); `PRD/Sentry - Activity Monitor.html` (Confluence export of same initiative; no additional accessible linked docs — ADO items #241840/#237828/#243064 are internal-only)\n**Note:** No `requirements/` folder exists; the PRD lives in `PRD/`. Repos cloned to `M3Repo/` from the `M3-LLC-Development` GitHub org (shallow, `--depth 1`): `Core`, `CoreService`, `AuditService`, `AccessManagementService`, `CentralAdmin`, `NotificationService`, `ProfitStrategyService`, `CoreReports`, `DataLibraryService`, `M3.AzureDataSync`.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0338,
+            "rr": 0.0384,
+            "oq": 0.0302,
+            "none": 0.8976
+          },
+          "confidence": 0.7457
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0251,
+            "state-sync": 0.0408,
+            "timezone": 0.0196,
+            "perf": 0.0191,
+            "contract": 0.0182,
+            "ui": 0.021,
+            "other": 0.0305,
+            "not-applicable": 0.8257
+          },
+          "confidence": 0.6417
+        }
+      },
+      "usage": {
+        "input_tokens": 781,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.307,
+  "usage": {
+    "prompt_tokens": 781,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

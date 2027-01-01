@@ -1,0 +1,323 @@
+{
+  "request": {
+    "command": [
+      "claude",
+      "-p",
+      "--model",
+      "claude-opus-5-5",
+      "--max-turns",
+      "1",
+      "--output-format",
+      "json",
+      "--json-schema",
+      "{\"type\": \"object\", \"properties\": {\"results\": {\"type\": \"array\", \"items\": {\"additionalProperties\": false, \"description\": \"The v0.3.1 classification schema (target gains 'none'), shared by all arms.\", \"properties\": {\"target\": {\"title\": \"Target\", \"type\": \"string\"}, \"kind\": {\"default\": \"\", \"title\": \"Kind\", \"type\": \"string\"}, \"statement\": {\"minLength\": 1, \"title\": \"Statement\", \"type\": \"string\"}, \"severity\": {\"default\": \"medium\", \"title\": \"Severity\", \"type\": \"string\"}, \"blocking\": {\"default\": false, \"title\": \"Blocking\", \"type\": \"boolean\"}, \"anchor\": {\"default\": \"\", \"title\": \"Anchor\", \"type\": \"string\"}, \"confidence\": {\"maximum\": 1.0, \"minimum\": 0.0, \"title\": \"Confidence\", \"type\": \"number\"}}, \"required\": [\"target\", \"statement\", \"confidence\"], \"title\": \"BakeoffItem\", \"type\": \"object\"}, \"minItems\": 25, \"maxItems\": 25}}, \"required\": [\"results\"], \"additionalProperties\": false}",
+      "--append-system-prompt",
+      "You are a pre-blueprint intake classifier for a software consulting engagement. For each numbered segment you classify whether it states a verification risk that belongs in the verification ledger (target 'ledger'), a project risk (target 'rr'), an open question for the blueprint contract (target 'oq'), or none of these (target 'none' — the segment states no risk and no open question worth a register row; use it honestly, most segments are none). For 'ledger', 'kind' must be one of: contract, other, perf, state-sync, timezone, transaction, ui. For any non-ledger target, set 'kind' to 'none'. 'severity' is high, medium, or low. 'statement' is one sentence. 'blocking' is true only when the segment says an unresolved point blocks downstream work. Answer for every segment, in order, as JSON only. 'confidence' is your probability that the target and kind are right, between 0 and 1 — report it honestly; the registers that ratify your drafts are measured against it."
+    ],
+    "prompt": "Classify these segments. Return only the JSON object {\"results\": [<one result object per segment, in order>]}.\n\nSegment 0:\nAnchor: docs/intake/synthesis-2026-08-30.md#6-recommended-immediate-next-steps\n\n## 6. Recommended Immediate Next Steps\n\n1. **Sprint 0 kickoff meeting** covering IQ-01, IQ-02, IQ-03, OQ-01, OQ-03, OQ-05 with M3 Core, DnA, Product, and outsourced tech lead in the room.\n2. **Confirm DnA mock-endpoint delivery date** and hard-gate outsourced Sprint 1 planning on it (Risk #2).\n3. **Publish contract version 1** (PRD §9.2) as an agreed, versioned artifact both teams reference; commit to additive-only changes thereafter (NFR-R-5).\n4. **Design commit** on the suggested-coding visual state (FR-11) and the multi-segment/split-target rendering (FR-20 / OQ-02) before FR-11..FR-20 work starts.\n5. **Publish a coding-standards addendum** to the outsourced team calling out the do-not-reuse boundaries in §5.3 above, especially the HTTP-not-events rule for outcome reporting.\n6. **Build the silent-degradation Playwright spec first** — before any happy-path UI — so no PR to the suggestion layer can regress FR-07 undetected.\n\n---\n\n**End of Synthesis**\n\nSegment 1:\nAnchor: docs/intake/risk-register.md\n\n---\npermalink: intelinvoicecoding/docs/intake/risk-register\ntitle: risk-register\ntype: note\n---\n\nSegment 2:\nAnchor: docs/intake/risk-register.md#risk-register--intelligent-invoice-coding\n\n# Risk Register — Intelligent Invoice Coding\n\n**Date:** 2026-08-30\n**Last updated:** 2026-09-25 — R-18 and R-19 closed via M3 team ruling; R-07 partially resolved and narrowed (DnA inference contract v0.1.0 delivered 2026-09-25, draft/not deployed; Endpoint 2/3 contracts still owed); risk count updated\n**Author:** Product Owner\n**Sources:** `PRD/PRD-intelligent-invoice-coding.md` (Draft v1.0), `docs/intake/synthesis-2026-08-30.md`, `docs/intake/reuse-assessment.md`, `docs/research/prototype-evaluation-2026-09-19.md` (2026-09-19 addendum), `docs/prd/risks-and-open-questions.md` (2026-09-25 ruling closure)\n**Milestone:** Intake & Discovery (register of record; maintained per the cadence rule in Section 5)\n\n---\n\nSegment 3:\nAnchor: docs/intake/risk-register.md#1-purpose-and-method\n\n## 1. Purpose and Method\n\nThis register consolidates every delivery, technical, data-integrity, and coordination risk identified across the PRD, the intake synthesis, and the reuse assessment. It is the risk-of-record for the Intake & Discovery milestone and feeds the Sprint 0 kickoff agenda.\n\n**Scoring scales:**\n\n- **Likelihood:** Low / Medium / High — probability the risk materializes during Phase 1 delivery.\n- **Impact:** Low / Medium / High / Critical — severity if it materializes, measured against the PRD's target outcomes (70% acceptance, 40% session-time reduction, 99% outcome capture, <0.5% visible failures) and the delivery timeline.\n- **Exposure:** Likelihood × Impact qualitative rating (Critical > High > Medium > Low).\n- **Design blocker:** \"Yes\" means the risk must be resolved (or a decision taken) **before the design phase exits**; proceeding past it would force rework of committed designs.\n\nRisks carry stable IDs (`R-01`…). Requirement references (`FR-##`, `NFR-x-#`) and open questions (`OQ-##`, `IQ-##`) are preserved from the PRD and synthesis for traceability.\n\n---\n\nSegment 4:\nAnchor: docs/intake/risk-register.md#2-open-risk-register-17-active\n\n## 2. Open Risk Register (17 active)\n\n| ID | Risk | Likelihood | Impact | Exposure | Owner | Design Blocker |\n|---|---|---|---|---|---|---|\n| R-01 | Visible error on coding-service failure (silent-degradation regression) | Medium | Critical | **Critical** | Outsourced Tech Lead | No |\n| R-02 | Suggestion overwrites user-confirmed coding (race condition) | Medium | High | High | Outsourced Tech Lead | No |\n| R-03 | Outcome reports lost on browser close / crash | Medium | Medium-High | High | Outsourced Tech Lead | No |\n| R-04 | Outcome reporting wired through `M3.Events` instead of HTTP | Medium | High | High | Outsourced Tech Lead | No |\n| R-05 | Mock / live service contract drift | Medium | High | High | DnA + Outsourced (joint) | No |\n| R-06 | DnA mock endpoint not delivered before outsourced Sprint 1 | Medium | High | High | DnA Lead | No (schedule blocker) |\n| R-07 | Contract v1 (PRD §9.2) not published and agreed | Medium | High | High | Product Owner + DnA | **Yes** |\n| R-08 | `ng-ui` consumption / hosting model unresolved (IQ-01) | Medium | High | High | M3 Core Platform + Outsourced | **Yes** |\n| R-09 | Physical code location and ownership unresolved (IQ-02) | Medium | High | High | M3 Engineering Leadership | **Yes** |\n| R-10 | Permission codes unnamed for coding edit and Central Admin (IQ-03) | Medium | Medium-High | High | M3 AccessManagement Owner | **Yes** |\n| R-11 | Multi-segment / split-target display undecided (OQ-02) | Medium | High | High | Finance / Product | **Yes** |\n| R-12 | Global-mapping field metadata schema unfinalized (OQ-03) | Medium | Medium | Medium | DnA | **Yes** (Central Admin only) |\n| R-13 | Suggestion latency exceeds budget; feature effectively invisible | Medium | Medium | Medium | DnA (service) / Outsourced (client) | No |\n| R-14 | Suggestion payloads persisted in browser storage (NFR-S-7 breach) | Low | High | Medium | Outsourced Tech Lead | No |\n| R-15 | `data-automation-id` gaps erode E2E / walk-me coverage | High | Medium | High | Outsourced QA Lead | No |\n| R-16 | Scope creep from deferred capabilities (auto-apply enablement, customer mapping admin) | Medium | Medium | Medium | Product Owner | No |\n| R-17 | Team-ownership confusion between internal `MappingService` and DnA coding service | Medium | Medium | Medium | Product Owner + Outsourced Lead | No |\n\n*Design-phase active blockers: R-07 through R-12 (6 risks). Closed risks (R-18, R-19) documented in Section 6.*\n\n---\n\nSegment 5:\nAnchor: docs/intake/risk-register.md#r-01--silent-degradation-regression-fr-07-nfr-r-1\n\n### R-01 — Silent-degradation regression (FR-07, NFR-R-1)\n\n**Description.** A well-intentioned engineer adds a \"coding suggestions unavailable\" banner, toast, icon, or inline message during error handling. NFR-R-1 is explicitly the single most important reliability requirement in the feature: on service unavailability, error, or timeout, coding must degrade to \"no suggestions\" with **zero** user-visible indication.\n\n**Mitigations:**\n\n- Build the silent-degradation path **first** (before any happy-path UI), per the PRD implementation sequence.\n- Add a Playwright E2E spec using the mock's forced-500 and forced-timeout triggers asserting **no** user-visible error indicator exists.\n- Make \"no visible failure surface\" a definition-of-done item for every PR touching the suggestion layer.\n\nSegment 6:\nAnchor: docs/intake/risk-register.md#r-02--suggestion-overwrites-confirmed-coding-fr-05-nfr-di-1\n\n### R-02 — Suggestion overwrites confirmed coding (FR-05, NFR-DI-1)\n\n**Description.** A late-arriving suggestion response races the user and clobbers coding they already confirmed in-session. NFR-DI-1 makes the user's confirmed coding authoritative; this is a direct data-integrity defect that would destroy clerk trust on first occurrence.\n\n**Mitigations:**\n\n- Track per-line \"user-confirmed-in-session\" state; drop suggestions for any line already confirmed when the response arrives.\n- Unit-test both race directions: response-after-confirm and response-after-clear.\n- Correlation-ID logging (NFR-O-1) so any real-world occurrence is diagnosable.\n\nSegment 7:\nAnchor: docs/intake/risk-register.md#r-03--outcome-report-loss-on-browser-close-fr-24-fr-25-nfr-r-2\n\n### R-03 — Outcome-report loss on browser close (FR-24, FR-25, NFR-R-2)\n\n**Description.** Fire-and-forget reporting with an in-memory retry queue loses outcomes when the clerk closes the tab mid-retry. Invisible day-to-day, but it silently caps the 99% outcome-capture target and starves the improvement loop.\n\n**Mitigations:**\n\n- Attempt one immediate send before entering backoff.\n- Persist the retry queue to `sessionStorage` (per-invoice session only, per NFR-S-7) so refresh survives.\n- Best-effort flush on page unload (e.g., `navigator.sendBeacon`) where supported.\n- Server-side daily reconciliation of confirmed lines vs outcomes received per customer.\n\nSegment 8:\nAnchor: docs/intake/risk-register.md#r-04--outcome-reporting-via-m3events-instead-of-http-fr-24-nfr-di-4\n\n### R-04 — Outcome reporting via `M3.Events` instead of HTTP (FR-24, NFR-DI-4)\n\n**Description.** Engineers familiar with the existing `M3PMS2Daily` outbox/message-bus pattern wire outcomes to the event bus instead of the DnA HTTP endpoint (`POST /api/invoice-coding/outcomes`). Architectural violation; DnA never receives outcomes; discovered late.\n\n**Mitigations:**\n\n- Hard rule in the technical design doc and onboarding brief: \"Coding outcomes are HTTP-only. No integration event.\"\n- Namespace the DnA client distinctly (e.g., `IIntelligentCodingClient`), never adjacent to `IEventPublisher`.\n- PR-template checkbox covering FR-21..FR-26.\n\nSegment 9:\nAnchor: docs/intake/risk-register.md#r-05--mock--live-contract-drift-nfr-r-4-nfr-r-5\n\n### R-05 — Mock / live contract drift (NFR-R-4, NFR-R-5)\n\n**Description.** Behavior that works against the DnA mock fails against the live service (or vice versa), jeopardizing the config-only cutover promise. Surfaces late, at the worst possible moment.\n\n**Mitigations:**\n\n- Contract-test suite runs against both mock and (once available) live, asserting identical status codes, headers, and payload shapes.\n- Client must tolerate unknown additive fields (NFR-R-5); test this explicitly.\n- NFR-O-4 logging records which endpoint was in use on every call so results are never misattributed.\n- Joint DnA + outsourced contract review at end of Sprint 1 and again before live cutover.\n\nSegment 10:\nAnchor: docs/intake/risk-register.md#r-06--dna-mock-endpoint-delay-prd-11-blocking-dependency\n\n### R-06 — DnA mock endpoint delay (PRD §11, blocking dependency)\n\n**Description.** The mock is the PRD's one explicitly **blocking** dependency: it must implement the full §9.2 contract with deterministic results and documented forced-scenario triggers before outsourced Sprint 1. Delay collapses the parallel-delivery model the whole plan depends on.\n\n**Mitigations:**\n\n- Hard-gate outsourced Sprint 1 planning on mock availability; track in the Sprint 0 checklist.\n- DnA publishes mock stub + forced-scenario doc + example payloads at least 3 business days before Sprint 1 planning.\n- Contingency: outsourced team self-hosts a stub built against the published §9.2 contract and swaps when the DnA mock arrives.\n\nSegment 11:\nAnchor: docs/intake/risk-register.md#r-07--contract-v1-not-published-and-agreed-prd-92-11--design-blocker-narrowed-2026-09-25\n\n### R-07 — Contract v1 not published and agreed (PRD §9.2, §11) — DESIGN BLOCKER (narrowed 2026-09-25)\n\n**Description.** The versioned HTTP contract is the single interface between the two teams. Without a published, mutually agreed v1 (and the additive-only change rule of NFR-R-5), every technical design artifact is provisional.\n\n**Update 2026-09-25 — partially resolved, remains open in narrowed form.** DnA (Ross) delivered **contract v0.1.0** for the suggestion-inference endpoint (`PRD/invoice-coding.openapi.yaml`; OAuth2 client-credentials auth; draft lifecycle, **not deployed**). The items R-07 blocked hardest — E2 auth freeze and the D5/DD-06 gateway auth model — are now decidable, and the §9.2 Endpoint 1 shape is reconciled to the delivered contract (`docs/research/dna-contract-analysis-2026-09-25.md`). Still open under R-07: (1) endpoint deployment (draft, no live/QA URL); (2) the outcomes contract (Endpoint 2, FR-21..FR-26) — not published; (3) the mapping management contract (Endpoint 3, FR-33..FR-42) — not published (parked under E3/D6); (4) Sprint 0 co-sign making v0.1.0 the agreed inference contract.\n\n**Mitigations:**\n\n- Publish contract v1 as a versioned artifact both teams reference, before Sprint 1. *(Inference contract delivered 2026-09-25 as v0.1.0 draft.)*\n- Commit to additive-only, non-breaking changes thereafter.\n\n**Resolution path:** Sprint 0 kickoff deliverable; Product Owner drives, DnA co-signs. Sprint 0 records v0.1.0 as agreed and sets dates for deployment and the Endpoint 2/3 contracts.\n\nSegment 12:\nAnchor: docs/intake/risk-register.md#r-08--ng-ui-consumption--hosting-model-unresolved-iq-01--design-blocker\n\n### R-08 — `ng-ui` consumption / hosting model unresolved (IQ-01) — DESIGN BLOCKER\n\n**Description.** Unknown whether new screens live in an existing Angular host app, a new host, or consume `ng-ui` as a published npm package. Determines scaffolding, CI, dependency direction, and release cadence for all UI work (FR-11..FR-20, FR-33..FR-42). No Angular design can be committed without it.\n\n**Mitigations:**\n\n- Sprint 0 spike: identify host app, verify `ng-ui` version alignment (Angular 19.2 / Material 19.2 / ag-grid 32), publish a build-and-run README.\n\n**Resolution path:** M3 Core platform team + outsourced tech lead decide in Sprint 0.\n\nSegment 13:\nAnchor: docs/intake/risk-register.md#r-09--code-location-and-ownership-unresolved-iq-02--design-blocker\n\n### R-09 — Code location and ownership unresolved (IQ-02) — DESIGN BLOCKER\n\n**Description.** Unknown where the outsourced team's code physically lives (new repo, new service in `M3PMS2Daily/`, or extension of an existing service). Governs CI, RBAC module registration, Helm chart, Playwright host, and PR-review ownership.\n\n**Mitigations:**\n\n- Sprint 0 decision by M3 engineering leadership; reuse assessment recommends a namespace-distinct BFF/module so the DnA service is never confused with the internal `MappingService`.\n\nSegment 14:\nAnchor: docs/intake/risk-register.md#r-10--permission-codes-unnamed-iq-03-nfr-s-3s-5-fr-31-fr-41--design-blocker\n\n### R-10 — Permission codes unnamed (IQ-03, NFR-S-3..S-5, FR-31, FR-41) — DESIGN BLOCKER\n\n**Description.** The PRD says \"existing\" permissions but names none. The read-only branch (US-09, FR-17) and the M3-admin-only Central Admin gate (FR-41) cannot be designed — let alone implemented — without concrete permission codes, and FR-41 requires a scope no customer administrator can satisfy.\n\n**Mitigations:**\n\n- Sprint 0: identify the invoice-coding-edit permission code; confirm the M3-administrator scope or register a new `Module` for Intelligent Invoice Coding in Central Admin.\n\nSegment 15:\nAnchor: docs/intake/risk-register.md#r-11--multi-segment--split-target-display-undecided-oq-02-fr-20--design-blocker\n\n### R-11 — Multi-segment / split-target display undecided (OQ-02, FR-20) — DESIGN BLOCKER\n\n**Description.** Whether invoice GL coding is single-account, multi-segment, or split-with-allocation materially changes the suggestion-layer display design. The `targets[]` array contract shape is safe to build against, but the UX treatment differs materially.\n\n**Mitigations:**\n\n- Build to the array shape immediately (contract supports it).\n- Get a design commitment on the multi-segment/split rendering before FR-20 work starts.\n\n**Resolution path:** Finance / Product decision in Sprint 0; Design delivers the treatment spec.\n\nSegment 16:\nAnchor: docs/intake/risk-register.md#r-12--mapping-field-metadata-schema-unfinalized-oq-03-fr-33--design-blocker-central-admin-only\n\n### R-12 — Mapping field metadata schema unfinalized (OQ-03, FR-33) — DESIGN BLOCKER (Central Admin only)\n\n**Description.** The final global-mapping field set and import columns are DnA-owned and undecided. The metadata-driven-form requirement (render from API field metadata, never hard-code) mitigates field churn, but the metadata **schema itself** (types, validation, ordering, labels) must be locked before the renderer is designed.\n\n**Mitigations:**\n\n- Confirm the field-metadata schema with DnA in Sprint 0; publish an example payload.\n- Architectural review forbids hard-coded field arrays in the Central Admin PR; add a metadata-mismatch integration test.\n\nSegment 17:\nAnchor: docs/intake/risk-register.md#r-13--suggestion-latency-exceeds-budget-nfr-p-1p-4\n\n### R-13 — Suggestion latency exceeds budget (NFR-P-1..P-4)\n\n**Description.** Round trip must be under 500 ms at P95 (service budget 150 ms); client timeout is 3 s (NFR-P-2), after which the invoice proceeds with no suggestions. Sustained slow responses make the feature effectively invisible and erode the 70% acceptance / 40% time-reduction targets without any visible failure.\n\n**Mitigations:**\n\n- Client enforces the 3 s timeout and applies suggestions within 200 ms of response (NFR-P-4) without regressing screen render (NFR-P-3).\n- Log elapsed time per request (NFR-O-1); track P95 against the mock from Sprint 1 and against live before cutover.\n- OQ-06 (peak request volume) answered by DnA/Product for live-service capacity planning.\n\nSegment 18:\nAnchor: docs/intake/risk-register.md#r-14--browser-storage-breach-of-suggestion-payloads-nfr-s-7\n\n### R-14 — Browser-storage breach of suggestion payloads (NFR-S-7)\n\n**Description.** Suggestion payloads must not persist in browser storage beyond the active invoice session and must never be cached across users or customers. The R-03 retry-queue mitigation (sessionStorage) sits one careless refactor away from violating this.\n\n**Mitigations:**\n\n- Restrict any persistence to `sessionStorage` scoped to the active invoice session; code-review checklist item.\n- Explicitly forbid `localStorage` and cross-invoice caching for suggestion or outcome data.\n\nSegment 19:\nAnchor: docs/intake/risk-register.md#r-15--data-automation-id-gaps-fr-19-fr-42\n\n### R-15 — `data-automation-id` gaps (FR-19, FR-42)\n\n**Description.** Highest-likelihood risk in the register: new interactive elements ship without stable automation IDs, or IDs change across suggested↔confirmed and enabled↔disabled states, silently degrading Playwright and walk-me regression coverage.\n\n**Mitigations:**\n\n- Reuse `ng-ui/.../lib/services/walk-me-automation-id` (existing pattern, high-reuse asset).\n- Lint rule / PR check requiring `data-automation-id` on every new interactive element.\n- Dedicated test asserting ID stability across state transitions (explicit FR-19 requirement).\n\nSegment 20:\nAnchor: docs/intake/risk-register.md#r-16--scope-creep-from-deferred-capabilities\n\n### R-16 — Scope creep from deferred capabilities\n\n**Description.** The PRD defers ten capabilities (auto-apply enablement, customer-facing mapping admin, receipt coding, etc.). Stakeholder pressure to pull any of these into Phase 1 — most likely auto-apply enablement or customer mapping management — would break the mock-first timeline.\n\n**Mitigations:**\n\n- Product Owner holds the deferred list as the scope boundary; changes require PRD version bump and re-estimation.\n- OQ-05 confirmed in Sprint 0: auto-apply is built-but-disabled per FR-16, not deferred and not enabled.\n\nSegment 21:\nAnchor: docs/intake/risk-register.md#r-17--ownership-confusion-with-internal-mappingservice\n\n### R-17 — Ownership confusion with internal `MappingService`\n\n**Description.** The existing `M3.MappingService` is conceptually adjacent (maps things to GL accounts) but organizationally and operationally distinct from the DnA coding service. Confusion produces misdirected PRs, wrong reviewers, and blurred team ownership.\n\n**Mitigations:**\n\n- Client library named after the PRD contract (e.g., `M3.InvoiceCoding.Client`), not `MappingService`.\n- Header comment on the client: \"DnA Intelligent Invoice Coding contract (PRD §9.2) — not the M3 MappingService.\"\n- Reinforced by the R-09 code-location decision.\n\n---\n\nSegment 22:\nAnchor: docs/intake/risk-register.md#4-design-phase-blockers-6-active\n\n## 4. Design-Phase Blockers (6 active)\n\nSix risks must be resolved (or a binding decision taken) **before the design phase exits**. All six trace to Sprint 0 decisions already queued as open questions.\n\n| Risk | Blocking Question | Decision Owner | Needed For |\n|---|---|---|---|\n| R-07 | Contract v1 published and agreed | Product Owner + DnA | All technical design |\n| R-08 | IQ-01 — `ng-ui` hosting model | M3 Core Platform | All UI design and scaffolding |\n| R-09 | IQ-02 — code location / ownership | M3 Engineering Leadership | Service, CI, and test design |\n| R-10 | IQ-03 — concrete permission codes | M3 AccessManagement | Auth design (US-09, FR-41) |\n| R-11 | OQ-02 — multi-segment / split display | Finance / Product | Suggestion-layer UX design |\n| R-12 | OQ-03 — mapping metadata schema | DnA | Central Admin design only |\n\n**Gate rule:** design phase does not exit until R-07 through R-11 are closed; R-12 gates only the Central Admin workstream and may be resolved in parallel while invoice-UI design proceeds.\n\nR-06 (DnA mock delay) is **not** a design blocker — design can proceed against the §9.2 contract — but it is a hard schedule blocker for Sprint 1 and must be tracked with equal urgency.\n\n---\n\nSegment 23:\nAnchor: docs/intake/risk-register.md#5-monitoring-and-review\n\n## 5. Monitoring and Review\n\n- **Sprint 0:** register reviewed at kickoff; R-07 through R-12 assigned to named owners with decision dates.\n- **Each sprint start:** register re-reviewed (the PRD is a living document; this register follows its cadence). New risks appended with the next sequential ID; closed risks moved to a closed section, never deleted.\n- **Standing early-warning indicators:**\n  - R-01/R-02/R-03: silent-degradation and race-condition test results in CI.\n  - R-05/R-06: contract-test pass rate against mock and live; mock availability date.\n  - R-13: P95 elapsed time from NFR-O-1 logs.\n  - R-15: automation-ID lint failures per PR.\n\n---\n\nSegment 24:\nAnchor: docs/intake/risk-register.md#r-18---closed-prototype-vision-artifact-2026-09-25\n\n### R-18 — ✅ CLOSED: Prototype Vision Artifact (2026-09-25)\n\n**Original description:** The clickable prototype (`PRD/Invoice Auto Coding.html`, evaluated 2026-09-19) models upload → OCR → auto-code → create-invoice, with form fields (Entity, Invoice Allocation, Vendor, Terms, Accounting Period) that exist nowhere in FR-01..FR-42. This collides with frozen D1, which anchors the embed point on the shared `core-invoice-detail-grid` and explicitly rejected a standalone coding screen. The divergence itself is a fact (observed in the artifact); the risk materializes if the prototype is treated as a scope delta without intake, storying, and an ownership decision — creeping un-storied scope into E1 and reopening a frozen ADR on prototype evidence.\n\n**Resolution (M3 team ruling, 2026-09-25):** The prototype is a **vision/design artifact only** and does not expand Phase 1 scope. The Intelligent Invoice Coding feature is intended to extend the existing invoice coding workflow by adding coding suggestions; it does not introduce or replace upload, OCR, invoice creation, or header-field workflows. Existing invoice functionality continues as-is. Any prototype elements outside FR-01..FR-42 are not new requirements. Future scope expansion will be separately defined and scoped. **Impact:** D1's `core-invoice-detail-grid` embed stands unchanged; prototype elements outside the PRD require no action. Evidence: `docs/prd/risks-and-open-questions.md` (R-18 decision recorded 2026-09-25).\n\n---",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "description": "The v0.3.1 classification schema (target gains 'none'), shared by all arms.",
+            "properties": {
+              "target": {
+                "title": "Target",
+                "type": "string"
+              },
+              "kind": {
+                "default": "",
+                "title": "Kind",
+                "type": "string"
+              },
+              "statement": {
+                "minLength": 1,
+                "title": "Statement",
+                "type": "string"
+              },
+              "severity": {
+                "default": "medium",
+                "title": "Severity",
+                "type": "string"
+              },
+              "blocking": {
+                "default": false,
+                "title": "Blocking",
+                "type": "boolean"
+              },
+              "anchor": {
+                "default": "",
+                "title": "Anchor",
+                "type": "string"
+              },
+              "confidence": {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "title": "Confidence",
+                "type": "number"
+              }
+            },
+            "required": [
+              "target",
+              "statement",
+              "confidence"
+            ],
+            "title": "BakeoffItem",
+            "type": "object"
+          },
+          "minItems": 25,
+          "maxItems": 25
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "response": {
+    "result": {
+      "results": [
+        {
+          "anchor": "docs/intake/synthesis-2026-08-30.md#6-recommended-immediate-next-steps",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Action list that restates risks and open questions already captured in their own register entries.",
+          "confidence": 0.6,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/risk-register.md",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Document frontmatter with no risk content.",
+          "confidence": 0.97,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#risk-register--intelligent-invoice-coding",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Register header and change log with no new risk of its own.",
+          "confidence": 0.88,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#1-purpose-and-method",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Explains the register's purpose and scoring method.",
+          "confidence": 0.93,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#2-open-risk-register-17-active",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Summary table of risks that are each detailed in their own segments.",
+          "confidence": 0.7,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-01--silent-degradation-regression-fr-07-nfr-r-1",
+          "target": "ledger",
+          "kind": "ui",
+          "severity": "high",
+          "statement": "Check that coding-service failure, error, or timeout shows the user nothing at all, using Playwright tests with forced-500 and forced-timeout triggers.",
+          "confidence": 0.82,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-02--suggestion-overwrites-confirmed-coding-fr-05-nfr-di-1",
+          "target": "ledger",
+          "kind": "state-sync",
+          "severity": "high",
+          "statement": "Check that late suggestion responses never overwrite lines the user has already confirmed or cleared, testing both race directions.",
+          "confidence": 0.85,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-03--outcome-report-loss-on-browser-close-fr-24-fr-25-nfr-r-2",
+          "target": "ledger",
+          "kind": "state-sync",
+          "severity": "medium",
+          "statement": "Check that outcome reports survive tab close or refresh through a sessionStorage retry queue, an unload flush, and server reconciliation, so the 99% capture target holds.",
+          "confidence": 0.55,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-04--outcome-reporting-via-m3events-instead-of-http-fr-24-nfr-di-4",
+          "target": "ledger",
+          "kind": "contract",
+          "severity": "high",
+          "statement": "Check that outcomes are sent only over HTTP to POST /api/invoice-coding/outcomes and never through the M3.Events bus.",
+          "confidence": 0.6,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-05--mock--live-contract-drift-nfr-r-4-nfr-r-5",
+          "target": "ledger",
+          "kind": "contract",
+          "severity": "high",
+          "statement": "Check that the mock and live endpoints return identical status codes, headers, and payload shapes, and that the client tolerates unknown additive fields.",
+          "confidence": 0.88,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-06--dna-mock-endpoint-delay-prd-11-blocking-dependency",
+          "target": "rr",
+          "kind": "none",
+          "severity": "high",
+          "statement": "If the DnA mock endpoint is not delivered before outsourced Sprint 1, the parallel-delivery plan collapses; Sprint 1 planning is hard-gated on it.",
+          "confidence": 0.8,
+          "blocking": true
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-07--contract-v1-not-published-and-agreed-prd-92-11--design-blocker-narrowed-2026-09-25",
+          "target": "oq",
+          "kind": "none",
+          "severity": "high",
+          "statement": "Still open: deploying the inference endpoint, the outcomes (Endpoint 2) and mapping (Endpoint 3) contracts, and a Sprint 0 co-sign of v0.1.0 as the agreed contract.",
+          "confidence": 0.65,
+          "blocking": true
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-08--ng-ui-consumption--hosting-model-unresolved-iq-01--design-blocker",
+          "target": "oq",
+          "kind": "none",
+          "severity": "high",
+          "statement": "IQ-01: where the new screens are hosted and how ng-ui is consumed is undecided, which blocks all Angular UI design.",
+          "confidence": 0.75,
+          "blocking": true
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-09--code-location-and-ownership-unresolved-iq-02--design-blocker",
+          "target": "oq",
+          "kind": "none",
+          "severity": "high",
+          "statement": "IQ-02: where the outsourced team's code lives and who owns it is undecided, which governs CI, RBAC registration, Helm, and review ownership.",
+          "confidence": 0.75,
+          "blocking": true
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-10--permission-codes-unnamed-iq-03-nfr-s-3s-5-fr-31-fr-41--design-blocker",
+          "target": "oq",
+          "kind": "none",
+          "severity": "high",
+          "statement": "IQ-03: the permission codes for coding edit and the M3-admin-only Central Admin gate are unnamed, which blocks auth design.",
+          "confidence": 0.75,
+          "blocking": true
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-11--multi-segment--split-target-display-undecided-oq-02-fr-20--design-blocker",
+          "target": "oq",
+          "kind": "none",
+          "severity": "high",
+          "statement": "OQ-02: whether GL coding is single-account, multi-segment, or split-allocation is undecided, which blocks the suggestion-layer UX design.",
+          "confidence": 0.75,
+          "blocking": true
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-12--mapping-field-metadata-schema-unfinalized-oq-03-fr-33--design-blocker-central-admin-only",
+          "target": "oq",
+          "kind": "none",
+          "severity": "medium",
+          "statement": "OQ-03: the DnA global-mapping field-metadata schema (types, validation, ordering, labels) must be locked before the Central Admin renderer is designed.",
+          "confidence": 0.7,
+          "blocking": true
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-13--suggestion-latency-exceeds-budget-nfr-p-1p-4",
+          "target": "ledger",
+          "kind": "perf",
+          "severity": "medium",
+          "statement": "Check suggestion round-trip P95 under 500 ms, the 3 s client timeout, and apply-within-200 ms without slowing screen render, first against the mock and then against live.",
+          "confidence": 0.88,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-14--browser-storage-breach-of-suggestion-payloads-nfr-s-7",
+          "target": "ledger",
+          "kind": "other",
+          "severity": "medium",
+          "statement": "Check that suggestion and outcome data are only ever stored in sessionStorage scoped to the invoice session, never in localStorage or shared across invoices or users.",
+          "confidence": 0.7,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-15--data-automation-id-gaps-fr-19-fr-42",
+          "target": "ledger",
+          "kind": "ui",
+          "severity": "medium",
+          "statement": "Check that every new interactive element has a data-automation-id and that IDs stay the same across the suggested/confirmed and enabled/disabled states.",
+          "confidence": 0.82,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-16--scope-creep-from-deferred-capabilities",
+          "target": "rr",
+          "kind": "none",
+          "severity": "medium",
+          "statement": "Stakeholder pressure to pull deferred capabilities such as auto-apply enablement or customer mapping admin into Phase 1 would break the mock-first timeline.",
+          "confidence": 0.82,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-17--ownership-confusion-with-internal-mappingservice",
+          "target": "rr",
+          "kind": "none",
+          "severity": "medium",
+          "statement": "Confusing the internal M3.MappingService with the DnA coding service could lead to misdirected PRs, wrong reviewers, and blurred ownership.",
+          "confidence": 0.8,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#4-design-phase-blockers-6-active",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Summary of design blockers and gate rules already captured in R-06 through R-12.",
+          "confidence": 0.6,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#5-monitoring-and-review",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Describes how and when the register is reviewed, plus its early-warning indicators.",
+          "confidence": 0.88,
+          "blocking": false
+        },
+        {
+          "anchor": "docs/intake/risk-register.md#r-18---closed-prototype-vision-artifact-2026-09-25",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "R-18 is closed: the M3 team ruled the prototype a vision-only artifact with no scope impact.",
+          "confidence": 0.85,
+          "blocking": false
+        }
+      ]
+    },
+    "usage": {
+      "prompt_tokens": 2,
+      "completion_tokens": 4098
+    },
+    "total_cost_usd": 0.43690019999999996
+  },
+  "duration_s": 37.363,
+  "usage": {
+    "prompt_tokens": 2,
+    "completion_tokens": 4098
+  },
+  "cost_usd": 0.43690019999999996
+}

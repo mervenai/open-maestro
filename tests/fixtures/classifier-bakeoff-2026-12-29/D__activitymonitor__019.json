@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#73-module-rollout-mechanism\n\n### 7.3 Module Rollout Mechanism\n\nWhen Sentry's Activity Monitoring module and permissions are first registered (by Product/Engineering), they are rolled out to customers via a **two-path mechanism**:\n\n1. **New Tenants (DefaultRole JSON Templates):** When a new customer subscribes, the M3 system copies the DefaultRole template set (System Administrator, Owner, General Manager, etc.). The Sentry Activity Monitoring module/permissions are **seeded into each template** as part of the DefaultRoleJob initialization (per CE-4 milestone architecture; see `docs/ce4-platform-enablement.md`).\n\n2. **Existing Tenants (PostDeploy backfill):** *(Revised 2026-11-03, CR-15 and CR-18; a Merven decision, not M3-approved.)* When Sentry launches to an existing customer base, new PostDeploy SQL scripts in the AccessManagementService database project (in the style of `INSERT_AutoRolloverModuleAndPermission.sql` and `INSERT_InvoiceEmailAliasPermission.sql`) insert the Activity Monitoring module/permission grants into existing roles. A role is matched by its exact default role name, for all customers regardless of subscription; an existing role-permission row is never reactivated, and a renamed role gets nothing and is logged. The `PUT /api/RoleAdmin/DefaultRolesPermission` endpoint (per-customer Hangfire fan-out, `RolePermissionUpdateTask`) is **not** used for Sentry: it targets every role in the customer, which D-2 rejects (broadcast grants).\n\nThe DefaultRoleJob continues to apply template deltas on subscription lifecycle events (new roles, updated templates). Accepted behaviour (CR-20): when it runs on a re-subscription it reactivates a customer's revocation of a Sentry permission (`DefaultRoleJob.cs:173-177`). The rollout mechanism is specified here and in register rows CR-15 and CR-18 to CR-20 (`docs/decision-register-v4.5.csv`); the earlier pointer to \"blueprint v3.1 §2 rule A-8\" is stale, because the current blueprint does not specify the rollout.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.049,
+            "rr": 0.0513,
+            "oq": 0.0292,
+            "none": 0.8705
+          },
+          "confidence": 0.6848
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0346,
+            "state-sync": 0.0357,
+            "timezone": 0.0164,
+            "perf": 0.016,
+            "contract": 0.0233,
+            "ui": 0.0172,
+            "other": 0.0317,
+            "not-applicable": 0.8251
+          },
+          "confidence": 0.6407
+        }
+      },
+      "usage": {
+        "input_tokens": 946,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.376,
+  "usage": {
+    "prompt_tokens": 946,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

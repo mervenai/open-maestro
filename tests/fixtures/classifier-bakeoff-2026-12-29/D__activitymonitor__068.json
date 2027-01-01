@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#r-13--large-value-threshold-mismatch-1000-prd-vs-5000-prototype--resolved-2026-09-24\n\n### R-13 — Large-value threshold mismatch ($1,000 PRD vs $5,000 prototype) — RESOLVED (2026-09-24)\n\n- **Description:** FR-08 specifies a **$1,000 flat** M3-tuned threshold for the MVP (PRD: \"Threshold $1,000 flat (MVP)\"), but the prototype flags a credit memo \"above $5,000 threshold\" and displays `$5,000` as the read-only value (prototype eval, divergence D1). The two artifacts disagree outright; whichever value is wrong will surface in every stakeholder demo and review, creating expectation mismatch about MVP detection behavior.\n- **Likelihood:** High · **Impact:** Medium\n- **Owner:** Product (Sean White)\n- **Status (2026-09-24): Resolved.**\n- **Resolution (2026-09-24):** Product (S. White) set the governing FR-08 MVP threshold at **$5,000** — *\"Let's go with $5000 as the threshold so we can reduce the noise on alerts.\"* The prototype's value is ratified (consistent with the prototype-as-authority principle, OQ-09); the PRD is the losing artifact and is updated (US-06, FR-08, §9.2 → $5,000; see PRD §13 addendum). Noise-reduction rationale aligns this decision with the R-07 alert-fatigue mitigation and the D5 dedup/digest package.\n- **Consequence:** FR-08 rule design, demo scripts, and the ≥75% precision metric all compute against the $5,000 threshold; D5 tuning interviews no longer need to cover the threshold value question.\n- **Design-blocker: No** — resolved before design kickoff.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0374,
+            "rr": 0.8161,
+            "oq": 0.0284,
+            "none": 0.1181
+          },
+          "confidence": 0.5763
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0173,
+            "state-sync": 0.0386,
+            "timezone": 0.0139,
+            "perf": 0.0158,
+            "contract": 0.0348,
+            "ui": 0.0513,
+            "other": 0.0346,
+            "not-applicable": 0.7937
+          },
+          "confidence": 0.5853
+        }
+      },
+      "usage": {
+        "input_tokens": 931,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.289,
+  "usage": {
+    "prompt_tokens": 931,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

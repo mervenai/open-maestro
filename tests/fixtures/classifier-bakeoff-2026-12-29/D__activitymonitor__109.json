@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/prototype-evaluation-2026-09-19.md#implementation-notes\n\n### Implementation Notes\n\n- Both column sets are **fixed** for MVP; do not add or reorder columns without Design review\n- Sorting/filtering behavior is prototype-defined; build to match interactive behavior\n- Empty cell rendering must match prototype (dashes, empty strings, or muted placeholder text)\n- Responsive behavior on small screens should preserve all columns (horizontal scroll acceptable)\n- **STATE column (2026-09-26):** the ratified prototype values are `New`, `Under review`,\n  `Escalated`, `Resolved`. Whether `Dismissed` exists as a distinct state (PRD FR-14 lists it\n  separately; the prototype maps dismiss → `Resolved`) is **OUTSTANDING — decision D-1**\n  (Product) in `docs/blueprint-design-and-data-contract.md` §10.2. If D-1 option B lands, this\n  column set gains `Dismissed` and this document must be re-ratified via Design review.\n- **`BEFORE --> AFTER` header (2026-09-26):** the ratified header string keeps the ASCII arrow\n  (`-->`) as written above; `docs/template-spec.md` §3 flags a display-layer accessibility\n  correction to `→` for rendering. Wire/export formats follow the ratified string; display may\n  substitute the glyph.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0111,
+            "rr": 0.0114,
+            "oq": 0.919,
+            "none": 0.0585
+          },
+          "confidence": 0.7975
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0107,
+            "state-sync": 0.0182,
+            "timezone": 0.0104,
+            "perf": 0.0073,
+            "contract": 0.0431,
+            "ui": 0.1893,
+            "other": 0.0178,
+            "not-applicable": 0.7032
+          },
+          "confidence": 0.4664
+        }
+      },
+      "usage": {
+        "input_tokens": 778,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.218,
+  "usage": {
+    "prompt_tokens": 778,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#7-m3-feedback-integration-third-pass-2026-09-19\n\n## 7. M3 Feedback Integration (third pass, 2026-09-19)\n\nSource: `docs/intake/M3 Feature Risk Register AI Automapping -  PMS Mapping.csv` — M3's feedback on\nthe design decisions and open items (originating from `design-decisions.md`, 2026-08-30). The CSV is\nWindows-1252 encoded; it was converted to UTF-8 for evaluation. Material findings:\n\n| Feedback row | Substance | Register effect |\n|---|---|---|\n| D1 — AI proxy in MappingService | **Ratified.** Reuses COA→GL AI-proxy pattern under `/api/map/*`; retires PRD §9.2 path | RR-01 downgraded, gate cleared; §9.2 doc fix added as residual + watchlist |\n| D2 — Platform `Request-Id` correlation | **Ratified.** Existing platform header end-to-end | RR-01 residual; watchlist correlation item answered; RR-07 mitigation names the header |\n| D4 — Toggle via AppConfiguration key | ~~**Awaiting M3 confirmation** (no M3 feedback received on the reload-only limitation; not ratified).~~ **Confirmed by M3 2026-10-23** (Billy Kopec, M3 Product, via RR-19). `PmsAIMapping:Enabled`, no-deploy, FR-40 audit wire-in; reload-only propagation. 2026-10-21: accepted internally by Merven (not M3-ratified); **M3 Product sign-off still required** | RR-05 downgraded, gate cleared; **new RR-19** for the pending Product sign-off |\n| D5 — Raw-data GET accepts DR-MAP | **Not implemented — Merven ruled No (D-11, 2026-10-21; internal, not M3-ratified; M3 has not confirmed).** Raw-data GET stays Reload-gated; Owner default role lacks Reload permission, so users with DR-MAP Edit but without Reload cannot load raw codes. **D-11b decided by Billy Kopec (M3, 2026-10-21):** Owner seed gains DRI Reload; AI entry point needs DR-MAP Edit + DRI Reload. The runtime role check is a separate pre-release step | **RR-18 reclassified 2026-10-15** (owned backend code change, not an external confirmation) |\n| D6 — Audit JSON in Message (Phase 1) | **Ratified.** Zero schema/migration risk; dedicated columns deferred | RR-10/RR-11 updated; schema risk removed, JSON projection added to endpoint scope |\n| D7 — Training signal | **OQ-01 RESOLVED 2026-10-15:** training is DnA-downstream from the §5.3 MappingService results store; no Merven-published training-delivery outbox event. Results persist durably and never block save | RR-09/RR-14 RESOLVED |\n| C1/D8 — Confidence scale and bands | **Resolved per PRD FR-12/FR-13** (0-50 red, 51-79 orange, 80-100 green; read-only percentage); supersedes stale \"open\" note | RR-17 downgraded (L: M→Low, Sev: Med→Low); ratified bands added to mitigation |\n| OQ-01 — Training delivery to DnA | **RESOLVED 2026-10-15** — training is DnA-downstream from the §5.3 MappingService results store; no Merven delivery mechanism / outbox event | RR-14 RESOLVED |\n| OQ-02 — Change-history placement | Feedback (Billy): \"Unmapped Codes\" button on Daily Revenue main page opens a mapping modal | RR-11/RR-12 entry-point notes updated; synthesis Section 4 annotated |\n| OQ-03 — Toggle scope | Feedback (Billy): existing Mapping Module edit permission + Subscription Feature-set; pipeline variable to disable until validated | **RR-06 RESOLVED**; folded into RR-05 mitigation |\n| OQ-04 — Max unmapped-code volume | Feedback (Billy, via Implementation): **1,500 codes** per single onboarding push; distinguish never-mapped codes in the agent's return | RR-04 downgraded, gate cleared; never-mapped flag carried into RR-01 residual 3 and watchlist |\n| OQ-05 — Mapped codes as context | Feedback (Ross, DnA): assumption stands — strictly unmapped codes only | Watchlist item answered; synthesis Section 4 annotated |\n\n**Net effect:** all four prior design-gate blockers (RR-01/04/05/06) are cleared or downgraded.\nNo register entry currently blocks the Design Blueprint milestone. Two new entries (RR-18, RR-19)\nare verification/confirmation tasks, both non-gating.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0833,
+            "rr": 0.8134,
+            "oq": 0.0607,
+            "none": 0.0426
+          },
+          "confidence": 0.5655
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0192,
+            "state-sync": 0.0303,
+            "timezone": 0.0108,
+            "perf": 0.0096,
+            "contract": 0.0229,
+            "ui": 0.0204,
+            "other": 0.0409,
+            "not-applicable": 0.8459
+          },
+          "confidence": 0.6796
+        }
+      },
+      "usage": {
+        "input_tokens": 1627,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.174,
+  "usage": {
+    "prompt_tokens": 1627,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

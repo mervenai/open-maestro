@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-08-30.md#11-business-goal\n\n### 1.1 Business Goal\n\nReduce the volume of manual, repetitive GL coding decisions performed by accounts payable clerks in M3 Core by suggesting a GL coding for each invoice line — sourced from the customer's own three years of confirmed coding history — and by capturing every confirmed outcome so coding knowledge stays current and every suggestion is auditable.\n\nExpected outcomes at target:\n\n- **70% or greater** of presented suggestions accepted without change.\n- **40% reduction** in median invoice-coding session duration on enabled customers.\n- **99% or greater** of confirmed codings reported back to the DnA service to keep suggestions improving.\n- **Under 0.5%** of coding sessions ever show a coding-service failure to the user (silent-degradation guarantee).",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.043,
+            "rr": 0.0343,
+            "oq": 0.0227,
+            "none": 0.9
+          },
+          "confidence": 0.7513
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0243,
+            "state-sync": 0.0316,
+            "timezone": 0.0175,
+            "perf": 0.0308,
+            "contract": 0.0179,
+            "ui": 0.0206,
+            "other": 0.0369,
+            "not-applicable": 0.8204
+          },
+          "confidence": 0.632
+        }
+      },
+      "usage": {
+        "input_tokens": 651,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.261,
+  "usage": {
+    "prompt_tokens": 651,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

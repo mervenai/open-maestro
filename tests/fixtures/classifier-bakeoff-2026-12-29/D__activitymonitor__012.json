@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#61-happy-path--detect--review--disposition\n\n### 6.1 Happy Path — Detect → Review → Disposition\n\n**A monitored change occurs.** A user performs an action that a tripwire watches (e.g., edits room revenue in a closed period). The user's action completes normally. Server-side, Sentry's detection engine evaluates the captured event against the rules active for that property, and — because the rule is enabled and the condition matches — generates a **Critical \"Post-Close Period Edit\"** alert with actor, record, before/after, period, and timestamp.\n\n**Notification.** The alert appears on the dashboard's needs-review worklist and severity tiles, and — because it is Critical — an email is sent immediately to the property's configured recipient list (up to five addresses). Lower-severity alerts may be batched into a digest.\n\n**Review.** A controller opens Sentry, sees the alert at the top of the needs-review worklist, and clicks it. The alert detail opens the involved record's **evidence timeline** (chain of custody): the PMS import that created the figure, the period close, and the after-hours post-close edit — each with who/when and before→after values.\n\n**Disposition.** The controller determines the edit was unauthorized and clicks **Escalate**, selecting a reason. The alert moves to a higher-priority state, the single recipient the reviewer selects from the property's Watch Coverage recipient list is emailed immediately (revised 2026-10-13 per D-5/R-15), and the escalation is recorded as its own audit entry. (Had it been legitimate, the controller would **Dismiss** with a reason such as \"Expected/Authorized.\")\n\n**All-clear.** When no alerts are open, the dashboard shows a clear all-clear state confirming the watch is active.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0545,
+            "rr": 0.0512,
+            "oq": 0.0251,
+            "none": 0.8692
+          },
+          "confidence": 0.6822
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0209,
+            "state-sync": 0.0368,
+            "timezone": 0.0076,
+            "perf": 0.0072,
+            "contract": 0.017,
+            "ui": 0.0195,
+            "other": 0.0415,
+            "not-applicable": 0.8495
+          },
+          "confidence": 0.6868
+        }
+      },
+      "usage": {
+        "input_tokens": 860,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.506,
+  "usage": {
+    "prompt_tokens": 860,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

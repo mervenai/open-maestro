@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#sentry--activity-monitoring-risk-register\n\n# Sentry — Activity Monitoring: Risk Register\n\n> ⚠️ **Consolidation Note (2026-09-23)** — The 8-epic structure (E1–E8) referenced in this register has been consolidated into 4 outcome-aligned epics (CE-1–CE-4). When this register refers to epic scope or sequencing, see [`docs/epics-revised.md`](../epics-revised.md) for the current consolidated epic structure and mapping. Legacy epic references (E1–E8) are retained below for traceability; cross-reference with the consolidation map in epics-revised.md.\n\n**Date:** 2026-09-01 · **Revised:** 2026-09-19 (stakeholder feedback incorporated — see §5) · **Revised:** 2026-09-19 (prototype-evaluation findings incorporated — see §6) · **Revised:** 2026-09-19 (cross-project hosting feedback — see §7) · **Revised:** 2026-09-24 (OQ-09 and OQ-10 resolved — see §6) · **Revised:** 2026-09-24 (R-13, R-14, R-15 resolved via Product feedback — see §2, §6) · **Revised:** 2026-10-09 (v3.7 sync — R-10 ratified and R-12 closed/descoped per decision-register-v3.7; see §2, §3)  \n**Epic consolidation:** 2026-09-23 (8-epic E1–E8 structure consolidated to 4 epics CE-1–CE-4; see epics-revised.md for mapping and updated execution plan)  \n**Author:** Product Owner (intake)\n**Sources:** `PRD/PRD-sentry-activity-monitoring.md`, `docs/intake/synthesis-2026-09-01.md` (§3–4), `docs/intake/reuse-assessment.md` (§1, §3), stakeholder feedback CSV `docs/M3 Feature Risk Register Sentry - Activity Monitoring.csv` (2026-09-19), prototype evaluation `docs/intake/prototype-evaluation-2026-09-19.md` (2026-09-19); cross-project feedback CSV `M3 Feature Risk Register - Intelligent Invoice Coding.csv` (IntelInvoiceCoding, 2026-09-19 — see §7)\n**Rating scale:** Likelihood & Impact: **High / Medium / Low**. **Design-blocker** = risk must be resolved or formally accepted (with a documented fallback) before the design phase closes.\n**Status values:** **Open** / **In progress** / **Resolved** (decision made or approved; delivery tracked elsewhere).\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0523,
+            "rr": 0.7355,
+            "oq": 0.0794,
+            "none": 0.1328
+          },
+          "confidence": 0.4235
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.029,
+            "state-sync": 0.0363,
+            "timezone": 0.0197,
+            "perf": 0.0184,
+            "contract": 0.0241,
+            "ui": 0.0228,
+            "other": 0.0286,
+            "not-applicable": 0.8211
+          },
+          "confidence": 0.6332
+        }
+      },
+      "usage": {
+        "input_tokens": 1136,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.308,
+  "usage": {
+    "prompt_tokens": 1136,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

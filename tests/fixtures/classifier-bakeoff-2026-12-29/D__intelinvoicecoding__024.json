@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#84-reliability\n\n### 8.4 Reliability\n\n| ID | Requirement | Detail |\n|---|---|---|\n| NFR-R-1 | Coding service failure | Unavailability, error, or timeout of the coding service must degrade silently to no suggestions. Invoice coding must remain fully functional. This is the single most important reliability requirement in the feature. |\n| NFR-R-2 | Outcome reporting failure | A failed outcome report must be queued and retried with exponential backoff, up to 3 attempts. After the final failure the outcome is logged for later reconciliation and the user is not notified. |\n| NFR-R-3 | Partial response | Where the service returns suggestions for some lines and not others, lines with suggestions must render them and lines without must render normally. A partial response is not an error. |\n| NFR-R-4 | Mock and live parity | The client must operate identically against the mock endpoint and the live service. Any behavior that works against the mock but not the live service, or the reverse, is a defect. |\n| NFR-R-5 | Contract tolerance | The client must not fail when the response contains fields it does not recognize. Additive contract changes must be non-breaking. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0792,
+            "rr": 0.0678,
+            "oq": 0.008,
+            "none": 0.845
+          },
+          "confidence": 0.6332
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0247,
+            "state-sync": 0.0146,
+            "timezone": 0.0027,
+            "perf": 0.0045,
+            "contract": 0.157,
+            "ui": 0.0605,
+            "other": 0.0401,
+            "not-applicable": 0.6959
+          },
+          "confidence": 0.4458
+        }
+      },
+      "usage": {
+        "input_tokens": 744,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.364,
+  "usage": {
+    "prompt_tokens": 744,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

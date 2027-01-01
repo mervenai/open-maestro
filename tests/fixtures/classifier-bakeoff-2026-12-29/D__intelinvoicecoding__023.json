@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#83-data-integrity\n\n### 8.3 Data Integrity\n\n| ID | Requirement | Detail |\n|---|---|---|\n| NFR-DI-1 | User authority | The coding a user confirms is authoritative. A suggestion response arriving after the user has confirmed coding must never overwrite it. |\n| NFR-DI-2 | No implied coding | Where no suggestion is returned, no coding value may be written to the line by the suggestion layer - including no default, placeholder, or last-used value. |\n| NFR-DI-3 | Outcome fidelity | An outcome must accurately record whether a suggestion was shown and whether the posted coding differs from it. An accepted outcome must never be recorded for coding the user changed, and the reverse. |\n| NFR-DI-4 | Outcome idempotency | Outcome reports carry an idempotency key. A retried or duplicated report must not create a second outcome record. |\n| NFR-DI-5 | Mapping import atomicity per row | Import commits at row granularity. A row is either fully saved or not saved. A partially saved mapping must not be possible. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0996,
+            "rr": 0.7253,
+            "oq": 0.0087,
+            "none": 0.1664
+          },
+          "confidence": 0.4184
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "transaction",
+          "probabilities": {
+            "transaction": 0.7585,
+            "state-sync": 0.0229,
+            "timezone": 0.0019,
+            "perf": 0.0018,
+            "contract": 0.0181,
+            "ui": 0.0238,
+            "other": 0.03,
+            "not-applicable": 0.143
+          },
+          "confidence": 0.5406
+        }
+      },
+      "usage": {
+        "input_tokens": 723,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.346,
+  "usage": {
+    "prompt_tokens": 723,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

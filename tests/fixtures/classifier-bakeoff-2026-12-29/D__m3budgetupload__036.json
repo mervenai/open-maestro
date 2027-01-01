@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-06-09.md#elevator-pitch\n\n### Elevator Pitch\nHotel controllers and accountants who already manage their annual budgets in Excel can now create a new plan in M3 ProfitStrategy without re-keying every cell manually. The user downloads a system-generated Excel template pre-filled with their entity's chart of accounts and fiscal period columns, enters dollar amounts offline, then uploads the completed file. The backend validates the file and renders a row-by-row preview. After the user confirms the preview, the system creates the `FinancialPlan` record, populates it with the imported amounts, and runs driver back-calculation — producing a fully-initialized plan indistinguishable from one created via any other starting point. No column mapping is needed because the template structure is fixed and agreed at generation time. (Source: PRD Section 1, Overview)",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0437,
+            "rr": 0.0358,
+            "oq": 0.0263,
+            "none": 0.8942
+          },
+          "confidence": 0.7379
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0337,
+            "state-sync": 0.0265,
+            "timezone": 0.0189,
+            "perf": 0.019,
+            "contract": 0.0215,
+            "ui": 0.0306,
+            "other": 0.0356,
+            "not-applicable": 0.8142
+          },
+          "confidence": 0.6207
+        }
+      },
+      "usage": {
+        "input_tokens": 649,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.234,
+  "usage": {
+    "prompt_tokens": 649,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

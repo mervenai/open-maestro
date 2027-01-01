@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#3-design-phase-gate\n\n## 3. Design-Phase Gate\n\nThe design phase should **not close** until each blocker below is resolved or formally accepted with the stated fallback:\n\n| Risk | Unblocks | Minimum resolution | Gate status (2026-09-24) |\n|---|---|---|---|\n| R-01 | 5 of 7 rules, FR-16 evidence timeline | #243064 payload contract pinned (now incl. create actions); contract tests agreed; delivery timeline confirmed | Open — approach confirmed, contract + timeline pending |\n| R-03 | FR-22 sync architecture | Feasibility spike done; sync mechanism chosen; SLA confirmed or renegotiated | Open — discuss after spike |\n| R-04 | FR-11 New-Device | Okta System Log access confirmed by IT + ingestion scoped, or FR-11 descoped from MVP | In progress — IT approval pending |\n| ~~R-10~~ | ~~Alert store schema, queue UX, FR-13~~ | ~~Dedup key/window + digest cadence ratified (R-07 noise package validated in same interviews)~~ | **Ratified v3.7 (2026-10-09)** — dedup key (rule, record, property), 24h window, digest cadence frozen |\n| ~~R-12~~ | ~~FR-22 reportable model~~ | ~~Retention/PII policy agreed with Security, incl. device/geo scenario~~ | **Descoped v3.7 (2026-10-09)** — no Sentry-specific policy; DnA owns existing retention policy |\n| ~~R-14~~ | ~~MVP scope, epics E2 split → CE-2 scope, success-metric baseline~~ | ~~Launch/Fast-follow wave split ratified or rejected; MVP rule set confirmed~~ | **Cleared (2026-09-24)** — all 7 rules confirmed for v1; no wave split; no re-baseline |\n| ~~R-15~~ | ~~FR-17/FR-30 design, alert assignee/recipient model, security-review scope~~ | ~~Escalation model decided~~ | **Cleared (2026-09-24)** — escalation notifies all Owner/Admin-role users; external recipients excluded |\n| R-16 | D-01/D1 topology, repo impact map, §5 build sequence | Hosting reading confirmed with M3 Engineering Leadership and ratified at design kickoff; plan, repo map, and sequence re-baselined | Open — new; cross-project direction received |\n| ~~R-02~~ | FR-07 SoD | ~~Create-action capture path confirmed~~ | **Cleared** — create/approve required; delivery under R-01 |\n| ~~R-05~~ | FR-10 After-Hours | ~~Property timezone attribute decision~~ | **Cleared** — per-property timezone approved |\n| ~~OQ-09~~ | FR-15/FR-24 dismissal telemetry | ~~Ratified reason-code list~~ | **Cleared (2026-09-24)** — reason codes locked; prototype is authoritative |\n| ~~OQ-10~~ | FR-19/FR-20 grid design | ~~Exact column header list~~ | **Cleared (2026-09-24)** — column headers locked; grid/queue spec finalized |\n\nR-01 and R-03 remain the two hardest gates — R-03 is an external-team dependency while R-01 is now an internal delivery item (Sentry Engineering owns #243064, corrected 2026-09-29); escalate first. R-16 is the newest: it reopens the ratified-pending D-01 hosting decision and must be settled before any Sentry Service scaffolding. OQ-09 and OQ-10 are resolved and de-listed from blockers; R-14 and R-15 are cleared as of 2026-09-24 (Product feedback) and de-listed — the gate set is now six (R-01, R-03, R-04, R-10, R-12, R-16).\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0367,
+            "rr": 0.8513,
+            "oq": 0.0392,
+            "none": 0.0728
+          },
+          "confidence": 0.6438
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0189,
+            "state-sync": 0.025,
+            "timezone": 0.0136,
+            "perf": 0.0123,
+            "contract": 0.0242,
+            "ui": 0.0149,
+            "other": 0.0223,
+            "not-applicable": 0.8688
+          },
+          "confidence": 0.7227
+        }
+      },
+      "usage": {
+        "input_tokens": 1426,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.255,
+  "usage": {
+    "prompt_tokens": 1426,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

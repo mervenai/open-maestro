@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#131-resolved-scope-decisions\n\n### 13.1 Resolved scope decisions\n\n- **(a) Financial Plans are excluded from scope** (OQ-01 resolved 2026-09-19; execution-plan option A3). Read **FR-23**, **§9.4 row 1**, **§9.5 step 1**, **§10 OQ-01**, and the **§11 Audit Capture dependency row** accordingly: the activity-grid module set no longer includes Financial Plans, and Financial Plans capture is no longer an open gap.\n- **(b) Create-action capture is in #243064 scope** (R-02 resolved 2026-09-19, folded into R-01; design decision D-07). Read the **FR-07 note**, **§9.4 row 2**, and **§10 OQ-02** accordingly: capture covers create actions, the update-only SoD fallback is retired, and Segregation-of-Duties detection (FR-07) is no longer blocked on capture scope.\n- **(c) Field-gated rule enablement is mandatory** (D-02). This reaffirms **NFR-DI-4**: a rule is enabled only when its monitored event types/fields are captured; capture is phased per route.\n- **(d) Hosting is conditional (R-16).** This PRD is and remains hosting-agnostic; no topology or deployment target is implied. (Verified: the body contains no hosting/topology content.)",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0777,
+            "rr": 0.0271,
+            "oq": 0.034,
+            "none": 0.8612
+          },
+          "confidence": 0.6662
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0131,
+            "state-sync": 0.0172,
+            "timezone": 0.009,
+            "perf": 0.0084,
+            "contract": 0.024,
+            "ui": 0.0126,
+            "other": 0.0382,
+            "not-applicable": 0.8775
+          },
+          "confidence": 0.7403
+        }
+      },
+      "usage": {
+        "input_tokens": 820,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.249,
+  "usage": {
+    "prompt_tokens": 820,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

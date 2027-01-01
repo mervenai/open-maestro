@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#84-reliability\n\n### 8.4 Reliability\n\n| ID | Requirement | Detail |\n|---|---|---|\n| NFR-R-1 | AI endpoint failure | Unavailability, error, or timeout must leave the full manual mapping workflow intact. The user sees the defined message and continues working. Auto mapping is an enhancement to the workflow, never a prerequisite for it. |\n| NFR-R-2 | Partial response | Suggestions for some codes and not others is a valid response, not an error. Codes with suggestions populate; codes without render normally. |\n| NFR-R-3 | Retry | The user may re-run auto mapping after a failure without closing the modal or losing grid state. |\n| NFR-R-4 | Training record delivery failure | A failure to deliver training records must not affect the stored records or the saved mappings. Undelivered records must remain recoverable. |\n| NFR-R-5 | Mock and live parity | The client must operate identically against the mock service and the live endpoint. Any behavior that works against one but not the other is a defect. |\n| NFR-R-6 | Contract tolerance | The client must not fail when a response contains fields it does not recognize. Additive contract changes must be non-breaking. |\n| NFR-R-7 | Regression | Existing Daily Revenue functionality must continue to operate without regression. Unsupported and malformed PMS/POS files must be rejected with the appropriate error and the issue logged. |\n\n**Note on NFR-R-4 (D-14, Decided by Merven 2026-10-21 (internal, not M3-ratified); requirement text unchanged):** the results-store write is delivered by the platform's existing MassTransit outbox and consumer retry / central fault queue. A delivery or results-write failure never affects the saved mappings or the save response. The undelivered event stays in the outbox until it is delivered. **Accepted limitation (D-14 recovery, Merven / user 2026-10-21; internal, not M3-ratified):** a results-store write that exhausts its consumer retries is **not recoverable** (the platform's MessageRecycleService stores faulted messages for 30 days and has no re-drive). Only the stored AI results row for that save is lost; an Error log entry records it; history is unaffected because it reads the Audit Log. For that case the requirement's \"remain recoverable\" is not met. Non-retryable failures throw `BadRequestException` (no messaging-package upgrade). Contract §5.3 \"Save orchestration (D-14)\".",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.1716,
+            "rr": 0.2075,
+            "oq": 0.0246,
+            "none": 0.5963
+          },
+          "confidence": 0.2382
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.1554,
+            "state-sync": 0.0433,
+            "timezone": 0.0023,
+            "perf": 0.0032,
+            "contract": 0.2411,
+            "ui": 0.0493,
+            "other": 0.0527,
+            "not-applicable": 0.4527
+          },
+          "confidence": 0.1935
+        }
+      },
+      "usage": {
+        "input_tokens": 1047,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.139,
+  "usage": {
+    "prompt_tokens": 1047,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

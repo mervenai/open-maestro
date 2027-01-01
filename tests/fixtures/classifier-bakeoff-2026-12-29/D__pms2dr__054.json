@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-09-17.md#open-question-status-after-feedback\n\n### Open question status after feedback\n\n| # | OQ | Section 4 severity | Feedback outcome | Status now |\n|---|---|---|---|---|\n| 1 | OQ-04 (volume ceiling) | High | **Answered (Billy, via Implementation):** max **1,500 codes** per single onboarding push; agent's return should distinguish codes no Entity ever maps | Answered — sizing work remains (RR-04); never-mapped flag goes into contract v1 |\n| 2 | OQ-03 (toggle scope) | Medium | **Answered (Billy):** existing Mapping Module edit permission + Subscription Feature-set; pipeline variable to disable until validation completes | Resolved (RR-06) |\n| 3 | OQ-01 (training-record delivery) | Medium | ✅ **RESOLVED 2026-10-15:** Training capture is owned; delivery mechanism is DnA-downstream. MappingService results table is source of record; training is DnA's responsibility. | Resolved (OQ-01 closed) |\n| 4 | OQ-02 (change-history placement) | Low | Feedback (Billy): \"Unmapped Codes\" button on the Daily Revenue main page opens a mapping modal (also prompts the agent) | Answered pending design confirmation (RR-11/RR-12) |\n| 5 | OQ-05 (mapped codes as context) | Low | **Answered (Ross, DnA):** assumption stands — strictly unmapped, not-yet-edited codes; Data Platform already holds previously mapped codes | Resolved |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0271,
+            "rr": 0.1343,
+            "oq": 0.485,
+            "none": 0.3536
+          },
+          "confidence": 0.1721
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0167,
+            "state-sync": 0.0239,
+            "timezone": 0.0041,
+            "perf": 0.0108,
+            "contract": 0.0209,
+            "ui": 0.0406,
+            "other": 0.0178,
+            "not-applicable": 0.8652
+          },
+          "confidence": 0.7166
+        }
+      },
+      "usage": {
+        "input_tokens": 843,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.133,
+  "usage": {
+    "prompt_tokens": 843,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

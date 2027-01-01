@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#71-entry-point-and-modal\n\n### 7.1 Entry Point and Modal\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-01 | A \"Review Unmapped Codes\" button must display on the Daily Revenue page, positioned to the right of the Comments button, in secondary button format, conforming to application UI standards for sizing, color, padding, and margins. | P0 | |\n| FR-02 | The button must display only when unmapped PMS/POS codes exist for the selected Entity and Daily Report date, and must be hidden when none exist. | P0 | |\n| FR-03 | The existing unmapped-codes entry point must be removed from the Validate & Balance modal. | P0 | The Daily Revenue page becomes the single entry point. |\n| FR-04 | Clicking the button must open a centered modal titled \"Review Unmapped Codes.\" | P0 | Renamed from \"Mapping Codes Correction Form\" and converted from a side drawer to a centered modal. |\n| FR-05 | The modal grid must display the columns Code (read-only), Code Description (read-only), Amount (read-only), Skip (checkbox, unselected by default), Mapped Type (required dropdown), Name (required type-ahead filtered by the selected Mapped Type), Multiplier (required numeric), and Confidence Level (read-only percentage). | P0 | |\n| FR-06 | Existing manual mapping, skip with Select-All, save, and required-field validation behavior must carry into the modal unchanged. | P0 | No behavioral change to the current manual workflow. |\n| FR-07 | Closing the modal with unsaved changes must display the standard Unsaved Changes component with the text \"You have unsaved changes. If you leave now, your changes will be lost.\" Stay preserves unsaved changes; Leave Page closes without saving. | P0 | Standard component; no bespoke dialog. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0413,
+            "rr": 0.0174,
+            "oq": 0.0076,
+            "none": 0.9337
+          },
+          "confidence": 0.8319
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0219,
+            "state-sync": 0.011,
+            "timezone": 0.0033,
+            "perf": 0.0026,
+            "contract": 0.0203,
+            "ui": 0.1883,
+            "other": 0.0199,
+            "not-applicable": 0.7327
+          },
+          "confidence": 0.5128
+        }
+      },
+      "usage": {
+        "input_tokens": 901,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.129,
+  "usage": {
+    "prompt_tokens": 901,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#r-11--activity-grid-performance-at-portfolio-scale\n\n### R-11 — Activity grid performance at portfolio scale\n\n- **Description:** The reusable `AuditLogGridComponent` is client-side paginated (25 rows, `audit-log-grid.component.ts:100`) and `AuditLogController` returns unpaged `IEnumerable<GetAuditLog>`. Portfolio-scale filtering (NFR-P-4) needs a server-side row model + new paged endpoint.\n- **Likelihood:** Medium · **Impact:** Medium\n- **Owner:** Sentry Engineering (frontend)\n- **Status (2026-09-19): Open — no feedback; unchanged.**\n- **Mitigation:**\n  - Prototype AG Grid server-side row model against a paged `AuditLogSearch` endpoint early (reuse-assessment next-step #3).\n  - Budget the new paged API in the backend plan.\n- **Design-blocker: No** — known solution; spike early in build.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.03,
+            "rr": 0.8994,
+            "oq": 0.0251,
+            "none": 0.0455
+          },
+          "confidence": 0.75
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0143,
+            "state-sync": 0.0148,
+            "timezone": 0.0112,
+            "perf": 0.0291,
+            "contract": 0.0185,
+            "ui": 0.0293,
+            "other": 0.024,
+            "not-applicable": 0.8588
+          },
+          "confidence": 0.7037
+        }
+      },
+      "usage": {
+        "input_tokens": 684,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.389,
+  "usage": {
+    "prompt_tokens": 684,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

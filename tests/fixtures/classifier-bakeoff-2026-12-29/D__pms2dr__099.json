@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#1-executive-summary\n\n## 1. Executive Summary\n\nThe PMS-to-Daily-Report AI Automapping feature has an unusually high reuse ceiling: the manual mapping workflow, the AI-mapping proxy controller pattern, the mock/live client swap, the auto-mapping progress modal, the confidence-band grid, the unsaved-changes dialog, and the DR permission attribute are all already implemented for the COA AI Mapping feature that shipped ahead of this one. Roughly 60-70% of the frontend and 40-50% of the backend can be relocated or cloned rather than built.\n\n**Two genuine build items are net-new** — a feature-toggle mechanism (FR-37..40 has no infrastructure precedent) and a mapping-audit query API (US-14 has no data-source counterpart). Everything else is a copy-clone-adapt exercise against an existing pattern.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0249,
+            "rr": 0.0282,
+            "oq": 0.0238,
+            "none": 0.9231
+          },
+          "confidence": 0.8055
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0182,
+            "state-sync": 0.0189,
+            "timezone": 0.0172,
+            "perf": 0.0186,
+            "contract": 0.0162,
+            "ui": 0.0195,
+            "other": 0.0245,
+            "not-applicable": 0.8669
+          },
+          "confidence": 0.7189
+        }
+      },
+      "usage": {
+        "input_tokens": 659,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.195,
+  "usage": {
+    "prompt_tokens": 659,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

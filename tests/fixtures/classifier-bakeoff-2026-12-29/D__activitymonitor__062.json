@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#r-09--email-delivery-failures-silently-lose-alerts\n\n### R-09 — Email delivery failures silently lose alerts\n\n- **Description:** SMTP is best-effort; the existing consumer **discards** messages on invalid addresses (`SendEmailNotificationIntegrationEventConsumer.cs:40-46`). A malformed per-property recipient list would silently black-hole alerts (synthesis Risk 7).\n- **Likelihood:** Low · **Impact:** Medium\n- **Owner:** Sentry Engineering\n- **Status (2026-09-19): Open — no feedback; unchanged.**\n- **Mitigation:**\n  - Dashboard is the source of truth (NFR-R-3) — email is redundant, not primary.\n  - Add delivery-outcome logging, retry with backoff, dead-letter with on-call alert; validate recipient addresses at watch-admin save time.\n- **Design-blocker: No.**",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0142,
+            "rr": 0.944,
+            "oq": 0.0097,
+            "none": 0.0321
+          },
+          "confidence": 0.8566
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0094,
+            "state-sync": 0.0636,
+            "timezone": 0.0031,
+            "perf": 0.0061,
+            "contract": 0.0067,
+            "ui": 0.0075,
+            "other": 0.0131,
+            "not-applicable": 0.8905
+          },
+          "confidence": 0.7685
+        }
+      },
+      "usage": {
+        "input_tokens": 670,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.273,
+  "usage": {
+    "prompt_tokens": 670,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

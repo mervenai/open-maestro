@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#r-01--243064-audit-enrichment-slips-or-under-delivers\n\n### R-01 — #243064 audit enrichment slips or under-delivers\n\n- **Description:** The current `AuditLog` schema stores only `Action / Message / User / Date / Module codes` — no before/after values, field name, or amount (verified: `M3Repo/AuditService/M3.AuditService.Database/dbo/Tables/AuditLog.sql:1-14`; `AuditLogCreatedIntegrationEvent` DTO carries only 4 fields). ~5 of 7 tripwires and the entire evidence timeline (FR-16) depend on the #243064 enrichment, which is **not yet in code**.\n- **Likelihood:** Medium (was High) · **Impact:** Critical\n- **Owner:** Sentry Engineering (Billy Kopec — the \"Capture team\" is us, corrected 2026-09-29), tracked by Product (Sean White)\n- **Status (2026-09-19): In progress.** Stakeholder confirmed the approach: *\"Database table should be updated with the new fields for capture, and have the specified Routes reflect into the fields; any non-specified Routes would be updated to reflect the new schema when timelines allow with M3 team(s).\"* This confirms a phased rollout — specified routes enriched first, remaining routes migrated as timelines allow — which validates the field-gated enablement design (D2). Likelihood downgraded High→Medium on the strength of the committed direction; the delivery **timeline** is still unconfirmed.\n- **Mitigation:**\n  - Confirm capture **delivery timeline** within Sentry Engineering (the \"capture team\" is us, corrected 2026-09-29) **before sprint commitment** (PRD §9.5 sequence) — still outstanding.\n  - Write contract tests against the #243066 schema so integration breaks loudly, not silently.\n  - Gate rule enablement on captured fields (NFR-DI-4): a rule activates only when its required fields are present. This is now the load-bearing mitigation, since non-specified routes will lag by design.\n  - Track as an exit criterion, not a design-around (reuse-assessment §5).\n- **Design-blocker: Yes.** The payload contract must still be pinned before 5 of 7 rules can be designed; the phased-route rollout makes field-gating mandatory rather than optional.\n- **Status (2026-10-09, v3.7): RESOLVED — gate cleared.** R-01 was self-decided by Sentry Engineering and the per-route inventory + delivery timeline were pinned in blueprint v3.7 §9.6.1, then **code-verified against `M3Repo/` the same day** after the closure was challenged for carrying no verification notes (evidence: `docs/research/r-01-route-inventory-verification-2026-10-09.md`; first-draft inventory corrected — wrong emit lines, missed producers, OQ-01 contradiction). Storage stays `nvarchar(max) + CHECK ISJSON` (RF-3); delivery is now tracked as CE-1 waves W1–W3 with field-gated rule activation (D2). Residual risk converts to delivery scheduling: the risk of *slippage* remains but is an internal CE-1 scheduling item, not a design gate. Related open item: F-22 (`actorRole` source + 8KB cap) — verification found `actorRole` and AMS `beforeValue` require new producer code (not in scope at the AMS emit sites).",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0781,
+            "rr": 0.8457,
+            "oq": 0.015,
+            "none": 0.0612
+          },
+          "confidence": 0.6337
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0181,
+            "state-sync": 0.0368,
+            "timezone": 0.0029,
+            "perf": 0.0035,
+            "contract": 0.2872,
+            "ui": 0.0053,
+            "other": 0.0533,
+            "not-applicable": 0.5929
+          },
+          "confidence": 0.3584
+        }
+      },
+      "usage": {
+        "input_tokens": 1266,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.228,
+  "usage": {
+    "prompt_tokens": 1266,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

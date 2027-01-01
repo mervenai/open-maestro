@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: requirements/PRD-create-financial-plan-from-import.md#7-functional-requirements\n\n## 7. Functional Requirements\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-01 | The \"Import from File\" option must appear as a selectable data source in the New Budget/Forecast dialog, at parity with Blank, From Actuals, and Copy From Existing. | P0 | Wires `importData()` stub; surfaces hidden button in template. |\n| FR-01a | When any data source option is selected, a dynamic explainer box must appear immediately below the data source button group. The box uses a yellow-tinted background (consistent with the existing Blank, From Actuals, and Copy From Existing explainer boxes) and displays a bold title matching the selected option name, one or two sentences describing what the option does, and a \"Note:\" sentence describing plan status and visibility behavior. When \"Import from File\" is selected, the explainer box must read: **Title:** \"Import from File\" — **Text:** \"Creates a new budget by uploading a completed Excel template. Download the template for your entity and fiscal year, enter your plan values in the P1–P12 columns, and upload the file. The system will validate your data and show a preview before the plan is created.\" — **Note:** \"Budget starts in In Progress status and is only visible to the author until Shared Mode is updated to include collaborators with permissions.\" Additionally, when \"Import from File\" is selected, the Budget file section (explainer + \"Download .xlsx template\" link + upload zone) must appear below the explainer box. Deselecting \"Import from File\" and choosing any other data source must hide the Budget file section. | P0 | Existing options already have explainer boxes; this extends the same pattern to the Import from File option. |\n| FR-02 | Plan name (required, max 150 chars) and fiscal year (required) must be collected on Step 1 before the user can click Continue. Both fields use the same validation as existing plan creation paths. The \"Download .xlsx template\" link on Step 1 is disabled until both fields are populated. | P0 | |\n| FR-03 | A backend endpoint must generate an entity- and fiscal-year-specific `.xlsx` template on demand. The template must contain one row per active GL account (account number and account name pre-filled; stat and driver accounts excluded) and columns `P1` through `P12`/`P13` for fiscal period values (values blank). The template must be generated at request time to reflect the current Financial Plan layout state. **REVERSAL 2026-06-25 (M3 direction):** Statistic accounts ARE included (see OQ-Account-Scope reversal). Driver accounts remain excluded. | P0 | Net-new endpoint. Fiscal period column headers are `P1`–`P12`/`P13`; different entities may have different fiscal calendars. |\n| FR-04 | The file upload step must accept `.xlsx` files only. All other file types must be rejected before any upload with an error message stating accepted file types. | P0 | MVP constraint; template is always `.xlsx`. |\n| FR-05 | The file upload step must reject files larger than 10 MB before upload, with an error message stating the size limit. | P0 | MVP constraint. |\n| FR-06 | The backend must validate the uploaded file's structure: required columns present (`AccountNumber`, `AccountName`, `P1`–`P12`/`P13`), every account number present in the file matching a `FinancialPlanLineItem` in the plan, no duplicate account number rows, no duplicate period columns, and all non-blank amounts parseable as numeric values (positive, negative, or zero). Blank period cells are treated as `$0` and are not a validation error. Partial uploads (file contains fewer rows than the entity's full COA) are permitted — accounts absent from the file are initialized to `$0` in the created plan. Any other violation is a validation failure — no plan is created. **Note (M3 direction 2026-06-25):** The documented data-entry convention is to enter all amounts as positive magnitudes regardless of account type; CoreSelect applies sign internally via `IsCreditMinusDebitSummary`. The parser remains permissive (accepts positive, negative, or zero) per this requirement; negative values are not rejected. | P0 | Structure is fixed by the template; validation is deterministic. |\n| FR-07 | If validation fails, the backend must return structured error details per row: each row in the response payload includes a validation status (`pass` or `fail`) and, for failed rows, an error message using the following formats — `P{n} – Amount is required` (blank amount cell), `P{n} – Not a valid number` (non-numeric value), `Invalid GL code` (blank account number cell or account number not in entity's COA). Structural errors (missing/renamed required columns, duplicate period columns) are returned as file-level errors, not per-row. No `FinancialPlan` record is created on validation failure. | P0 | Both a blank GL cell and an account number not in the entity's COA produce the same \"Invalid GL code\" message. There is no distinct \"GL – Code missing\" error. |\n| FR-08 | If validation passes, the backend must return a structured data representation (account number, account name, values per period) suitable for display in a frontend preview. | P0 | Preview is shown before the user confirms plan creation. |\n| FR-09 | The frontend must display a full account-by-period data grid on Step 2 for both validation success and validation failure states. The grid must show every GL account row (account number, account name, P1–P12/P13 values) plus two additional columns: Validation Status (green \"Pass\" badge or red \"Fail\" badge per row) and Error Messages (plain-language error text for failed rows, empty for passing rows). The grid is read-only and horizontally scrollable for P1–P12/P13. The user must be able to replace the file inline on Step 2 (stays on Step 2) or click Back to return to Step 1 (file cleared) without losing plan name, fiscal year, or plan type selection. | P0 | The grid serves as both the data preview and the validation results display. AG Grid Enterprise (already a platform dependency) is the recommended implementation. |\n| FR-10 | Plan creation must be initiated only after the user explicitly clicks \"Create\" on Step 2. The \"Create\" button must be enabled only when all rows in the validation grid show \"Pass\" status (zero failures). On Create, the backend creates a `FinancialPlan` document with `importType: FromFile`, using plan name, plan type, fiscal year, `CustomerId`, and `EntityId`. Status is set to `InProgress`. | P0 | Import-first sequencing: plan record is created after user confirms the validated preview, not pre-upload. |\n| FR-11 | If any validation error is found in the uploaded file, the entire upload must be rejected. No `FinancialPlan` and no `FinancialPlanData` records are created. The upload is atomic. | P0 | No partial import. |\n| FR-12 | Following plan creation, `InitializeFinancialPlanFromImportAsync()` must match each imported row's account number and fiscal period to the corresponding `FinancialPlanData` document by `LineItemAccountNumber` and write the amount into the correct period slot (Pass 1). Blank period cells are coerced to `0` before Pass 1 writes. Driver back-calculation must then run in topological sort order (Pass 2): `Percent = (DependentTotal / ReferenceAmount) × 100`; `StatRate = DependentTotal / ReferenceAmount`. A final full recalculation must resolve cascading formula dependencies. Zero-denominator (including cases where blank-coerced `$0` values produce a zero reference amount), missing `ReferenceItemId`, and no-driver-type cases must be handled explicitly — result is a `$0` driver value, not an exception. | P0 | Net-new method in `FinancialPlanDataService`. `DependencyGraphService`/`FormulaCalculationService` must be used when calculating. |\n| FR-13 | Account number matching in `InitializeFinancialPlanFromImportAsync()` must use `FinancialPlanLineItem.LineItemAccountNumber` as the matching key. Rows where no matching line item is found must be logged as a server-side warning and skipped; they must not abort plan creation. | P0 | |\n| FR-14 | The newly-created `FinancialPlan` must be created with `Status = InProgress`, `IsCheckedOut = false`, `IsDeleted = false`, and `CreatedBy` populated from the authenticated user's identity. | P0 | |\n| FR-15 | On plan creation success, the Angular frontend must navigate the user to the plan detail view for the new plan. Completion is detected via the existing SignalR notification emitted when publishing the `FinancialPlanNotificationIntegrationEvent` using the Publisher — consistent with the \"Create from Actuals\" flow. | P0 | Engineering to confirm intermediate Pass 1 events do not surface partial plan state before recalculation settles. |\n| FR-16 | On upload validation failure, the Angular frontend must advance to Step 2 in the error state and display per-row validation results in the grid. Plan name, fiscal year, and plan type must be preserved in component state. The user can replace the file inline on Step 2 (triggers re-validation automatically) or click Back to return to Step 1 (file input cleared, all other state preserved). | P0 | |\n| FR-17 | If plan creation fails after the user clicks Create (post-confirmation failure), the backend must roll back any partial writes. No orphaned `FinancialPlan` record may remain. The frontend must display an inline error on Step 2 with a retry button. The user does not need to re-upload the file to retry. | P0 | |\n| FR-18 | The `ImportType` enum in ProfitStrategyService must be extended with a `FromFile` value. The existing `switch(importType)` in `CreateAsync()` must handle the new case. | P0 | Affects `M3.ProfitStrategyService.Common/Enums/ImportType.cs`. |\n| FR-19 | The frontend `FinancialPlanDataSource` enum must be extended with `IMPORT_DATA` aligned to the new backend `FromFile` import type value, ensuring the numeric or string mapping is consistent end-to-end. | P0 | Affects `M3.Core/ClientApp/src/app/data/budgets-and-forecast/budgets-and-forecast.enum.ts`. |\n| FR-20 | All import operations must be scoped to the authenticated user's entity (`EntityId`) and customer (`CustomerId`). Users cannot upload or create plans for entities outside their Okta-validated access. | P0 | Enforced via Okta JWT + `UserEntityLoader` in ProfitStrategyService. |\n| FR-21 | The feature must support both Budget and Forecast plan types. Plan type is determined by which creation flow the user entered (Budgets landing page or Forecasts landing page). | P0 | |\n| FR-22 | Plan creation via confirmed import must be idempotent. If the confirmation request is received more than once (e.g., due to retry), a second `FinancialPlan` must not be created. A uniqueness check on the upload session or a `DataImportId` equivalent must be performed before plan creation. | P0 | |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0618,
+            "rr": 0.075,
+            "oq": 0.0495,
+            "none": 0.8137
+          },
+          "confidence": 0.5653
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.2307,
+            "state-sync": 0.0636,
+            "timezone": 0.0066,
+            "perf": 0.0055,
+            "contract": 0.0304,
+            "ui": 0.037,
+            "other": 0.0265,
+            "not-applicable": 0.5997
+          },
+          "confidence": 0.3371
+        }
+      },
+      "usage": {
+        "input_tokens": 2982,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.255,
+  "usage": {
+    "prompt_tokens": 2982,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

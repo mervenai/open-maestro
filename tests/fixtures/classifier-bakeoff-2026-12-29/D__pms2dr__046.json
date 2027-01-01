@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-09-17.md#6-top-risks-and-proposed-mitigations\n\n## 6. Top Risks and Proposed Mitigations\n\n| # | Risk | Impact | Mitigation |\n|---|---|---|---|\n| 1 | Mock service slips past Sprint 1 start | Blocks all AI-dependent outsourced work | PRD sequence already isolates a mock-independent manual baseline (Gaps 1-3; steps 2 and 8 start immediately); track mock as a critical dependency with a dated commitment and escalation path. |\n| 2 | Mock/live behavioral divergence (parity defects) | Features that pass acceptance fail in production (NFR-R-5) | Build a contract-conformance suite run against both endpoints; assert additive-field tolerance (FR-21); log which endpoint served each run (NFR-O-4). |\n| 3 | Late-arriving AI response overwrites user input | Data-integrity violation of the core no-overwrite guarantee (NFR-DI-1) | Snapshot user-edited codes at request time and filter them from the payload (FR-09); discard stale responses by correlation ID; apply suggestions only to rows still untouched; test the late-response race. |\n| 4 | Audit action misclassification (Assigned vs Edited vs Skipped) | NFR-DI-3 decision-fidelity failure; corrupts the controls audit trail | Derive the action from a diff of suggested vs saved values at save time — never from UI state alone; unit-test every permutation. |\n| 5 | Training record divergence from what the user actually saw | Model trains on wrong signal (NFR-DI-5) | Persist the exact suggestion payload into row state at population time; never re-derive or re-request at save; FR-29 keeps mapping save independent of training-record success. |\n| 6 | `PUT EntityLineItemMapping` is not atomic across the grid | Partial saves violate NFR-DI-4 | Verify route semantics early; if row-by-row, add a transactional wrapper before building the save path; integration-test a mid-save failure. |\n| 7 | Large onboarding code sets degrade performance | OQ-04 unresolved; 10s P95 may be unreachable for full code sets | Synthetic volume testing early; keep a batching/paging design option ready so connector changes stay config-compatible (FR-22). |\n| 8 | No existing feature-toggle infrastructure found in `ConfigurationService`/`Core` | FR-37..40 (kill switch, no-deploy changes, traceability) have no proven mechanism | Confirm whether an M3 toggle pattern exists outside searched repos; if net-new, scope it in Sprint 1 including toggle-change audit storage. |\n| 9 | Regression in existing Daily Revenue workflows (entry-point removal from Validate & Balance) | Breaks a P0 production workflow (NFR-R-7) | Extend the existing `Playwright-Tests` smoke suite (`daily-report.spec.ts`) covering button display rules, modal open/close, unsaved-changes path, and the removed entry point. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0702,
+            "rr": 0.7442,
+            "oq": 0.1171,
+            "none": 0.0685
+          },
+          "confidence": 0.4362
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.1603,
+            "state-sync": 0.0185,
+            "timezone": 0.0043,
+            "perf": 0.0124,
+            "contract": 0.0347,
+            "ui": 0.02,
+            "other": 0.035,
+            "not-applicable": 0.7148
+          },
+          "confidence": 0.4742
+        }
+      },
+      "usage": {
+        "input_tokens": 1132,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.14,
+  "usage": {
+    "prompt_tokens": 1132,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

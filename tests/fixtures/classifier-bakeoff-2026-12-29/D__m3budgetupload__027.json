@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: requirements/PRD-create-financial-plan-from-import.md#10-open-questions\n\n## 10. Open Questions\n\nThe template-based architecture (no column-mapping wizard, no DataImportService wizard frontend) is confirmed and is not listed here. The import-first sequencing (plan record is created only after the user confirms the data preview) is confirmed and is not listed here.\n\n| ID | Question | Owner | Impact if Unresolved Before Sprint |\n|---|---|---|---|\n| ~~OQ-Template-Format~~ | ~~What is the exact expected column header format for fiscal periods in the template?~~ **RESOLVED 2026-05-20:** Fiscal period columns use the format `P1`, `P2`, … `P12`. Both template generation and upload validation must use this format. | — | Resolved. |\n| ~~OQ-Account-Scope~~ | ~~Should the template include stat accounts and driver accounts, or only revenue/expense GL accounts?~~ **RESOLVED 2026-05-20:** Template includes GL accounts only. Stat accounts and driver accounts are excluded from the template and from upload validation. **REVERSAL 2026-06-25 (M3 direction):** Statistic accounts ARE included (legitimate budgetable values, e.g. room quantity rented). Driver accounts remain excluded. The earlier \"GL-only\" wording referred to driver exclusion, not Statistic exclusion. `FetchActiveAccountsByCompanyIdAsync` (`FinancialPlanLayoutService.cs:851-867`) returns Income+Expense+Statistic by default; Phase 2 must NOT add a type-6 filter. | — | Resolved (reversal applied). |\n| ~~OQ-Preview-Scope~~ | ~~What is the minimum viable data preview — a full account-by-period grid, or a summary?~~ **RESOLVED 2026-05-20:** Full account-by-period grid. Every GL account row and all P1–P12 values must be visible in the preview before the user confirms plan creation. | — | Resolved. |\n| ~~OQ-01~~ | ~~Should the frontend poll for completion or use SignalR?~~ **RESOLVED 2026-05-20:** SignalR. `InitializeFinancialPlanFromImportAsync()` follows the same pipeline as `InitializeFinancialPlanWithActualsAsync` — the existing SignalR notification fires when plan initialization is complete. The Angular frontend listens on the same channel it already uses for plan initialization events. Engineering should confirm that intermediate Pass 1 write events do not surface partial plan state to the user before Pass 2 and final recalculation settle. | — | Resolved. |\n| ~~OQ-02~~ | ~~What should happen when an uploaded account number has no matching `FinancialPlanLineItem`?~~ **RESOLVED 2026-05-20:** Reject the upload with a validation error. Any account number in the file that has no matching `FinancialPlanLineItem` in the plan must be returned as a validation failure. No plan is created. | — | Resolved. |\n| ~~OQ-03~~ | ~~What is the desired behavior for duplicate `(accountNumber, fiscalPeriodNumber)` rows?~~ **RESOLVED 2026-05-20:** Reject the upload with a validation error. Any duplicate account number or duplicate period column in the file triggers a validation failure. No plan is created. | — | Resolved. |\n| ~~OQ-04~~ | ~~Should the feature launch behind a feature flag?~~ **RESOLVED 2026-05-20:** No feature flag required. The \"Import from File\" option is available to all users with plan creation permissions upon release. | — | Resolved. |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0383,
+            "rr": 0.0341,
+            "oq": 0.4179,
+            "none": 0.5097
+          },
+          "confidence": 0.2494
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.1155,
+            "state-sync": 0.0869,
+            "timezone": 0.0065,
+            "perf": 0.0079,
+            "contract": 0.0214,
+            "ui": 0.0237,
+            "other": 0.0211,
+            "not-applicable": 0.717
+          },
+          "confidence": 0.4703
+        }
+      },
+      "usage": {
+        "input_tokens": 1296,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.176,
+  "usage": {
+    "prompt_tokens": 1296,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

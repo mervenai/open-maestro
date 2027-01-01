@@ -8,6 +8,7 @@ arm-2 adapter pins the schema->systemone mapping with a recorded stub fixture
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ from open_maestro.classifier import (
     SYSTEMONE_STUB_REQUEST,
     SYSTEMONE_STUB_RESPONSE,
     ClassificationError,
+    ClefClassifyProvider,
     IntakeItem,
     SystemOneClassifyProvider,
     systemone_question_batch,
@@ -283,6 +285,19 @@ class TestGoNoGo:
         assert go_no_go([self._result(0.9, duration=900.0)])[0] == "ADJUST"
         assert go_no_go([self._result(None)])[0] == "STOP"
 
+    def test_vacuous_band_does_not_gate_arm(self) -> None:
+        # v0.3.1: a feature with zero >=0.9-band candidates is undecidable
+        # (vacuous), recorded, and non-gating; the arm verdict rests on the
+        # measurable features.
+        verdict, reasons = go_no_go([self._result(None), self._result(0.9)])
+        assert verdict == "GO"
+        assert any("vacuous" in reason for reason in reasons)
+
+    def test_all_vacuous_is_stop(self) -> None:
+        verdict, reasons = go_no_go([self._result(None), self._result(None)])
+        assert verdict == "STOP"
+        assert any("undecidable" in reason for reason in reasons)
+
     def test_worst_feature_gates_the_arm(self) -> None:
         verdict, reasons = go_no_go([self._result(0.95), self._result(0.75)])
         assert verdict == "ADJUST"
@@ -307,3 +322,108 @@ class TestGoNoGo:
         provider = _DictProvider([dict(wrong, confidence=0.99)])
         result = run_arm_over_feature("arm 1 (stub)", provider, feature)
         assert suggested_route_high([result], features=(feature,)) is None
+
+
+class TestClefMapping:
+    """Arm-2 clef-flash adapter pinned by the recorded live probes (X-C3)."""
+
+    @staticmethod
+    def _probes() -> dict[str, Any]:
+        import json
+
+        path = Path(__file__).parent / "fixtures" / "classifier-clef-flash-probes.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_recorded_probes_round_trip(self) -> None:
+        fx = self._probes()
+        pairs = [
+            (fx["request_risk_segment"], fx["response_risk_segment"]),
+            (fx["request_control_segment"], fx["response_control_segment"]),
+        ]
+        seen: list[dict[str, Any]] = []
+
+        def transport(request: dict[str, Any]) -> dict[str, Any]:
+            seen.append(request)
+            for req, resp in pairs:
+                if request.get("state") == req["state"]:
+                    return resp
+            raise AssertionError("request state is not pinned by the fixture")
+
+        provider = ClefClassifyProvider("", "", "", transport=transport)
+        results = provider.classify(IntakeItem, [req["state"] for req, _ in pairs])
+        # The outgoing requests reproduce the recorded requests exactly —
+        # the schema→question mapping is pinned (X-C3).
+        assert seen == [req for req, _ in pairs]
+        risk, control = results
+        assert risk["target"] == "rr"
+        assert risk["kind"] == "none"  # non-ledger -> deterministic default
+        assert risk["confidence"] == pytest.approx(0.2096)  # decoder confidence
+        # The fixture's recorded state carries its own "Segment: " prefix, so
+        # the excerpt (no "\n\n" to split on) starts with it; production items
+        # are "Anchor: ...\n\n<body>" and excerpt the body.
+        assert risk["statement"].startswith("Segment: The import save must be atomic")
+        assert control["target"] == "none"
+        assert control["confidence"] == pytest.approx(0.8271)
+        assert provider.last_usage == {"prompt_tokens": 485 + 501, "completion_tokens": 0}
+        assert provider.last_cost_usd == pytest.approx(round(0.038 * 986 / 1_000_000, 6))
+
+    def test_bad_target_choice_refused(self) -> None:
+        fx = self._probes()
+        response = json.loads(json.dumps(fx["response_risk_segment"]))
+        response["result"]["answers"]["target"]["choice"] = "banana"
+        provider = ClefClassifyProvider("", "", "", transport=lambda request: response)
+        with pytest.raises(ClassificationError, match="out of vocabulary"):
+            provider.classify(IntakeItem, [fx["request_risk_segment"]["state"]])
+
+    def test_inconsistent_ledger_kind_kept_verbatim(self) -> None:
+        # A joint answer pairing ledger with "not-applicable" is tolerated —
+        # kind is free text at draft time and validates at promotion (DN-C4).
+        fx = self._probes()
+        response = json.loads(json.dumps(fx["response_risk_segment"]))
+        response["result"]["answers"]["target"]["choice"] = "ledger"
+        response["result"]["answers"]["target"]["probabilities"] = {
+            "ledger": 0.9,
+            "rr": 0.05,
+            "oq": 0.02,
+            "none": 0.03,
+        }
+        response["result"]["answers"]["kind"]["choice"] = "not-applicable"
+        provider = ClefClassifyProvider("", "", "", transport=lambda request: response)
+        results = provider.classify(IntakeItem, [fx["request_risk_segment"]["state"]])
+        assert results[0]["target"] == "ledger"
+        assert results[0]["kind"] == "not-applicable"  # verbatim, promotion-time validated
+
+    def test_transport_failure_wrapped(self) -> None:
+        def transport(request: dict[str, Any]) -> dict[str, Any]:
+            raise RuntimeError("connection refused")
+
+        provider = ClefClassifyProvider("", "", "", transport=transport)
+        with pytest.raises(ClassificationError, match="clef request failed"):
+            provider.classify(IntakeItem, ["anything"])
+
+
+class TestHarnessNoneFilter:
+    def test_none_rows_filtered_before_scoring(self, tmp_path: Path) -> None:
+        feature = _fixture_feature(tmp_path)
+        provider = _DictProvider(
+            [
+                {
+                    "target": "none",
+                    "kind": "none",
+                    "statement": "Revision notes only; nothing register-worthy.",
+                    "severity": "medium",
+                    "blocking": False,
+                    "anchor": "",
+                    "confidence": 0.99,  # high confidence, but never a candidate
+                },
+                dict(_ARM1_RESULTS[0]),
+            ]
+        )
+        result = run_arm_over_feature("arm 1 (stub)", provider, feature)
+        assert result.error == ""
+        assert result.none_count == 1
+        assert len(result.items) == 1
+        # X-C4: the >=0.9 band is computed over candidates only.
+        assert result.band_total == 1
+        assert result.band_precision == pytest.approx(1.0)
+        assert result.found_gt == {"FX-V1"}

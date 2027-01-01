@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#75-audit-log\n\n### 7.5 Audit Log\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-30 | An audit record must be captured for every affected code when the user saves from the Review Unmapped Codes modal, containing the user, the timestamp, the action taken (Assigned, Edited, or Skipped), the AI-suggested Mapped Type, Name, and Multiplier, and the final saved Mapped Type, Name, and Multiplier. | P0 | **Note (OQ-08, Merven 2026-10-21; internal, not M3-ratified):** audit records use the existing `Code Mapping …` labels; the FR-30 action values Assigned / Edited / Skipped are unchanged. Requirement wording is unchanged. |\n| FR-31 | An audit record must be captured for codes marked Skip, recording the user, the timestamp, and a Skipped action. | P0 | |\n| FR-32 | Authorized users must be able to view the mapping change history for a selected Entity and Daily Report date, showing who made each change, when, the action taken, and the final values. | P0 | Placement: Audit Log panel on the Daily Revenue page (OQ-02 resolved 2026-10-20; register OQ-06). The same log also shows system events (User = \"System\"); export uses AG Grid's built-in Excel export. |\n| FR-33 | The change history view must be accessible only to users with Daily Revenue mapping edit permission. | P0 | |\n| FR-34 | Audit records must be retained consistently for every save action across all PMS mapping screens. | P0 | The save path must use a delivery mechanism with observable success (awaited sender or outbox); the fire-and-forget tenant audit-logger sink cannot satisfy this requirement (D-EF-4 amendment, code-verified 2026-09-22). **Deviation note (2026-10-21; Merven, internal, not M3-ratified):** Merven decided that the audit records of AI-assisted saves stay on the existing fire-and-forget platform audit path (`_logger.LogAudit`, as the existing mapping save does today) (register OQ-08 (c)). This does not meet the note above. The requirement text is unchanged; the deviation needs **M3 Product acknowledgement** (register FR-34-DEV; open; signer not named). |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.1401,
+            "rr": 0.2948,
+            "oq": 0.2511,
+            "none": 0.314
+          },
+          "confidence": 0.0242
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "transaction",
+          "probabilities": {
+            "transaction": 0.4225,
+            "state-sync": 0.143,
+            "timezone": 0.0017,
+            "perf": 0.0023,
+            "contract": 0.0304,
+            "ui": 0.0092,
+            "other": 0.0846,
+            "not-applicable": 0.3063
+          },
+          "confidence": 0.201
+        }
+      },
+      "usage": {
+        "input_tokens": 1036,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.166,
+  "usage": {
+    "prompt_tokens": 1036,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

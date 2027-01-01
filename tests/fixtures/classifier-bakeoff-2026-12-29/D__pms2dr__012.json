@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#52-stories\n\n### 5.2 Stories\n\n| ID | Story | Acceptance Criteria |\n|---|---|---|\n| US-01 | As a DRI user, I want to reach unmapped codes directly from the Daily Revenue page so that I am not required to open Validate & Balance to find them. | A \"Review Unmapped Codes\" secondary button displays on the Daily Revenue page to the right of the Comments button when unmapped codes exist, and is hidden when none exist. The entry point is removed from the Validate & Balance modal. |\n| US-02 | As a DRI user, I want the unmapped codes workflow in a centered modal so that I can see more of the grid at once. | Clicking the button opens a centered modal titled \"Review Unmapped Codes\" containing the existing unmapped-codes grid. Existing manual mapping, skip, save, and validation behavior is unchanged. |\n| US-03 | As a DRI user, I want to run AI auto-mapping on demand so that I get a starting point instead of mapping every code by hand. | A \"Run Auto Mapping\" button displays in the upper right of the modal above the grid. Clicking it requests AI suggestions and displays the existing Auto Mapping Progress window while the request runs. |\n| US-04 | As a DRI user, I want AI suggestions to populate the grid so that I can accept them rather than re-enter them. | On success the progress window closes and the returned Mapped Type, Name, Multiplier, and Confidence Level populate the corresponding grid fields. |\n| US-05 | As a DRI user, I want to see how confident the AI is in each suggestion so that I know which rows need my attention. | Confidence Level displays as a read-only percentage label with a color-coded confidence bar: 0-50% red, 51-79% orange, 80-100% green. |\n| US-06 | As a DRI user, I want to understand what the confidence number means so that I can calibrate my trust in it. | Hovering the Confidence Level column header displays the defined tooltip text (FR-13). |\n| US-07 | As a DRI user, I want to filter and sort by confidence so that I can work through low-confidence rows first or clear high-confidence rows quickly. | The grid can be filtered by confidence band and sorted by the Confidence column ascending or descending. The displayed row count reflects the active filter. Clearing the filter restores all rows and retains any edits made while filtered. |\n| US-08 | As a DRI user, I want my own mapping decisions protected so that running auto mapping is never destructive. | AI suggestions never overwrite a Mapped Type, Name, or Multiplier the user has entered or edited. |\n| US-09 | As a DRI user, when I override an AI suggestion I want the row to stop showing a confidence score so that it is clear the value is mine. | Changing Mapped Type, Name, or Multiplier on a suggested row clears the Confidence Level and displays \"Manual Selection.\" |\n| US-10 | As a DRI user, I want to skip codes that should not be mapped so that they stop blocking my Daily Report. | Checking Skip clears Mapped Type, Name, Multiplier, and Confidence Level and makes those fields read-only. Unchecking Skip restores editability but does not restore the AI suggestions. A Select-All checkbox in the header selects or deselects all Skip boxes. |\n| US-11 | As a DRI user, I want to be told plainly when auto mapping is unavailable so that I can carry on mapping manually. | If the AI endpoint is unavailable or times out, the message \"The auto-mapper is not available at this time. Please manually map or try again later.\" displays, and the full manual mapping workflow remains usable. |\n| US-12 | As a DRI user, I want my mappings validated before they save so that I do not save an incomplete row. | Clicking Save New Code Mapping validates that all required fields are provided on all non-skipped rows and stores the mappings. Rows failing validation are identified. |\n| US-13 | As a DRI user, I want to be warned before losing unsaved work so that I do not discard my mapping by accident. | Closing the modal with unsaved changes displays the standard Unsaved Changes component with the text \"You have unsaved changes. If you leave now, your changes will be lost.\" Stay preserves the changes; Leave Page closes without saving. |\n| US-14 | As a controller with DR mapping edit permission, I want a record of who assigned, edited, or skipped each code and when, so that mapping decisions are traceable for internal controls and audit. | An audit record is captured per affected code on save, containing the user, timestamp, action (Assigned, Edited, or Skipped), the AI-suggested Mapped Type, Name and Multiplier, and the final saved values. Authorized users can view this history for a selected Entity and Daily Report date. |\n| US-15 | As the DnA team, I want to know where our suggestions were overridden so that the model improves. | For every saved decision the system records what the AI suggested and whether that suggestion was used, and where it was not used, what the user saved instead. This record is held in the backend and is not displayed on the audit log. |\n| US-16 | As a user without DR mapping edit permission, I want mapping to be inaccessible so that I cannot change something I am not authorized to change. | The Review Unmapped Codes entry point is not available, the modal cannot be opened by any route, mappings cannot be modified, and the audit history is not accessible. |\n| US-17 | As M3, I want to disable AI automapping without removing manual mapping so that we can withdraw the AI capability if we need to. | When the AI automapping feature toggle is off, the Run Auto Mapping action is not presented and no AI request is made. The Review Unmapped Codes button, modal, grid, manual mapping, skip, save, validation, and audit all continue to function normally. |\n| US-18 | As a QA engineer, I want to exercise every suggestion scenario on demand so that I can test the full flow before the live AI endpoint exists. | The mock service returns deterministic results for a given input and supports forced scenarios (all confidence bands, no suggestions, partial response, unauthorized, error, and timeout) via the documented test methods in Section 9.3 (mock trigger values where the mock supports them; an invalid token for unauthorized; local tests for HTTP 500). |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0527,
+            "rr": 0.054,
+            "oq": 0.0301,
+            "none": 0.8632
+          },
+          "confidence": 0.669
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0359,
+            "state-sync": 0.0289,
+            "timezone": 0.02,
+            "perf": 0.0252,
+            "contract": 0.0297,
+            "ui": 0.0455,
+            "other": 0.0435,
+            "not-applicable": 0.7713
+          },
+          "confidence": 0.5462
+        }
+      },
+      "usage": {
+        "input_tokens": 1917,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.283,
+  "usage": {
+    "prompt_tokens": 1917,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

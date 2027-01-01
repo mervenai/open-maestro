@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#91-team-ownership-split\n\n### 9.1 Team Ownership Split\n\nThis project is delivered by two teams. The boundary is the coding service contract in Section 9.2. Nothing crosses it.\n\n| Area | Owner | ADO reference (M3 internal) |\n|---|---|---|\n| Historical coding extract and profiling | **M3 DnA** | 243113 |\n| Line description normalization standard | **M3 DnA** | 243114 |\n| Coding mapping data model and storage | **M3 DnA** | 243115 |\n| Vendor identity resolution across entities | **M3 DnA** | 243116 |\n| Derivation of mappings from coding history | **M3 DnA** | 243117 |\n| Cross-customer category taxonomy | **M3 DnA** | 243118 |\n| Coding outcome store and provenance | **M3 DnA** | 243119 |\n| Match evaluation and precedence order | **M3 DnA** | 243120 |\n| Coding suggestion service endpoint | **M3 DnA** | 243121 |\n| Confidence thresholds and auto-apply configuration | **M3 DnA** | 243122 |\n| Accuracy measurement and acceptance gates | **M3 DnA** | 243123, 243124, 243125 |\n| **Mock endpoint for parallel development** | **M3 DnA** | See 9.3 |\n| Invoice coding suggestion integration | **Outsourced** | 242760, 242761 |\n| Suggestion display, review, accept, change, clear | **Outsourced** | 242768 |\n| Coding source display | **Outsourced** | New - not previously storied |\n| Coding outcome reporting from the invoice workflow | **Outsourced** | 242769 (consumer side) |\n| Customer-level enablement configuration | **Outsourced** | 242770 |\n| Central Admin global mapping management | **Outsourced** | 242771 |\n\nADO identifiers are listed for M3-internal traceability. **The outsourced team does not require ADO access.** This document is the authoritative requirement source for outsourced scope.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.039,
+            "rr": 0.0452,
+            "oq": 0.0263,
+            "none": 0.8895
+          },
+          "confidence": 0.7273
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0184,
+            "state-sync": 0.0205,
+            "timezone": 0.0172,
+            "perf": 0.0169,
+            "contract": 0.0221,
+            "ui": 0.0179,
+            "other": 0.027,
+            "not-applicable": 0.86
+          },
+          "confidence": 0.7057
+        }
+      },
+      "usage": {
+        "input_tokens": 1040,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.613,
+  "usage": {
+    "prompt_tokens": 1040,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

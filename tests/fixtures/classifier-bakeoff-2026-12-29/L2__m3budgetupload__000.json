@@ -1,0 +1,299 @@
+{
+  "request": {
+    "command": [
+      "claude",
+      "-p",
+      "--model",
+      "claude-sonnet-5-5",
+      "--max-turns",
+      "1",
+      "--output-format",
+      "json",
+      "--json-schema",
+      "{\"type\": \"object\", \"properties\": {\"results\": {\"type\": \"array\", \"items\": {\"additionalProperties\": false, \"description\": \"The v0.3.1 classification schema (target gains 'none'), shared by all arms.\", \"properties\": {\"target\": {\"title\": \"Target\", \"type\": \"string\"}, \"kind\": {\"default\": \"\", \"title\": \"Kind\", \"type\": \"string\"}, \"statement\": {\"minLength\": 1, \"title\": \"Statement\", \"type\": \"string\"}, \"severity\": {\"default\": \"medium\", \"title\": \"Severity\", \"type\": \"string\"}, \"blocking\": {\"default\": false, \"title\": \"Blocking\", \"type\": \"boolean\"}, \"anchor\": {\"default\": \"\", \"title\": \"Anchor\", \"type\": \"string\"}, \"confidence\": {\"maximum\": 1.0, \"minimum\": 0.0, \"title\": \"Confidence\", \"type\": \"number\"}}, \"required\": [\"target\", \"statement\", \"confidence\"], \"title\": \"BakeoffItem\", \"type\": \"object\"}, \"minItems\": 25, \"maxItems\": 25}}, \"required\": [\"results\"], \"additionalProperties\": false}",
+      "--append-system-prompt",
+      "You are a pre-blueprint intake classifier for a software consulting engagement. For each numbered segment you classify whether it states a verification risk that belongs in the verification ledger (target 'ledger'), a project risk (target 'rr'), an open question for the blueprint contract (target 'oq'), or none of these (target 'none' — the segment states no risk and no open question worth a register row; use it honestly, most segments are none). For 'ledger', 'kind' must be one of: contract, other, perf, state-sync, timezone, transaction, ui. For any non-ledger target, set 'kind' to 'none'. 'severity' is high, medium, or low. 'statement' is one sentence. 'blocking' is true only when the segment says an unresolved point blocks downstream work. Answer for every segment, in order, as JSON only. 'confidence' is your probability that the target and kind are right, between 0 and 1 — report it honestly; the registers that ratify your drafts are measured against it."
+    ],
+    "prompt": "Classify these segments. Return only the JSON object {\"results\": [<one result object per segment, in order>]}.\n\nSegment 0:\nAnchor: requirements/PRD-create-financial-plan-from-import.md\n\n---\npermalink: m3budgetupload/requirements/prd-create-financial-plan-from-import\ntitle: PRD-create-financial-plan-from-import\ntype: note\n---\n\nSegment 1:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#product-requirements-document-create-financial-plan-from-import\n\n# Product Requirements Document: Create Financial Plan From Import\n\n**Document Status:** Draft v1.4\n**Last Updated:** May 26, 2026\n**Author:** Product Management\n**Audience:** Engineering, QA, Design, Product Management\n**Related Documents:** `docs/epic-create-financial-plan-from-import.md`, `docs/research/create-financial-plan-from-import-technical-analysis.md`\n\n---\n\nSegment 2:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#1-overview\n\n## 1. Overview\n\nCreate Financial Plan From Import enables hotel controllers and accountants to bootstrap a new budget or forecast in M3's ProfitStrategy product by uploading a completed Excel file instead of entering amounts line by line. Today, users who maintain spreadsheet-based budgets must manually re-key every account-period combination when creating a plan in ProfitStrategy — a process that is slow, error-prone, and a barrier to adoption for properties migrating from spreadsheet workflows. With this feature, a user opens the existing New Budget/Forecast dialog, selects \"Import from File,\" downloads a dynamically-generated Excel template prepopulated with the entity's chart of accounts and fiscal period columns, fills in plan values offline, and uploads the completed template. Because the template structure is fixed and known, no column-mapping step is required. The backend validates the uploaded file, the frontend displays a data preview for confirmation, and on confirmation a `FinancialPlan` record is created in ProfitStrategyService and populated with the imported amounts. If the upload or validation fails, no plan record is created and the user can re-upload without restarting the flow. The flow is sequenced import-first: the plan record is created only after the user confirms the preview — not as a prerequisite to file upload.\n\n---\n\nSegment 3:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#21-current-pain\n\n### 2.1 Current Pain\n\nWhen a hotel controller creates a new budget or forecast in ProfitStrategy today, they choose from three starting points: **Blank** (empty plan), **From Actuals** (seeded from prior-period GL data), or **Copy** (cloned from an existing plan). There is no file-based import path. As a result, any property that manages its budget outside of ProfitStrategy — in Excel, Google Sheets, or a third-party planning tool — must re-key every dollar amount manually after creating a blank plan. A full-service hotel with 12 fiscal periods and 150+ active GL accounts can have more than 1,800 individual data cells to populate. This manual re-entry is the most-cited friction point for new customers migrating to ProfitStrategy from spreadsheet-based workflows.\n\nSegment 4:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#22-business-impact\n\n### 2.2 Business Impact\n\n- **Onboarding friction:** New customers who bring existing spreadsheet budgets must choose between a multi-day manual data entry project or delaying their first plan creation.\n- **Data entry errors:** Manual re-keying at scale introduces transcription errors that are difficult to detect without a row-by-row reconciliation against the source file.\n- **Feature adoption ceiling:** Without file import, ProfitStrategy's planning module is positioned as a forward-looking tool only. Customers cannot bring historical budgets forward into the system, limiting the depth and continuity of their planning data.\n- **Competitive exposure:** Competing planning tools support file-based budget import.\n\n---\n\nSegment 5:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#31-goals-phase-1-mvp\n\n### 3.1 Goals (Phase 1 MVP)\n\n1. Allow users to create a new financial plan (budget or forecast) by uploading a completed Excel template through a lightweight import flow built into the New Budget/Forecast dialog.\n2. Provide a dynamically-generated, entity- and fiscal-year-specific Excel template prepopulated with COA account numbers, account names, and fiscal period columns (values blank) for the user to fill in.\n3. Accept upload of the completed template and validate structure, account numbers, and period headers without requiring column mapping.\n4. Display a data preview (accounts and values) after upload so the user can confirm the file was interpreted correctly before the plan is created.\n5. Create the `FinancialPlan` record only after user confirmation of the preview; no orphaned plan records are created on failure.\n6. Populate the new plan's `FinancialPlanData` documents with imported amounts, matched to the entity's GL accounts and fiscal periods. Default driver types are applied and backwards calculated driver inputs are saved.\n7. Surface clear, structured error feedback for validation failures so users can correct their source file and re-upload without restarting the flow.\n8. Provide a per-plan audit log accessible from the more-actions menu, recording all changes (plan creation, edits, status transitions, finalization, and sharing) with action type, description, username, and timestamp.\n\nSegment 6:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#32-non-goals-explicitly-out-of-scope-for-phase-1\n\n### 3.2 Non-Goals (Explicitly Out of Scope for Phase 1)\n\n| Out of Scope | Rationale |\n|---|---|\n| Real-time or API-based sync with third-party systems (PMS, ERP) | TBD |\n| AI-assisted column mapping | Not applicable — the template structure is fixed and no column mapping is required in this flow; deferred entirely |\n| Configurable saved mapping templates (named, user-managed) | Not applicable to the template-based flow; deferred |\n| Import file size greater than 10 MB | MVP constraint |\n| Export of plan data back to Excel | Separate feature |\n| Import of actuals or GL journal data | Separate ingestion pipeline |\n| Approval workflow for imported plans | Existing workflow applies post-import; no changes required |\n| Overwrite or merge import into an existing plan | MVP creates a new plan only. Importing to an existing plan is planned in the future. |\n| Bulk import across multiple entities in a single file | Future consideration |\n\n---\n\nSegment 7:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#4-success-metrics\n\n## 4. Success Metrics\n\n| Category | Metric | Target | Measurement Method |\n|---|---|---|---|\n| **Adoption** | Percentage of net-new plan creations using \"Import from File\" within 6 months of launch | 30% of net-new plan creations | ProfitStrategy analytics on `importType` field |\n| **Time to Value** | Median time from opening the \"Import from File\" flow to a fully-populated plan | Under 10 minutes | Timestamp delta: flow open to plan-creation event |\n| **Onboarding Velocity** | Median days from customer contract to first plan created for new ProfitStrategy customers | Reduce from 14 days to 5 days | Customer Success milestone tracking |\n| **Import Success Rate** | Percentage of import sessions that complete successfully (reach plan creation) on first upload attempt | 70% or greater | ProfitStrategy plan creation events filtered by `importType = FromFile` |\n| **Retry Rate** | Percentage of failed upload sessions where the user re-uploads at least once | Under 40% | Session-level funnel analysis |\n| **Activation** | Percentage of existing ProfitStrategy customers who create at least one imported plan within 90 days of launch | 20% | Plan creation events filtered by `importType = FromFile` |\n\n---\n\nSegment 8:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#51-primary-persona\n\n### 5.1 Primary Persona\n\nThe primary user is a **hotel controller or senior accountant** responsible for building and managing the property's annual budget or rolling forecast in ProfitStrategy. They are proficient with Excel and familiar with their chart of accounts. They are comfortable downloading a template, filling in values, and re-uploading — but are not expected to understand internal system field names, account ID formats, or fiscal period numbering conventions. The template must make these transparent.\n\nSegment 9:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#52-stories\n\n### 5.2 Stories\n\n| ID | Story | Acceptance Criteria |\n|---|---|---|\n| US-01 | As a hotel controller, I want to create a new budget plan by uploading a completed Excel template so that I do not have to re-enter data I already have. | \"Import from File\" is a selectable data source in the New Budget/Forecast dialog alongside Blank, From Actuals, and Copy From Existing. |\n| US-02 | As a hotel controller, I want to enter the plan name and fiscal year before downloading the template so that the resulting plan is immediately identifiable and the template reflects the correct entity and period structure. | The dialog collects plan name (required, max 150 chars) and fiscal year (required, from allowed list) before the template download is initiated. |\n| US-03 | As a hotel controller, I want the system to validate my uploaded template against the entity's chart of accounts so that I know immediately whether my account numbers are recognized. | The backend validates every account number in the uploaded file against the entity's active COA; unrecognized account numbers produce a structured error identifying the offending value. |\n| US-04 (Download-Template) | As a financial planning user, I want to download a prepopulated Excel template for my selected entity and fiscal year so that I know exactly which accounts and periods to enter values for. | Template contains account number, account name, and one column per fiscal period. Template is pre-filled with the entity's active COA accounts. Value columns are blank. |\n| US-05 | As a hotel controller, I want to see a clear summary of what failed after uploading my file so that I can fix errors without guessing what went wrong. | After a failed upload, Step 2 of the dialog shows a Validation Status column and an Error Messages column in the data grid. Failed rows show a red \"Fail\" badge and a plain-language error message per row. Structural errors (missing columns, duplicate period columns) appear in the file card subtitle rather than per-row. No plan is created on failure. |\n| US-06 (Preview) | As a financial planning user, I want to see a preview of the imported data before the plan is created so that I can confirm the file was interpreted correctly before committing. | Step 2 shows a data grid with accounts (account number, account name), imported values per period, and a Validation Status column. If all rows pass, the \"Create\" button is enabled. User can click Back to return to Step 1 (file is cleared) without losing plan name, fiscal year, or plan type selection. |\n| US-07 (Retry) | As a financial planning user, when my uploaded file fails validation I want to fix my file and re-upload without having to restart the entire flow so that I do not lose my plan configuration. | After validation failure on Step 2, user can click \"Replace\" (on the file card) or \"Replace file\" (in the summary row) to select a new file inline on Step 2; validation re-runs automatically. Alternatively, user can click Back to return to Step 1 with the file cleared. Plan name, fiscal year, and plan type remain populated throughout. |\n| US-08 | As a hotel controller, I want the system to validate that the entity I am importing for is one I have access to, so that I cannot accidentally create a plan for the wrong property. | The entity is pre-filled from the user's current entity context and validated against `UserEntityLoader`; users cannot import for entities outside their access. |\n| US-09 | As a hotel controller, I want to upload files up to 10 MB without the browser timing out so that my full annual budget file submits reliably. | Files up to 10 MB upload successfully. Files exceeding 10 MB are rejected before upload with a clear error message stating the size limit. |\n| US-10 | As a hotel controller, I want to import an Excel file so that I can use the standard template format provided by the system. | The file upload step accepts `.xlsx`. Other file types are rejected before any processing with a clear error message. |\n| US-11 | As a hotel controller, I want to understand that an upload with validation errors was fully rejected and not partially applied, so that I know what remediation is needed. | If any validation error is found, the entire upload is rejected and no plan is created. The error display explicitly states that no data was imported and the user must correct and re-upload. |\n| US-12 | As a system administrator, I want plan creation via import to respect existing entity-level role permissions so that users cannot create plans for entities they are not authorized to access. | Plan creation triggered by a confirmed import enforces the same `Create` permission on the Profit Strategy `BD` module that governs all other plan creation paths. |\n| US-13 | As a hotel controller, I want to view an audit log of all changes made to a financial plan so that I can track who made changes and when. | An \"Audit Log\" option appears in the more actions menu for every plan on the module landing page and in the plan toolbar. Clicking it opens a modal showing the audit log for that plan. (See FR-26, FR-27) |\n| US-14 | As a hotel controller, I want the audit log to show me which line item was updated so that I can quickly identify the source of a change without digging into the plan data. | Plan Edited entries include the account name and account number of the affected line item in the action description. Field-level change details (old value / new value) are not shown. (See FR-24) |\n| US-15 | As a hotel controller, I want to export the audit log to Excel so that I can share a record of changes with stakeholders or management. | Right-clicking the AG Grid in the audit log modal exposes a native AG Grid context menu with an Export to Excel option. The exported file includes all columns: Action Type, Action Description, Username, Timestamp. (See FR-27) |\n| US-16 | As a M3 system administrator, I want audit log retention to be governed by a backend configuration value so that storage can be managed without a code change if needed in the future. | A `AuditLogRetentionDays` configuration value exists in the service's app settings. When null or absent, records are retained indefinitely. When set to a positive integer, records older than that many days are eligible for purge (purge mechanism is out of scope). (See FR-28) |\n\n---\n\nSegment 10:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#6-ux-flow\n\n## 6. UX Flow\n\nThis section describes the two-step template-based import flow. Because the template structure is fixed and known, there is no column-mapping step. Plan creation occurs only after the user confirms a validated data preview on Step 2. The other data source paths (Blank, From Actuals, Copy From Existing) remain single-step and are unaffected.\n\nSegment 11:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#61-happy-path\n\n### 6.1 Happy Path\n\n**Opening the Dialog**\n\nThe user navigates to the Budgets & Forecasts landing page and clicks \"New Budget\" (or \"New Forecast\"). The `BudgetsAndForecastNewBudgetModalComponent` opens as a Material dialog.\n\n**Step 1 — Pick source & upload**\n\nThe user enters:\n- Plan name (required, max 150 characters)\n- Fiscal year (required, selected from the allowed-years dropdown)\n- Data source: **Import from File**\n\nSelecting Import from File reveals a yellow explainer box and the Budget file section below the data source buttons. The Budget file section contains a \"Download .xlsx template\" link and a drag-and-drop / Attach File upload zone with helper text \"Excel (.xlsx) only · Max 10MB\". The user optionally downloads the template, fills it in offline, and attaches the completed file.\n\nAfter a file is attached, a file card appears showing the filename, file size, and \"will validate on Continue\". The Continue button becomes enabled. Client-side guards reject files over 10 MB or with a non-`.xlsx` extension before any network call is made. Validation does not fire on file attach — it fires when the user clicks Continue.\n\nThe user clicks **Continue**. The frontend POSTs the file to the validation endpoint.\n\n**Step 2 — Validate & create (success state)**\n\nThe backend validates the uploaded file and returns a structured preview payload with pass/fail results per row. Because all rows passed validation, the frontend renders Step 2 in the success state:\n\n- Heading: \"Review your imported data\"\n- Subheading: \"We validated your file against the template. Click Create to finish setting up the budget.\"\n- File card shows the filename with a green checkmark and \"File validated · {n} rows ready to import\" with a \"Replace\" link\n- \"Download .xlsx template\" link is available\n- AG Grid with columns: GL (account number, pinned left), Account (account name, pinned left), P1–P12 (horizontally scrollable, showing first 3 periods with the rest scrollable), Validation Status (green \"Pass\" badge per row), Error Messages (empty for all rows)\n- Footer: \"+ {n} more rows · showing first 3 of 12 fiscal periods\"\n- Pass/fail summary row: \"{n} pass · 0 fail\" | \"Replace file\" link\n\nThe **Create** button is enabled. The user clicks **Create**.\n\n**Plan Creation and Driver Back-Calculation**\n\nOn Create, the backend:\n1. Creates a `FinancialPlan` document with `importType: FromFile`, using plan name, plan type, fiscal year, `CustomerId`, and `EntityId`. Status is set to `InProgress`.\n2. Calls `InitializeFinancialPlanFromImportAsync()` to match each imported row's `(accountNumber, fiscalPeriodNumber, amount)` to the correct `FinancialPlanData` document by `LineItemAccountNumber` and writes the amount into the correct `PeriodData` slot (Pass 1).\n3. Runs driver back-calculation in topological sort order (Pass 2): `Percent = (DependentTotal / ReferenceAmount) × 100`; `StatRate = DependentTotal / ReferenceAmount`. A final full recalculation resolves cascading formula dependencies.\n\n**Redirect to New Plan**\n\nThe Angular frontend receives a SignalR plan-initialization-complete notification, detects that the plan has been created and population is complete, and navigates to the plan detail view for the new `FinancialPlan`.\n\nSegment 12:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#62-failure-branch-a-template-download-fails\n\n### 6.2 Failure Branch A: Template Download Fails\n\nTemplate download failure is expected to be rare (the endpoint generates a deterministic file from data already available to the system). If the \"Download .xlsx template\" request fails, the frontend surfaces an inline error message within the dialog: \"The template could not be generated. Please try again.\" A retry button re-triggers the download request. The user remains on Step 1 and does not lose their plan name or fiscal year selection.\n\nSegment 13:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#63-failure-branch-b-upload-validation-fails-step-2-error-state\n\n### 6.3 Failure Branch B: Upload Validation Fails (Step 2 Error State)\n\nIf the backend returns validation failures after the user clicks Continue, the frontend renders Step 2 in the error state:\n\n- Heading: \"Fix the errors below to continue\"\n- Subheading: \"Some rows failed validation. Replace the file or edit it in Excel and re-upload.\"\n- File card shows the filename with a red error icon and \"{n} of {total} rows failed validation · fix the highlighted cells and re-upload\" with a \"Replace\" link\n- The same AG Grid is shown, but failed rows display a red \"Fail\" badge in the Validation Status column and a plain-language error message in the Error Messages column. The specific offending cell(s) in failed rows are highlighted. Passing rows show a green \"Pass\" badge and an empty Error Messages cell.\n- Pass/fail summary: \"{n} pass · {n} fail\" | \"Replace file\" link\n\nError message formats per row:\n\n| Error Condition | Error Messages column |\n|---|---|\n| Non-numeric value in a period column | `P{n} – Not a valid number` |\n| Blank GL cell or account number not in entity's COA | `Invalid GL code` |\n| Missing/renamed required columns (structural) | Shown in file card subtitle, not per-row |\n| Duplicate period column (structural) | Shown in file card subtitle, not per-row |\n\nNo `FinancialPlan` record is created. The **Create** button is disabled when any failures exist.\n\nThe user has two remediation paths:\n- **Replace file inline (stays on Step 2):** Click \"Replace\" on the file card or \"Replace file\" in the summary row. A file picker opens inline on Step 2. After a new file is selected, validation re-triggers automatically and Step 2 refreshes with new results.\n- **Back to Step 1 (file cleared):** Click Back. The user returns to Step 1 with the file input reset to the empty drop zone. Plan name, fiscal year, and plan type are preserved; the previously uploaded file is not retained.\n\nSegment 14:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#64-failure-branch-c-plan-creation-fails-after-create\n\n### 6.4 Failure Branch C: Plan Creation Fails After Create\n\nIf plan creation or data population fails after the user clicks Create, the backend rolls back any partial writes. No orphaned `FinancialPlan` record is left in the database. The frontend displays an error message on Step 2: \"Plan creation failed. Please try again.\" A retry button re-submits the Create request. The user does not need to re-upload the file.\n\n---\n\nSegment 15:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#7-functional-requirements\n\n## 7. Functional Requirements\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-01 | The \"Import from File\" option must appear as a selectable data source in the New Budget/Forecast dialog, at parity with Blank, From Actuals, and Copy From Existing. | P0 | Wires `importData()` stub; surfaces hidden button in template. |\n| FR-01a | When any data source option is selected, a dynamic explainer box must appear immediately below the data source button group. The box uses a yellow-tinted background (consistent with the existing Blank, From Actuals, and Copy From Existing explainer boxes) and displays a bold title matching the selected option name, one or two sentences describing what the option does, and a \"Note:\" sentence describing plan status and visibility behavior. When \"Import from File\" is selected, the explainer box must read: **Title:** \"Import from File\" — **Text:** \"Creates a new budget by uploading a completed Excel template. Download the template for your entity and fiscal year, enter your plan values in the P1–P12 columns, and upload the file. The system will validate your data and show a preview before the plan is created.\" — **Note:** \"Budget starts in In Progress status and is only visible to the author until Shared Mode is updated to include collaborators with permissions.\" Additionally, when \"Import from File\" is selected, the Budget file section (explainer + \"Download .xlsx template\" link + upload zone) must appear below the explainer box. Deselecting \"Import from File\" and choosing any other data source must hide the Budget file section. | P0 | Existing options already have explainer boxes; this extends the same pattern to the Import from File option. |\n| FR-02 | Plan name (required, max 150 chars) and fiscal year (required) must be collected on Step 1 before the user can click Continue. Both fields use the same validation as existing plan creation paths. The \"Download .xlsx template\" link on Step 1 is disabled until both fields are populated. | P0 | |\n| FR-03 | A backend endpoint must generate an entity- and fiscal-year-specific `.xlsx` template on demand. The template must contain one row per active GL account (account number and account name pre-filled; stat and driver accounts excluded) and columns `P1` through `P12`/`P13` for fiscal period values (values blank). The template must be generated at request time to reflect the current Financial Plan layout state. **REVERSAL 2026-06-25 (M3 direction):** Statistic accounts ARE included (see OQ-Account-Scope reversal). Driver accounts remain excluded. | P0 | Net-new endpoint. Fiscal period column headers are `P1`–`P12`/`P13`; different entities may have different fiscal calendars. |\n| FR-04 | The file upload step must accept `.xlsx` files only. All other file types must be rejected before any upload with an error message stating accepted file types. | P0 | MVP constraint; template is always `.xlsx`. |\n| FR-05 | The file upload step must reject files larger than 10 MB before upload, with an error message stating the size limit. | P0 | MVP constraint. |\n| FR-06 | The backend must validate the uploaded file's structure: required columns present (`AccountNumber`, `AccountName`, `P1`–`P12`/`P13`), every account number present in the file matching a `FinancialPlanLineItem` in the plan, no duplicate account number rows, no duplicate period columns, and all non-blank amounts parseable as numeric values (positive, negative, or zero). Blank period cells are treated as `$0` and are not a validation error. Partial uploads (file contains fewer rows than the entity's full COA) are permitted — accounts absent from the file are initialized to `$0` in the created plan. Any other violation is a validation failure — no plan is created. **Note (M3 direction 2026-06-25):** The documented data-entry convention is to enter all amounts as positive magnitudes regardless of account type; CoreSelect applies sign internally via `IsCreditMinusDebitSummary`. The parser remains permissive (accepts positive, negative, or zero) per this requirement; negative values are not rejected. | P0 | Structure is fixed by the template; validation is deterministic. |\n| FR-07 | If validation fails, the backend must return structured error details per row: each row in the response payload includes a validation status (`pass` or `fail`) and, for failed rows, an error message using the following formats — `P{n} – Amount is required` (blank amount cell), `P{n} – Not a valid number` (non-numeric value), `Invalid GL code` (blank account number cell or account number not in entity's COA). Structural errors (missing/renamed required columns, duplicate period columns) are returned as file-level errors, not per-row. No `FinancialPlan` record is created on validation failure. | P0 | Both a blank GL cell and an account number not in the entity's COA produce the same \"Invalid GL code\" message. There is no distinct \"GL – Code missing\" error. |\n| FR-08 | If validation passes, the backend must return a structured data representation (account number, account name, values per period) suitable for display in a frontend preview. | P0 | Preview is shown before the user confirms plan creation. |\n| FR-09 | The frontend must display a full account-by-period data grid on Step 2 for both validation success and validation failure states. The grid must show every GL account row (account number, account name, P1–P12/P13 values) plus two additional columns: Validation Status (green \"Pass\" badge or red \"Fail\" badge per row) and Error Messages (plain-language error text for failed rows, empty for passing rows). The grid is read-only and horizontally scrollable for P1–P12/P13. The user must be able to replace the file inline on Step 2 (stays on Step 2) or click Back to return to Step 1 (file cleared) without losing plan name, fiscal year, or plan type selection. | P0 | The grid serves as both the data preview and the validation results display. AG Grid Enterprise (already a platform dependency) is the recommended implementation. |\n| FR-10 | Plan creation must be initiated only after the user explicitly clicks \"Create\" on Step 2. The \"Create\" button must be enabled only when all rows in the validation grid show \"Pass\" status (zero failures). On Create, the backend creates a `FinancialPlan` document with `importType: FromFile`, using plan name, plan type, fiscal year, `CustomerId`, and `EntityId`. Status is set to `InProgress`. | P0 | Import-first sequencing: plan record is created after user confirms the validated preview, not pre-upload. |\n| FR-11 | If any validation error is found in the uploaded file, the entire upload must be rejected. No `FinancialPlan` and no `FinancialPlanData` records are created. The upload is atomic. | P0 | No partial import. |\n| FR-12 | Following plan creation, `InitializeFinancialPlanFromImportAsync()` must match each imported row's account number and fiscal period to the corresponding `FinancialPlanData` document by `LineItemAccountNumber` and write the amount into the correct period slot (Pass 1). Blank period cells are coerced to `0` before Pass 1 writes. Driver back-calculation must then run in topological sort order (Pass 2): `Percent = (DependentTotal / ReferenceAmount) × 100`; `StatRate = DependentTotal / ReferenceAmount`. A final full recalculation must resolve cascading formula dependencies. Zero-denominator (including cases where blank-coerced `$0` values produce a zero reference amount), missing `ReferenceItemId`, and no-driver-type cases must be handled explicitly — result is a `$0` driver value, not an exception. | P0 | Net-new method in `FinancialPlanDataService`. `DependencyGraphService`/`FormulaCalculationService` must be used when calculating. |\n| FR-13 | Account number matching in `InitializeFinancialPlanFromImportAsync()` must use `FinancialPlanLineItem.LineItemAccountNumber` as the matching key. Rows where no matching line item is found must be logged as a server-side warning and skipped; they must not abort plan creation. | P0 | |\n| FR-14 | The newly-created `FinancialPlan` must be created with `Status = InProgress`, `IsCheckedOut = false`, `IsDeleted = false`, and `CreatedBy` populated from the authenticated user's identity. | P0 | |\n| FR-15 | On plan creation success, the Angular frontend must navigate the user to the plan detail view for the new plan. Completion is detected via the existing SignalR notification emitted when publishing the `FinancialPlanNotificationIntegrationEvent` using the Publisher — consistent with the \"Create from Actuals\" flow. | P0 | Engineering to confirm intermediate Pass 1 events do not surface partial plan state before recalculation settles. |\n| FR-16 | On upload validation failure, the Angular frontend must advance to Step 2 in the error state and display per-row validation results in the grid. Plan name, fiscal year, and plan type must be preserved in component state. The user can replace the file inline on Step 2 (triggers re-validation automatically) or click Back to return to Step 1 (file input cleared, all other state preserved). | P0 | |\n| FR-17 | If plan creation fails after the user clicks Create (post-confirmation failure), the backend must roll back any partial writes. No orphaned `FinancialPlan` record may remain. The frontend must display an inline error on Step 2 with a retry button. The user does not need to re-upload the file to retry. | P0 | |\n| FR-18 | The `ImportType` enum in ProfitStrategyService must be extended with a `FromFile` value. The existing `switch(importType)` in `CreateAsync()` must handle the new case. | P0 | Affects `M3.ProfitStrategyService.Common/Enums/ImportType.cs`. |\n| FR-19 | The frontend `FinancialPlanDataSource` enum must be extended with `IMPORT_DATA` aligned to the new backend `FromFile` import type value, ensuring the numeric or string mapping is consistent end-to-end. | P0 | Affects `M3.Core/ClientApp/src/app/data/budgets-and-forecast/budgets-and-forecast.enum.ts`. |\n| FR-20 | All import operations must be scoped to the authenticated user's entity (`EntityId`) and customer (`CustomerId`). Users cannot upload or create plans for entities outside their Okta-validated access. | P0 | Enforced via Okta JWT + `UserEntityLoader` in ProfitStrategyService. |\n| FR-21 | The feature must support both Budget and Forecast plan types. Plan type is determined by which creation flow the user entered (Budgets landing page or Forecasts landing page). | P0 | |\n| FR-22 | Plan creation via confirmed import must be idempotent. If the confirmation request is received more than once (e.g., due to retry), a second `FinancialPlan` must not be created. A uniqueness check on the upload session or a `DataImportId` equivalent must be performed before plan creation. | P0 | |\n\nSegment 16:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#72-audit-log-functional-requirements\n\n### 7.2 Audit Log Functional Requirements\n\nThe following requirements define the Audit Log feature. The audited actions and their descriptions are:\n\n| Action Type | Action Description |\n|---|---|\n| Plan Created | \"Plan created via [Blank / From Actuals / Copy From Existing / Import From File]\" |\n| Plan Edited | \"Line item [AccountName (AccountNumber)] updated\" |\n| Plan Imported | \"Plan created from Excel import\" |\n| Status Changed | \"Status changed to [NewStatus]\" |\n| Plan Finalized | \"Plan finalized\" |\n| Plan Shared | \"Plan shared with [Username]\" |\n| Comment Added | \"Comment added\" |\n\nCheck-in and check-out operations are NOT audited.\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-23 | **Audit Log Collection.** A new MongoDB collection `FinancialPlanAuditLogs` stores audit entries. Each document contains: `PlanId` (reference to `FinancialPlans`), `CustomerId`, `EntityId`, `ActionType` (enum), `ActionDescription` (string), `Username` (string, from Okta JWT at write time), `Timestamp` (UTC). Multi-tenancy is handled transparently by `TenantMongoRepository<T>`. | P1 | New MongoDB collection; no changes to existing `FinancialPlans` collection schema. |\n| FR-24 | **Audit Log Writes.** An `IFinancialPlanAuditService` is called at each audited action point throughout `ProfitStrategyService`. Writes are fire-and-forget with logged failures — a failed audit write must not fail the primary operation. | P1 | |\n| FR-25 | **Audit Log API.** A `GET /api/budgets/{planId}/audit-log` endpoint returns paginated audit entries for the given plan, sorted by `Timestamp` descending. Query parameters: `page` (default 1), `pageSize` (default 25). Response includes total record count for pagination. Enforces existing plan-level access permissions. | P1 | |\n| FR-26 | **Audit Log Menu Entry.** An \"Audit Log\" menu item using the document-with-info-badge icon is added to: (a) the vertical ellipsis more-actions menu on each plan row on the module landing page, and (b) the more-actions menu in the plan toolbar. The label is \"Audit Log.\" | P1 | |\n| FR-27 | **Audit Log Modal.** Clicking \"Audit Log\" opens a wide Angular Material dialog containing an AG Grid Enterprise table with server-side pagination (page size 25). Columns: Action Type, Action Description, Username, Timestamp. Default sort: Timestamp descending. All columns are user-sortable. No filtering controls. Right-click context menu exposes native AG Grid Export to Excel functionality. The exported file includes all four columns. | P1 | |\n| FR-28 | **Retention Configuration.** `AuditLogRetentionDays` is defined in app settings. Null or absent = indefinite retention. A positive integer value defines the retention window in days. No purge job is implemented — the config value is wired up and validated at startup only. | P1 | |\n\n---\n\nSegment 17:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#81-performance\n\n### 8.1 Performance\n\n| ID | Requirement | Target |\n|---|---|---|\n| NFR-P-1 | Maximum accepted file size | 10 MB (MVP constraint) |\n| NFR-P-2 | File upload and transmission time for a 10 MB file on a standard enterprise network | Under 30 seconds |\n| NFR-P-3 | Backend validation time for a 10 MB template file | Under 60 seconds from receipt |\n| NFR-P-4 | End-to-end time from user clicking \"Create\" on Step 2 to the plan detail page loading (P95, 10 MB file) | Under 120 seconds |\n| NFR-P-6 | Plan detail page load time after redirect (P95, broadband) | Under 3 seconds |\n\nSegment 18:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#82-security\n\n### 8.2 Security\n\n| ID | Requirement | Detail |\n|---|---|---|\n| NFR-S-1 | Authentication | All DataImportService and ProfitStrategyService API calls require a valid Okta JWT (`Authorization: Bearer {token}`). Unauthenticated requests are rejected with HTTP 401. |\n| NFR-S-2 | Entity scoping | ProfitStrategyService API calls require `M3-CUSTOMER-ID` and `M3-ENTITY-ID` headers. MongoDB tenant interceptors filter all reads and writes by `CustomerId`. A user cannot upload or create a plan for an entity they do not have access to; `UserEntityLoader` enforces this during template generation and upload validation. |\n| NFR-S-3 | Authorization | Plan creation via import requires the same `Create` permission on the Profit Strategy `BD` module that governs all other plan creation paths. The consumer must enforce this; it must not bypass role checks. |\n| NFR-S-4 | Data in transit | All API communication uses TLS 1.2 or higher. File content is transmitted only over encrypted channels. |\n| NFR-S-5 | Uploaded file handling | Raw uploaded file bytes must not be persisted beyond the validation and parsing step unless stored via established infrastructure (e.g., DataImportService file storage). Parsed row data is passed to plan creation logic in memory or via a short-lived payload; it is not written to long-term storage independently of the `FinancialPlan` document. |\n\nSegment 19:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#83-data-integrity\n\n### 8.3 Data Integrity\n\n| ID | Requirement | Detail |\n|---|---|---|\n| NFR-DI-1 | Atomicity | Import is all-or-nothing. If validation fails on any row, no `FinancialPlan` and no `FinancialPlanData` records are created. |\n| NFR-DI-2 | GL account validation | Every account number in the uploaded file is validated by the backend against the entity's active COA before the plan is created. ProfitStrategyService does not re-validate account numbers at the plan-population stage but must log a warning and skip any row whose account number does not match an existing `FinancialPlanLineItem.LineItemAccountNumber`. |\n| NFR-DI-3 | Idempotency | The plan creation handler checks a session or upload identifier before creating a plan. If a `FinancialPlan` with the same identifier already exists, the handler does not create a duplicate and exits cleanly. |\n| NFR-DI-4 | Audit fields | The created `FinancialPlan` document populates `CreatedBy` from the authenticated user's identity and `CreatedDate` from the server clock at creation time. |\n\nSegment 20:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#84-reliability\n\n### 8.4 Reliability\n\n| ID | Requirement | Detail |\n|---|---|---|\n| NFR-R-1 | Plan creation failure handling | If plan creation or data population fails after user confirmation, the backend must roll back partial writes and return a clear error to the frontend. If the failure occurs in an async consumer (MassTransit), the consumer must retry up to 3 times with exponential backoff before moving the message to a dead-letter queue. A dead-letter queue alert must notify engineering on-call. |\n| NFR-R-2 | Frontend polling timeout | If the frontend polls for plan creation completion and does not receive a success signal within 3 minutes, it must display a message informing the user that processing is taking longer than expected and instructing them to check back. It must not display a false error state. |\n| NFR-R-3 | Status endpoint availability | The plan creation status endpoint (polling or SignalR) must remain available for the duration of active post-confirmation sessions. |\n\nSegment 21:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#85-observability\n\n### 8.5 Observability\n\n| ID | Concern | Requirement |\n|---|---|---|\n| NFR-O-1 | Backend error logging | All errors occurring in the import and plan creation pipeline must be logged via the service's standard `ILogger` infrastructure at the appropriate severity level. Covered events: file parsing and structural validation failures (`Error`), template generation failures (`Error`), plan creation rollbacks (`Error`), MassTransit consumer exceptions (`Error`), unmatched account rows during plan population (`Warning` — skip and continue, per FR-13). Each log entry must include structured context where available: `PlanId`, `CustomerId`, `EntityId`, and a description of the failure. Audit write failures (FR-24) must be logged at `Warning` severity without propagating the exception to the caller. |\n\n---\n\nSegment 22:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#9-technical-notes\n\n## 9. Technical Notes\n\nThis section summarizes the engineering findings from the technical analysis at `docs/research/create-financial-plan-from-import-technical-analysis.md`. Engineers should read the full document for file paths, data model schemas, and code-level detail. This section highlights the items most likely to affect sprint planning and design decisions.\n\n**Architecture decision:** This feature uses a template-based import flow. The DataImportService column-mapping wizard and the `DataImportMappingComponent` frontend components are NOT used. DataImportService may still be referenced for file receipt or storage infrastructure if convenient, but the column-mapping workflow is bypassed entirely.\n\nSegment 23:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#91-the-engineering-gaps\n\n### 9.1 The Engineering Gaps\n\nThe technical analysis identified the following specific gaps that must be closed for this feature to work end-to-end.\n\n**ProfitStrategyService:**\n\n| Gap | File / Location | Description |\n|---|---|---|\n| Gap 1 | `M3.ProfitStrategyService.Common/Enums/ImportType.cs` | Add `FromFile` enum value. Extend the `switch(importType)` in `FinancialPlanService.CreateAsync()` with a `FromFile` case. |\n| Gap 2 | `M3.ProfitStrategyService.Messaging/Consumers/` | Implement `BudgetImportIntegrationEventConsumer` — the MassTransit consumer that receives the confirmed import and orchestrates plan creation and data population. |\n| Gap 3 | `M3.ProfitStrategyService.Service/FinancialPlanDataService.cs` | Implement `InitializeFinancialPlanFromImportAsync()` — matches imported `(accountNumber, fiscalPeriodNumber, amount)` tuples to `FinancialPlanData` documents by `LineItemAccountNumber` and writes amounts into the correct `PeriodData` slot. |\n| Gap 4 | `M3.ProfitStrategyService.MongoDataAccess/Models/FinancialPlan.cs` | Add an optional `DataImportId` field to `FinancialPlan` as an idempotency key. Index this field for uniqueness lookups before plan creation. |\n| Gap 5 | `FinancialPlanService.CreateAsync()` / consumer | Account numbers received from the upload must be matched to `FinancialPlanLineItem.LineItemAccountNumber` within the newly-created plan layout. Rows with no matching line item are logged as warnings and skipped. |\n\n**Core Angular:**\n\n| Gap | File / Location | Description |\n|---|---|---|\n| Gap 6 | `budgets-and-forecast-new-budget-modal.component.ts` | Implement `importData()` — collect plan name and fiscal year from the dialog form, call the template generation endpoint, handle upload, display preview, and trigger plan creation on confirmation. |\n| Gap 7 | `budgets-and-forecast-new-budget-modal.component.html` | Render the \"Import from File\" option card in the data source selector template. The button currently exists in code but is absent from the `@if` branches that render the UI. |\n| Gap 8 | `budgets-and-forecast-new-budget-modal.component.ts` | Manage two-step state within the modal: Step 1 (plan metadata + data source + file attach) and Step 2 (validation results grid + Create action). Step 1 state: planName, fiscalYear, planType, selectedFile. Step 2 state: validationPayload (rows with pass/fail status and error messages). Back from Step 2 clears selectedFile and validationPayload and returns to Step 1. Replace file on Step 2 re-runs validation and refreshes Step 2. Closing modal at any step resets all state. Plan name, fiscal year, and plan type are never cleared by step transitions. |\n| Gap 9 | Modal or a new import component | Implement post-confirmation completion detection and redirect. A polling mechanism against a ProfitStrategyService status endpoint, or a SignalR notification when the plan is created, is required to trigger navigation to the new plan detail view. |\n\n**Enum alignment:**\n\n| Gap | Description |\n|---|---|\n| Gap 10 | The frontend `FinancialPlanDataSource.IMPORT_DATA` enum value and the backend `ImportType.FromFile` value must be aligned. The numeric or string mapping must be confirmed consistent across the Angular service layer, the `FinancialPlanPostRequest` model, and the ProfitStrategyService API contract. |\n\nSegment 24:\nAnchor: requirements/PRD-create-financial-plan-from-import.md#92-architecture-notes\n\n### 9.2 Architecture Notes\n\n**Template Generation**\n\nA new backend endpoint is required to generate the entity- and fiscal-year-specific Excel template on demand. This endpoint must query the entity's active COA accounts and fiscal period structure and return a populated `.xlsx` file. The template is generated at request time (not cached) to ensure it reflects the current COA state.\n\n**Template Parsing and Validation**\n\nThe backend receives the uploaded `.xlsx` file and validates it against the expected structure: column headers must match fiscal periods for the selected entity and fiscal year; account numbers must match the entity's active COA. No column-mapping logic is needed — the structure is fixed and agreed at template generation time.\n\n**Driver Back-Calculation**\n\n`InitializeFinancialPlanWithActualsAsync` in `FinancialPlanDataService.cs` handles post-import population via a two-pass algorithm. Pass 1 imports raw amounts into `FinancialPlanData` documents. Pass 2 runs in topological sort order to reverse-calculate driver values: `Percent = (DependentTotal / ReferenceAmount) × 100`; `StatRate = DependentTotal / ReferenceAmount`. A final full recalculation resolves cascading formula dependencies. The following edge cases must be handled explicitly — they are silent failure risks if not addressed:\n\n- Items with a missing `ReferenceItemId`\n- Zero denominators (divide-by-zero in Percent and StatRate calculations)\n- Items with no configured driver type\n\n**DataImportService Scope**\n\nThe DataImportService \"Budget Import\" seeded field schema and `DataImportMappingComponent` column-mapping wizard are NOT used in this flow. DataImportService may still be referenced for file receipt or storage if that infrastructure is convenient for the backend implementation, but the column-mapping workflow is bypassed entirely.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "description": "The v0.3.1 classification schema (target gains 'none'), shared by all arms.",
+            "properties": {
+              "target": {
+                "title": "Target",
+                "type": "string"
+              },
+              "kind": {
+                "default": "",
+                "title": "Kind",
+                "type": "string"
+              },
+              "statement": {
+                "minLength": 1,
+                "title": "Statement",
+                "type": "string"
+              },
+              "severity": {
+                "default": "medium",
+                "title": "Severity",
+                "type": "string"
+              },
+              "blocking": {
+                "default": false,
+                "title": "Blocking",
+                "type": "boolean"
+              },
+              "anchor": {
+                "default": "",
+                "title": "Anchor",
+                "type": "string"
+              },
+              "confidence": {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "title": "Confidence",
+                "type": "number"
+              }
+            },
+            "required": [
+              "target",
+              "statement",
+              "confidence"
+            ],
+            "title": "BakeoffItem",
+            "type": "object"
+          },
+          "minItems": 25,
+          "maxItems": 25
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "response": {
+    "result": {
+      "results": [
+        {
+          "target": "none",
+          "statement": "Front matter metadata only.",
+          "confidence": 0.97,
+          "kind": "none",
+          "severity": "low",
+          "anchor": "front-matter"
+        },
+        {
+          "target": "none",
+          "statement": "Document header with status and related docs; no risk.",
+          "confidence": 0.95,
+          "kind": "none",
+          "severity": "low",
+          "anchor": "title"
+        },
+        {
+          "target": "none",
+          "statement": "Overview describes the feature and flow; no risk or question.",
+          "confidence": 0.9,
+          "kind": "none",
+          "severity": "low",
+          "anchor": "1-overview"
+        },
+        {
+          "target": "none",
+          "statement": "Describes current pain; background only.",
+          "confidence": 0.93,
+          "kind": "none",
+          "severity": "low",
+          "anchor": "21-current-pain"
+        },
+        {
+          "target": "none",
+          "statement": "Business impact narrative; no register row.",
+          "confidence": 0.9,
+          "kind": "none",
+          "severity": "low",
+          "anchor": "22-business-impact"
+        },
+        {
+          "target": "none",
+          "statement": "Goals list; states intent, not a risk.",
+          "confidence": 0.88,
+          "kind": "none",
+          "severity": "low",
+          "anchor": "31-goals"
+        },
+        {
+          "target": "oq",
+          "statement": "The non-goals table leaves the rationale for excluding real-time or API sync with PMS/ERP as TBD.",
+          "confidence": 0.5,
+          "kind": "none",
+          "severity": "low",
+          "anchor": "32-non-goals",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "statement": "Success metrics targets; no risk or open question.",
+          "confidence": 0.85,
+          "kind": "none",
+          "severity": "low",
+          "anchor": "4-success-metrics"
+        },
+        {
+          "target": "none",
+          "statement": "Persona description only.",
+          "confidence": 0.95,
+          "kind": "none",
+          "severity": "low",
+          "anchor": "51-primary-persona"
+        },
+        {
+          "target": "none",
+          "statement": "User stories with acceptance criteria; no explicit risk.",
+          "confidence": 0.8,
+          "kind": "none",
+          "severity": "low",
+          "anchor": "52-stories"
+        },
+        {
+          "target": "none",
+          "statement": "UX flow introduction; no risk.",
+          "confidence": 0.93,
+          "kind": "none",
+          "severity": "low",
+          "anchor": "6-ux-flow"
+        },
+        {
+          "target": "ledger",
+          "statement": "The happy path creates the plan, writes imported amounts, and back-calculates drivers in two passes, then relies on a SignalR completion notification to redirect, so the data and the completion signal must be verified as consistent.",
+          "confidence": 0.55,
+          "kind": "state-sync",
+          "severity": "medium",
+          "anchor": "61-happy-path"
+        },
+        {
+          "target": "none",
+          "statement": "Template download failure branch with defined handling; no unresolved risk.",
+          "confidence": 0.8,
+          "kind": "none",
+          "severity": "low",
+          "anchor": "62-failure-branch-a"
+        },
+        {
+          "target": "none",
+          "statement": "Validation failure branch with defined error formats; behavior specified.",
+          "confidence": 0.75,
+          "kind": "none",
+          "severity": "low",
+          "anchor": "63-failure-branch-b"
+        },
+        {
+          "target": "ledger",
+          "statement": "Plan creation failure after Create must roll back partial writes with no orphaned FinancialPlan record, which must be verified across the plan and plan-data writes.",
+          "confidence": 0.7,
+          "kind": "transaction",
+          "severity": "high",
+          "anchor": "64-failure-branch-c"
+        },
+        {
+          "target": "ledger",
+          "statement": "Import must be atomic and idempotent with rollback, with a duplicate-confirmation check and a possible intermediate Pass 1 event surfacing partial plan state before recalculation settles, and the account scope was reversed to include statistic accounts.",
+          "confidence": 0.5,
+          "kind": "transaction",
+          "severity": "high",
+          "anchor": "7-functional-requirements"
+        },
+        {
+          "target": "ledger",
+          "statement": "Audit writes are fire-and-forget across many action points, so a failed or missed audit write must not fail the primary operation yet entries must remain accurate.",
+          "confidence": 0.45,
+          "kind": "other",
+          "severity": "medium",
+          "anchor": "72-audit-log"
+        },
+        {
+          "target": "ledger",
+          "statement": "Performance targets require validation within 60 seconds and end-to-end Create to plan load within 120 seconds at P95 for a 10 MB file.",
+          "confidence": 0.8,
+          "kind": "perf",
+          "severity": "medium",
+          "anchor": "81-performance"
+        },
+        {
+          "target": "none",
+          "statement": "Security requirements are specified controls; no unresolved risk stated.",
+          "confidence": 0.75,
+          "kind": "none",
+          "severity": "low",
+          "anchor": "82-security"
+        },
+        {
+          "target": "ledger",
+          "statement": "Data integrity requires all-or-nothing import and idempotency checks so no duplicate or partial FinancialPlan records exist.",
+          "confidence": 0.6,
+          "kind": "transaction",
+          "severity": "medium",
+          "anchor": "83-data-integrity"
+        },
+        {
+          "target": "ledger",
+          "statement": "Async consumer retry with exponential backoff and dead-letter handling, plus a 3-minute frontend polling timeout, must be verified to avoid false error states.",
+          "confidence": 0.5,
+          "kind": "state-sync",
+          "severity": "medium",
+          "anchor": "84-reliability"
+        },
+        {
+          "target": "none",
+          "statement": "Observability logging requirement; no risk or question.",
+          "confidence": 0.85,
+          "kind": "none",
+          "severity": "low",
+          "anchor": "85-observability"
+        },
+        {
+          "target": "none",
+          "statement": "Technical notes architecture decision; no risk stated.",
+          "confidence": 0.8,
+          "kind": "none",
+          "severity": "low",
+          "anchor": "9-technical-notes"
+        },
+        {
+          "target": "ledger",
+          "statement": "Frontend IMPORT_DATA and backend FromFile enum values must be aligned across the Angular service layer, request model, and API contract.",
+          "confidence": 0.7,
+          "kind": "contract",
+          "severity": "medium",
+          "anchor": "91-engineering-gaps"
+        },
+        {
+          "target": "rr",
+          "statement": "Driver back-calculation edge cases (missing ReferenceItemId, zero denominators, no driver type) are silent failure risks if not handled explicitly.",
+          "confidence": 0.55,
+          "kind": "none",
+          "severity": "medium",
+          "anchor": "92-architecture-notes"
+        }
+      ]
+    },
+    "usage": {
+      "prompt_tokens": 2,
+      "completion_tokens": 1988
+    },
+    "total_cost_usd": 0.27624
+  },
+  "duration_s": 17.402,
+  "usage": {
+    "prompt_tokens": 2,
+    "completion_tokens": 1988
+  },
+  "cost_usd": 0.27624
+}

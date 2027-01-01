@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: requirements/PRD-create-financial-plan-from-import.md#72-audit-log-functional-requirements\n\n### 7.2 Audit Log Functional Requirements\n\nThe following requirements define the Audit Log feature. The audited actions and their descriptions are:\n\n| Action Type | Action Description |\n|---|---|\n| Plan Created | \"Plan created via [Blank / From Actuals / Copy From Existing / Import From File]\" |\n| Plan Edited | \"Line item [AccountName (AccountNumber)] updated\" |\n| Plan Imported | \"Plan created from Excel import\" |\n| Status Changed | \"Status changed to [NewStatus]\" |\n| Plan Finalized | \"Plan finalized\" |\n| Plan Shared | \"Plan shared with [Username]\" |\n| Comment Added | \"Comment added\" |\n\nCheck-in and check-out operations are NOT audited.\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-23 | **Audit Log Collection.** A new MongoDB collection `FinancialPlanAuditLogs` stores audit entries. Each document contains: `PlanId` (reference to `FinancialPlans`), `CustomerId`, `EntityId`, `ActionType` (enum), `ActionDescription` (string), `Username` (string, from Okta JWT at write time), `Timestamp` (UTC). Multi-tenancy is handled transparently by `TenantMongoRepository<T>`. | P1 | New MongoDB collection; no changes to existing `FinancialPlans` collection schema. |\n| FR-24 | **Audit Log Writes.** An `IFinancialPlanAuditService` is called at each audited action point throughout `ProfitStrategyService`. Writes are fire-and-forget with logged failures — a failed audit write must not fail the primary operation. | P1 | |\n| FR-25 | **Audit Log API.** A `GET /api/budgets/{planId}/audit-log` endpoint returns paginated audit entries for the given plan, sorted by `Timestamp` descending. Query parameters: `page` (default 1), `pageSize` (default 25). Response includes total record count for pagination. Enforces existing plan-level access permissions. | P1 | |\n| FR-26 | **Audit Log Menu Entry.** An \"Audit Log\" menu item using the document-with-info-badge icon is added to: (a) the vertical ellipsis more-actions menu on each plan row on the module landing page, and (b) the more-actions menu in the plan toolbar. The label is \"Audit Log.\" | P1 | |\n| FR-27 | **Audit Log Modal.** Clicking \"Audit Log\" opens a wide Angular Material dialog containing an AG Grid Enterprise table with server-side pagination (page size 25). Columns: Action Type, Action Description, Username, Timestamp. Default sort: Timestamp descending. All columns are user-sortable. No filtering controls. Right-click context menu exposes native AG Grid Export to Excel functionality. The exported file includes all four columns. | P1 | |\n| FR-28 | **Retention Configuration.** `AuditLogRetentionDays` is defined in app settings. Null or absent = indefinite retention. A positive integer value defines the retention window in days. No purge job is implemented — the config value is wired up and validated at startup only. | P1 | |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.054,
+            "rr": 0.0329,
+            "oq": 0.0277,
+            "none": 0.8854
+          },
+          "confidence": 0.7183
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0446,
+            "state-sync": 0.0304,
+            "timezone": 0.0189,
+            "perf": 0.0149,
+            "contract": 0.0283,
+            "ui": 0.0296,
+            "other": 0.0357,
+            "not-applicable": 0.7976
+          },
+          "confidence": 0.5916
+        }
+      },
+      "usage": {
+        "input_tokens": 1168,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.407,
+  "usage": {
+    "prompt_tokens": 1168,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

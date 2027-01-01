@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#44-field-metadata-driven-form-vs-hard-coded-dtos\n\n### 4.4 Field-metadata-driven form vs. hard-coded DTOs\n\n**Mismatch.** Existing controllers (`CustomerMappingController`, `AutomatedImportController`) return strongly-typed DTOs (`GetCustomerAutomatedImport`, `CustomerMappingRow`). The PRD requires the Central Admin mapping table and form to be rendered from **API-returned field metadata** rather than a hard-coded field list (Section 9.2, closing paragraph). This is the opposite of the existing pattern.\n\n**Mitigation.** Build a small metadata-driven form renderer in Angular (not present in `ng-ui/lib/form`). Do not fork `list-page` — extend it with a `fieldMetadata$` input. Verify OQ-03 answer with DnA before writing the renderer.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0941,
+            "rr": 0.0273,
+            "oq": 0.8118,
+            "none": 0.0668
+          },
+          "confidence": 0.5642
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0165,
+            "state-sync": 0.0254,
+            "timezone": 0.007,
+            "perf": 0.0074,
+            "contract": 0.2009,
+            "ui": 0.0552,
+            "other": 0.0776,
+            "not-applicable": 0.61
+          },
+          "confidence": 0.3401
+        }
+      },
+      "usage": {
+        "input_tokens": 643,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.252,
+  "usage": {
+    "prompt_tokens": 643,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

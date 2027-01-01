@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#22-net-service-scaffolding-if-a-bff-or-config-service-is-needed-on-the-outsourced-side\n\n### 2.2 .NET Service Scaffolding (if a BFF or config service is needed on the outsourced side)\n\n| Capability | Reusable Asset | PRD Requirement | LoE to Reuse |\n|---|---|---|---|\n| Solution/build conventions | `/Users/jj/projects/M3CodeRepo/*/Directory.Build.props`, `Directory.Packages.props`, `global.json` | Standard M3 build | High reuse (copy pattern) |\n| CI pipeline | `.../azure-pipeline-release.yml` in each service | Cross-cutting | High reuse |\n| Helm chart | `.../Chart/templates/` in each service | Cross-cutting | High reuse |\n| Controller template | `MappingService/M3.MappingService.API/Controllers/CustomerMappingController.cs`, `AutomatedImportController.cs` | FR-33..FR-40 (Central Admin BFF) | High reuse — direct precedent for CRUD + import + audit |\n| API conventions & OpenAPI | `M3.Package.Api.Common.OpenApi.M3Conventions` (used by every controller) | Consistent API shape | High reuse |\n| Customer/entity scoping | `[CustomerIdHeader]`, `[EntityIdHeader]` attributes in `M3.Package.Api.Common.Attributes` | NFR-S-2 | High reuse |\n| Trace / correlation ID | `Request.Headers.GetTraceId()`, `GetUserInfo()` in `M3.Package.Api.Common.Extensions` | FR-08 correlation, NFR-O-3 structured context | High reuse |\n| Module registration for RBAC | `[Module(\"ACCOUNT-SETUP\", \"Account Setup\", \"COA-MAP\", \"Chart of Account Mapping\")]` on `CustomerMappingController` | FR-41 M3-admin scope for Central Admin | High reuse — add a new `Module` code for Intelligent Invoice Coding |\n| Bulk-import per-row validation | `AutomatedImportController` + `M3.MappingService.Messaging/Consumers` | FR-38–FR-40, Branch F | Medium reuse (adapt row-result shape to DnA contract) |\n| API Gateway pattern | `M3CodeRepo/ApiGateway/M3.Core.ApiGateway` | Routing coding-service calls if proxied | Medium reuse (only if outsourced team owns a BFF layer) |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0215,
+            "rr": 0.0192,
+            "oq": 0.0359,
+            "none": 0.9234
+          },
+          "confidence": 0.8063
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0156,
+            "state-sync": 0.016,
+            "timezone": 0.0142,
+            "perf": 0.0141,
+            "contract": 0.0156,
+            "ui": 0.0141,
+            "other": 0.0227,
+            "not-applicable": 0.8877
+          },
+          "confidence": 0.7599
+        }
+      },
+      "usage": {
+        "input_tokens": 983,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.334,
+  "usage": {
+    "prompt_tokens": 983,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#rr-12--regression-in-existing-daily-revenue-workflows\n\n### RR-12 — Regression in existing Daily Revenue workflows\n- **Description:** Gap 1 removes the entry point from Validate & Balance and relocates the mapping\n  workflow into a modal. NFR-R-7 (PRD line 357) requires no regression in a P0 production workflow.\n- **Third-pass update:** OQ-02 feedback confirms the modal entry pattern (an \"Unmapped Codes\" button\n  on the Daily Revenue main page), which narrows the relocation surface described here; the regression\n  exposure of touching live screens is unchanged.\n- **Likelihood:** Medium — UI relocation and entry-point removal touch live screens.\n- **Impact:** High — breaks daily revenue close for all properties.\n- **Owner:** Outsourced QA lead (ADO 3246).\n- **BE Epic:** BE-1 (Sprint 1 baseline, E1 entry point), BE-4 (QA & conformance, E13 regression)\n- **Mitigation:**\n  - Extend the existing `Playwright-Tests` smoke suite (`tests/smoke/daily-report.spec.ts`\n    plus `mapping-db.helper.ts`): button display rules, modal open/close, unsaved-changes path,\n    removed entry point.\n  - Regression gate before each sprint exit.\n- **Design gate:** No — test risk; coverage plan belongs in the design's test strategy.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0405,
+            "rr": 0.9122,
+            "oq": 0.025,
+            "none": 0.0223
+          },
+          "confidence": 0.7799
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0262,
+            "state-sync": 0.0218,
+            "timezone": 0.0089,
+            "perf": 0.0099,
+            "contract": 0.0275,
+            "ui": 0.0715,
+            "other": 0.0446,
+            "not-applicable": 0.7896
+          },
+          "confidence": 0.5801
+        }
+      },
+      "usage": {
+        "input_tokens": 785,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.529,
+  "usage": {
+    "prompt_tokens": 785,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

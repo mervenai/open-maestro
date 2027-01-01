@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/artifact-consistency-review.md#artifact-consistency-review--pms-mapping-api-v030\n\n# Artifact Consistency Review — PMS Mapping API (v0.3.0)\n\n- **Reviewer:** code-critic (independent review, spec + artifacts only)\n- **Date:** 2026-09-24\n- **Scope:** Cross-file consistency of `Requirements/archive/dna-v0.3.0/pms-mapping.openapi.yaml`, `Requirements/archive/dna-v0.3.0/pms-mapping.openapi.md`, `Requirements/archive/dna-v0.3.0/pms-mapping.md` (v0.3.0; originally in `Requirements/`, archived 2026-10-20)\n- **Method:** Programmatic diff and deep-equality comparison of all examples, error descriptions, and metadata across the three files (evidence below)",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.1071,
+            "rr": 0.0614,
+            "oq": 0.0291,
+            "none": 0.8024
+          },
+          "confidence": 0.5465
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0104,
+            "state-sync": 0.0119,
+            "timezone": 0.0035,
+            "perf": 0.0022,
+            "contract": 0.4635,
+            "ui": 0.0046,
+            "other": 0.0249,
+            "not-applicable": 0.479
+          },
+          "confidence": 0.3659
+        }
+      },
+      "usage": {
+        "input_tokens": 662,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.345,
+  "usage": {
+    "prompt_tokens": 662,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#1-summary\n\n## 1. Summary\n\n| ID | Risk (short name) | Likelihood | Impact | Design-blocker? | Owner | Status (2026-09-24) |\n|---|---|---|---|---|---|---|\n| R-01 | #243064 audit enrichment slips / under-delivers | Medium (was High) | Critical | ~~Yes~~ Cleared | Sentry Engineering (B. Kopec — \"Capture team\" = us, corrected 2026-09-29) | **Resolved v3.7 (2026-10-09)** — inventory code-verified vs M3Repo |\n| R-02 | SoD rule incomplete — no create-action capture | — | High | Folded into R-01 | Product + Sentry Engineering (corrected 2026-09-29) | **Resolved** — create/approve now required |\n| R-03 | 15-min Reporting Hub freshness SLA infeasible | Medium | High | **Yes** | Data Platform | Open — await spike |\n| R-04 | No sign-in / device signal for New-Device rule | Medium | High | **Yes** | Engineering + Security | In progress — Okta access pursued |\n| R-05 | No per-property timezone data for After-Hours | — | Medium | ~~Yes~~ Cleared | Sentry Eng + Core data | **Resolved** — schema change approved |\n| R-06 | Server-side authorization gaps expose audit data | Medium | Critical | No (gate at build) | Sentry Eng + Security | Open |\n| R-07 | Alert noise / fatigue kills precision target | Medium | High | No | Product (S. White) | Open — question reframed (§5) |\n| R-08 | Detection engine degrades source transactions | Medium | Medium | No | Sentry Eng | Open |\n| R-09 | Email delivery failures silently lose alerts | Low | Medium | No | Sentry Eng | Open |\n| R-10 | Dedup / digest semantics undefined | Medium | Medium | ~~Yes~~ Cleared | Product + Sentry Eng | **Ratified v3.7 (2026-10-09)** — dedup key (rule, record, property), 24h window, digest cadence frozen |\n| R-11 | Grid performance at portfolio scale (no paged API) | Medium | Medium | No | Sentry Eng (frontend) | Open |\n| R-12 | Audit data governance (PII / retention in Reporting Hub) | Medium | High | ~~Yes~~ Cleared | Data Platform + Security | **Closed/Descoped v3.7 (2026-10-09)** — no Sentry-specific policy; DnA owns existing retention policy |\n| R-13 | Large-value threshold mismatch ($1,000 vs $5,000) | — | Medium | ~~No~~ Cleared | Product (S. White) | **Resolved** (2026-09-24) — $5,000 ratified (§6 D1) |\n| R-14 | MVP wave split contradicts all-7-rules MVP scope | — | High | ~~Yes~~ Cleared | Product (S. White) | **Resolved** (2026-09-24) — all 7 rules in v1 (§6 D2) |\n| R-15 | Escalation/recipient model diverges from PRD (named admins, external CPA) | — | Medium | ~~Yes~~ Cleared | Product + Sentry Eng + Security | **Resolved** (2026-09-24) — escalate to all Owner/Admin-role users (§6 D3) |\n| R-16 | Hosting direction conflicts with standalone detection engine (D-01) | High | Medium | **Yes** | Product + M3 Eng Leadership | Open — new from cross-project feedback (§7) |\n| OQ-01 | Financial Plans not covered by #243064 capture scope | — | — | ~~Yes~~ Cleared | Product | **Resolved** — excluded from effort |\n| OQ-09 | Prototype as authoritative source; dismiss reason codes confirmed | — | — | No | Product | **Resolved** (2026-09-24) — prototype is authoritative; reason codes ratified |\n| OQ-10 | Activity grid and Review Queue column headers confirmed | — | — | No | Product + Design | **Resolved** (2026-09-24) — exact headers specified |\n\n**Design-blockers remaining (6):** R-01, R-03, R-04, R-10, R-12, R-16. R-02's decision is resolved (delivery tracked under R-01); R-05 is approved. See §3. OQ-09 and OQ-10 are resolved as of 2026-09-24. R-16 joins the gate list from cross-project feedback (§7). R-13, R-14, and R-15 are resolved as of 2026-09-24 via Product feedback (§6) — R-14/R-15 de-listed from the gate set; R-13 was non-gating.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0369,
+            "rr": 0.8858,
+            "oq": 0.0278,
+            "none": 0.0495
+          },
+          "confidence": 0.7189
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0241,
+            "state-sync": 0.03,
+            "timezone": 0.0185,
+            "perf": 0.0083,
+            "contract": 0.018,
+            "ui": 0.0075,
+            "other": 0.0277,
+            "not-applicable": 0.8659
+          },
+          "confidence": 0.7175
+        }
+      },
+      "usage": {
+        "input_tokens": 1665,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.249,
+  "usage": {
+    "prompt_tokens": 1665,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,323 @@
+{
+  "request": {
+    "command": [
+      "claude",
+      "-p",
+      "--model",
+      "claude-opus-5-5",
+      "--max-turns",
+      "1",
+      "--output-format",
+      "json",
+      "--json-schema",
+      "{\"type\": \"object\", \"properties\": {\"results\": {\"type\": \"array\", \"items\": {\"additionalProperties\": false, \"description\": \"The v0.3.1 classification schema (target gains 'none'), shared by all arms.\", \"properties\": {\"target\": {\"title\": \"Target\", \"type\": \"string\"}, \"kind\": {\"default\": \"\", \"title\": \"Kind\", \"type\": \"string\"}, \"statement\": {\"minLength\": 1, \"title\": \"Statement\", \"type\": \"string\"}, \"severity\": {\"default\": \"medium\", \"title\": \"Severity\", \"type\": \"string\"}, \"blocking\": {\"default\": false, \"title\": \"Blocking\", \"type\": \"boolean\"}, \"anchor\": {\"default\": \"\", \"title\": \"Anchor\", \"type\": \"string\"}, \"confidence\": {\"maximum\": 1.0, \"minimum\": 0.0, \"title\": \"Confidence\", \"type\": \"number\"}}, \"required\": [\"target\", \"statement\", \"confidence\"], \"title\": \"BakeoffItem\", \"type\": \"object\"}, \"minItems\": 25, \"maxItems\": 25}}, \"required\": [\"results\"], \"additionalProperties\": false}",
+      "--append-system-prompt",
+      "You are a pre-blueprint intake classifier for a software consulting engagement. For each numbered segment you classify whether it states a verification risk that belongs in the verification ledger (target 'ledger'), a project risk (target 'rr'), an open question for the blueprint contract (target 'oq'), or none of these (target 'none' — the segment states no risk and no open question worth a register row; use it honestly, most segments are none). For 'ledger', 'kind' must be one of: contract, other, perf, state-sync, timezone, transaction, ui. For any non-ledger target, set 'kind' to 'none'. 'severity' is high, medium, or low. 'statement' is one sentence. 'blocking' is true only when the segment says an unresolved point blocks downstream work. Answer for every segment, in order, as JSON only. 'confidence' is your probability that the target and kind are right, between 0 and 1 — report it honestly; the registers that ratify your drafts are measured against it."
+    ],
+    "prompt": "Classify these segments. Return only the JSON object {\"results\": [<one result object per segment, in order>]}.\n\nSegment 0:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#91-critical-dependency--audit-capture-243064\n\n### 9.1 Critical Dependency — Audit Capture (#243064)\n\nSentry's detection, evidence timeline, reportable model, and grid all depend on the **source-side audit capture** delivered by **Feature #243064 \"Enhanced Audit Log Change Tracking\" (Billy Kopec, Sentry Engineering — the audit-capture work is owned by the Sentry team itself; the \"Capture team\" label used elsewhere in this document refers to us, corrected 2026-09-29)**, which enriches the AuditLog with before/after field values and transaction metadata:\n\n- **#243066** — AuditLog schema for before/after + transaction metadata.\n- **#243068** — field-level before/after on `PUT FiscalYear, UserAccess, VendorAccount, JournalEntries, Invoices, Registers, DailyReportHistory`.\n- **#243069** — void metadata on `Invoice/Void, InvoicePayment/Void, BankCheck/Void`.\n\nThese endpoints directly enable ~5 of the 7 tripwires (Bank Change = VendorAccount; Permission = UserAccess; Void/Credit = Void APIs; Post-Close = JE/Invoice/Register/DailyReport/FiscalYear; After-Hours = timestamps). Sentry's own capture-coverage story (#241832) was **closed as a duplicate** of #243064; dependency links now run from #243064's stories into Sentry's detection, rules, evidence, model, and grid stories.\n\nSegment 1:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#92-ratified-rule-defaults--configuration\n\n### 9.2 Ratified Rule Defaults & Configuration\n\n| Setting | MVP value |\n|---|---|\n| Severities | Post-Close: Critical; Bank Change: Critical; SoD: High; Void/Credit: High; Permission Escalation: High; After-Hours: Medium; New-Device: Medium |\n| Large-Value Void/Credit threshold | $5,000 flat (revised from $1,000 on 2026-09-24 per R-13 — reduce alert noise; tiering by property size is future) |\n| After-Hours window | Outside 7:00 AM – 7:00 PM, property local time |\n| Segregation-of-Duties default | Off where a property has ≤1 finance user; on at ≥2 |\n| Detection latency SLA | ~1 hour (revised 2026-10-13 per NFR-RENEG-1; was ~5 minutes) |\n| Reporting Hub freshness SLA | ~1 hour, hourly sync (revised 2026-10-13 per NFR-RENEG-1; was ~15 minutes) |\n\n**Note (D-1 OUTSTANDING):** The blueprint v3.1 specifies severity as a **3-level enum: {Critical, High, Medium}** (dropping Low per finding F-01). Product must ratify the 3-level scope; early prototypes showing 4-level sets (with Low) are deprecated and should not be used for implementation validation. See blueprint v3.1 §4.2 (GetAlertParams validation) and D-1 in the outstanding-decisions section for the authoritative enum definition.\n\nAll thresholds are M3-tuned, not customer-editable.\n\nSegment 2:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#93-architecture-notes\n\n### 9.3 Architecture Notes\n\n- **Detection** consumes the enriched AuditLog and evaluates per-property rule state; notify-only.\n- **Activity grid** reads the Reporting Hub reportable dataset; AG Grid Enterprise (already a platform dependency) is recommended, with its built-in export.\n- **Access model** uses the existing role-permission grid (new Activity Monitoring module) and Central Admin Feature Management + Subscriptions; the \"Watch Coverage\" sub-module's Edit/Create defaults enforce the admin/owner-only watch restriction.\n- **Escalation** emails the single recipient the reviewer selects from the property's Watch Coverage recipient list (revised 2026-10-13 per D-5/R-15 — supersedes the earlier all-Owner/System-Administrator fan-out), closing the \"unowned escalation\" gap; no external recipients in MVP.\n\nSegment 3:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#94-known-gaps-to-close-with-the-capture-team-243064\n\n### 9.4 Known Gaps to Close with the Capture Team (#243064)\n\n| Gap | Impact |\n|---|---|\n| **Financial Plans** endpoint not in #243068's list | The grid module set (FR-23) includes Financial Plans; its capture is unaccounted for. |\n| **Create/delete auditing** out of #243064 scope (updates + voids only) | Segregation-of-Duties (FR-07) needs the *create* action; without it, SoD detection is incomplete. |\n\nSegment 4:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#95-implementation-sequence-recommended\n\n### 9.5 Implementation Sequence (recommended)\n\n1. Confirm audit-capture coverage (#243064) for the tripwire endpoints; close the Financial Plans and create-action gaps.\n2. Detection engine + alert generation (consumes captured events).\n3. Tripwire rules (all seven) with ratified defaults.\n4. Review queue → reason-coded disposition & review meta-audit → evidence timeline.\n5. Reporting Hub reportable model → incremental sync → backfill → integrity monitoring; grid data coverage.\n6. Dashboard cockpit + activity grid (filter/search/export) + needs-review + watch coverage.\n7. Per-property watch administration (rule toggles + recipient list); notifications + escalation.\n8. Access & Entitlement: role-permission module + Central Admin feature + server-side enforcement.\n\n---\n\nSegment 5:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#appendix-a-permission-attribute-shapes\n\n## Appendix A: Permission Attribute Shapes\n\nThe following table shows the exact `[Module]` and `[Permission]` attribute shapes for each Sentry action, keyed to the sub-modules and verb codes in FR-25 and FR-26. Controllers must apply both decorators to enforce feature entitlement (subscription) and role permission server-side.\n\nSegment 6:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#a1-module-attribute-4-arg-shape\n\n### A.1 [Module] Attribute (4-arg shape)\n\nAll Sentry controllers use the established M3 pattern:\n\n```csharp\n[Module(\n  \"<moduleCode>\", \"<moduleName>\",\n  \"<subModuleCode>\", \"<subModuleName>\"\n)]\n```\n\n**Sentry Modules (to be finalized per D-2):**\n\n| Module | Code | Name | Sub-Module | Code | Name | Parent | Notes |\n|---|---|---|---|---|---|---|---|\n| Activity Monitoring | AM | Activity Monitoring | Alerts & Dashboard | AM-DASH | Alerts & Dashboard | CE-3 Activity Dashboard | Read-only; summary + grid |\n| Activity Monitoring | AM | Activity Monitoring | Alert Review | AM-REVIEW | Alert Review | CE-2/CE-3 Review Queue | Disposition actions (Dismiss/Escalate) |\n| Activity Monitoring | AM | Activity Monitoring | Watch Coverage | AM-WATCH | Watch Coverage | CE-2 Watch Admin | Rule toggles + recipient list |\n\nSegment 7:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#a2-permission-attribute-verb-codes\n\n### A.2 [Permission] Attribute (verb codes)\n\nAll Sentry actions use the established M3 verb vocabulary:\n\n```csharp\n[Permission(\"<verb>\", \"<permission_code>\")]\n```\n\n**Sentry Permissions by Sub-Module:**\n\n| Sub-Module | Verb | Permission Code | Enforced By | Example Endpoint |\n|---|---|---|---|---|\n| Alerts & Dashboard | View | `alertdash-view` | `[Permission(\"View\", …)]` | GET /api/Activity, GET /api/ReviewQueue |\n| Alert Review | View | `alertreview-view` | `[Permission(\"View\", …)]` | GET /api/ReviewQueue/{alertId} |\n| Alert Review | Edit | `alertreview-edit` | `[Permission(\"Edit\", …)]` | POST /api/ReviewQueue/{alertId}/dispositions |\n| Watch Coverage | View | `watchcov-view` | `[Permission(\"View\", …)]` | GET /api/WatchConfig/{entityId} |\n| Watch Coverage | Edit | `watchcov-edit` | `[Permission(\"Edit\", …)]` | PUT /api/WatchConfig/{entityId} |\n| Watch Coverage | Create | `watchcov-create` | `[Permission(\"Create\", …)]` | (reserved for future use; currently Edit covers both create + update) |\n\nSegment 8:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#a3-implementation-notes\n\n### A.3 Implementation Notes\n\n- The permission-code strings (e.g., `alertreview-edit`) are defined by Product in the role-permission grid; Engineering generates them from the sub-module and verb.\n- D-2 (Outstanding) requires Product to confirm the exact module code, sub-module code, and permission-code strings before controllers are wired.\n- Permission gating failure returns **403 Forbidden** (not 401), per the M3 framework convention (see blueprint v3.1 §2 for authoritative pattern).\n- See blueprint v3.1 §7 for full AMS and gateway registration precedent (AGENT module example in RB-5).\n\n---\n\nSegment 9:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#10-open-questions\n\n## 10. Open Questions\n\nConfirmed decisions (all-seven tripwires in MVP; notify-only; per-property email alerts up to five; escalation emails the single recipient the reviewer selects from the property's Watch Coverage recipient list (revised 2026-10-13 per D-5/R-15); watch admin restricted to System Administrator / Owner; grid export in scope, printing out; epic named \"Activity Monitoring\") are settled and not listed here.\n\n| ID | Question | Owner | Impact if Unresolved Before Sprint |\n|---|---|---|---|\n| OQ-01 | **Financial Plans capture** — will #243064 be extended to capture Financial Plans activity, or is a separate capture path needed to meet FR-23? | Product + Sentry Engineering (Billy — \"Capture team\" = us, corrected 2026-09-29) | Grid/rule coverage for Financial Plans is incomplete; must resolve before FR-23 sign-off. |\n| OQ-02 | **Create-action auditing** — how/when will the *create* action be captured so Segregation-of-Duties (FR-07) can detect create-and-approve? | Product + Sentry Engineering (corrected 2026-09-29 — \"Capture team\" = us) | SoD detection is incomplete without it. |\n| OQ-03 | *(Resolved: R-03 2026-10-09 and NFR-RENEG-1 2026-10-13 set the cadence to hourly, ~1 hour; the question below is kept for history.)* **Reporting Hub freshness feasibility** — is the ~15-minute incremental freshness SLA (NFR-P-3) achievable with current ingestion, or is a different cadence required? | Data Platform | Affects grid recency expectations and success metric. |\n| OQ-04 | **New-Device signal source** — which auth/sign-in signal feeds the New-Device rule (FR-11), and is device/location context available? | Engineering + Security | Blocks the New-Device rule if no reliable signal. |\n| ~~OQ-Escalation~~ | ~~Where do escalations route?~~ **RESOLVED (revised 2026-10-13 per D-5/R-15):** Escalation raises priority and emails the single recipient the reviewer selects from the property's Watch Coverage recipient list (supersedes the earlier all-Owner/System-Administrator fan-out); no named-user assignment or external recipients in MVP. | — | Resolved. |\n| ~~OQ-Values~~ | ~~What are the rule thresholds/SLAs/severities?~~ **RESOLVED:** Ratified — see §9.2. | — | Resolved. |\n| ~~OQ-EmailLevel~~ | ~~Is the alert-recipient list account-level or per-property?~~ **RESOLVED:** Per-property, up to five, on the watch-administration screen. | — | Resolved. |\n\n---\n\nSegment 10:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#11-dependencies\n\n## 11. Dependencies\n\n| Dependency | Type | Requirement |\n|---|---|---|\n| **Audit Capture (#243064)** | Internal feature (critical) | Enriched AuditLog with before/after values + transaction metadata; enables detection, evidence timeline, reportable model, and grid. Financial Plans + create-action gaps must be closed. |\n| **Reporting Hub** | Internal platform | Ingests the reportable audit dataset that powers the grid and audit reporting. |\n| **Role-permission framework/grid** | Internal platform | Hosts the new Activity Monitoring module and View/Edit/Create per role. |\n| **Central Admin — Feature Management & Subscriptions** | Internal platform | Registers the \"Sentry - Activity Monitoring\" feature (platform-wide) and assigns it per customer via Subscriptions. |\n| **AG Grid Enterprise** | Frontend library | Activity grid and its built-in export (already a platform dependency). |\n| **Notification/email infrastructure** | Internal | Delivers per-property alert emails (up to five recipients) and escalation emails. |\n| **Okta OIDC + entity scoping** | Infrastructure | Authentication and entity-scoped authorization; no configuration changes expected. |\n\n---\n\nSegment 11:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#12-out-of-scope--future-phases\n\n## 12. Out of Scope / Future Phases\n\n| Capability | Description |\n|---|---|\n| Layer 2 — Behavioral baselines | Learn what is normal per property/role/user and flag statistical outliers; trained on Phase-1 reason-coded dispositions. |\n| Layer 3 — AI / natural-language reasoning | Conversational audit querying and pattern-of-life detection the rules can't pre-encode. |\n| Blocking / automated remediation | Sentry remains notify-only in all phases unless a future initiative changes the posture. |\n| Customer-authored rules & threshold editing | Customers define/tune their own rules (thresholds are M3-tuned in Phase 1). |\n| Grid printing & saved views | Export is in Phase 1; printing and saved/custom views deferred. |\n| Named-user / multi-recipient escalation routing | MVP escalation emails the single recipient the reviewer selects from the property's Watch Coverage recipient list (revised 2026-10-13 per D-5/R-15); custom named-user routing or external recipients are future-phase. |\n| Third-party property-owner (investor) alerting & views | The owner-operator persona is in scope; the third-party investor is not. |\n| Dedicated user-centric activity timeline | A single \"everything this person did\" view; covered functionally by filtering the grid by user in Phase 1. |\n| Cross-system ingestion | Monitoring activity from systems outside M3. |\n\n---\n\nSegment 12:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#13-status-addendum-2026-09-22\n\n## 13. Status Addendum (2026-09-22)\n\n> **Governance.** This addendum records the 2026-09-19/20 decision wave captured in `docs/intake/risk-register.md` (rev. 2026-09-19/20). The body of this PRD is preserved as **Draft v1.0 (2026-08-21)** and is not re-baselined here. **Where the body and this addendum conflict, this addendum and the risk register govern.**\n\nSegment 13:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#131-resolved-scope-decisions\n\n### 13.1 Resolved scope decisions\n\n- **(a) Financial Plans are excluded from scope** (OQ-01 resolved 2026-09-19; execution-plan option A3). Read **FR-23**, **§9.4 row 1**, **§9.5 step 1**, **§10 OQ-01**, and the **§11 Audit Capture dependency row** accordingly: the activity-grid module set no longer includes Financial Plans, and Financial Plans capture is no longer an open gap.\n- **(b) Create-action capture is in #243064 scope** (R-02 resolved 2026-09-19, folded into R-01; design decision D-07). Read the **FR-07 note**, **§9.4 row 2**, and **§10 OQ-02** accordingly: capture covers create actions, the update-only SoD fallback is retired, and Segregation-of-Duties detection (FR-07) is no longer blocked on capture scope.\n- **(c) Field-gated rule enablement is mandatory** (D-02). This reaffirms **NFR-DI-4**: a rule is enabled only when its monitored event types/fields are captured; capture is phased per route.\n- **(d) Hosting is conditional (R-16).** This PRD is and remains hosting-agnostic; no topology or deployment target is implied. (Verified: the body contains no hosting/topology content.)\n\nSegment 14:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#132-challenged-decisions--resolved-2026-09-24-r-13--r-14--r-15\n\n### 13.2 Challenged decisions — RESOLVED 2026-09-24 (R-13 / R-14 / R-15)\n\nThe three items below were formally challenged by the prototype evaluation (2026-09-19) and are now **resolved via Product feedback (S. White, 2026-09-24)**. The body has been updated at the locations listed, so the body and this addendum no longer conflict on these items.\n\n| ID | Challenge | Resolution (2026-09-24) | Body locations updated |\n|---|---|---|---|\n| **R-13** | Large-value threshold: $1,000 (MVP) vs $5,000 | **$5,000 ratified** — *\"Let's go with $5000 as the threshold so we can reduce the noise on alerts.\"* Prototype value wins; PRD revised. | **US-06**, **FR-08** note, **§9.2** table → $5,000 |\n| **R-14** | Rule wave: all seven tripwires in the MVP vs a Launch / Fast-follow split | **All 7 rules ship in v1** — *\"all 7 rules are needed for v1.\"* The prototype's wave labels were a simplification; no re-baseline of epics, plan, or success metrics. | Body stands as written (**§1**, **§3.1 Goal 1**, **US-01**, **§4**, **§9.5 step 3** — all-seven MVP confirmed) |\n| **R-15** | Alert recipient / escalation model | **Escalation emails all users with the Owner or System Administrator role** — *\"escalation should go to all users with the role of Owner, Admin.\"* Named-admin assignment and the external CPA recipient are rejected; no external recipients in MVP. The per-property recipient list (≤5 emails) still governs standard alert notification (FR-13/FR-30). *(superseded 2026-10-13 per D-5/R-15 — escalation now targets the single reviewer-selected recipient)* | **§3.1 Goal 5**, **US-10**, **§6.1**, **§3.2 / §12** routing rows, **FR-17**, **§9.3**, **§10** preamble + OQ-Escalation |\n\nSegment 15:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#133-open-question-cross-reference-oq--risk-register\n\n### 13.3 Open-question cross-reference (OQ ↔ risk register)\n\n- **OQ-01** → resolved: Financial Plans excluded from scope (13.1(a)).\n- **OQ-02** → resolved as a question: answer folded into open risk **R-01** (13.1(b)).\n- **OQ-03** → open (tracked by **R-03**; mechanism decided by D-04, feasibility spike pending).\n- **OQ-04** → open (New-Device signal source).\n\nSegment 16:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#134-explicit-non-changes\n\n### 13.4 Explicit non-changes\n\nThis addendum changes none of the following, which remain exactly as written in the body: the **hosting topology** (none is specified in this document) and **all other Draft-v1.0 body text**. The formerly challenged items (threshold value, wave structure, escalation model) are no longer non-changes: they were resolved on 2026-09-24 per §13.2 and the body now carries the ratified values ($5,000 threshold; all-seven MVP; Owner/System Administrator-role escalation).\n\n---\n\nSegment 17:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#14-ui-column-headers-oq-09-oq-10--2026-09-24\n\n## 14. UI Column Headers (OQ-09, OQ-10) — 2026-09-24\n\n> **Authoritative Source.** The interactive prototype is the authoritative UI source for all layouts, column headers, and UI details (OQ-09). The following columns are specified verbatim per OQ-10 and must match the prototype exactly.\n\nSegment 18:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#141-dashboard-activity-grid-columns\n\n### 14.1 Dashboard Activity Grid Columns\n\nThe **Dashboard Activity Grid** displays all captured events with the following columns (in order):\n\n| # | Column | Description |\n|---|---|---|\n| 1 | **TIMESTAMP** | Date and time of the event (event creation time) |\n| 2 | **USER** | User who performed the action |\n| 3 | **ACTION** | Type of action performed (create, modify, delete, approve, post, etc.) |\n| 4 | **MODULE** | Application module affected (Accounts Payable, GL, Daily Revenue, Vendors, etc.) |\n| 5 | **PROPERTY** | Property/location associated with the event |\n| 6 | **RECORD** | Specific record affected (invoice ID, vendor ID, GL account, etc.) |\n| 7 | **BEFORE --> AFTER** | Before and after values for the changed field(s) |\n| 8 | **AMOUNT** | Dollar amount affected by the action (if applicable) |\n| 9 | **PERIOD** | Fiscal period affected (with closed-period indicator) |\n| 10 | **ALERT** | Alert flag; links to alert detail if flagged |\n\nSegment 19:\nAnchor: PRD/PRD-sentry-activity-monitoring.md#142-review-queue-columns\n\n### 14.2 Review Queue Columns\n\nThe **Review Queue** displays raised alerts with the following columns (in order):\n\n| # | Column | Description |\n|---|---|---|\n| 1 | **SEVERITY** | Alert severity level (3-level enum per blueprint v3.1 F-01: Critical, High, Medium; **D-1 OUTSTANDING** pending product ratification — 4-level sets with Low are deprecated) |\n| 2 | **ALERT** | Alert title/description (e.g., \"Post-Close Period Edit\") |\n| 3 | **RULE** | Rule that triggered the alert (tripwire rule name) |\n| 4 | **ACTOR** | User who performed the triggering action |\n| 5 | **PROPERTY** | Property/location associated with the alert |\n| 6 | **RAISED** | Timestamp when the alert was raised |\n| 7 | **STATE** | Current lifecycle state (New, Under Review, Dismissed, Escalated, Resolved, Closed) (revised 2026-10-13 per D-1) |\n| 8 | **ASSIGNED** | User to whom the alert is assigned (for review/action) |\n| 9 | **DISPOSITION** | Recorded reason/outcome (Expected/Authorized, Duplicate, False Positive, Needs Follow-up, or escalation reason) |\n\n---\n\n**End of Document**\n\n*This PRD is a living document. Updates will be tracked via version number and reviewed at the start of each development sprint.*\n\nSegment 20:\nAnchor: docs/intake/synthesis-2026-09-01.md\n\n---\npermalink: activitymonitor/docs/intake/synthesis-2026-09-01\ntitle: synthesis-2026-09-01\ntype: note\n---\n\nSegment 21:\nAnchor: docs/intake/synthesis-2026-09-01.md#sentry--activity-monitoring-intake-synthesis\n\n# Sentry — Activity Monitoring: Intake Synthesis\n\n**Date:** 2026-09-01\n**Revision (2026-09-20):** status addendum appended as §7 after the 2026-09-19 stakeholder feedback analysis and prototype evaluation. The original Sep-1 snapshot below is preserved as written; where it conflicts with §7, §7 governs.\n**Source documents:** `PRD/PRD-sentry-activity-monitoring.md` (Draft v1.0, 2026-08-21, Sean White); `PRD/Sentry - Activity Monitor.html` (Confluence export of same initiative; no additional accessible linked docs — ADO items #241840/#237828/#243064 are internal-only)\n**Note:** No `requirements/` folder exists; the PRD lives in `PRD/`. Repos cloned to `M3Repo/` from the `M3-LLC-Development` GitHub org (shallow, `--depth 1`): `Core`, `CoreService`, `AuditService`, `AccessManagementService`, `CentralAdmin`, `NotificationService`, `ProfitStrategyService`, `CoreReports`, `DataLibraryService`, `M3.AzureDataSync`.\n\n---\n\nSegment 22:\nAnchor: docs/intake/synthesis-2026-09-01.md#1-business-goal--user-value-proposition\n\n## 1. Business Goal & User Value Proposition\n\n**Goal:** Turn CoreSelect's passive audit log into an always-on financial-integrity watch. Seven deterministic \"tripwire\" rules (post-close edits, vendor bank-detail changes, segregation-of-duties conflicts, large voids/credits, permission escalations, after-hours changes, new-device sign-ins) raise contextual alerts as risky activity happens — **notify-only, never blocking**.\n\n**Value proposition:**\n- **Same-day awareness** of high-risk changes instead of \"next audit or never\" (for small operators, one undetected fraud can be existential).\n- **Zero-configuration capability**: rules ship on with M3-tuned thresholds — fits independent owner-operators with no oversight staff as well as large management companies.\n- **Investigation cost collapse**: evidence timeline (chain of custody) with before/after values replaces manual log reconstruction.\n- **Trust/renewal defense**: no competitor (hospitality-native or horizontal ERP) monitors financial *activity* (who did what) — only transaction/KPI anomalies. First-mover differentiator.\n\n**Primary personas:** Controller/Regional Controller (reviewer), Independent Owner-Operator, System Administrator/Owner (watch admins). Staff accountants are subjects of monitoring, not users.\n\n---\n\nSegment 23:\nAnchor: docs/intake/synthesis-2026-09-01.md#in-phase-1-mvp\n\n### IN (Phase 1 MVP)\n- All 7 deterministic tripwire rules, on by default, M3-tuned thresholds (FR-05..FR-12).\n- Alert review workflow: triage queue, lifecycle states (New/Under Review/Dismissed/Escalated/Resolved), reason-coded dispositions, immutable review meta-audit (FR-14/15).\n- Evidence timeline per record (chain of custody, before/after values) (FR-16).\n- Dashboard cockpit (severity summary, needs-review worklist, watch coverage, all-clear) over a full activity grid of ALL events, filter/search, CSV/Excel export (FR-18..21).\n- Per-property email alerts (up to 5 recipients); Critical emails immediately, lower severities may digest; escalation reuses the same list (FR-13/17).\n- AuditLog sync to Reporting Hub: reportable model, incremental sync, historical backfill, integrity monitoring (FR-22).\n- Access model: \"Activity Monitoring\" in role-permission grid (3 sub-modules) + Central Admin Feature + Subscriptions; server-side enforcement; watch admin restricted to System Administrator/Owner (FR-25..30).\n- Dismissal-rate-per-rule telemetry for between-release tuning (FR-24).\n\nSegment 24:\nAnchor: docs/intake/synthesis-2026-09-01.md#out-explicit-non-goals\n\n### OUT (explicit non-goals)\n- Layer 2 behavioral baselines and Layer 3 AI/NL reasoning (later initiatives; Phase-1 dispositions are their training data).\n- Any automated action or blocking — notify-only is a hard constraint (FR-04).\n- Customer-authored rules and customer threshold editing.\n- Grid printing and saved views (export only).\n- Role-based/per-property escalation routing.\n- Third-party property-owner (investor) alerting/views.\n- Ingestion of activity from outside M3.\n- Dedicated user-centric activity timeline (grid filter by user covers it).\n- Historical backfill of source audit *capture* (owned by #243064).\n\n---",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "description": "The v0.3.1 classification schema (target gains 'none'), shared by all arms.",
+            "properties": {
+              "target": {
+                "title": "Target",
+                "type": "string"
+              },
+              "kind": {
+                "default": "",
+                "title": "Kind",
+                "type": "string"
+              },
+              "statement": {
+                "minLength": 1,
+                "title": "Statement",
+                "type": "string"
+              },
+              "severity": {
+                "default": "medium",
+                "title": "Severity",
+                "type": "string"
+              },
+              "blocking": {
+                "default": false,
+                "title": "Blocking",
+                "type": "boolean"
+              },
+              "anchor": {
+                "default": "",
+                "title": "Anchor",
+                "type": "string"
+              },
+              "confidence": {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "title": "Confidence",
+                "type": "number"
+              }
+            },
+            "required": [
+              "target",
+              "statement",
+              "confidence"
+            ],
+            "title": "BakeoffItem",
+            "type": "object"
+          },
+          "minItems": 25,
+          "maxItems": 25
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "response": {
+    "result": {
+      "results": [
+        {
+          "target": "rr",
+          "kind": "none",
+          "severity": "high",
+          "statement": "Detection, evidence timeline, reportable model and grid all depend on audit-capture Feature #243064 being delivered, so a slip there delays most of Sentry.",
+          "confidence": 0.6,
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#91-critical-dependency--audit-capture-243064",
+          "blocking": false
+        },
+        {
+          "target": "oq",
+          "kind": "none",
+          "severity": "medium",
+          "statement": "D-1 is still outstanding: Product has not yet ratified the 3-level severity enum {Critical, High, Medium}.",
+          "confidence": 0.5,
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#92-ratified-rule-defaults--configuration",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Architecture notes for detection, grid, access model and single-recipient escalation; no risk or open question is stated.",
+          "confidence": 0.6,
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#93-architecture-notes",
+          "blocking": false
+        },
+        {
+          "target": "rr",
+          "kind": "none",
+          "severity": "medium",
+          "statement": "#243064 does not capture Financial Plans or create actions, which leaves grid coverage and SoD detection incomplete (both later resolved in the §13 addendum).",
+          "confidence": 0.4,
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#94-known-gaps-to-close-with-the-capture-team-243064",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Recommended implementation sequence; no new risk is stated.",
+          "confidence": 0.65,
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#95-implementation-sequence-recommended",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Introduction to the permission attribute shapes appendix.",
+          "confidence": 0.6,
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#appendix-a-permission-attribute-shapes",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Module attribute table, pending finalization under D-2 (tracked in A.3).",
+          "confidence": 0.45,
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#a1-module-attribute-4-arg-shape",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Permission verb-code table per sub-module; no risk is stated.",
+          "confidence": 0.5,
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#a2-permission-attribute-verb-codes",
+          "blocking": false
+        },
+        {
+          "target": "oq",
+          "kind": "none",
+          "severity": "high",
+          "statement": "D-2 is outstanding: Product must confirm the module, sub-module and permission-code strings before controllers can be wired.",
+          "confidence": 0.65,
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#a3-implementation-notes",
+          "blocking": true
+        },
+        {
+          "target": "oq",
+          "kind": "none",
+          "severity": "high",
+          "statement": "OQ-04 is open: no signal source has been identified for the New-Device rule, which blocks that rule if no reliable signal exists.",
+          "confidence": 0.55,
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#10-open-questions",
+          "blocking": true
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Dependency table; the capture dependency is already covered in §9.1.",
+          "confidence": 0.55,
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#11-dependencies",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "List of out-of-scope and future-phase capabilities.",
+          "confidence": 0.7,
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#12-out-of-scope--future-phases",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Governance note saying the addendum and risk register take precedence over the body.",
+          "confidence": 0.7,
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#13-status-addendum-2026-09-22",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Resolved scope decisions: Financial Plans excluded, create capture in scope, field-gated enablement, hosting-agnostic.",
+          "confidence": 0.45,
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#131-resolved-scope-decisions",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Challenged decisions R-13, R-14 and R-15 are recorded as resolved; R-15 was later superseded.",
+          "confidence": 0.6,
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#132-challenged-decisions--resolved-2026-09-24-r-13--r-14--r-15",
+          "blocking": false
+        },
+        {
+          "target": "oq",
+          "kind": "none",
+          "severity": "medium",
+          "statement": "OQ-04 (New-Device signal source) is still open, and the OQ-03 entry is stale because elsewhere it is marked resolved.",
+          "confidence": 0.45,
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#133-open-question-cross-reference-oq--risk-register",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Explicit non-changes; the escalation wording here is stale against the D-5 revision but raises no new risk.",
+          "confidence": 0.5,
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#134-explicit-non-changes",
+          "blocking": false
+        },
+        {
+          "target": "ledger",
+          "kind": "ui",
+          "severity": "medium",
+          "statement": "The column headers must match the interactive prototype exactly, so they need verifying against the prototype.",
+          "confidence": 0.45,
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#14-ui-column-headers-oq-09-oq-10--2026-09-24",
+          "blocking": false
+        },
+        {
+          "target": "ledger",
+          "kind": "ui",
+          "severity": "low",
+          "statement": "The ten activity-grid columns, including the before/after values and the closed-period indicator, must render in the specified order.",
+          "confidence": 0.4,
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#141-dashboard-activity-grid-columns",
+          "blocking": false
+        },
+        {
+          "target": "oq",
+          "kind": "none",
+          "severity": "medium",
+          "statement": "The review-queue severity column depends on D-1 ratification of the 3-level enum, which is still outstanding.",
+          "confidence": 0.4,
+          "anchor": "PRD/PRD-sentry-activity-monitoring.md#142-review-queue-columns",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Document front-matter.",
+          "confidence": 0.9,
+          "anchor": "docs/intake/synthesis-2026-09-01.md",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Synthesis header listing the source documents and cloned repos.",
+          "confidence": 0.8,
+          "anchor": "docs/intake/synthesis-2026-09-01.md#sentry--activity-monitoring-intake-synthesis",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Business goal and value proposition.",
+          "confidence": 0.85,
+          "anchor": "docs/intake/synthesis-2026-09-01.md#1-business-goal--user-value-proposition",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Phase-1 in-scope list; the escalation note is stale but adds no new risk.",
+          "confidence": 0.55,
+          "anchor": "docs/intake/synthesis-2026-09-01.md#in-phase-1-mvp",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Explicit non-goals.",
+          "confidence": 0.8,
+          "anchor": "docs/intake/synthesis-2026-09-01.md#out-explicit-non-goals",
+          "blocking": false
+        }
+      ]
+    },
+    "usage": {
+      "prompt_tokens": 2,
+      "completion_tokens": 4029
+    },
+    "total_cost_usd": 0.4424722
+  },
+  "duration_s": 37.622,
+  "usage": {
+    "prompt_tokens": 2,
+    "completion_tokens": 4029
+  },
+  "cost_usd": 0.4424722
+}

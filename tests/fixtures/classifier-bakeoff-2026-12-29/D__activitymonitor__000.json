@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#1-overview\n\n## 1. Overview\n\nSentry — Activity Monitoring is an always-on financial-integrity monitor for M3 CoreSelect. It watches every change made to a customer's financials — who did what, and when — and surfaces the risky activity for human review, turning a passive audit log into an active watch. Phase 1 delivers a curated set of deterministic \"tripwire\" rules (post-close edits, vendor bank-detail changes, segregation-of-duties conflicts, large voids/credits, permission escalations, after-hours changes, and new-device sign-ins) that raise alerts as the activity happens. Sentry is **notify-only**: it never blocks an action and never accuses a person; a reviewer always decides. Alerts appear on a dashboard cockpit and are emailed to a per-property recipient list, where a reviewer can investigate the record's full change history (chain of custody), then dismiss, escalate, or resolve with a reason. Alongside detection, the dashboard hosts a full, filterable, exportable **activity grid** of *all* events — not just flagged ones — and that audit activity is made reportable by synchronizing it to Reporting Hub. Rules ship on by default with M3-tuned thresholds, so the capability works with zero configuration and zero dedicated staff — fitting the smallest independent owner-operator as naturally as the largest managed portfolio. Access is governed by M3's standard model: Sentry is registered as the **Activity Monitoring** module in the role-permission grid and as a platform **Feature** in Central Admin (available platform-wide), with per-customer access controlled by Subscriptions. Only System Administrator and Owner roles can manage the watch (rule toggles and alert recipients).\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0381,
+            "rr": 0.032,
+            "oq": 0.0336,
+            "none": 0.8963
+          },
+          "confidence": 0.7425
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0242,
+            "state-sync": 0.0348,
+            "timezone": 0.0192,
+            "perf": 0.0186,
+            "contract": 0.0201,
+            "ui": 0.022,
+            "other": 0.0437,
+            "not-applicable": 0.8174
+          },
+          "confidence": 0.6269
+        }
+      },
+      "usage": {
+        "input_tokens": 824,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.467,
+  "usage": {
+    "prompt_tokens": 824,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

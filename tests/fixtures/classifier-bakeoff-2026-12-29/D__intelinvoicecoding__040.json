@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-08-30.md#3-top-open-questions-ranked-by-blocking-impact\n\n## 3. Top Open Questions (Ranked by Blocking Impact)\n\nThe PRD confirms the team-ownership split and the mock-endpoint approach; these are not questions. The list below preserves the PRD's `OQ-##` IDs where applicable and adds new intake questions (`IQ-##`) surfaced during synthesis and reuse assessment.\n\n| # | ID | Question | Owner | Blocking Impact | Proposed Path |\n|---|---|---|---|---|---|\n| 1 | **OQ-02** | Is invoice GL coding a single account, or multi-segment, and can a single line split across more than one target with an allocation? | Finance / Product | **HIGH** — determines coding-target rendering across the invoice UI. The `targets[]` array shape is safe to build against, but the display design differs materially between single-account and multi-segment/split. | Build to the array shape immediately (contract already supports it). Get design commitment on the multi-segment/split display treatment before FR-20 work starts. |\n| 2 | **OQ-03** | What is the final field set for a global coding mapping, and what are the import file columns? | DnA | **MEDIUM** — mitigated by the metadata-driven-form requirement (FR-33, §9.2), but the metadata schema itself must be locked before Central Admin work starts. | Confirm the field-metadata schema (types, validation, ordering, labels) with DnA in Sprint 0. Publish an example payload. |\n| 3 | **IQ-01** | What is the `ng-ui` consumption model for this project — do the new screens live inside an existing Angular host app, a new one, or does the outsourced team consume `ng-ui` as a published npm package? | Outsourced Tech Lead / M3 Core | **HIGH** — determines project scaffolding, CI, dependency direction, and release cadence for FR-11..FR-20 and FR-33..FR-42. Cannot start Angular work without this. | Sprint 0 spike: identify host app, verify `ng-ui` version alignment (Angular 19.2 / Material 19.2 / ag-grid 32), publish a build-and-run README. |\n| 4 | **IQ-02** | Where does the outsourced team's own code live physically — a new repo, a new service inside `M3PMS2Daily/`, or extensions to an existing service (e.g., `MappingService`, `ConfigurationService`)? | M3 Engineering leadership | **HIGH** — governs everything from CI, RBAC module registration (`[Module(...)]`), Helm chart, and Playwright-test host to who reviews PRs. | Decision required in Sprint 0. Reuse assessment recommends a namespace-distinct BFF/module so the DnA-owned coding service is not confused with the existing internal `MappingService`. |\n| 5 | **OQ-01** | Does Core own the customer-level enablement setting (FR-27) while DnA owns confidence thresholds and the auto-apply switch (FR-16), as assumed? | Product / DnA | **LOW–MEDIUM** — assumed split is documented and buildable; only expands FR-27 if thresholds must also be Core-configurable per customer. | Confirm in Sprint 0. If confirmed as-assumed, no design change. |\n| 6 | **OQ-04** | Is the plain-language source description authored by DnA and returned in the response (FR-12), or composed client-side from `sourceCode`? | Product / DnA | **LOW** — assumed DnA-authored (keeps wording consistent and prevents the client from interpreting internal source codes). | Confirm assumption; if reversed, the outsourced team owns a source-code → user-language mapping and its localization. |\n| 7 | **OQ-05** | Is auto-apply in scope for Phase 1 delivery at all, given it is gated on DnA accuracy measurement completing after outsourced delivery? | Product | **LOW** — FR-16 requires it built and disabled; confirm this is still preferred over full deferral. | If deferred entirely, remove auto-apply UI state and free ~1 story of scope; otherwise proceed per FR-16. |\n| 8 | **IQ-03** | What is the exact permission code / role for \"invoice coding edit\" that gates accept / change / clear (NFR-S-3, US-09, Branch D), and does an equivalent M3-administrator scope already exist for Central Admin (FR-41)? | M3 AccessManagement owner | **MEDIUM** — the PRD states \"existing\" permissions but does not name them; the read-only branch (US-09, FR-17) and the M3-admin-only gate (FR-41) cannot be implemented without the concrete codes. | Sprint 0: identify permission codes, confirm they satisfy NFR-S-3/S-4/S-5, register a new `Module` for Intelligent Invoice Coding in Central Admin if none fits. |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0181,
+            "rr": 0.0548,
+            "oq": 0.8945,
+            "none": 0.0326
+          },
+          "confidence": 0.7394
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.012,
+            "state-sync": 0.0129,
+            "timezone": 0.0089,
+            "perf": 0.0069,
+            "contract": 0.0218,
+            "ui": 0.0224,
+            "other": 0.0164,
+            "not-applicable": 0.8987
+          },
+          "confidence": 0.7821
+        }
+      },
+      "usage": {
+        "input_tokens": 1600,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.293,
+  "usage": {
+    "prompt_tokens": 1600,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

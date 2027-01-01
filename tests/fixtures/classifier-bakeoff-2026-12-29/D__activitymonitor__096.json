@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/prototype-evaluation-2026-09-19.md#clickable-prototype-evaluation--sentry-activity-monitor\n\n# Clickable Prototype Evaluation — Sentry Activity Monitor\n\n**Date:** 2026-09-19\n**Revision (2026-09-20):** §5's recommendation row for `docs/execution-plan-2026-09-02.md` corrected — that file was flagged erroneous on 2026-09-20 (non-provenance; describes a codebase absent from this project), and the intended UX-flow validation is now recorded in `docs/execution-plan-2026-09-01.md` (Addendum, 2026-09-20). No evaluation findings changed.\n**Revision (2026-09-24):** §7 added; Risk Registry resolutions OQ-09 and OQ-10 recorded — prototype elevated to authoritative source; grid column headers confirmed.\n**Revision (2026-09-26):** §8 added; document aligned with the revised data/API contract\n(`docs/blueprint-design-and-data-contract.md` v2, drafted per the adversarial-review verdict in\n`docs/AdversarialAnalysis/BlueprintContractChangeEvaluation.md`). The prototype remains the\nauthoritative UI source (OQ-09); v2 realigned its enums to this document. D4 recorded as resolved\nvia OQ-09; the remaining open item from this evaluation feeding the contract is decision **D-1**\n(state/action/severity enum sets — see §8). PRD FR-08 threshold sync to $5,000 (R-13) is handled\nin the PRD, not here.\n**Revision (2026-09-28):** administrative scope note only — the epic-scope confirmation\n(CE-1..CE-3 vs. CE-1..CE-4) flagged as OUTSTANDING in the blueprint header is now **resolved: CE-4 is\nIN scope**. This evaluation's findings are unaffected (it evaluates the prototype, not epic\nboundaries); recorded here so the document set no longer implies the confirmation is pending.\n**Prototype:** `PRD/Sentry - Activity Monitor.html` (1.5 MB self-extracting bundle).\n*Correction (2026-09-26):* the original header referenced a byte-identical duplicate at\n`PRD/Activity Monitor.html` (MD5 `b4dd3055f23403f12f7512f5a3a636b5`) — that file is not present\nin the project corpus; only `PRD/Sentry - Activity Monitor.html` exists and is the evaluated\nartifact. No evaluation findings changed.\n**Evaluated against:** `PRD/PRD-sentry-activity-monitoring.md` (FR-01 … FR-30), `docs/intake/synthesis-2026-09-01.md`, `docs/design-decisions.md`\n**Evaluator:** Web UI specialist (interactive prototype walkthrough via source analysis)\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0418,
+            "rr": 0.1115,
+            "oq": 0.4132,
+            "none": 0.4335
+          },
+          "confidence": 0.1638
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0091,
+            "state-sync": 0.0251,
+            "timezone": 0.0085,
+            "perf": 0.0063,
+            "contract": 0.0532,
+            "ui": 0.0803,
+            "other": 0.0211,
+            "not-applicable": 0.7964
+          },
+          "confidence": 0.5941
+        }
+      },
+      "usage": {
+        "input_tokens": 1161,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.244,
+  "usage": {
+    "prompt_tokens": 1161,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

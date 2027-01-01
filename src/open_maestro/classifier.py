@@ -60,12 +60,15 @@ class IntakeItem(BaseModel):
 
     ``kind`` is free text at draft time — the ledger categories cannot express
     register (rr) or open-question (oq) candidates — and is validated against
-    the ledger categories at promotion time (DN-C4).
+    the ledger categories at promotion time (DN-C4). ``target`` may be
+    ``none`` at classify time for segments that state no risk or open
+    question (the v0.3.1 abstention channel); ``classify`` filters ``none``
+    rows before the sidecar, whose schema stays ``ledger|rr|oq`` (DN-C4).
     """
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    target: Literal["ledger", "rr", "oq"]
+    target: Literal["ledger", "rr", "oq", "none"]
     kind: str = Field(min_length=1)
     statement: str = Field(min_length=1)
     severity: Literal["high", "medium", "low"] = "medium"
@@ -361,15 +364,18 @@ _CLASSIFY_SYSTEM_PROMPT = (
     "You are a pre-blueprint intake classifier for a software consulting "
     "engagement. For each numbered segment you classify whether it states a "
     "verification risk that belongs in the verification ledger (target "
-    "'ledger'), a project risk (target 'rr'), or an open question for the "
-    "blueprint contract (target 'oq'). For 'ledger', 'kind' must be one of: "
-    "contract, other, perf, state-sync, timezone, transaction, ui. 'severity' "
-    "is high, medium, or low. 'statement' is one sentence. 'blocking' is true "
-    "only when the segment says an unresolved point blocks downstream work. "
-    "Answer for every segment, in order, as JSON only. 'confidence' is your "
-    "probability that the target and kind are right, between 0 and 1 — report "
-    "it honestly; the registers that ratify your drafts are measured against "
-    "it."
+    "'ledger'), a project risk (target 'rr'), an open question for the "
+    "blueprint contract (target 'oq'), or none of these (target 'none' — the "
+    "segment states no risk and no open question worth a register row; use it "
+    "honestly, most segments are none). For 'ledger', 'kind' must be one of: "
+    "contract, other, perf, state-sync, timezone, transaction, ui. For any "
+    "non-ledger target, set 'kind' to 'none'. 'severity' is high, medium, or "
+    "low. 'statement' is one sentence. 'blocking' is true only when the "
+    "segment says an unresolved point blocks downstream work. Answer for "
+    "every segment, in order, as JSON only. 'confidence' is your probability "
+    "that the target and kind are right, between 0 and 1 — report it honestly "
+    "and give low confidence to segments that make no register-worthy claim; "
+    "the registers that ratify your drafts are measured against it."
 )
 
 
@@ -645,6 +651,181 @@ def _systemone_http_transport(base_url: str, api_key: str) -> Any:
     return transport
 
 
+#: Workers AI metered price for @cf/cloudflare/clef-flash input tokens
+#: (catalog-verified 2026-12-28; usage bills input only). The pilot reports
+#: this metered cost; the account may in practice run on the Workers AI free
+#: tier (observed 2026-01-01 — actual cash $0).
+CLEF_PRICE_INPUT_PER_MILLION = 0.038
+
+#: The clef-flash question set, pinned to the recorded live probes
+#: (tests/fixtures/classifier-clef-flash-probes.json, DN-C3/X-C3). The target
+#: question carries the explicit `none` option — Cloudflare's documented
+#: abstention pattern and the v0.3.1 design for this arm.
+CLEF_QUESTIONS: dict[str, Any] = {
+    "target": {
+        "type": "choice",
+        "instructions": (
+            "Does this segment state a verification risk for the verification "
+            "ledger (ledger), a project risk (rr), or an open question for the "
+            "blueprint contract (oq)? Choose none if the segment states no "
+            "risk or open question."
+        ),
+        "criteria": {
+            "ledger": (
+                "The segment states something that must be verified before or "
+                "during build (a verify-X risk)"
+            ),
+            "rr": (
+                "The segment states a project risk (schedule, integration, "
+                "scope, platform, data integrity)"
+            ),
+            "oq": "The segment states an open question that needs a human decision",
+            "none": "The segment states no risk and no open question",
+        },
+    },
+    "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+            "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+            "state-sync": "Notification, event, or state propagation correctness",
+            "timezone": "Time zone or locale grouping behavior",
+            "perf": "Performance or latency budgets",
+            "contract": "API or contract conformance",
+            "ui": "User interface fidelity or behavior",
+            "other": "Any other verification risk",
+            "not-applicable": "The segment is not a verify-X risk",
+        },
+    },
+}
+
+
+def clef_request(item: str) -> dict[str, Any]:
+    """Map one classify() item onto the pinned clef-flash request (DN-C3)."""
+    return {"model": "clef-flash", "state": item, "questions": CLEF_QUESTIONS}
+
+
+def parse_clef_answers(response: dict[str, Any], item: str) -> dict[str, Any]:
+    """Map one clef-flash response onto a classify() result dict.
+
+    The item confidence is the target answer's decoder ``confidence`` (it
+    falls as the option distribution evens — Cloudflare-documented
+    semantics); the calibration comparison must not equate it with arm 1's
+    prose self-report (X-C4). Statement/severity/blocking are deterministic
+    defaults, as for the systemone mapping.
+    """
+    body = response.get("result") if isinstance(response, dict) else None
+    if not isinstance(body, dict) or not isinstance(body.get("answers"), dict):
+        raise ClassificationError("clef response has no result.answers")
+    answers = body["answers"]
+    target_answer = answers.get("target") if isinstance(answers.get("target"), dict) else {}
+    kind_answer = answers.get("kind") if isinstance(answers.get("kind"), dict) else {}
+    target = target_answer.get("choice")
+    if target not in ("ledger", "rr", "oq", "none"):
+        raise ClassificationError(f"clef target choice {target!r} is out of vocabulary")
+    try:
+        confidence = float(target_answer.get("confidence"))
+    except (TypeError, ValueError) as exc:
+        raise ClassificationError("clef target answer has no numeric confidence") from exc
+    kind = "none"
+    if target == "ledger":
+        # DN-C4: kind is free text at draft time and is validated against the
+        # ledger categories at promotion time — an inconsistent joint answer
+        # (ledger + "not-applicable") stays verbatim and is scored/handled
+        # downstream, never a whole-run refusal.
+        raw_kind = kind_answer.get("choice")
+        kind = raw_kind if isinstance(raw_kind, str) and raw_kind else "other"
+    usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+    return {
+        "target": target,
+        "kind": kind,
+        "statement": _segment_excerpt(item),
+        "severity": "medium",
+        "blocking": False,
+        "anchor": "",
+        "confidence": confidence,
+        "_usage": {
+            "prompt_tokens": int(usage.get("input_tokens", 0)),
+            "completion_tokens": int(usage.get("output_tokens", 0)),
+        },
+    }
+
+
+def _clef_http_transport(account_id: str, email: str, api_key: str) -> Any:
+    """POST one clef-flash request to Workers AI and return the decoded body."""
+
+    def transport(request: dict[str, Any]) -> dict[str, Any]:
+        import httpx
+
+        with httpx.Client(timeout=120.0) as client:
+            response = client.post(
+                f"https://api.cloudflare.com/client/v4/accounts/{account_id}"
+                "/ai/run/@cf/cloudflare/clef-flash",
+                json=request,
+                headers={"X-Auth-Email": email, "X-Auth-Key": api_key},
+            )
+            response.raise_for_status()
+            data: Any = response.json()
+        if not isinstance(data, dict):
+            raise ClassificationError("clef response is not a JSON object")
+        return data
+
+    return transport
+
+
+class ClefClassifyProvider:
+    """Arm-2 provider: ``@cf/cloudflare/clef-flash`` on Cloudflare Workers AI.
+
+    The decision-model class speaks decision questions, not chat completions:
+    one ``{model, state, questions}`` request per segment, answers carrying
+    the choice, per-option probabilities, and a decoder confidence (DN-C3).
+    The schema→question mapping is pinned by the recorded live probes at
+    ``tests/fixtures/classifier-clef-flash-probes.json``; X-C3 requires the
+    replay test to pass before the re-pilot.
+    """
+
+    label = "clef-flash (arm 2)"
+
+    def __init__(
+        self,
+        account_id: str,
+        email: str,
+        api_key: str,
+        transport: Any | None = None,
+    ) -> None:
+        self._transport = transport or _clef_http_transport(account_id, email, api_key)
+        self.last_usage: dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0}
+        self.last_duration_s: float = 0.0
+        self.last_cost_usd: float | None = None
+
+    def classify(self, schema: type[BaseModel], items: list[str]) -> list[dict[str, Any]]:
+        del schema  # clef's question model is pinned by the probe fixture
+        if not items:
+            return []
+        start = time.monotonic()
+        results: list[dict[str, Any]] = []
+        total_usage = {"prompt_tokens": 0, "completion_tokens": 0}
+        try:
+            for item in items:
+                response = self._transport(clef_request(item))
+                parsed = parse_clef_answers(response, item)
+                usage = parsed.pop("_usage")
+                total_usage["prompt_tokens"] += usage["prompt_tokens"]
+                total_usage["completion_tokens"] += usage["completion_tokens"]
+                results.append(parsed)
+        except ClassificationError:
+            raise
+        except Exception as exc:
+            raise ClassificationError(f"clef request failed: {exc}") from exc
+        finally:
+            self.last_duration_s = time.monotonic() - start
+        self.last_usage = total_usage
+        self.last_cost_usd = round(
+            CLEF_PRICE_INPUT_PER_MILLION * total_usage["prompt_tokens"] / 1_000_000, 6
+        )
+        return results
+
+
 class SystemOneClassifyProvider:
     """Arm-2 provider: a decision-model class member speaking ``/v1/systemone``.
 
@@ -733,7 +914,12 @@ def run_classify(
         item.model_copy(update={"anchor": item.anchor or segment.anchor})
         for item, segment in zip(validated, segments, strict=True)
     ]
-    routed = [(route_confidence(item.confidence, settings), item) for item in classified]
+    # v0.3.1 abstention channel: `none` rows are never candidates and never
+    # reach the sidecar (DN-C4 — its schema stays ledger|rr|oq); they are
+    # counted in the run log only.
+    abstained = [item for item in classified if item.target == "none"]
+    candidates = [item for item in classified if item.target != "none"]
+    routed = [(route_confidence(item.confidence, settings), item) for item in candidates]
 
     sidecar = project / CANDIDATES_SIDECAR_PATH
     candidate_file = load_candidates(sidecar)
@@ -774,6 +960,7 @@ def run_classify(
         f"- provider: {provider_label} (advisory pre-pass; registers ratify)",
         f"- artifacts: {len(paths)} file(s): " + ", ".join(str(p) for p in paths),
         f"- segments classified: {len(segments)}",
+        f"- segments abstained (target none): {len(abstained)}",
         (
             f"- routing (route_high={settings.route_high}, "
             f"route_low={settings.route_low}): {counts[ROUTE_PRE_ACCEPTED]} pre-accepted, "
@@ -824,7 +1011,8 @@ def classify_paths(
     print(
         f"classifier: {summary.candidates} candidate(s) from {summary.segments} "
         f"segment(s) — {summary.pre_accepted} pre-accepted, "
-        f"{summary.agent_adjudication} agent adjudication, {summary.human} human. "
+        f"{summary.agent_adjudication} agent adjudication, {summary.human} human; "
+        f"{summary.segments - summary.candidates} abstained (target none). "
         f"Run log: {summary.run_log}; candidates: {summary.sidecar}"
     )
     return 0

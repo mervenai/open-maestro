@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#74-ai-training-signal\n\n### 7.4 AI Training Signal\n\nThe requirements below state **what must be recorded**. The mechanism, storage, and timing for making these records available to the AI service are deliberately left to the implementation team to propose - see OQ-01.\n\n**Note (Product directive 2026-10-15):** the new MappingService AI-results table(s) (FR-25, following the IIC persistence *mechanism* — own DbContext, CustomerId + RLS, IAuditModel, outbox — not IIC's schema) may be the store or source for these training records. Whether that table subsumes or coexists with the training-record outbox (decision D7) is to be reconciled with M3 DnA under OQ-01. The table shape is **feature-specific** (not a pending TODO); the three persistence decisions are **RESOLVED (2026-10-15)** — confidence column nullable (OPEN-PERSIST-1), persist only the resolved selection (OPEN-PERSIST-2), overwrite in place with no history table (OPEN-PERSIST-3).\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-26 | On save, the system must determine for each affected code whether the values being saved differ from the values the AI suggested, and must record what the AI suggested and whether that suggestion was used. Where the suggestion was not used, what the user saved instead must also be recorded. | P0 | This distinction cannot be reconstructed after the fact. It is the training signal for the AI service. |\n| FR-27 | The records described in FR-26 are backend records and **must not be displayed on the audit log**. | P0 | The audit log is a separate, user-facing artifact; see 7.5. |\n| FR-28 | These records must be made available to the M3 DnA team. The mechanism and timing for doing so are to be proposed by the implementation team and agreed with M3 DnA. | P0 | Deliberately not prescribed. See OQ-01. |\n| FR-29 | A failure to capture or transmit a training record must not prevent the mappings themselves from being saved. The failure must be logged. | P0 | Mapping persistence takes precedence over the training signal. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0288,
+            "rr": 0.0293,
+            "oq": 0.5789,
+            "none": 0.363
+          },
+          "confidence": 0.2915
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0671,
+            "state-sync": 0.0356,
+            "timezone": 0.0064,
+            "perf": 0.0091,
+            "contract": 0.0368,
+            "ui": 0.0201,
+            "other": 0.0364,
+            "not-applicable": 0.7885
+          },
+          "confidence": 0.578
+        }
+      },
+      "usage": {
+        "input_tokens": 999,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.148,
+  "usage": {
+    "prompt_tokens": 999,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

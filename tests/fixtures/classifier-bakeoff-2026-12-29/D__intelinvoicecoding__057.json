@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#r-02--suggestion-overwrites-confirmed-coding-fr-05-nfr-di-1\n\n### R-02 — Suggestion overwrites confirmed coding (FR-05, NFR-DI-1)\n\n**Description.** A late-arriving suggestion response races the user and clobbers coding they already confirmed in-session. NFR-DI-1 makes the user's confirmed coding authoritative; this is a direct data-integrity defect that would destroy clerk trust on first occurrence.\n\n**Mitigations:**\n\n- Track per-line \"user-confirmed-in-session\" state; drop suggestions for any line already confirmed when the response arrives.\n- Unit-test both race directions: response-after-confirm and response-after-clear.\n- Correlation-ID logging (NFR-O-1) so any real-world occurrence is diagnosable.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0297,
+            "rr": 0.9416,
+            "oq": 0.0092,
+            "none": 0.0195
+          },
+          "confidence": 0.8506
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.1975,
+            "state-sync": 0.0629,
+            "timezone": 0.0152,
+            "perf": 0.0169,
+            "contract": 0.031,
+            "ui": 0.0394,
+            "other": 0.0368,
+            "not-applicable": 0.6003
+          },
+          "confidence": 0.3231
+        }
+      },
+      "usage": {
+        "input_tokens": 647,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.379,
+  "usage": {
+    "prompt_tokens": 647,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: requirements/PRD-create-financial-plan-from-import.md#12-out-of-scope--future-phases\n\n## 12. Out of Scope / Future Phases\n\nThe following capabilities are explicitly deferred. They are documented here to prevent scope creep.\n\n| Capability | Description |\n|---|---|\n| Merge import into an existing plan | Allow importing a file and applying amounts to an existing plan (overwrite or additive), rather than always creating a new plan. |\n| Bulk import across multiple entities | A single file containing data for more than one entity, processed in one session. |\n| Import file size greater than 10 MB | Lifting the MVP 10 MB constraint requires load testing and potentially a background job model for very large files. |\n\n---\n\n**End of Document**\n\n*This PRD is a living document. Updates will be tracked via version number and reviewed at the start of each development sprint.*",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0217,
+            "rr": 0.0622,
+            "oq": 0.0181,
+            "none": 0.898
+          },
+          "confidence": 0.7481
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0133,
+            "state-sync": 0.0112,
+            "timezone": 0.0093,
+            "perf": 0.0198,
+            "contract": 0.0123,
+            "ui": 0.0121,
+            "other": 0.0189,
+            "not-applicable": 0.9031
+          },
+          "confidence": 0.7909
+        }
+      },
+      "usage": {
+        "input_tokens": 659,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.155,
+  "usage": {
+    "prompt_tokens": 659,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

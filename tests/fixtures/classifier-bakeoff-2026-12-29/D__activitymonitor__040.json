@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#132-challenged-decisions--resolved-2026-09-24-r-13--r-14--r-15\n\n### 13.2 Challenged decisions — RESOLVED 2026-09-24 (R-13 / R-14 / R-15)\n\nThe three items below were formally challenged by the prototype evaluation (2026-09-19) and are now **resolved via Product feedback (S. White, 2026-09-24)**. The body has been updated at the locations listed, so the body and this addendum no longer conflict on these items.\n\n| ID | Challenge | Resolution (2026-09-24) | Body locations updated |\n|---|---|---|---|\n| **R-13** | Large-value threshold: $1,000 (MVP) vs $5,000 | **$5,000 ratified** — *\"Let's go with $5000 as the threshold so we can reduce the noise on alerts.\"* Prototype value wins; PRD revised. | **US-06**, **FR-08** note, **§9.2** table → $5,000 |\n| **R-14** | Rule wave: all seven tripwires in the MVP vs a Launch / Fast-follow split | **All 7 rules ship in v1** — *\"all 7 rules are needed for v1.\"* The prototype's wave labels were a simplification; no re-baseline of epics, plan, or success metrics. | Body stands as written (**§1**, **§3.1 Goal 1**, **US-01**, **§4**, **§9.5 step 3** — all-seven MVP confirmed) |\n| **R-15** | Alert recipient / escalation model | **Escalation emails all users with the Owner or System Administrator role** — *\"escalation should go to all users with the role of Owner, Admin.\"* Named-admin assignment and the external CPA recipient are rejected; no external recipients in MVP. The per-property recipient list (≤5 emails) still governs standard alert notification (FR-13/FR-30). *(superseded 2026-10-13 per D-5/R-15 — escalation now targets the single reviewer-selected recipient)* | **§3.1 Goal 5**, **US-10**, **§6.1**, **§3.2 / §12** routing rows, **FR-17**, **§9.3**, **§10** preamble + OQ-Escalation |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.04,
+            "rr": 0.0287,
+            "oq": 0.0297,
+            "none": 0.9016
+          },
+          "confidence": 0.7549
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0154,
+            "state-sync": 0.0233,
+            "timezone": 0.0154,
+            "perf": 0.0147,
+            "contract": 0.0151,
+            "ui": 0.0207,
+            "other": 0.0229,
+            "not-applicable": 0.8725
+          },
+          "confidence": 0.73
+        }
+      },
+      "usage": {
+        "input_tokens": 1069,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.359,
+  "usage": {
+    "prompt_tokens": 1069,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

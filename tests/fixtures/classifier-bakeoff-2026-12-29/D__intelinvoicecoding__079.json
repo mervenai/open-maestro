@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#21-angular-ui--suggestion-layer-and-central-admin\n\n### 2.1 Angular UI — Suggestion Layer and Central Admin\n\n| Capability | Reusable Asset | PRD Requirement | LoE to Reuse |\n|---|---|---|---|\n| Shared component library | `/Users/jj/projects/M3CodeRepo/ng-ui/projects/ui/src/lib` (Angular 19.2, Material 19.2, ag-grid 32) | Foundation for all outsourced UI | High reuse (consume published package) |\n| List page with paging/sorting | `ng-ui/.../lib/list-feature/list-page`, `list-toolbar`, `list-page-options` | FR-33 mapping table | High reuse |\n| Add/Edit modal + form | `ng-ui/.../lib/components/modal-dialog`, `content-modal`, `add-edit-toolbar` | FR-34, FR-35, FR-37 | High reuse |\n| File upload for bulk import | `ng-ui/.../lib/components/file-upload` | FR-38, FR-39, Branch F | High reuse |\n| Result feedback | `ng-ui/.../lib/components/snackbar` | Import outcome messaging | High reuse |\n| Automation-id coverage | `ng-ui/.../lib/services/walk-me-automation-id` | FR-19, FR-42 | High reuse — solves the requirement directly |\n| Auth / bearer token handling | `ng-ui/.../lib/services/auth` | NFR-S-1 | High reuse |\n| Polling / retry primitives | `ng-ui/.../lib/services/polling` | Outcome-report retry queue (FR-25, NFR-R-2) | Medium reuse (adapt to fire-and-forget queue) |\n| Suggestion-state visual treatment | *Not present* — no \"suggested vs confirmed\" cell pattern exists | FR-11, FR-12 | Net-new (Design must supply spec) |\n| Coding-field selector (GL account picker) | `ng-ui/.../lib/components/coa-hierarchy-select` (COA = Chart of Accounts) | FR-14, FR-15 replace/clear coding | Medium reuse — likely fits, verify field-metadata driven rendering |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.1406,
+            "rr": 0.0482,
+            "oq": 0.2119,
+            "none": 0.5993
+          },
+          "confidence": 0.2349
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0051,
+            "state-sync": 0.0067,
+            "timezone": 0.003,
+            "perf": 0.0026,
+            "contract": 0.0156,
+            "ui": 0.02,
+            "other": 0.0243,
+            "not-applicable": 0.9227
+          },
+          "confidence": 0.8316
+        }
+      },
+      "usage": {
+        "input_tokens": 955,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.288,
+  "usage": {
+    "prompt_tokens": 955,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

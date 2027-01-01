@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: requirements/PRD-create-financial-plan-from-import.md#21-current-pain\n\n### 2.1 Current Pain\n\nWhen a hotel controller creates a new budget or forecast in ProfitStrategy today, they choose from three starting points: **Blank** (empty plan), **From Actuals** (seeded from prior-period GL data), or **Copy** (cloned from an existing plan). There is no file-based import path. As a result, any property that manages its budget outside of ProfitStrategy — in Excel, Google Sheets, or a third-party planning tool — must re-key every dollar amount manually after creating a blank plan. A full-service hotel with 12 fiscal periods and 150+ active GL accounts can have more than 1,800 individual data cells to populate. This manual re-entry is the most-cited friction point for new customers migrating to ProfitStrategy from spreadsheet-based workflows.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0524,
+            "rr": 0.35,
+            "oq": 0.0134,
+            "none": 0.5842
+          },
+          "confidence": 0.2889
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0107,
+            "state-sync": 0.0054,
+            "timezone": 0.0028,
+            "perf": 0.0076,
+            "contract": 0.0127,
+            "ui": 0.0326,
+            "other": 0.0211,
+            "not-applicable": 0.9071
+          },
+          "confidence": 0.7996
+        }
+      },
+      "usage": {
+        "input_tokens": 653,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.204,
+  "usage": {
+    "prompt_tokens": 653,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

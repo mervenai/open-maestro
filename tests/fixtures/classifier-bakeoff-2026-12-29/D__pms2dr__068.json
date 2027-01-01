@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#rr-02--mock-service-delivery-resolved-2026-10-15\n\n### RR-02 — Mock service delivery (RESOLVED 2026-10-15)\n- **RESOLVED 2026-10-15:** DnA delivered the mock endpoint details + forced-scenario trigger docs\n  (`Requirements/DnA/openapi.yaml`, `openapi.md`, `mock.yml`). The former top external dependency is\n  satisfied for mock availability; the only remaining DnA mock follow-up is **FQ-2** (mock.yml lacks\n  forceable 401/500/partial-response tokens vs PRD §9.3). **FQ-2 answered 2026-10-20 (Ross):** no new\n  tokens — partial = `MOCK_EMPTY` on some rows, 401 = invalid token, 500 = local tests only; PRD §9.3\n  rewritten as test methods. **FQ-1 answered 2026-10-20:** the mock is a real routable endpoint with the\n  same OAuth auth and request/response shapes.\n- **Description (historical):** The DnA mock service was the \"Blocking, net-new\" dependency (PRD line\n  535); all AI-dependent outsourced work depended on it. Forced-scenario trigger values (PRD line 460,\n  US-18) ship with it.\n- **Likelihood:** Medium — external team, no dated commitment yet (feedback does not change this).\n- **Impact:** High — AI-dependent Sprint 1 work stalls; partially buffered by the manual baseline.\n- **Owner:** M3 DnA (delivery); escalation via M3 engagement lead.\n- **BE Epic:** BE-2 (AI auto-mapping experience, E15/E5/E7/E4/E6), BE-3 (save/training/audit, E8/E9/E10/E16)\n- **Mitigation:**\n  - Obtain a dated delivery commitment; track as a critical-path dependency with an escalation path.\n  - Start the mock-independent manual baseline (Gaps 1-3) immediately (PRD 9.5 step 2).\n  - Confirm forced-scenario trigger documentation arrives with the mock, not after.\n  - Reuse the existing one-line mock/live DI swap pattern\n    (`Startup.cs` line 244, `IAIMapperClient` triad) so the switch itself carries no risk.\n- **Design gate:** No — blocks build, not design. The design phase may proceed against contract v1.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0169,
+            "rr": 0.9508,
+            "oq": 0.0117,
+            "none": 0.0206
+          },
+          "confidence": 0.8732
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.023,
+            "state-sync": 0.0248,
+            "timezone": 0.0237,
+            "perf": 0.0233,
+            "contract": 0.0351,
+            "ui": 0.0272,
+            "other": 0.0364,
+            "not-applicable": 0.8065
+          },
+          "confidence": 0.6068
+        }
+      },
+      "usage": {
+        "input_tokens": 1056,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.186,
+  "usage": {
+    "prompt_tokens": 1056,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

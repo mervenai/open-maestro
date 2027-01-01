@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#84-reliability\n\n### 8.4 Reliability\n\n| ID | Requirement | Detail |\n|---|---|---|\n| NFR-R-1 | Sync resilience | Incremental sync is idempotent/resumable; failures are retried with backoff and dead-lettered with an on-call alert. |\n| NFR-R-2 | Backfill resumability | Historical backfill is batched and resumable; interruption does not duplicate loaded records. |\n| NFR-R-3 | Notification delivery | Delivery successes/failures are logged; a failed notification does not lose the alert (it remains on the dashboard). |\n| NFR-R-4 | Audit-write isolation | An audit/review write failure must not fail the primary operation (fire-and-forget with logged failure). |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.1147,
+            "rr": 0.1262,
+            "oq": 0.0106,
+            "none": 0.7485
+          },
+          "confidence": 0.4526
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.2837,
+            "state-sync": 0.0507,
+            "timezone": 0.0016,
+            "perf": 0.003,
+            "contract": 0.018,
+            "ui": 0.003,
+            "other": 0.0328,
+            "not-applicable": 0.6072
+          },
+          "confidence": 0.375
+        }
+      },
+      "usage": {
+        "input_tokens": 647,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.323,
+  "usage": {
+    "prompt_tokens": 647,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-06-09.md#risk-4-template-design-correctness-and-user-confusion\n\n### Risk 4: Template Design Correctness and User Confusion\n**Description:** The prior experiment produced a confusing template that exposed driver fields and left users guessing. The PRD's template spec (FR-03, FR-04: account number, account name, P1–P12/P13, GL accounts only) is cleaner, but the exact column headers, row order, formatting, and any helper text in the template are not fully specified. Casey Harrison mentioned having a different template design not yet finalized.\n**Impact:** Medium — a confusing template increases first-upload failure rate, which directly damages the \"Import Success Rate ≥70%\" KPI. Support costs and user frustration compound.\n**Mitigation:** Before sprint Day 1, finalize the template design with Casey and Casey's design artifact. Produce a static sample template for stakeholder sign-off before any backend implementation. Include the template file as a sprint acceptance criterion test artifact.\n**Owner:** PM / Product (design review)",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.073,
+            "rr": 0.7779,
+            "oq": 0.1012,
+            "none": 0.0479
+          },
+          "confidence": 0.4973
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0135,
+            "state-sync": 0.015,
+            "timezone": 0.0092,
+            "perf": 0.0084,
+            "contract": 0.0304,
+            "ui": 0.07,
+            "other": 0.0447,
+            "not-applicable": 0.8088
+          },
+          "confidence": 0.6144
+        }
+      },
+      "usage": {
+        "input_tokens": 702,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.135,
+  "usage": {
+    "prompt_tokens": 702,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#7-cross-project-feedback-log-2026-09-19--iic-register\n\n## 7. Cross-Project Feedback Log (2026-09-19) — IIC Register\n\nSource: `M3 Feature Risk Register - Intelligent Invoice Coding.csv` (IntelInvoiceCoding project, file dated 2026-09-19 23:15 — newer than this project's own feedback CSV of 13:36). The client filed Activity Monitoring feedback on the Intelligent Invoice Coding register; its feedback columns were reviewed row by row:\n\n| IIC row | Feedback (abridged; full verbatim in R-16) | Disposition for Activity Monitoring |\n|---|---|---|\n| **R-09** | \"…the AI Mapping Service for all Databricks connectivity and **the Audit Service for the Sentry endpoint**.\" | **Applicable — processed.** Direct hosting direction for this feature: the Sentry endpoint lives in the Audit Service. Logged as **R-16**; ADR D1 / plan D-01 reopened ahead of ratification; execution plan and repo impact map annotated; scaffolding on hold until reconciliation. |\n| R-08 | New screens in the existing NG UI component library, published as a backward-compatible npm package, validated via its tester host | **Not applicable.** Core ClientApp carries no ng-ui dependency (verified against `M3Repo/Core/M3.Core/ClientApp/package.json`); the Sentry UI builds inside Core's existing ClientApp module structure per the execution plan. |\n| R-16 (IIC) | \"Deferred capabilities remain outside Phase 1. No deferred capability should be pulled into Phase 1 without Product approval…\" | **Platform guidance noted.** Scope-discipline convention consistent with this project's PRD deferral handling; no register change required. |\n| PRD OQ-01, PRD OQ-04, PRD OQ-05, R-07, R-10, R-13, R-17 | Core/DnA threshold ownership; DnA-authored suggestion source text; defer Auto-Apply; contract v1 ownership; single-GL-per-line display; IIC latency question; MappingService separation | **Not applicable** — each is invoice-coding-specific with no Activity Monitor counterpart (different risk IDs, different domains). |\n\nRows carrying **no feedback** in the IIC CSV: R-01–R-06, R-11, R-12, R-14, R-15, R-18, R-19.\n\n*Bottom line: exactly one of the IIC feedback rows applies to this feature — R-09's hosting direction — and it is now processed end-to-end (register R-16, ADR D1 revision, plan D-01 annotation, repo-map update). An earlier pass had mistakenly written the file off as wholly inapplicable; that error is corrected above and inside R-16's source note. Six design blockers remain open (R-01, R-03, R-04, R-10, R-12, R-16); R-13, R-14, R-15, OQ-09, and OQ-10 are resolved as of 2026-09-24.*",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0353,
+            "rr": 0.7678,
+            "oq": 0.0303,
+            "none": 0.1666
+          },
+          "confidence": 0.4926
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0086,
+            "state-sync": 0.0135,
+            "timezone": 0.0034,
+            "perf": 0.0065,
+            "contract": 0.0098,
+            "ui": 0.0103,
+            "other": 0.0135,
+            "not-applicable": 0.9344
+          },
+          "confidence": 0.8558
+        }
+      },
+      "usage": {
+        "input_tokens": 1200,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.385,
+  "usage": {
+    "prompt_tokens": 1200,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

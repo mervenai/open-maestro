@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#4-next-steps\n\n## 4. Next Steps\n\n1. **This week:** pin the #243064 payload contract and delivery timeline within Sentry Engineering (the \"Capture team\" is us, corrected 2026-09-29) — now including **create-action capture** in scope (R-01 + resolved R-02); kick off the Data Platform sync spike (R-03).\n2. **This week:** submit the Okta System Log access request to IT and scope ingestion with Security (R-04).\n3. **This week:** take the hosting direction to M3 Engineering Leadership — confirm the reading of *\"the Audit Service for the Sentry endpoint\"* (R-16) before any Sentry Service scaffolding; re-baseline D-01, the §5 build sequence, and the repo impact map with the outcome.\n4. ~~**This week:** confirm the Launch/Fast-follow wave split (R-14)~~ — **Done (2026-09-24):** Product confirmed all 7 rules for v1; no wave split; documents updated (epics-revised, consistency set, tracker).\n5. **Design kickoff agenda:** R-10 (dedup/digest) + R-07 (noise-control package acceptance and tuning-loop ownership) via 2–3 controller interviews; plus D1/D-01 hosting ratification (R-16). OQ-09 and OQ-10 are pre-resolved and available for reference; R-13 ($5,000 threshold) and R-15 (Owner/Admin escalation) are pre-resolved as of 2026-09-24 and no longer need kickoff time.\n6. **Security review scheduling:** R-06 (server-side enforcement plan) and R-12 (data governance, incl. device/geo scenario) — book before build starts. External-recipient coverage is **not** required: R-15 resolved with escalation restricted to internal Owner/Admin-role users.\n7. Re-score this register at design exit; any blocker still unresolved becomes a milestone-level escalation.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0585,
+            "rr": 0.4318,
+            "oq": 0.0707,
+            "none": 0.439
+          },
+          "confidence": 0.1835
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0131,
+            "state-sync": 0.0145,
+            "timezone": 0.0028,
+            "perf": 0.0042,
+            "contract": 0.0186,
+            "ui": 0.0043,
+            "other": 0.0296,
+            "not-applicable": 0.9129
+          },
+          "confidence": 0.8114
+        }
+      },
+      "usage": {
+        "input_tokens": 935,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.269,
+  "usage": {
+    "prompt_tokens": 935,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

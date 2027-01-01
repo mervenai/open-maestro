@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/research/prototype-evaluation-2026-09-19.md#32-confidence-is-displayed-contradicts-fr-12-and-92\n\n### 3.2 Confidence is displayed (contradicts FR-12 and §9.2)\n\nThe PRD is explicit: confidence is \"Logged and reported, never displayed\" (§9.2, FR-12); raw confidence values must not reach the user. The prototype's central visual is the confidence bar with `% match` and a three-band color scheme. If stakeholders validated the prototype as-is, FR-12 is contradicted in the other direction — i.e. the requirement, not the mockup, is what changed. The `confidenceDisplay` prop (`Bar + %` / `% only`) suggests this was a deliberate, discussed choice.\n\n**Consequence:** either FR-12 is amended (confidence becomes a shown, banded signal) or the prototype is corrected. Do not let implementation inherit the prototype silently — FR-12 is currently the ratified text.\n\n> **✅ CLOSED — 2026-09-25 (M3 ruling on R-19):** **No change to FR-12.** Raw confidence percentages, confidence bands, and the confidence bar must not be displayed to the user in any surface. Confidence remains available in the §9.2 payload for logging, outcome reporting (FR-23), and DnA decisioning/configuration only — it is not part of the user-facing experience. The UI displays only the plain-language source/reason for the suggestion (`sourceDescription`) as defined in FR-12. **The prototype is the artifact to be corrected**, not the requirement: the confidence column, `conf-fill` bar, `% match` labels, and `confidenceDisplay` prop are to be removed from `PRD/Invoice Auto Coding.html`. See `docs/prd/risks-and-open-questions.md` (R-19, closed).",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0876,
+            "rr": 0.097,
+            "oq": 0.1143,
+            "none": 0.7011
+          },
+          "confidence": 0.3622
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0058,
+            "state-sync": 0.0131,
+            "timezone": 0.0024,
+            "perf": 0.0026,
+            "contract": 0.1165,
+            "ui": 0.2116,
+            "other": 0.0246,
+            "not-applicable": 0.6234
+          },
+          "confidence": 0.3689
+        }
+      },
+      "usage": {
+        "input_tokens": 882,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.341,
+  "usage": {
+    "prompt_tokens": 882,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

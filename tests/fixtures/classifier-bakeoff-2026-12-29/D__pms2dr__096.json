@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#reuse-assessment--ai-automapping-pms-to-daily-report-mapping\n\n# Reuse Assessment — AI Automapping: PMS to Daily Report Mapping\n\n| Field | Value |\n|---|---|\n| Assessment date | 2026-09-17 |\n| Milestone | Intake & Discovery |\n| Inputs | `Requirements/PRD-ai-automapping-pms-to-daily-report.md` (Draft v1.0); `docs/intake/synthesis-2026-09-17.md`; `docs/intake/risk-register.md` |\n| Repos surveyed | `Core`, `MappingService`, `DailyReportService`, `AIMapperService`, `ng-ui`, `Playwright-Tests`, `ConfigurationService`, `NotificationService` under `m3-llc-development/M3CodeRepos/` |\n| Screened out | `AIAgentService` (LLM chat agent, unrelated); infrastructure/tooling repos (`core-terraform`, `gh-actions`, `core-infrastructure-cdktf`, `core-platform-helm`, `okta-twilio-integration`) |\n| Closes risk | RR-16 (reuse assessment missing) |\n| Verification | Every asset row was file-existence-checked and, where behavior is claimed, code-inspected on 2026-09-17. See Section 8 |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.081,
+            "rr": 0.4246,
+            "oq": 0.0103,
+            "none": 0.4841
+          },
+          "confidence": 0.2285
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0069,
+            "state-sync": 0.0108,
+            "timezone": 0.0031,
+            "perf": 0.0029,
+            "contract": 0.0092,
+            "ui": 0.0128,
+            "other": 0.0348,
+            "not-applicable": 0.9195
+          },
+          "confidence": 0.8252
+        }
+      },
+      "usage": {
+        "input_tokens": 772,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.16,
+  "usage": {
+    "prompt_tokens": 772,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

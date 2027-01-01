@@ -1,0 +1,170 @@
+{
+  "request": {
+    "command": [
+      "claude",
+      "-p",
+      "--model",
+      "claude-opus-5-5",
+      "--max-turns",
+      "1",
+      "--output-format",
+      "json",
+      "--json-schema",
+      "{\"type\": \"object\", \"properties\": {\"results\": {\"type\": \"array\", \"items\": {\"additionalProperties\": false, \"description\": \"The v0.3.1 classification schema (target gains 'none'), shared by all arms.\", \"properties\": {\"target\": {\"title\": \"Target\", \"type\": \"string\"}, \"kind\": {\"default\": \"\", \"title\": \"Kind\", \"type\": \"string\"}, \"statement\": {\"minLength\": 1, \"title\": \"Statement\", \"type\": \"string\"}, \"severity\": {\"default\": \"medium\", \"title\": \"Severity\", \"type\": \"string\"}, \"blocking\": {\"default\": false, \"title\": \"Blocking\", \"type\": \"boolean\"}, \"anchor\": {\"default\": \"\", \"title\": \"Anchor\", \"type\": \"string\"}, \"confidence\": {\"maximum\": 1.0, \"minimum\": 0.0, \"title\": \"Confidence\", \"type\": \"number\"}}, \"required\": [\"target\", \"statement\", \"confidence\"], \"title\": \"BakeoffItem\", \"type\": \"object\"}, \"minItems\": 8, \"maxItems\": 8}}, \"required\": [\"results\"], \"additionalProperties\": false}",
+      "--append-system-prompt",
+      "You are a pre-blueprint intake classifier for a software consulting engagement. For each numbered segment you classify whether it states a verification risk that belongs in the verification ledger (target 'ledger'), a project risk (target 'rr'), an open question for the blueprint contract (target 'oq'), or none of these (target 'none' — the segment states no risk and no open question worth a register row; use it honestly, most segments are none). For 'ledger', 'kind' must be one of: contract, other, perf, state-sync, timezone, transaction, ui. For any non-ledger target, set 'kind' to 'none'. 'severity' is high, medium, or low. 'statement' is one sentence. 'blocking' is true only when the segment says an unresolved point blocks downstream work. Answer for every segment, in order, as JSON only. 'confidence' is your probability that the target and kind are right, between 0 and 1 — report it honestly; the registers that ratify your drafts are measured against it."
+    ],
+    "prompt": "Classify these segments. Return only the JSON object {\"results\": [<one result object per segment, in order>]}.\n\nSegment 0:\nAnchor: docs/research/prototype-evaluation-2026-09-19.md#32-confidence-is-displayed-contradicts-fr-12-and-92\n\n### 3.2 Confidence is displayed (contradicts FR-12 and §9.2)\n\nThe PRD is explicit: confidence is \"Logged and reported, never displayed\" (§9.2, FR-12); raw confidence values must not reach the user. The prototype's central visual is the confidence bar with `% match` and a three-band color scheme. If stakeholders validated the prototype as-is, FR-12 is contradicted in the other direction — i.e. the requirement, not the mockup, is what changed. The `confidenceDisplay` prop (`Bar + %` / `% only`) suggests this was a deliberate, discussed choice.\n\n**Consequence:** either FR-12 is amended (confidence becomes a shown, banded signal) or the prototype is corrected. Do not let implementation inherit the prototype silently — FR-12 is currently the ratified text.\n\n> **✅ CLOSED — 2026-09-25 (M3 ruling on R-19):** **No change to FR-12.** Raw confidence percentages, confidence bands, and the confidence bar must not be displayed to the user in any surface. Confidence remains available in the §9.2 payload for logging, outcome reporting (FR-23), and DnA decisioning/configuration only — it is not part of the user-facing experience. The UI displays only the plain-language source/reason for the suggestion (`sourceDescription`) as defined in FR-12. **The prototype is the artifact to be corrected**, not the requirement: the confidence column, `conf-fill` bar, `% match` labels, and `confidenceDisplay` prop are to be removed from `PRD/Invoice Auto Coding.html`. See `docs/prd/risks-and-open-questions.md` (R-19, closed).\n\nSegment 1:\nAnchor: docs/research/prototype-evaluation-2026-09-19.md#33-no-suggested-state-no-source-description-no-clear\n\n### 3.3 No suggested-state, no source description, no Clear\n\nThe prototype has no visually distinct *suggested* state (FR-11) — coded lines look like normal populated lines, with confidence as the only differentiator. There is no \"why it was suggested\" text (FR-12's core display obligation) and no Clear affordance (FR-15). These are exactly the `@m3/ui` primitives E8 exists to build; the prototype does not de-risk them.\n\nSegment 2:\nAnchor: docs/research/prototype-evaluation-2026-09-19.md#34-mapping-screen-introduces-entity-scoped-mappings-and-match-types-affects-b5-d6\n\n### 3.4 Mapping screen introduces entity-scoped mappings and match types (affects B5, D6)\n\nThe prototype's `autocoding` page adds concepts absent from contract Endpoint 3 and from FR-33..FR-42:\n\n- **Entity Mappings per row** — `All Entities (5)` / `Some Entities (3)` multi-select. Global mappings in the PRD are M3-administered and customer-agnostic (NFR-S-5); per-entity scoping of *global* mappings is a data-model question for DnA (touches OQ-03/B5 and the mapping data model itself).\n- **Matching Type** (`Exact` / `Similar` / `Contains`) per mapping row — plausibly mirrors DnA's match evaluation precedence (ADO 243120) but is not in the published field set.\n- The page lives under **Settings → Invoice Auto-Coding** inside the Core-styled app, while **D6 parked** Central Admin mapping management in the `CentralAdmin` host. If the prototype reflects intent, D6 needs revisiting (host + navigation + the B7 module-naming constraint `invoice-coding-mappings`).\n\nSegment 3:\nAnchor: docs/research/prototype-evaluation-2026-09-19.md#35-tax-group-appears-as-a-suggestion-column\n\n### 3.5 Tax Group appears as a suggestion column\n\nLines carry a Tax Group select with suggestions implied. Tax coding is absent from the PRD and the contract (`targets[]` carries coding segments only). If tax-group suggestion is in scope, the DnA contract v1 (B1) must carry it — this is direct input to the contract discussion, and it is cheaper to raise now than after v1 publishes.\n\nSegment 4:\nAnchor: docs/research/prototype-evaluation-2026-09-19.md#36-split--multi-segment-targets-b3-not-exercised\n\n### 3.6 Split / multi-segment targets (B3) not exercised\n\nEvery line codes to a single account + tax group. The prototype does not explore the `targets[]` split-with-allocation shape, so **B3 (R-11/OQ-02) remains open** — the prototype provides no evidence to resolve it.\n\n---\n\nSegment 5:\nAnchor: docs/research/prototype-evaluation-2026-09-19.md#4-accessibility-and-implementation-readiness-observations\n\n## 4. Accessibility and implementation-readiness observations\n\n- **Zero `aria` attributes** anywhere; dropdowns, checkboxes and toggles are styled `div`s with mouse handlers (`sc-camel-on-mouse-down` for dropdown close). None of it is keyboard-operable. Fine for a vision prototype; unusable as a component spec.\n- No `data-automation-id`s (FR-19/FR-42) — coverage work in Gap 10 is unaffected by the prototype.\n- Toast timing (2.5 s delay, 5.2 s display), processing-label swap at 55% elapsed, and outside-click dismissal are **behavioral specs worth carrying forward** — they are concrete, demonstrable UX decisions the PRD did not prescribe.\n- The `accept`/`manual`/`removed` per-line state model maps cleanly onto the outcome taxonomy (FR-22: `AcceptedSuggestion` / `ChangedSuggestion` / `NoSuggestionPresent`) and onto outcome fields FR-23 — useful evidence that the contract's outcome shape is implementable as specified.\n- Confidence color bands (90/70) are a visual echo of DnA's confidence-threshold ownership (ADO 243122). If FR-12 is amended per §3.2, thresholds should come from configuration, not be hard-coded client-side.\n\n---\n\nSegment 6:\nAnchor: docs/research/prototype-evaluation-2026-09-19.md#5-impact-on-existing-analysis-documents\n\n## 5. Impact on existing analysis documents\n\n| Document | Impact | Action |\n|---|---|---|\n| `docs/design-decisions.md` (D1) | Prototype flow conflicts with the frozen embed point (§3.1) | **None yet** — D1 stands until the PO rules the prototype in or out; do not amend a frozen ADR on prototype evidence alone |\n| `docs/design-decisions.md` (D6) | Prototype places mapping UI in Core settings, not CentralAdmin (§3.4) | Raise at the Sprint 0 D6 revisit with B5–B7 |\n| `docs/research/design-blockers-2026-09-03.md` | B1 gains two contract inputs (tax-group suggestion, entity-scoped mappings); B3 unresolved; B5 gains match-type + entity-scope fields | Referenced from this doc; blocker statuses **unchanged** |\n| `docs/intake/risk-register.md` / client CSV | Two new risks registered 2026-09-19 (PO instruction): **R-18** (prototype scope conflict with D1) and **R-19** (FR-12 confidence-display contradiction), in both the internal register and the client CSV. Renumbered from the provisional R-13/R-14 proposed in the first revision of this document — those IDs were already taken. | **Registered** — see `docs/intake/risk-register.md` §2, §3, §4, Addendum |\n| `docs/execution-plan-2026-09-03.md` | No task change — all prototype findings route through existing Sprint 0 gates | None |\n\n**Risk-register rows (registered 2026-09-19 as R-18/R-19; renumbered from R-13/R-14 to avoid collision with existing register rows):**\n\n- **R-18:** Clickable prototype models a creation-time upload/auto-code flow that is not in FR-01..FR-42 and conflicts with frozen D1 embed point. *Likelihood:* Medium (divergence observed; materialization depends on the PO ruling). *Impact:* High — scope creep into E1, un-storied form fields, ownership ambiguity. *Resolution path:* PO rules prototype \"vision artifact\" vs \"delta scope\" before suggested-state design starts.\n- **R-19:** Prototype displays raw confidence %, contradicting FR-12/§9.2. *Impact:* Medium — either an FR amendment or a prototype correction; stakeholder expectation management needed. *Resolution path:* confirm with PO/DnA whether confidence display was an approved FR-12 change; if so, amend FR-12 and add threshold sourcing to ADO 243122 scope.\n\n---\n\nSegment 7:\nAnchor: docs/research/prototype-evaluation-2026-09-19.md#6-bottom-line\n\n## 6. Bottom line\n\nThe prototype is a useful, coherent vision artifact that validates the accept/replace interaction model, the outcome-state data shapes, and the mapping-table concept — but it **contradicts FR-12 (confidence display)**, **conflicts with frozen D1 (embed point) via a net-new upload/creation flow**, and **pre-empts parked D6** by staging mapping management inside Core settings. It also hands the PO two concrete B1 contract inputs (tax-group suggestions, entity-scoped mappings) that should go to DnA while contract v1 is still unwritten.\n\n**Next steps:**\n\n1. ~~PO ruling on the prototype's status (vision artifact vs delta scope) — resolves R-18 and unblocks the suggested-state design spec.~~ **Done 2026-09-25** — M3 ruled the prototype a vision/design artifact (R-18 closed); D1 stands; prototype file to be visually corrected. See §3.1 annotation and `docs/prd/risks-and-open-questions.md`.\n2. ~~FR-12 disposition on confidence display — resolves R-19 before E8 primitives are specced.~~ **Done 2026-09-25** — M3 ruled FR-12 unchanged (R-19 closed); confidence is never user-facing; prototype confidence display to be removed from `PRD/Invoice Auto Coding.html`. See §3.2 annotation and `docs/prd/risks-and-open-questions.md`.\n3. Forward the two contract inputs (tax group, entity scoping) + match-type field question into the B1 contract-v1 discussion with DnA.\n4. Carry B3 (split targets) into the design review untested — the prototype provides no evidence for it.\n5. No change to `.open-maestro/milestones.yaml`: Execution Planning status (50%) and blocker R-07 are unaffected; this artifact feeds Sprint 0 gate content only.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "description": "The v0.3.1 classification schema (target gains 'none'), shared by all arms.",
+            "properties": {
+              "target": {
+                "title": "Target",
+                "type": "string"
+              },
+              "kind": {
+                "default": "",
+                "title": "Kind",
+                "type": "string"
+              },
+              "statement": {
+                "minLength": 1,
+                "title": "Statement",
+                "type": "string"
+              },
+              "severity": {
+                "default": "medium",
+                "title": "Severity",
+                "type": "string"
+              },
+              "blocking": {
+                "default": false,
+                "title": "Blocking",
+                "type": "boolean"
+              },
+              "anchor": {
+                "default": "",
+                "title": "Anchor",
+                "type": "string"
+              },
+              "confidence": {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "title": "Confidence",
+                "type": "number"
+              }
+            },
+            "required": [
+              "target",
+              "statement",
+              "confidence"
+            ],
+            "title": "BakeoffItem",
+            "type": "object"
+          },
+          "minItems": 8,
+          "maxItems": 8
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "response": {
+    "result": {
+      "results": [
+        {
+          "anchor": "docs/research/prototype-evaluation-2026-09-19.md#32-confidence-is-displayed-contradicts-fr-12-and-92",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "The FR-12 confidence-display contradiction was closed on 2026-09-25: FR-12 stays unchanged and the prototype is to be corrected.",
+          "blocking": false,
+          "confidence": 0.75
+        },
+        {
+          "anchor": "docs/research/prototype-evaluation-2026-09-19.md#33-no-suggested-state-no-source-description-no-clear",
+          "target": "ledger",
+          "kind": "ui",
+          "severity": "medium",
+          "statement": "The prototype does not de-risk the FR-11 suggested state, the FR-12 source-description text or the FR-15 Clear affordance, so these E8 UI primitives still need verification.",
+          "blocking": false,
+          "confidence": 0.55
+        },
+        {
+          "anchor": "docs/research/prototype-evaluation-2026-09-19.md#34-mapping-screen-introduces-entity-scoped-mappings-and-match-types-affects-b5-d6",
+          "target": "oq",
+          "kind": "none",
+          "severity": "medium",
+          "statement": "Should global mappings support per-entity scoping and a per-row Matching Type, and does putting mapping management in Core settings mean D6 (CentralAdmin host) has to be revisited?",
+          "blocking": false,
+          "confidence": 0.65
+        },
+        {
+          "anchor": "docs/research/prototype-evaluation-2026-09-19.md#35-tax-group-appears-as-a-suggestion-column",
+          "target": "oq",
+          "kind": "none",
+          "severity": "medium",
+          "statement": "Is tax-group suggestion in scope, and if it is, must DnA contract v1 (B1) carry it in targets[]?",
+          "blocking": false,
+          "confidence": 0.65
+        },
+        {
+          "anchor": "docs/research/prototype-evaluation-2026-09-19.md#36-split--multi-segment-targets-b3-not-exercised",
+          "target": "oq",
+          "kind": "none",
+          "severity": "medium",
+          "statement": "B3 (split/multi-segment targets[] with allocation, R-11/OQ-02) remains unresolved, and the prototype provides no evidence toward it.",
+          "blocking": false,
+          "confidence": 0.45
+        },
+        {
+          "anchor": "docs/research/prototype-evaluation-2026-09-19.md#4-accessibility-and-implementation-readiness-observations",
+          "target": "ledger",
+          "kind": "ui",
+          "severity": "medium",
+          "statement": "The prototype controls have no aria attributes and cannot be operated by keyboard, so accessibility of the real components must be verified independently rather than taken from the prototype.",
+          "blocking": false,
+          "confidence": 0.45
+        },
+        {
+          "anchor": "docs/research/prototype-evaluation-2026-09-19.md#5-impact-on-existing-analysis-documents",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "This section records the document impacts and the registration of R-18/R-19, both of which have since closed.",
+          "blocking": false,
+          "confidence": 0.65
+        },
+        {
+          "anchor": "docs/research/prototype-evaluation-2026-09-19.md#6-bottom-line",
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "This is a summary and next-steps section: the R-18/R-19 rulings are done, and the remaining items forward questions already raised in §3.4–3.6.",
+          "blocking": false,
+          "confidence": 0.65
+        }
+      ]
+    },
+    "usage": {
+      "prompt_tokens": 2,
+      "completion_tokens": 1601
+    },
+    "total_cost_usd": 0.44306
+  },
+  "duration_s": 19.254,
+  "usage": {
+    "prompt_tokens": 2,
+    "completion_tokens": 1601
+  },
+  "cost_usd": 0.44306
+}

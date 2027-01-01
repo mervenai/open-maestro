@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#10-open-questions\n\n## 10. Open Questions\n\nConfirmed decisions (all-seven tripwires in MVP; notify-only; per-property email alerts up to five; escalation emails the single recipient the reviewer selects from the property's Watch Coverage recipient list (revised 2026-10-13 per D-5/R-15); watch admin restricted to System Administrator / Owner; grid export in scope, printing out; epic named \"Activity Monitoring\") are settled and not listed here.\n\n| ID | Question | Owner | Impact if Unresolved Before Sprint |\n|---|---|---|---|\n| OQ-01 | **Financial Plans capture** — will #243064 be extended to capture Financial Plans activity, or is a separate capture path needed to meet FR-23? | Product + Sentry Engineering (Billy — \"Capture team\" = us, corrected 2026-09-29) | Grid/rule coverage for Financial Plans is incomplete; must resolve before FR-23 sign-off. |\n| OQ-02 | **Create-action auditing** — how/when will the *create* action be captured so Segregation-of-Duties (FR-07) can detect create-and-approve? | Product + Sentry Engineering (corrected 2026-09-29 — \"Capture team\" = us) | SoD detection is incomplete without it. |\n| OQ-03 | *(Resolved: R-03 2026-10-09 and NFR-RENEG-1 2026-10-13 set the cadence to hourly, ~1 hour; the question below is kept for history.)* **Reporting Hub freshness feasibility** — is the ~15-minute incremental freshness SLA (NFR-P-3) achievable with current ingestion, or is a different cadence required? | Data Platform | Affects grid recency expectations and success metric. |\n| OQ-04 | **New-Device signal source** — which auth/sign-in signal feeds the New-Device rule (FR-11), and is device/location context available? | Engineering + Security | Blocks the New-Device rule if no reliable signal. |\n| ~~OQ-Escalation~~ | ~~Where do escalations route?~~ **RESOLVED (revised 2026-10-13 per D-5/R-15):** Escalation raises priority and emails the single recipient the reviewer selects from the property's Watch Coverage recipient list (supersedes the earlier all-Owner/System-Administrator fan-out); no named-user assignment or external recipients in MVP. | — | Resolved. |\n| ~~OQ-Values~~ | ~~What are the rule thresholds/SLAs/severities?~~ **RESOLVED:** Ratified — see §9.2. | — | Resolved. |\n| ~~OQ-EmailLevel~~ | ~~Is the alert-recipient list account-level or per-property?~~ **RESOLVED:** Per-property, up to five, on the watch-administration screen. | — | Resolved. |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.018,
+            "rr": 0.0248,
+            "oq": 0.9306,
+            "none": 0.0266
+          },
+          "confidence": 0.8235
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0293,
+            "state-sync": 0.0437,
+            "timezone": 0.0193,
+            "perf": 0.0374,
+            "contract": 0.026,
+            "ui": 0.0214,
+            "other": 0.031,
+            "not-applicable": 0.7919
+          },
+          "confidence": 0.5814
+        }
+      },
+      "usage": {
+        "input_tokens": 1152,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.34,
+  "usage": {
+    "prompt_tokens": 1152,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

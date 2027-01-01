@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#r-14--mvp-wave-split-contradicts-the-all-7-rules-phase-1-mvp--resolved-2026-09-24\n\n### R-14 — MVP wave split contradicts the all-7-rules Phase-1 MVP — RESOLVED (2026-09-24)\n\n- **Description:** The prototype splits the 7 detection rules into **Launch** (post-close account change, bank-change, SoD, large-void) and **Fast-follow** (escalation-pattern, after-hours, new-device) waves (verified: \"Fast-follow\" appears in the prototype bundle), while the PRD defines **all 7 rules as P0 in the Phase-1 MVP** (FR-05–FR-11). This is unratified scope ambiguity: if the wave split reflects a real sequencing decision, the execution plan, epics (E2 scope), and any Marketing/CS commitments quoted from the PRD are wrong; if it is a prototype simplification, demos are overstating MVP scope in the other direction.\n- **Likelihood:** Medium · **Impact:** High\n- **Owner:** Product (Sean White)\n- **Status (2026-09-24): Resolved.**\n- **Resolution (2026-09-24):** Product (S. White) confirmed **all 7 rules are needed for v1** — *\"all 7 rules are needed for v1.\"* The PRD's all-7-P0 Phase-1 MVP scope (FR-05–FR-11) stands as written; the prototype's Launch/Fast-follow labels are treated as a prototype simplification and carry no sequencing authority (notwithstanding the prototype's authority over UI detail per OQ-09 — scope authority remains with the PRD).\n- **Consequence:**\n  - No epic split: CE-2 (per `docs/epics-revised.md`) ships all seven rules; the \"wave split as internal option\" language is retired across epics, consistency docs, and the tracker.\n  - The standing rule *\"no re-baselining of scope or success metrics until R-14 is settled\"* is discharged — the ≥75% precision baseline remains computed over all seven rules; no CS/Marketing correction notice is required because no wave commitment was ever quoted externally.\n  - Field-gated rule enablement (D2) still governs activation order operationally (a rule activates only when its capture fields land, e.g. FR-11 per R-04) — that is an enablement mechanism, not a scope wave.\n- **Design-blocker: Cleared** — MVP rule set confirmed as all seven; CE-2 scope and success-metric baseline unlocked.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0248,
+            "rr": 0.8711,
+            "oq": 0.026,
+            "none": 0.0781
+          },
+          "confidence": 0.6883
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0163,
+            "state-sync": 0.0221,
+            "timezone": 0.0126,
+            "perf": 0.0141,
+            "contract": 0.0296,
+            "ui": 0.0361,
+            "other": 0.0287,
+            "not-applicable": 0.8405
+          },
+          "confidence": 0.6692
+        }
+      },
+      "usage": {
+        "input_tokens": 1066,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.436,
+  "usage": {
+    "prompt_tokens": 1066,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

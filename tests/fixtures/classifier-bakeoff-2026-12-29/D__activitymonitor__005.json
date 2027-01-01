@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#21-current-pain\n\n### 2.1 Current Pain\n\nProtecting the integrity of financial data is one of the highest-stakes, least-supported parts of hospitality accounting. When a change is made to a customer's books today — a figure edited after a period is closed, a vendor's bank account altered, an invoice both created and approved by the same user — nothing surfaces it. CoreSelect records activity in an audit log, but that log is **passive**: it stores everything and surfaces nothing. Catching an improper or fraudulent change depends on someone remembering to go look, and then knowing what to look for. Hotel operators are unusually exposed: high staff turnover, distributed properties, night-audit cash handling, and broad system access mean the opportunity for error or fraud is constant, while the oversight capacity is thin. A management company accountable for owners' money cannot personally watch every change across dozens of properties; an independent owner-operator often has no one whose job is oversight at all.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.1672,
+            "rr": 0.743,
+            "oq": 0.0118,
+            "none": 0.078
+          },
+          "confidence": 0.4484
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.1138,
+            "state-sync": 0.0505,
+            "timezone": 0.0019,
+            "perf": 0.0023,
+            "contract": 0.0093,
+            "ui": 0.0054,
+            "other": 0.2161,
+            "not-applicable": 0.6007
+          },
+          "confidence": 0.3408
+        }
+      },
+      "usage": {
+        "input_tokens": 677,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.542,
+  "usage": {
+    "prompt_tokens": 677,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

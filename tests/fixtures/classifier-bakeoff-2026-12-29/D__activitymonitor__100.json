@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/prototype-evaluation-2026-09-19.md#2-coverage-vs-prd-functional-requirements\n\n## 2. Coverage vs PRD Functional Requirements\n\n| PRD Req | Prototype coverage | Notes |\n|---|---|---|\n| FR-01/02 detection engine, per-property enablement | Partial | Coverage toggles modeled; disabling a rule removes its alerts and grid flags live |\n| FR-04 notify-only | Covered | Explicit banner in header |\n| FR-05–FR-11 (7 rules) | Covered | All 7 rules present with matching severities |\n| FR-12 M3-tuned thresholds, not editable | Partial | Threshold shown read-only (`$5,000`); see divergence D1 |\n| FR-13 email delivery | Not shown | Acceptable for UI prototype |\n| FR-14 review queue, lifecycle states, assignee | Covered | Full queue with states + assignment |\n| FR-15 disposition reason codes + audit entry | Covered | Reason required (`canConfirm` gate); review history rendered |\n| FR-16 evidence timeline (before/after) | Covered | 11 record timelines with before→after, actor, flags |\n| FR-18 dashboard tiles/lenses filter grid | Covered | Severity tiles, rule lenses, property picker all filter the grid |\n| FR-19/20 activity grid + filters/search | Covered | Timestamp, user/role, action, module, property, record, before→after, amount, period (closed flag); flagged filter + search |\n| FR-21 export filtered view | **Not shown** | No export control rendered — verify with designer |\n| FR-24 telemetry (dismissal rate, trend) | Covered | 14-day trend (`961 events · 25 flagged`), per-rule firing-rate bars |\n| FR-25–FR-29 entitlements/role gating | Not shown | Prototype runs with all permissions; expected for a demo |\n| FR-30 recipient list management (≤5 emails) | **Not shown** | Coverage tab has rule toggles but no recipient editor — gap |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.3421,
+            "rr": 0.0691,
+            "oq": 0.0492,
+            "none": 0.5396
+          },
+          "confidence": 0.2205
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0059,
+            "state-sync": 0.0161,
+            "timezone": 0.0023,
+            "perf": 0.0024,
+            "contract": 0.0583,
+            "ui": 0.2388,
+            "other": 0.0421,
+            "not-applicable": 0.6341
+          },
+          "confidence": 0.3881
+        }
+      },
+      "usage": {
+        "input_tokens": 942,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.266,
+  "usage": {
+    "prompt_tokens": 942,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

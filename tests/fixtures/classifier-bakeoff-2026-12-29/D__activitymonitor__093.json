@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#6-status-addendum--2026-09-20-post-feedback--prototype-evaluation\n\n## 6. Status Addendum — 2026-09-20 (post-feedback & prototype evaluation)\n\nThis snapshot (2026-09-01) was the only intake document not revised after the 2026-09-19 stakeholder feedback analysis and prototype evaluation. Sections 1–5 are preserved as written but are superseded by the authoritative sources: `docs/intake/risk-register.md`, `docs/design-decisions.md`, and `docs/execution-plan-2026-09-01.md` (rev. 2026-09-19). Where the snapshot conflicts with this addendum, the addendum governs. The reuse inventory itself (§2, §3, §4) remains code-verified and unchanged — what changed is the status of the gaps and open decisions it surfaced.\n\n**§1 Executive Summary — gap statuses:**\n\n| §1 Gap | Status | Authority |\n|---|---|---|\n| 1. Audit payload lacks before/after, field, amount | **Open — R-01.** Approach confirmed by stakeholder (phased per-route enrichment); **create-action capture added** to scope; delivery timeline still pending before sprint commitment. | Risk register R-01/R-02; execution plan A1/D-02/D-07 |\n| 2. No sign-in / device / IP event | **In progress — R-04.** Okta System Log access pursued with IT (approval pending); descope fallback retained and timeboxed. | Risk register R-04 |\n| 3. No per-property timezone data | **Resolved — R-05.** Per-property timezone attribute approved as net-new schema; customer-default fallback retired. | Risk register R-05; execution plan D-05 |\n\n**§2.1 — Financial Plans framing:** Financial Plans are excluded from this effort (OQ-01 resolved as excluded; execution plan A3). The §2.1 reference row citing `FinancialPlanCommentService` remains valid as a **code pattern** for the enrichment work (fire-and-forget audit with try/catch resilience), but FR-23's grid module set no longer includes Financial Plans, and no Financial-Plans capture work is in scope.\n\n**§2.2 signal-status corrections:**\n\n| Rule | §2.2 said | Current status |\n|---|---|---|\n| FR-07 SoD | \"No create-action capture path (OQ-02)\" | **Resolved (R-02):** create/approve capture added to #243064 scope; FR-07 ships full create+approve SoD; delivery tracked under R-01 (execution plan D-07 revised). |\n| FR-08 Large voids | \"must re-fetch the source record... or amount added to audit payload\" | **Decided (D-02):** detection **re-reads the audit row** keyed by `(CustomerId, ModuleCode, Id)` rather than extending `AuditLogMessageData`; rule enablement is field-gated. The re-fetch option is now the ratified design, not an open either/or. |\n| FR-10 After-hours | \"Nothing reusable... new timezone attribute needed... or acceptance of customer default TZ\" | **Approved (R-05):** net-new per-property timezone attribute proceeds; the customer-default fallback is retired. Still net-new schema work, but no longer an open design question. |\n| FR-11 New-device | \"Nothing reusable — new Okta integration required (OQ-04)\" | **In progress (R-04):** gap unchanged; Okta System Log access pursued with IT; descope fallback retained and timeboxed. |\n\n**§3 \"Not Reusable — Confirmed Gaps\" — status corrections:**\n\n| §3 Gap row | Current status |\n|---|---|\n| Audit payload has no before/after, field, amount | **Open (R-01)** — approach confirmed; contract + delivery timeline pending. |\n| No create-action capture | **Resolved (R-02)** — create/approve capture added to #243064 scope; row retired. |\n| No sign-in / device / IP / geo event | **In progress (R-04)** — Okta access pursued; FR-10 note about best-effort user context stands until then. |\n| No per-property timezone attribute | **Resolved (R-05)** — approved net-new schema work, not an open gap. |\n| `AuditLog` not in Reporting Hub sync | **Open (R-03 / R-12)** — freshness SLA and data governance are both design-phase gates. |\n| Void events do not carry amount | **Design decided (D-02)** — re-read ratified; no longer an open either/or. |\n| `CoreReports` legacy LogiReport | Unchanged. |\n\n**§4 Recommended Composition — hosting conditional:** The diagram's ★NEW `Sentry.DetectionEngine` standalone service reflects decision D-01 (ratified-pending at Sep-19 design-decisions revision). Cross-project feedback (*\"...the Audit Service for the Sentry endpoint\"*) reopened hosting: **D-01/D1 is conditional pending reconciliation (R-16)** — resolve at design kickoff before any `M3.SentryService` scaffolding. The rest of §4's composition (alert store RLS pattern, email fan-out, SignalR message type, access-model JSON edits, UI composition) is unaffected.\n\n**§5 Next steps — status:**\n\n| §5 Step | Status |\n|---|---|\n| 1. Payload extension vs. re-read | **Decided — D-02:** re-read keyed by `(CustomerId, ModuleCode, Id)`; field-gated enablement is mandatory given the confirmed phased per-route enrichment. |\n| 2. Detection-engine hosting (OQ-05) | **Decided (standalone service, D-01/D1), then reopened by R-16** — conditional; settle with M3 Engineering Leadership before scaffolding. |\n| 3. AG Grid server-side row model spike | **Still open** — grid performance at portfolio scale remains a design-phase gate item (R-11). |\n| 4. Okta System Log scoping | **In flight — R-04** (IT approval pending; blocks FR-11 or triggers its descope). |\n\n**Prototype-evaluation cross-reference:** `docs/intake/prototype-evaluation-2026-09-19.md` raised R-13 (threshold $1,000 vs $5,000), R-14 (Launch/Fast-follow wave split), and R-15 (escalation/recipient model). **Resolved (2026-09-24, Product feedback):** R-13 → $5,000 ratified; R-14 → all 7 rules in v1 (no Fast-follow wave — §2.2 signals stay in scope); R-15 → escalation to all Owner/Admin-role users, no external recipients. None of these alter the reuse inventory itself.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0479,
+            "rr": 0.7092,
+            "oq": 0.1357,
+            "none": 0.1072
+          },
+          "confidence": 0.3802
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0174,
+            "state-sync": 0.0304,
+            "timezone": 0.0166,
+            "perf": 0.012,
+            "contract": 0.0154,
+            "ui": 0.0062,
+            "other": 0.0325,
+            "not-applicable": 0.8695
+          },
+          "confidence": 0.7246
+        }
+      },
+      "usage": {
+        "input_tokens": 2048,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.252,
+  "usage": {
+    "prompt_tokens": 2048,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

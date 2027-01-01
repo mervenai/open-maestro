@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#4-recommended-composition-mvp-slice\n\n## 4. Recommended Composition (MVP Slice)\n\n```\n[Existing writers, all wired] → ISendAuditLog → SendAuditLogEvent (MassTransit)\n                                                      │\n                                       [AuditService.SendAuditLogEventConsumer]\n                                                      │\n                          persists → AuditDbContext.AuditLog (RLS-scoped)\n                                                      │\n                          publishes → AuditLogCreatedIntegrationEvent\n                                                      │\n                     ┌────────────────────────────────┼────────────────────────┐\n                     ▼                                ▼                        ▼\n   ★NEW: Sentry.DetectionEngine        ★NEW: Sentry.SyncPublisher       AuditService (unchanged)\n   (MassTransit consumer, per-rule)    (HangFire, watermarked, →\n   evaluates + writes Alert row +      Reporting Hub via new event\n   publishes SendEmail + SignalR)      or DAC-pac sync group)\n```\n\n- **Detection Engine** is a new consumer service (Chart/template copy from AuditService), reusing `MockMassTransitMessagePublisher` for tests.\n- **Alert store** is a new table pair (Alert, AlertDisposition) with the same RLS predicate pattern as `AuditLog`.\n- **Alert emails** publish existing `SendEmailNotificationIntegrationEvent` (one per recipient); SignalR pushes new message type via existing `NotificationHub`.\n- **Access model** is a JSON edit to `DefaultRole_*.json` files + one CentralAdmin Feature record.\n- **UI** composes: `audit-log-grid` (extended columns / server-side model) + `audit-field-panel` + new NgRx feature module + existing permission directives.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0418,
+            "rr": 0.0393,
+            "oq": 0.0308,
+            "none": 0.8881
+          },
+          "confidence": 0.724
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0294,
+            "state-sync": 0.0354,
+            "timezone": 0.018,
+            "perf": 0.0198,
+            "contract": 0.0216,
+            "ui": 0.0255,
+            "other": 0.0298,
+            "not-applicable": 0.8205
+          },
+          "confidence": 0.6321
+        }
+      },
+      "usage": {
+        "input_tokens": 824,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 1.433,
+  "usage": {
+    "prompt_tokens": 824,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#10-open-questions\n\n## 10. Open Questions\n\nThe team ownership split in Section 9.1 is confirmed and is not listed here. The use of a DnA-provided mock endpoint for parallel development is confirmed and is not listed here.\n\n| ID | Question | Owner | Impact if Unresolved Before Sprint |\n|---|---|---|---|\n| OQ-01 | Does Core own the customer-level enablement setting while M3 DnA owns confidence thresholds and the auto-apply switch, as assumed in FR-27 and FR-16? | Product / DnA | Low. Assumed split is documented and buildable. If thresholds must also be customer-configurable in Core, FR-27 expands. |\n| OQ-02 | Is invoice GL coding a single account, or multiple segments, and can one invoice line split across more than one coding target with an allocation? | Finance / Product | **High.** Determines how the coding target renders throughout the invoice UI. The contract already carries a `targets[]` array with allocation, so building to the array shape is safe either way - but the display design differs materially. |\n| OQ-03 | What is the final field set for a global coding mapping, and what are the import file columns? | DnA | Medium. Mitigated by FR-33 and Section 9.2 requiring the screen render from API field metadata rather than a hard-coded list. Confirm before Central Admin work starts. |\n| OQ-04 | Should the plain-language source description be authored by DnA and returned in the response, as assumed in FR-12, or composed client-side from the source code? | Product / DnA | Low. Assumed DnA-authored and returned, which keeps wording consistent and avoids the client interpreting internal source codes. |\n| OQ-05 | Is auto-apply in scope for Phase 1 delivery at all, given that it is gated on accuracy measurement that completes after outsourced delivery? | Product | Low. FR-16 requires it built and disabled. Confirm this is preferred over deferring it entirely. |\n| OQ-06 | What is the expected coding suggestion request volume at peak, for capacity planning on the live service? | DnA / Product | Low for outsourced scope. Affects DnA service sizing, not client behavior. |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0131,
+            "rr": 0.0155,
+            "oq": 0.9501,
+            "none": 0.0213
+          },
+          "confidence": 0.8713
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.022,
+            "state-sync": 0.025,
+            "timezone": 0.021,
+            "perf": 0.0216,
+            "contract": 0.0295,
+            "ui": 0.0345,
+            "other": 0.0261,
+            "not-applicable": 0.8203
+          },
+          "confidence": 0.6317
+        }
+      },
+      "usage": {
+        "input_tokens": 994,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.459,
+  "usage": {
+    "prompt_tokens": 994,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

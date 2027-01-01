@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-08-30.md#21-in-scope--outsourced-team-phase-1-mvp\n\n### 2.1 IN Scope — Outsourced Team (Phase 1 MVP)\n\n| Area | Included |\n|---|---|\n| **Suggestion request integration** | Issue one asynchronous suggestion request per invoice on open, when the capability is enabled; carry contract version + correlation ID; tolerate additive response fields (FR-01 – FR-10). |\n| **Suggestion display & review** | Visually distinct suggested-coding state with plain-language source description; single-action accept; change via normal coding selector; clear; permission-gated read-only variant; multi-segment / split-target rendering per contract shape (FR-11 – FR-20). |\n| **Silent degradation** | On service unavailable / error / timeout: coding screen fully functional, no suggestions rendered, **no banner, toast, icon, or inline message** shown to the user (FR-07, NFR-R-1). |\n| **Auto-apply display state** | Build support for `autoApplyEligible` results; label as system-applied; keep editable; **feature will be disabled at launch** — build it now, do not activate (FR-16). |\n| **Outcome reporting** | Fire-and-forget POST per confirmed line with three-way outcome (`AcceptedSuggestion` / `ChangedSuggestion` / `NoSuggestionPresent`); idempotency key; exponential-backoff retry (3 attempts) then log-and-drop; save path never blocked (FR-21 – FR-26). |\n| **Customer configuration** | Customer-level enable/disable setting, permission-gated, default disabled, change traceability (previous value, new value, user, timestamp) (FR-27 – FR-32). |\n| **Central Admin global mapping management** | Paged + sortable table; add / edit / activate-deactivate; per-row-validated bulk import with partial commit and idempotent re-upload; **table and form rendered from API field metadata**, not a hard-coded field list; M3-admin-only authorization scope (FR-33 – FR-42). |\n| **Automation coverage** | `data-automation-id` on every new/updated interactive element following the agreed naming convention, including predictable identifiers for dynamically generated table rows (FR-19, FR-42). |\n| **Mock-first delivery** | All Phase 1 acceptance testing may be completed against the DnA mock; live-service cutover is configuration only (FR-10, NFR-R-4, Section 9.3). |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0477,
+            "rr": 0.0324,
+            "oq": 0.0214,
+            "none": 0.8985
+          },
+          "confidence": 0.7482
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0627,
+            "state-sync": 0.025,
+            "timezone": 0.0155,
+            "perf": 0.0167,
+            "contract": 0.0234,
+            "ui": 0.0269,
+            "other": 0.0315,
+            "not-applicable": 0.7983
+          },
+          "confidence": 0.5939
+        }
+      },
+      "usage": {
+        "input_tokens": 1038,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.431,
+  "usage": {
+    "prompt_tokens": 1038,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

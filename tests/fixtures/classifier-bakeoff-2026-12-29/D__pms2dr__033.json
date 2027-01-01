@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#92-the-ai-suggestion-contract\n\n### 9.2 The AI Suggestion Contract\n\nThis contract is the integration boundary. It is versioned. The outsourced team builds against it; M3 DnA implements both the mock service and the live endpoint behind it.\n\n**Contract version is carried in the `X-PMS-Mapping-Contract-Version` request header.** Clients send the version they were built against. Additive response fields are non-breaking and clients must tolerate them. Enforcement of this header at the PMS proxy is part of contract v1 scope (the deployed COA proxy does not enforce it today).\n\n**Endpoint - Request PMS code mapping suggestions**\n\n`POST /api/map/AiMapper/pms/recommendations`\n\nThe endpoint is served by a proxy hosted in MappingService under the existing `/api/map/*` API-gateway route, following the deployed COA AI-proxy pattern: the browser never calls the AI service directly, and the proxy forwards the request and injects the service credential (see NFR-S-1). **This path supersedes the draft-v1.0 path `POST /api/pms-mapping/suggestions`, retired by decision D1.**\n\nRequest:\n\n- *(No `correlationId` in the request.)* **Updated 2026-10-20 (DT-1, DT-1b):** the client does not create or send any correlation or trace ID - neither a `Request-Id` header nor a body field. Request and trace IDs are generated automatically within the application. The API gateway returns the trace ID in a response header, and the server returns the same ID as `correlationId` in the response body (below).\n- `customerId`, `entityId`\n- `dailyReportDate`\n- `mappingSystemId`\n- `codes[]` - one entry per code the client wants suggestions for, each with:\n  - `codeId` - the client's identifier for the row, echoed back\n  - `code`\n  - `codeDescription`\n  - `amount`\n\nThe client sends **only codes that are currently unmapped and that the user has not already mapped or edited in the open modal.** Codes already assigned to a line item are filtered out before the request is made.\n\nThe client sends all requested codes in a single request with no client-side batching; typical volume is under 250, maximum ~1,000 (M3 feedback A4, 2026-10-15). The MappingService proxy forwards them to the DnA endpoint in calls of up to 500 codes — a single call when the request has ≤500 codes (typical requests are under 250), split into ≤500-code calls only when it exceeds 500 — and returns one response (A4 final, Ross Serven, DnA, written 2026-10-21; DnA contract 0.7.0 since 2026-11-05 — was 0.6.0 — `Requirements/DnA/openapi-v0.7.0.yaml`, `dataframe_records` `maxItems: 500`, unchanged in 0.7.0). **Note (Merven, 2026-10-21; internal, not M3-ratified):** the per-run cap is lowered from the client's ~1,000 (kept above as history) to **500 codes**, so every request is exactly one DnA call; a request above 500 codes is rejected as invalid, and codes above the cap stay unmapped until a later run. The proxy's split above 500 is kept only as a defensive path; if it ever runs, the calls are made one after another (sequentially).\n\nResponse:\n\n- `correlationId` - assigned by the server from the platform trace ID (DT-1b). Present on every response, including error responses. It is forwarded to the AI endpoint as `client_request_id`. The client logs it (FR-20, NFR-O-1) and sends it back with each AI-suggested row in the save (`PUT EntityLineItemMapping`), so a saved mapping can be traced to the suggestion request that produced it.\n- `modelVersion` - opaque identifier for the model that produced the suggestions; logged, never displayed\n- `suggestions[]` - one entry per requested code, each with:\n  - `codeId` - matching the request\n  - `hasSuggestion` - boolean. **When false, no other suggestion fields are populated. This is a normal outcome, not an error.**\n  - `mappedTypeId`, `mappedTypeName` - the suggested Mapped Type\n  - `lineItemId`, `lineItemName` - the suggested Name\n  - `multiplier` - decimal; 1 where the model has no specific value. **Note (v1.6, 2026-11-05):** against the live endpoint DnA v0.7.0 sources this from other customers' mappings and it may be any real number (e.g. **-1 for a refund**); the QA mock still returns constant 1. Render and save it as a decimal; do not assume 1 or non-negative.\n  - `confidence` - **integer 0 to 100.** Rendered directly as the Confidence Level percentage and banded per FR-12. The client must not transform this value.\n  - ~~`neverMapped` - boolean~~ **REMOVED (M3 feedback A6, 2026-10-15).** The earlier 2026-09-19 direction to carry a cross-tenant never-mapped boolean is superseded. Every suggestion carries a `confidence` score (integer 0–100, above), and a code that has never been mapped simply surfaces as a low/zero-confidence suggestion or `hasSuggestion:false` — the confidence score carries the signal. `neverMapped` was always an M3-proxy-computed construct, not a DnA-contract field (it is absent from the DnA spec in both v0.3.0 and v0.5.1); computing it would require a cross-customer query that breaches RLS tenant isolation. If ever reintroduced, it would be optional and DnA-sourced only, never M3-computed cross-tenant.\n\nError responses use standard HTTP status codes. Any non-success response, or no response within the client timeout, results in the Branch B unavailable message.\n\n**AI-endpoint failures are never passed through (FQ-2a, decided 2026-10-20).** The proxy never relays the AI endpoint's own HTTP status to the client:\n- Any AI-endpoint 4xx (including a mock 400 and an AI-side 401/403), any 500 or other 5xx, a credential failure, a connection failure and a malformed response → **502**.\n- AI-endpoint 503 → **503**.\n- Timeout → **504**.\n- If the DnA call fails, the whole request fails. There is no partial success. (A request of ≤500 codes is one DnA call — A4 final, 2026-10-21. Since the 500 per-run cap (Merven, 2026-10-21) every request is one call, so this single-call rule is the one that applies; the earlier open note on partial failure across several calls is closed as moot.)\n\nSo a **400** from this endpoint always means the client's own request failed validation, and a **401** always means the user's own session is invalid. Neither is ever caused by the AI service. The user sees the same Branch B message for every 502/503/504.\n\n**Existing M3 routes used by this feature**\n\nThese are existing Core routes, not part of the DnA contract:\n\n- `GET MappingSystemRawData` - retrieves raw code data for a Daily Report date, Entity, and Mapping System\n- `PUT EntityLineItemMapping` - persists confirmed mappings\n\n**Training record delivery**\n\nNot specified here. FR-26 through FR-29 define what must be recorded; the delivery mechanism is proposed by the implementation team and agreed with M3 DnA. See OQ-01.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0567,
+            "rr": 0.0558,
+            "oq": 0.0705,
+            "none": 0.817
+          },
+          "confidence": 0.5717
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0388,
+            "state-sync": 0.0347,
+            "timezone": 0.0156,
+            "perf": 0.0209,
+            "contract": 0.102,
+            "ui": 0.03,
+            "other": 0.0437,
+            "not-applicable": 0.7143
+          },
+          "confidence": 0.4593
+        }
+      },
+      "usage": {
+        "input_tokens": 2322,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.173,
+  "usage": {
+    "prompt_tokens": 2322,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

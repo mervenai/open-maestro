@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#r-07--contract-v1-not-published-and-agreed-prd-92-11--design-blocker-narrowed-2026-09-25\n\n### R-07 — Contract v1 not published and agreed (PRD §9.2, §11) — DESIGN BLOCKER (narrowed 2026-09-25)\n\n**Description.** The versioned HTTP contract is the single interface between the two teams. Without a published, mutually agreed v1 (and the additive-only change rule of NFR-R-5), every technical design artifact is provisional.\n\n**Update 2026-09-25 — partially resolved, remains open in narrowed form.** DnA (Ross) delivered **contract v0.1.0** for the suggestion-inference endpoint (`PRD/invoice-coding.openapi.yaml`; OAuth2 client-credentials auth; draft lifecycle, **not deployed**). The items R-07 blocked hardest — E2 auth freeze and the D5/DD-06 gateway auth model — are now decidable, and the §9.2 Endpoint 1 shape is reconciled to the delivered contract (`docs/research/dna-contract-analysis-2026-09-25.md`). Still open under R-07: (1) endpoint deployment (draft, no live/QA URL); (2) the outcomes contract (Endpoint 2, FR-21..FR-26) — not published; (3) the mapping management contract (Endpoint 3, FR-33..FR-42) — not published (parked under E3/D6); (4) Sprint 0 co-sign making v0.1.0 the agreed inference contract.\n\n**Mitigations:**\n\n- Publish contract v1 as a versioned artifact both teams reference, before Sprint 1. *(Inference contract delivered 2026-09-25 as v0.1.0 draft.)*\n- Commit to additive-only, non-breaking changes thereafter.\n\n**Resolution path:** Sprint 0 kickoff deliverable; Product Owner drives, DnA co-signs. Sprint 0 records v0.1.0 as agreed and sets dates for deployment and the Endpoint 2/3 contracts.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.025,
+            "rr": 0.9145,
+            "oq": 0.0361,
+            "none": 0.0244
+          },
+          "confidence": 0.7852
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0147,
+            "state-sync": 0.0152,
+            "timezone": 0.0099,
+            "perf": 0.0104,
+            "contract": 0.1487,
+            "ui": 0.0146,
+            "other": 0.0257,
+            "not-applicable": 0.7608
+          },
+          "confidence": 0.5456
+        }
+      },
+      "usage": {
+        "input_tokens": 960,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.429,
+  "usage": {
+    "prompt_tokens": 960,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

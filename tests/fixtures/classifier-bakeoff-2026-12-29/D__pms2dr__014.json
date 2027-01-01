@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#63-branch-b-ai-endpoint-unavailable-or-times-out\n\n### 6.3 Branch B: AI Endpoint Unavailable or Times Out\n\nThe AI endpoint is down, returns an error, or does not respond within the configured client timeout.\n\nThe Auto Mapping Progress window closes and the message **\"The auto-mapper is not available at this time. Please manually map or try again later.\"** displays to the user.\n\nThe modal stays open. The grid is unchanged and every manual mapping capability remains fully available - the user maps, skips, and saves exactly as they would with AI switched off. The user may click Run Auto Mapping again to retry.\n\nThe failure is logged client-side with a correlation identifier (the trace ID returned by the API gateway; see FR-20).",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0424,
+            "rr": 0.05,
+            "oq": 0.0101,
+            "none": 0.8975
+          },
+          "confidence": 0.7467
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0112,
+            "state-sync": 0.0098,
+            "timezone": 0.0019,
+            "perf": 0.0115,
+            "contract": 0.0195,
+            "ui": 0.0626,
+            "other": 0.017,
+            "not-applicable": 0.8665
+          },
+          "confidence": 0.721
+        }
+      },
+      "usage": {
+        "input_tokens": 647,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.21,
+  "usage": {
+    "prompt_tokens": 647,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

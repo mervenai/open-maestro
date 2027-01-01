@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-09-17.md#5-additional-open-questions-brief-uncapped\n\n## 5. Additional Open Questions (brief, uncapped)\n\n- NFR-P-3: is the 30s client timeout a fixed constant or environment-configurable? (Affects mock forced-scenario delay trigger.)\n- FR-22: where does the AI endpoint base URL configuration live per environment — `EnvironmentValues` repo, API gateway routing, or app settings? Confirm the existing pattern.\n- Correlation ID (FR-20): does the existing logging stack already propagate one that can be reused, or is this net-new plumbing?\n- FR-25 reload: does `PUT EntityLineItemMapping` already return everything needed for the Daily Revenue reload, or is a follow-up fetch required?\n- NFR-DI-4 atomic save: verify the existing route is atomic; if row-by-row, the all-or-nothing guarantee needs a new transactional path.\n- FR-34: audit \"consistently across all PMS mapping screens\" — enumerate which other screens write mapping audit records today, and whether their formats match FR-30 fields.\n- Mock parity (NFR-R-5): who owns the parity test suite when a parity defect is found — triaged against mock or live first?\n- US-14 audit view data source: existing audit-log services (`shared/audit-log-grid`, accounts-payable `AuditLogService`) target different domains — is a new mapping-audit API endpoint required?\n- Training record retention: how long must records be retained, and where? (NFR-R-4 requires undelivered records remain recoverable — implies durable local storage.)\n- Localization: PRD specifies exact English copy; any i18n requirement?\n- Bearer-token acquisition for the AI endpoint (restored from 09-16 pass DQ-03; dropped in this rewrite): **answered by code 2026-09-22** — the user bearer terminates at the gateway/orchestrating service; the service-to-DnA hop uses `X-Api-Key` from Key Vault (`AiMapperController.cs:39-46`). Decided, pending DnA contractual confirmation only; NFR-S-1 wording fix (\"authenticated service credential\") rides with contract v1 (DT-3). Do not re-open.\n- Performance-budget measurement basis (restored from 09-16 pass DQ-15): are the NFR-P-1/4/5/6 budgets (modal <2s, grid <500ms, filter/sort <300ms, save+reload <5s) measured client-side or server-side? Design-phase question; budgets now tracked in the risk-register watchlist.\n- NFR coverage note (2026-09-23): security (NFR-S-1..S-6), observability (NFR-O-1/2/3/5), and performance (NFR-P-1/4/5/6) requirements with no FR/risk coverage are now tracked in `docs/intake/risk-register.md` §5 Watchlist.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.1053,
+            "rr": 0.0676,
+            "oq": 0.7303,
+            "none": 0.0968
+          },
+          "confidence": 0.4112
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "transaction",
+          "probabilities": {
+            "transaction": 0.7309,
+            "state-sync": 0.0088,
+            "timezone": 0.0042,
+            "perf": 0.0114,
+            "contract": 0.0102,
+            "ui": 0.0076,
+            "other": 0.0234,
+            "not-applicable": 0.2035
+          },
+          "confidence": 0.5161
+        }
+      },
+      "usage": {
+        "input_tokens": 1153,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.228,
+  "usage": {
+    "prompt_tokens": 1153,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#5-stakeholder-feedback-log-2026-09-19\n\n## 5. Stakeholder Feedback Log (2026-09-19)\n\nSource: `docs/M3 Feature Risk Register Sentry - Activity Monitoring.csv`. Verbatim feedback and resulting disposition:\n\n| Row | Feedback (verbatim) | Disposition |\n|---|---|---|\n| PRD OQ-01 | \"Financial Plans are going to be excluded from this effort\" | **Resolved.** Financial Plans removed from the FR-23 grid module set for this effort; capture-extension question moot. Execution plan A3 and repo impact map updated. |\n| R-01 | \"Database table should be updated with the new fields for capture, and have the specified Routes reflect into the fields; any non-specified Routes would be updated to reflect the new schema when timelines allow with M3 team(s)\" | **Approach confirmed.** Phased per-route enrichment validates field-gated enablement (D2); likelihood downgraded High→Medium; delivery timeline still required before sprint commitment. |\n| R-02 / OQ-02 | \"We need to include the create/approve actions. Sounds like a miss on the requirements\" | **Resolved — requirement expanded.** Create/approve capture added to #243064 scope; update-only fallback retired (execution-plan D-07 revised); FR-07 ships full SoD, delivery tracked under R-01. |\n| R-03 / OQ-03 | \"Ok, lets discuss after spike\" | **No change.** Spike remains the resolution path; NFR-P-3 stands until results are in. |\n| R-04 / OQ-04 | \"I need to confirm with our IT team but Id like to gain approval to access Okta System log if needed\" | **In progress.** Pursue Okta System Log access (IT approval pending); descope fallback retained and timeboxed; R-12 policy must cover device/geo if access lands. |\n| R-05 | \"Yes please on per-property timezone\" | **Resolved — approved.** Per-property timezone attribute proceeds as net-new schema; customer-default fallback retired (execution-plan D-05 revised). |\n| R-07 | \"Im not sure what the question is here, please identify the question that needs to be resolved\" | **Question reframed** (see R-07 above): acceptance of the noise-control package (a)–(d) plus tuning-loop ownership; resolved at design kickoff with the R-10 interviews. |\n\n*Bottom line: feedback cleared two design gates outright (R-02 scope, R-05 timezone) and narrowed a third (OQ-01 exclusion). All seven CSV feedback rows were already incorporated in the 2026-09-19 revision — re-reviewing the CSV surfaced no further unprocessed items. New items from the prototype evaluation are logged in §6 below; cross-project feedback is logged in §7.*\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.038,
+            "rr": 0.2173,
+            "oq": 0.1585,
+            "none": 0.5862
+          },
+          "confidence": 0.2232
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0145,
+            "state-sync": 0.0167,
+            "timezone": 0.053,
+            "perf": 0.0062,
+            "contract": 0.0107,
+            "ui": 0.0098,
+            "other": 0.0202,
+            "not-applicable": 0.8689
+          },
+          "confidence": 0.7245
+        }
+      },
+      "usage": {
+        "input_tokens": 1119,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.428,
+  "usage": {
+    "prompt_tokens": 1119,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

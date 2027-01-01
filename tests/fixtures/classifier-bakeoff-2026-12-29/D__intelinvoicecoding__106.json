@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/research/prototype-evaluation-2026-09-19.md#5-impact-on-existing-analysis-documents\n\n## 5. Impact on existing analysis documents\n\n| Document | Impact | Action |\n|---|---|---|\n| `docs/design-decisions.md` (D1) | Prototype flow conflicts with the frozen embed point (§3.1) | **None yet** — D1 stands until the PO rules the prototype in or out; do not amend a frozen ADR on prototype evidence alone |\n| `docs/design-decisions.md` (D6) | Prototype places mapping UI in Core settings, not CentralAdmin (§3.4) | Raise at the Sprint 0 D6 revisit with B5–B7 |\n| `docs/research/design-blockers-2026-09-03.md` | B1 gains two contract inputs (tax-group suggestion, entity-scoped mappings); B3 unresolved; B5 gains match-type + entity-scope fields | Referenced from this doc; blocker statuses **unchanged** |\n| `docs/intake/risk-register.md` / client CSV | Two new risks registered 2026-09-19 (PO instruction): **R-18** (prototype scope conflict with D1) and **R-19** (FR-12 confidence-display contradiction), in both the internal register and the client CSV. Renumbered from the provisional R-13/R-14 proposed in the first revision of this document — those IDs were already taken. | **Registered** — see `docs/intake/risk-register.md` §2, §3, §4, Addendum |\n| `docs/execution-plan-2026-09-03.md` | No task change — all prototype findings route through existing Sprint 0 gates | None |\n\n**Risk-register rows (registered 2026-09-19 as R-18/R-19; renumbered from R-13/R-14 to avoid collision with existing register rows):**\n\n- **R-18:** Clickable prototype models a creation-time upload/auto-code flow that is not in FR-01..FR-42 and conflicts with frozen D1 embed point. *Likelihood:* Medium (divergence observed; materialization depends on the PO ruling). *Impact:* High — scope creep into E1, un-storied form fields, ownership ambiguity. *Resolution path:* PO rules prototype \"vision artifact\" vs \"delta scope\" before suggested-state design starts.\n- **R-19:** Prototype displays raw confidence %, contradicting FR-12/§9.2. *Impact:* Medium — either an FR amendment or a prototype correction; stakeholder expectation management needed. *Resolution path:* confirm with PO/DnA whether confidence display was an approved FR-12 change; if so, amend FR-12 and add threshold sourcing to ADO 243122 scope.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0218,
+            "rr": 0.9205,
+            "oq": 0.0248,
+            "none": 0.0329
+          },
+          "confidence": 0.7994
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0119,
+            "state-sync": 0.0129,
+            "timezone": 0.0096,
+            "perf": 0.0087,
+            "contract": 0.022,
+            "ui": 0.027,
+            "other": 0.0179,
+            "not-applicable": 0.89
+          },
+          "confidence": 0.7648
+        }
+      },
+      "usage": {
+        "input_tokens": 1105,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.256,
+  "usage": {
+    "prompt_tokens": 1105,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

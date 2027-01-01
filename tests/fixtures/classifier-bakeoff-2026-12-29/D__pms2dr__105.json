@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#8-verification-log\n\n## 8. Verification Log\n\nEvery claim above was checked on 2026-09-17 against the cloned repositories under `m3-llc-development/M3CodeRepos/`.\n\n| Check | Method | Result |\n|---|---|---|\n| `EntityLineItemMappingController.cs` guard attribute | Read of file, lines 15-19 | `[Module(\"DR\",\"Daily\",\"DR-MAP\",\"Mapping - Module Access\")]` confirmed |\n| `EntityLineItemMappingController.cs` PUT endpoint | Read of file, line 56 | `[HttpPut]` present; body binds `List<PutLineItemAndEntityLineItemMapping>` |\n| Save-path atomicity | Grep for `SaveChangesWithConcurrencyRetryAsync` | Confirmed in `EntityLineItemMappingService.cs` line 157 and in tests |\n| `MappingSystemRawDataController.cs` shape and permissions | Read of file | `[HttpGet(\"DailyReport\")]` + `[Module(\"DR\",\"Daily\",\"DRI\",\"Daily Revenue\")]` + `[Permission(\"Reload\",\"Load/Reload PMS Data\")]` confirmed |\n| `AiMapperController.cs` proxy pattern | Read of `MappingService/M3.MappingService.API/Controllers/AiMapperController.cs` | Named HttpClient (`\"AiMapperCoaRecommendations\"`), `X-Api-Key` injection, `JsonElement` passthrough — all confirmed |\n| Named HttpClient timeout | Read of `MappingService/M3.MappingService.API/Startup.cs` lines 246-258 | 30-second default via `AIMapperSettings.TimeoutSeconds` — confirmed |\n| Mock/live client swap | Read of `IAIMapperClient.cs`, `AIMapperClient.cs`, `MockAIMapperClient.cs` and Startup line 244 | `services.AddTransient<IAIMapperClient, MockAIMapperClient>();` confirmed — one-line swap point |\n| Frontend save service | Read of `entity-line-item-mapping.service.ts` | `PUT /api/dr/EntityLineItemMapping/` with `suppressGlobalErrorToast` flag confirmed |\n| Confidence-band grid patterns | Read of `ai-mapping-detail-grid.component.ts` | `confidenceFilter` signal, `above80`/`below80`/`all` options, `normalizeConfidenceScore`, sort `{colId:'confidenceScore', sort:'desc'}` confirmed |\n| Auto-mapping progress modal | Read of `coa-mapping-auto-mapping-modal.component.ts` | `AutoMappingStep`, `runMapping`, `onCancel`, retry semantics confirmed |\n| `showUnsavedChangesDialog` reuse breadth | Grep of `Core/M3.Core/ClientApp` | 16 consumer files confirmed |\n| Feature-toggle infrastructure gap | Grep for `IFeatureManager`, `Microsoft.FeatureManagement`, `IsFeatureEnabled`, `FeatureFlag`, `feature_flag`, `LaunchDarkly`, `Unleash` across `Core`, `ConfigurationService`, `DailyReportService`, `NotificationService`; frontend grep for `FeatureToggle`/`useFeatureFlag` | Only `ConfigurationService/README.md` matched (no code); frontend zero matches — gap stands |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0904,
+            "rr": 0.2832,
+            "oq": 0.0382,
+            "none": 0.5882
+          },
+          "confidence": 0.2477
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.1281,
+            "state-sync": 0.0179,
+            "timezone": 0.0032,
+            "perf": 0.0103,
+            "contract": 0.0515,
+            "ui": 0.0244,
+            "other": 0.0581,
+            "not-applicable": 0.7065
+          },
+          "confidence": 0.4544
+        }
+      },
+      "usage": {
+        "input_tokens": 1155,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.14,
+  "usage": {
+    "prompt_tokens": 1155,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

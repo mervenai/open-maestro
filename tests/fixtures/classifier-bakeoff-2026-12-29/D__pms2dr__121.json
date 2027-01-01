@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/epics.md#success-metric-instrumentation-map-prd-4--telemetry\n\n### Success-Metric Instrumentation Map (PRD §4 → telemetry)\n\n| Metric (PRD §4) | Telemetry source | Epic |\n|---|---|---|\n| Mapping accuracy (≥20%) | DnA accuracy evaluation — external, no app instrumentation | — (DnA) |\n| Suggestion adoption (≥60%) | Training records where the suggestion was used unmodified (NFR-DI-5 payload fidelity) | BE-3 (E9) |\n| Manual effort (−50%) | Modal open → successful save timing, per Entity + Daily Report date | BE-2/BE-3 (E5/E8) |\n| Coverage (reported, not targeted) | Suggestion response outcomes logged per run (NFR-O-1 request-log fields) | BE-2 (E5/E15) |\n| High-confidence precision (≥85%) | Training records filtered by suggested confidence band | BE-3 (E9) |\n| Onboarding velocity (−50%) | Implementation milestone tracking — outside app telemetry | — (PMO) |\n| Reliability (<2% unavailable) | Client error events correlated to AI endpoint failures → NFR-O-1 fields + Warning/Error levels | BE-2/BE-4 (E5/E14) |\n| Parallel delivery | Mock delivered (RR-02 RESOLVED 2026-10-15) | BE-4 (E14 contract part) |\n\nObservability NFRs: NFR-O-2 (training-failure logging with reconstruction context) → BE-3, pairs with FR-29; NFR-O-3 (structured context incl. contract version) → BE-2 (E5/E15) request logging; NFR-O-5 (tuning-feedback documentation to DnA) → BE-3 (E9). NFR-O-1/O-4 already tracked via the table above and RR-03.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0378,
+            "rr": 0.0385,
+            "oq": 0.0232,
+            "none": 0.9005
+          },
+          "confidence": 0.7525
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0207,
+            "state-sync": 0.0221,
+            "timezone": 0.0179,
+            "perf": 0.0245,
+            "contract": 0.019,
+            "ui": 0.0214,
+            "other": 0.03,
+            "not-applicable": 0.8444
+          },
+          "confidence": 0.6761
+        }
+      },
+      "usage": {
+        "input_tokens": 913,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.154,
+  "usage": {
+    "prompt_tokens": 913,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

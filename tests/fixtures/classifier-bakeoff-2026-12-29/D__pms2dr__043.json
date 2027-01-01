@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-09-17.md#22-out--explicitly-excluded\n\n### 2.2 OUT — Explicitly Excluded\n\n- AI model, algorithms, training, confidence-score calculation (M3 DnA).\n- The mock service itself (M3 DnA delivers before Sprint 1).\n- Retraining pipelines and mapper accuracy assessment (DnA internal).\n- Re-running auto mapping after an initial run (existing functionality).\n- Export of the unmapped codes grid (excluded by design).\n- Changes to Daily Report posting logic (mapping feeds existing posting).\n- New or unapproved Mapping Systems (existing supported definitions only).\n- Dedicated AI-specific permission and subscription-level gating (superseded — see Section 3).\n- Changes to other AI-using modules (Daily Revenue only).",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0284,
+            "rr": 0.0377,
+            "oq": 0.0179,
+            "none": 0.916
+          },
+          "confidence": 0.7887
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0165,
+            "state-sync": 0.0181,
+            "timezone": 0.0184,
+            "perf": 0.0166,
+            "contract": 0.0225,
+            "ui": 0.019,
+            "other": 0.0262,
+            "not-applicable": 0.8627
+          },
+          "confidence": 0.7109
+        }
+      },
+      "usage": {
+        "input_tokens": 645,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.119,
+  "usage": {
+    "prompt_tokens": 645,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#95-implementation-sequence\n\n### 9.5 Implementation Sequence\n\n1. M3 DnA delivers the mock service and its forced-scenario documentation (delivered 2026-10-15; test methods in Section 9.3). **Prerequisite for all AI-dependent outsourced work.**\n2. Build the entry point, modal conversion, and grid, including the Confidence Level column (Gaps 1 to 3). This is the manual baseline and does not depend on the mock - it can start immediately.\n3. Build the connector and the failure path together (Gaps 4 and 5). Building the failure path alongside the success path, rather than after it, is deliberate.\n4. Build suggestion population, no-overwrite, manual override, skip behavior, and confidence filter and sort (Gaps 6 to 8).\n5. Build the save path, validation, and persistence (Gap 9).\n6. Agree the training record delivery mechanism with M3 DnA, then build capture and delivery (Gap 10).\n7. Build audit log capture and the change history view (Gap 11). Can proceed in parallel from step 5.\n8. Build access control and the feature toggle (Gap 12). Can proceed in parallel from step 2.\n9. Complete `data-automation-id` coverage (Gap 13).\n10. Switch to the live endpoint by configuration and re-run the acceptance suite unchanged.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0569,
+            "rr": 0.0448,
+            "oq": 0.0535,
+            "none": 0.8448
+          },
+          "confidence": 0.6291
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0325,
+            "state-sync": 0.0241,
+            "timezone": 0.0145,
+            "perf": 0.0152,
+            "contract": 0.0297,
+            "ui": 0.024,
+            "other": 0.0413,
+            "not-applicable": 0.8187
+          },
+          "confidence": 0.6292
+        }
+      },
+      "usage": {
+        "input_tokens": 799,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.159,
+  "usage": {
+    "prompt_tokens": 799,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

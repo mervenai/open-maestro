@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#32-non-goals-explicitly-out-of-scope-for-the-outsourced-team\n\n### 3.2 Non-Goals (Explicitly Out of Scope for the Outsourced Team)\n\n| Out of Scope | Rationale |\n|---|---|\n| Deriving coding mappings from historical coding | Owned by M3 DnA (see Section 9.1) |\n| Line description normalization logic | Owned by M3 DnA |\n| Match evaluation, precedence order, and confidence scoring | Owned by M3 DnA |\n| Vendor identity resolution across entities | Owned by M3 DnA |\n| The cross-customer coding category taxonomy | Owned by M3 DnA; also gated on governance approval |\n| Coding accuracy measurement and acceptance gates | Owned by M3 DnA |\n| Confidence threshold values and tuning | Owned by M3 DnA; exposed to the outsourced team only as response values |\n| Trained statistical or machine learning models | Not in Phase 1 for either team |\n| Receipt coding suggestion, review, or capture | Deferred to a separate receipt capability |\n| Customer-facing management of learned customer mappings | Deferred; Phase 1 exposes global mappings in Central Admin only |\n| Cross-customer sharing of customer-specific coding | Excluded by design |\n| Automatic creation of missing GL accounts | Excluded by design |\n| Vendor master governance or cleanup workflows | Separate capability |\n| Payment or approval workflow changes | Existing workflow applies; no changes required |\n| Bulk re-coding of already-posted invoices | Future consideration |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0348,
+            "rr": 0.0597,
+            "oq": 0.0237,
+            "none": 0.8818
+          },
+          "confidence": 0.7105
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0144,
+            "state-sync": 0.0153,
+            "timezone": 0.0143,
+            "perf": 0.0145,
+            "contract": 0.0324,
+            "ui": 0.0163,
+            "other": 0.0255,
+            "not-applicable": 0.8673
+          },
+          "confidence": 0.72
+        }
+      },
+      "usage": {
+        "input_tokens": 815,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.34,
+  "usage": {
+    "prompt_tokens": 815,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

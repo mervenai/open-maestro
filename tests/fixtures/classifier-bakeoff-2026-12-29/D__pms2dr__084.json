@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#rr-21--prototype-copy-fidelity-unverified-exact-copy-strings-and-leftover-coa-copy--new\n\n### RR-21 — Prototype copy fidelity: unverified exact-copy strings and leftover COA copy — NEW\n- **Description:** The fourth-pass prototype review (synthesis §11) verified only the\n  confidence-band conflict (RR-20). No per-string verification of the PRD's exact-copy requirements\n  against the prototype is documented: FR-13 tooltip, FR-19 unavailable message, FR-07\n  unsaved-changes text, FR-01/FR-04 button and title labels. Verified finding (2026-09-23): the\n  prototype's progress steps carry COA copy (\"Analyzing COA\") inside a PMS artifact — the same\n  failure class as RR-20.\n- **Likelihood:** **High** — the \"Analyzing COA\" string is present in the artifact today (certainty,\n  not probability); further mismatches are probable until the sweep is done.\n- **Impact:** Low — visible copy defects and avoidable rework if the prototype is used as the copy\n  reference; no contract or data-integrity effect.\n- **Owner:** Design lead (copy-fidelity sweep) + Outsourced implementation (build to PRD copy).\n- **BE Epic:** BE-2 (AI auto-mapping experience, E5 connector & E7 population for UI copy context)\n- **Mitigation:**\n  - Run one documented per-string pass against the prototype's embedded strings, checking FR-01,\n    FR-04, FR-07, FR-13, and FR-19 exact-copy requirements; record results alongside the RR-20\n    reconciliation.\n  - Build UI copy from the PRD's exact-text requirements, not from the prototype.\n- **Design gate:** No — reconcile together with RR-20 before UI implementation slices exit design.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.1132,
+            "rr": 0.8456,
+            "oq": 0.0202,
+            "none": 0.021
+          },
+          "confidence": 0.6383
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0067,
+            "state-sync": 0.0111,
+            "timezone": 0.0035,
+            "perf": 0.0036,
+            "contract": 0.0257,
+            "ui": 0.4041,
+            "other": 0.0525,
+            "not-applicable": 0.4928
+          },
+          "confidence": 0.3255
+        }
+      },
+      "usage": {
+        "input_tokens": 898,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.199,
+  "usage": {
+    "prompt_tokens": 898,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

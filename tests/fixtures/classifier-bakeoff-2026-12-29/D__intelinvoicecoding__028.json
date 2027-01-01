@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#93-the-mock-endpoint\n\n### 9.3 The Mock Endpoint\n\nM3 DnA delivers a mock implementation of the full contract in Section 9.2 **before outsourced Sprint 1 begins.** Its purpose is to remove the dependency wait entirely: the outsourced team builds, tests, and demonstrates the complete flow against the mock, and switches to the live service by changing configuration only.\n\nMock behavior:\n\n- **Full contract fidelity.** Same routes, same request and response shapes, same authentication, same headers, same status codes as the live service.\n- **Deterministic.** A given request produces the same response every time, so automated tests are stable. Results are seeded from line description and vendor so that the same line always returns the same suggestion.\n- **Representative mix.** Across a typical invoice the mock returns a realistic distribution: lines with high-confidence suggestions, lines with lower-confidence suggestions, lines with no suggestion, and at least one auto-apply-eligible result, so the UI is exercised in every state without special setup.\n- **Forced scenarios.** Documented trigger values allow QA to force a specific outcome on demand: no suggestion, low confidence, auto-apply eligible, multi-segment target, split target with allocation, HTTP 500, and a timeout exceeding the client timeout in NFR-P-2. Trigger values are supplied by DnA with the mock.\n- **Contract version parity.** The mock reports the same contract version as the live service it stands in for.\n\nRequirements on the outsourced team relating to the mock:\n\n- All Phase 1 acceptance testing may be completed against the mock. Sign-off does not require the live service.\n- The service base URL must be environment configuration (FR-10). Switching to live must require no code change and no rebuild of application logic.\n- Logs must record which endpoint was in use (NFR-O-4), so no test result is misattributed.\n- Any behavior that works against the mock but fails against the live service is a defect on whichever side deviated from the contract (NFR-R-4).",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0692,
+            "rr": 0.0709,
+            "oq": 0.0074,
+            "none": 0.8525
+          },
+          "confidence": 0.6488
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.009,
+            "state-sync": 0.0088,
+            "timezone": 0.0042,
+            "perf": 0.0098,
+            "contract": 0.098,
+            "ui": 0.0257,
+            "other": 0.044,
+            "not-applicable": 0.8005
+          },
+          "confidence": 0.6037
+        }
+      },
+      "usage": {
+        "input_tokens": 922,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.335,
+  "usage": {
+    "prompt_tokens": 922,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

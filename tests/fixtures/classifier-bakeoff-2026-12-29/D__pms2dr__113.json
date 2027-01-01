@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/artifact-consistency-review.md#evidence-of-consistency-checks\n\n## Evidence of Consistency Checks\n\n| # | Check | Method | Result |\n|---|-------|--------|--------|\n| 1 | Embedded YAML in `pms-mapping.openapi.md` (lines 8–227) vs raw `pms-mapping.openapi.yaml` | `diff` of extracted fenced block | Byte-identical (`EMBEDDED_YAML_IDENTICAL`) — the \"GENERATED from openapi.yaml\" header claim holds |\n| 2 | Samples request payload (`pms-mapping.md` lines 16–39) vs contract request example (yaml line 44) | JSON deep equality via `yaml.safe_load` + `json.loads` | `REQ_MATCH: True` — all keys, values, and the escaped `line_items` JSON string identical |\n| 3 | Samples response payload (`pms-mapping.md` lines 42–81) vs contract response example (yaml line 66) | JSON deep equality | `RESP_MATCH: True` — both row results, ranks, confidences (95, 88) identical |\n| 4 | Error catalog: samples \"### Errors\" (lines 84–86) vs contract `responses` | Dict comparison | `ERRORS_MATCH_4XX_5XX: True` for 400/401/503; samples doc correctly omits 200 (success, not an error) |\n| 5 | Notes section (line 89) vs `info.x-m3-notes` (yaml line 13) | String comparison | Identical, including the `` `predictions[0]`-only confidence / null-when-empty `` semantics |\n| 6 | Version & lifecycle metadata | Grep + spec parse | `v0.3.0` / `draft` / \"not deployed\" consistent across all three files; `contract_version: \"0.3.0\"` in example matches `info.version` |\n| 7 | Path & operation | String comparison | `/serving-endpoints/{endpointName}/invocations` POST identical in contract and samples doc |\n| 8 | YAML structural validity | `yaml.safe_load` full parse | Parses clean under OpenAPI 3.1 semantics |\n| 9 | Response-example schema conformance | Manual + scripted inspection | `line_item_type_name` values all in enum `[LineItem, InformationalItem, GroupHeading, Formula]`; `confidence` 95/88 within 0–100; `rank` starts at 1; `multiplier: 1` matches \"currently always 1\"; `rows_in (2) == rows_out (2)` matching \"one result per input row, in input order\"; both docs' row-2 input (`Member Discount`) plausibly maps to `Transient - Discount` as top hit |\n| 10 | Secrets / credentials scan | Manual | None. `tokenUrl` is a public Databricks OIDC endpoint (workspace hostname only); `customer_id`/`entity_id` are example GUIDs |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0424,
+            "rr": 0.0176,
+            "oq": 0.0121,
+            "none": 0.9279
+          },
+          "confidence": 0.8176
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0194,
+            "state-sync": 0.0222,
+            "timezone": 0.0133,
+            "perf": 0.0124,
+            "contract": 0.2141,
+            "ui": 0.0178,
+            "other": 0.0381,
+            "not-applicable": 0.6627
+          },
+          "confidence": 0.4148
+        }
+      },
+      "usage": {
+        "input_tokens": 1140,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.177,
+  "usage": {
+    "prompt_tokens": 1140,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#81-performance\n\n### 8.1 Performance\n\n| ID | Requirement | Target |\n|---|---|---|\n| NFR-P-1 | Coding suggestion request, one request per invoice of up to 50 lines, round trip as observed by the client | Under 500 ms at P95 (service budget is 150 ms at P95; remainder is network and client overhead) |\n| NFR-P-2 | Client timeout on the coding suggestion request, after which the invoice proceeds with no suggestions | 3 seconds |\n| NFR-P-3 | Invoice coding screen initial render, unaffected by the suggestion request | No measurable regression against current baseline |\n| NFR-P-4 | Suggestion state applied to rendered lines after response received | Under 200 ms |\n| NFR-P-5 | Coding outcome reporting on invoice save, as observed by the user | Zero perceived impact; asynchronous and off the save path |\n| NFR-P-6 | Central Admin global mapping table, page load at page size 50 | Under 2 seconds at P95 |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0704,
+            "rr": 0.0456,
+            "oq": 0.0139,
+            "none": 0.8701
+          },
+          "confidence": 0.6857
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0042,
+            "state-sync": 0.0058,
+            "timezone": 0.002,
+            "perf": 0.2159,
+            "contract": 0.0213,
+            "ui": 0.0133,
+            "other": 0.0168,
+            "not-applicable": 0.7207
+          },
+          "confidence": 0.5052
+        }
+      },
+      "usage": {
+        "input_tokens": 718,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.608,
+  "usage": {
+    "prompt_tokens": 718,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#24-backend-reporting-hub-sync-fr-22\n\n### 2.4 Backend: Reporting Hub Sync (FR-22)\n\n| Asset | File(s) | Fit | LOE | Notes |\n|---|---|---|---|---|\n| Sync-message-publisher pattern (Hangfire → read → publish `IMessagePublisher`) | `M3Repo/DataLibraryService/M3.DataLibraryService.Service/Jobs/VendorSyncMessagePublishJob.cs`, `BankSyncMessagePublishJob.cs`, `GLAccountSyncMessagePublishJob.cs`, `CoaSetSyncMessagePublishJob.cs`; controller trigger `OutboxSyncController.cs` | Direct template for incremental / backfill jobs pushing audit rows to a Reporting Hub consumer. | **High** (pattern) | The DataLibrary jobs republish the whole table each run — not incremental. Sentry needs watermark bookkeeping (last-published `AuditLogId` / timestamp) — new code. |\n| Azure SQL Data Sync infrastructure | `M3Repo/M3.AzureDataSync/sync-database-tables.json` (defines which tables are mirrored per bounded context); PowerShell provisioning: `AddUpdateSyncGroup.ps1`, `AzureDataSyncPipelineSetup.md` | Alternative to event-driven — existing operational path. | **Medium** | **Contract mismatch:** `AuditLog` is NOT in `sync-database-tables.json` today (confirmed: `grep AuditLog sync-database-tables.json` → 0 matches). Would need adding + net-new reporting-side table. Also Azure Data Sync minimum sync interval is 5 min and known to lag under load — risk against 15-min freshness SLA (Risk 3). |\n| Reporting-side EDW schemas | `M3Repo/M3.AzureDataSync/Database/M3.Reporting.Database/dbo/Tables/*.sql` (mirrors of sync targets) | Follow same DAC-pac convention when adding `AuditLog` mirror. | **Medium** | None once schema decided. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0228,
+            "rr": 0.9017,
+            "oq": 0.0271,
+            "none": 0.0484
+          },
+          "confidence": 0.7555
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0236,
+            "state-sync": 0.0586,
+            "timezone": 0.0063,
+            "perf": 0.0346,
+            "contract": 0.065,
+            "ui": 0.0063,
+            "other": 0.0227,
+            "not-applicable": 0.7829
+          },
+          "confidence": 0.5691
+        }
+      },
+      "usage": {
+        "input_tokens": 886,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.241,
+  "usage": {
+    "prompt_tokens": 886,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/prototype-evaluation-2026-09-19.md#simulated-data-model\n\n### Simulated data model\n\n- **7 detection rules** (severity + release wave), 24-property portfolio across\n  9 regions (GA/SC/NC), 7 disposition/escalation users, 9 seeded alerts,\n  15 captured events, and 11 fully populated evidence timelines (records).\n- Disposition engine: dismiss/escalate with reason codes, assignee, note;\n  review history per alert; state chips (All/New/Under review/Escalated/Resolved);\n  queue sorted Critical > High > Medium.\n- Coverage engine: per rule-per-property on/off with seeded exception\n  (`sod` × `Residence Inn Perimeter`), \"Watching all 24 / Off everywhere\" states,\n  audit-logged toast on every toggle.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0568,
+            "rr": 0.0379,
+            "oq": 0.0315,
+            "none": 0.8738
+          },
+          "confidence": 0.6924
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0237,
+            "state-sync": 0.0314,
+            "timezone": 0.0178,
+            "perf": 0.0183,
+            "contract": 0.0208,
+            "ui": 0.0278,
+            "other": 0.0298,
+            "not-applicable": 0.8304
+          },
+          "confidence": 0.6501
+        }
+      },
+      "usage": {
+        "input_tokens": 661,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.286,
+  "usage": {
+    "prompt_tokens": 661,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

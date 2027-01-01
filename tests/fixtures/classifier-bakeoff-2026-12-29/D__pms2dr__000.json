@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#1-overview\n\n## 1. Overview\n\nAI Automapping brings AI-suggested mappings to the PMS/POS code mapping workflow in M3's Daily Revenue module. Every Daily Report date, codes arrive from a property's PMS or POS system that have no matching Daily Report line item, and a user must map each one by hand before the Daily Report can be completed. This feature moves that workflow out of the Validate & Balance modal and into a \"Review Unmapped Codes\" modal opened directly from the Daily Revenue page, adds a \"Run Auto Mapping\" action that requests AI suggestions for the unmapped codes, and populates the grid with a suggested Mapped Type, Name, Multiplier, and a Confidence Level for each. The user reviews, accepts, edits, or skips, and saves. Every decision is recorded for audit, and what the AI suggested versus what the user actually saved is captured separately as a training signal.\n\n**This project is split across two teams.** The AI recommendation engine - the model that turns unmapped codes into suggested mappings with a confidence score - is owned and built by the **M3 Data & AI (DnA) team**. Everything else is owned and built by the **outsourced development team**: the entry point, the modal, the grid, the Run Auto Mapping action, the connector that calls the AI endpoint, the orchestration around it, the save and persistence path, the training-signal capture, the audit log, access control, and the feature toggle.\n\nThe two halves meet at a single versioned HTTP contract, defined in Section 9.2. Because the AI recommendation engine will not be finished when outsourced work begins, **the DnA team stands up a mock service implementing that contract and returning deterministic test data before outsourced Sprint 1.** The outsourced team builds and completes acceptance testing against the mock, and switches to the live endpoint by configuration only, with no code change.\n\nThis document is the complete requirement set for the outsourced team. It is self-contained: no ADO access is needed to build from it.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0438,
+            "rr": 0.1035,
+            "oq": 0.0277,
+            "none": 0.825
+          },
+          "confidence": 0.5921
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0352,
+            "state-sync": 0.0313,
+            "timezone": 0.0177,
+            "perf": 0.0205,
+            "contract": 0.0468,
+            "ui": 0.0347,
+            "other": 0.0469,
+            "not-applicable": 0.7669
+          },
+          "confidence": 0.539
+        }
+      },
+      "usage": {
+        "input_tokens": 914,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.161,
+  "usage": {
+    "prompt_tokens": 914,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

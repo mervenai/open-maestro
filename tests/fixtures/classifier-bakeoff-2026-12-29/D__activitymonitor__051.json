@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-09-01.md#3-top-open-questions-sprint-blocking\n\n## 3. Top Open Questions (sprint-blocking)\n\n| # | Question | Source | Blocks |\n|---|---|---|---|\n| 1 | Will #243064 capture Financial Plans activity, or is a separate capture path needed? Verified gap: `ProfitStrategyService` (FinancialPlan controllers) has no audit-capture integration in code. | OQ-01 | FR-23 grid coverage sign-off |\n| 2 | How/when is the *create* action captured? #243064 covers updates + voids only; SoD needs create-and-approve pairing. | OQ-02 | FR-07 SoD rule completeness |\n| 3 | Is the ~15-min Reporting Hub freshness SLA achievable? Existing sync infra is Azure SQL Data Sync (batch, min 5-min interval, known scale limits). | OQ-03 | NFR-P-3, grid recency, success metric |\n| 4 | Which auth signal feeds the New-Device rule, and is device/location context available? | OQ-04 | FR-11 entirely |\n| 5 | Where does the detection engine run — new consumer service on `AuditLogCreatedIntegrationEvent`, or inside AuditService? Not decided in PRD. | New | FR-01 architecture, sprint 1 design |\n| 6 | Dedup/grouping semantics (FR-03): what key and time window define a \"repeat firing\" on the same record? | New | Alert queue UX, FR-03 acceptance |\n| 7 | Digest policy for non-Critical emails: cadence, grouping, and recipient behavior are undefined (\"may be batched\"). | New | FR-13 notification design |\n| 8 | Data governance for the reportable audit dataset: retention, PII (user identity, sign-in location/device) handling in Reporting Hub. | New | FR-22 model design, security review |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0319,
+            "rr": 0.0305,
+            "oq": 0.9109,
+            "none": 0.0267
+          },
+          "confidence": 0.7765
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0277,
+            "state-sync": 0.1194,
+            "timezone": 0.0045,
+            "perf": 0.0142,
+            "contract": 0.0383,
+            "ui": 0.0059,
+            "other": 0.0648,
+            "not-applicable": 0.7252
+          },
+          "confidence": 0.482
+        }
+      },
+      "usage": {
+        "input_tokens": 916,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.247,
+  "usage": {
+    "prompt_tokens": 916,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

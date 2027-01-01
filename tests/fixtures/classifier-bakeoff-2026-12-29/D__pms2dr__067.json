@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#rr-03--mocklive-behavioral-divergence-parity-defects\n\n### RR-03 — Mock/live behavioral divergence (parity defects)\n- **Description:** NFR-R-5 (PRD line 355): any behavior that works against one endpoint but not the\n  other is a defect. Parity defects produce acceptance false-positives that surface in production.\n- **Likelihood:** Medium — two independently built implementations of one contract.\n- **Impact:** High — silent acceptance-pass/production-fail failures.\n- **Owner:** Outsourced QA lead (ADO 3246) with the DnA mock owner.\n- **BE Epic:** BE-2 (AI auto-mapping, parity testing), BE-4 (QA & conformance, E13/E14 parity part)\n- **Mitigation:**\n  - Contract-conformance test suite run against both endpoints; design it into the QA plan now.\n  - Assert additive-field tolerance (FR-21, NFR-R-6); log which endpoint served each run (NFR-O-4).\n- **Design gate:** No — but the conformance harness is a mandatory design output.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.059,
+            "rr": 0.9108,
+            "oq": 0.0069,
+            "none": 0.0233
+          },
+          "confidence": 0.7782
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "contract",
+          "probabilities": {
+            "transaction": 0.012,
+            "state-sync": 0.0167,
+            "timezone": 0.0073,
+            "perf": 0.0052,
+            "contract": 0.5114,
+            "ui": 0.0176,
+            "other": 0.0332,
+            "not-applicable": 0.3966
+          },
+          "confidence": 0.338
+        }
+      },
+      "usage": {
+        "input_tokens": 727,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.135,
+  "usage": {
+    "prompt_tokens": 727,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

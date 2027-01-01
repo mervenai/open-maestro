@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#41-outcome-reporting-must-not-use-m3events\n\n### 4.1 Outcome reporting must not use `M3.Events`\n\n**Mismatch.** `MappingService/M3.Events/PublishEvents` follows an outbox + message-bus pattern. The PRD explicitly requires outcome reporting to be **HTTP fire-and-forget with client-side retry queue and idempotency key** (FR-24, FR-25, NFR-DI-4). Reusing the events bus would violate the DnA contract in Section 9.2 (Endpoint 2 is `POST /api/invoice-coding/outcomes`) and blur team ownership.\n\n**Mitigation.** Document a hard rule in the technical design: \"Coding outcomes are HTTP-only. Do not add an integration event.\" The retry queue can borrow patterns from `ng-ui/.../services/polling` but is a new client-side component.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.1076,
+            "rr": 0.5758,
+            "oq": 0.0199,
+            "none": 0.2967
+          },
+          "confidence": 0.242
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "contract",
+          "probabilities": {
+            "transaction": 0.0361,
+            "state-sync": 0.0317,
+            "timezone": 0.0011,
+            "perf": 0.0021,
+            "contract": 0.6043,
+            "ui": 0.004,
+            "other": 0.0173,
+            "not-applicable": 0.3034
+          },
+          "confidence": 0.3827
+        }
+      },
+      "usage": {
+        "input_tokens": 664,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.269,
+  "usage": {
+    "prompt_tokens": 664,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

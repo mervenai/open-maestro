@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: requirements/PRD-create-financial-plan-from-import.md#9-technical-notes\n\n## 9. Technical Notes\n\nThis section summarizes the engineering findings from the technical analysis at `docs/research/create-financial-plan-from-import-technical-analysis.md`. Engineers should read the full document for file paths, data model schemas, and code-level detail. This section highlights the items most likely to affect sprint planning and design decisions.\n\n**Architecture decision:** This feature uses a template-based import flow. The DataImportService column-mapping wizard and the `DataImportMappingComponent` frontend components are NOT used. DataImportService may still be referenced for file receipt or storage infrastructure if convenient, but the column-mapping workflow is bypassed entirely.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0343,
+            "rr": 0.0466,
+            "oq": 0.0336,
+            "none": 0.8855
+          },
+          "confidence": 0.7181
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0319,
+            "state-sync": 0.0292,
+            "timezone": 0.0253,
+            "perf": 0.0243,
+            "contract": 0.027,
+            "ui": 0.03,
+            "other": 0.0355,
+            "not-applicable": 0.7968
+          },
+          "confidence": 0.5896
+        }
+      },
+      "usage": {
+        "input_tokens": 612,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.205,
+  "usage": {
+    "prompt_tokens": 612,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

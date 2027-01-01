@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-09-17.md#4-open-questions--sprint-blocking-ranked\n\n## 4. Open Questions — Sprint-Blocking (Ranked)\n\n| Rank | ID | Question | Owner | Blocking impact |\n|---|---|---|---|---|\n| 1 | OQ-04 | Max expected unmapped code count per Daily Report date, especially new-entity onboarding? | Product / Implementation | **High.** Sets the volume ceiling (NFR-P-7) and decides whether the suggestion request needs batching/paging — affects connector design, payload size, and the 10s P95 target. Resolve before connector design. |\n| 2 | OQ-03 | Feature toggle scope: system-wide, per customer, or per entity? | Product | **Medium.** FR-37..40 buildable either way, but configuration surface, toggle-change audit, and cache-invalidation design differ. Confirm before access-control work starts. |\n| 3 | OQ-01 | Mechanism and cadence for delivering training records to M3 DnA? | Implementation team / DnA | ✅ **RESOLVED 2026-10-15:** Training capture (FR-26) is owned. MappingService results table (PERSIST-TABLE, blueprint §5.3) is the training-data source of record; training step is DnA's responsibility DOWNSTREAM. NO Merven-built training-record delivery mechanism or event publication required. |\n| 4 | OQ-02 | Where does the change history view live — inside the modal, separate modal, or on the page? | Design / Product | **Low.** FR-30..34 fix content and access; only placement open. Resolve before audit view build. |\n| 5 | OQ-05 | Should the AI endpoint receive already-mapped codes for context, or strictly unmapped-only? | DnA / Product | **Low.** Default assumed per Section 9.2. A later change is additive. |\n| 6 | (derived) | Contract version 1: \"must be published and agreed by both teams before Sprint 1\" — who ratifies and by when? | M3 / DnA / Outsourced leads | **High for Sprint 1 start.** Without sign-off the connector cannot be built against a stable target. |\n| 7 | (derived) | Mock service forced-scenario trigger values — delivered with the mock? Confirm date. | DnA | **Medium for QA.** US-18 and all AI-path acceptance testing depend on documented trigger values. |\n| 8 | (derived) | Existing feature-toggle mechanism: none found in `ConfigurationService` or `Core` backend (see Section 7). Build new, or reuse an M3 config pattern not yet identified? | Implementation | **Medium.** FR-39 (no-deployment change) and FR-40 (traceability) need an owner and a mechanism. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0193,
+            "rr": 0.0466,
+            "oq": 0.9066,
+            "none": 0.0275
+          },
+          "confidence": 0.7669
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0116,
+            "state-sync": 0.0149,
+            "timezone": 0.0052,
+            "perf": 0.0257,
+            "contract": 0.0412,
+            "ui": 0.0118,
+            "other": 0.0197,
+            "not-applicable": 0.8699
+          },
+          "confidence": 0.7258
+        }
+      },
+      "usage": {
+        "input_tokens": 1109,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.232,
+  "usage": {
+    "prompt_tokens": 1109,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

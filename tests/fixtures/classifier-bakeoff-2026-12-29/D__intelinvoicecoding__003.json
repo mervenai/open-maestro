@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#1-overview\n\n## 1. Overview\n\nIntelligent Invoice Coding enables accounts payable users in M3 Core to have GL coding suggested automatically for invoice lines instead of coding every line by hand. A hotel that buys the same produce from the same vendor every week currently re-codes those lines on every invoice. With this feature, the system evaluates each invoice line against coding knowledge derived from the customer's own three years of confirmed coding history and returns a suggested GL coding, its source, and a confidence value. The AP user reviews the suggestion, accepts or changes it, and the confirmed result is reported back so that coding knowledge stays current and every suggestion is auditable.\n\n**This project is split across two teams.** The coding knowledge itself - the data model, the derivation of mappings from history, the matching logic, and the accuracy measurement - is owned and built by the **M3 Data & Analytics (DnA) team**. Everything the AP user and the administrator touch - the invoice coding experience, suggestion display and review, outcome reporting, customer configuration, and Central Admin mapping management - is owned and built by the **outsourced development team**.\n\nThe two halves meet at a single versioned HTTP contract. To remove the dependency wait, **the DnA team stands up a mock endpoint implementing the full contract and returning deterministic fake results before outsourced Sprint 1 begins.** The outsourced team builds and tests against the mock from day one and switches to the live service by configuration only, with no code change.\n\nThis document is the complete requirement set for the outsourced team. It is self-contained: no ADO access is needed to build from it.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0438,
+            "rr": 0.0624,
+            "oq": 0.0224,
+            "none": 0.8714
+          },
+          "confidence": 0.6875
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0195,
+            "state-sync": 0.0233,
+            "timezone": 0.0137,
+            "perf": 0.0167,
+            "contract": 0.0644,
+            "ui": 0.0271,
+            "other": 0.0442,
+            "not-applicable": 0.7911
+          },
+          "confidence": 0.5818
+        }
+      },
+      "usage": {
+        "input_tokens": 820,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.257,
+  "usage": {
+    "prompt_tokens": 820,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

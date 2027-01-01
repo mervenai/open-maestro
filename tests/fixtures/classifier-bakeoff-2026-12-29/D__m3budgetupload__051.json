@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-06-09.md#what-failed-or-surprised-the-team\n\n### What Failed or Surprised the Team\n\n**Template design (graded poorly):**\n- The generated Excel template was **confusing and difficult to use**: a row with a `stat rate` driver type had a `linked account` column that was empty, and blanks for `stat` and `percent`. A user would need to know domain conventions to fill it in correctly.\n- The template tried to expose **driver calculation fields** (linked account, stat, percent) when the PRD design intent is that the user enters dollar amounts only and the system back-calculates drivers. The AI did not know about the reverse-calculate feature.\n- No validation feedback was built into the template itself, so a user entering a different linked account value would silently cause downstream errors.\n\n**Import functionality (worst-rated area — described as \"completely fell apart\"):**\n- The AI processed the file entirely on the backend (read file → compare → calculate), which was flagged as an **architectural anti-pattern**: file size, file type security, and separation of concerns all suffer. The existing Data Import module uses a CSV reader in the Angular frontend to parse the file and send a JSON payload to the backend. The backend should only receive a clean JSON payload.\n- After the import hit the database, **no SignalR notification was sent back** to the frontend, so the UI did not know to update/redirect. The AI was working in the frontend repo only and did not wire the cross-service SignalR path.\n- The import **did not run the driver recalculation / resync** after writing amounts; it took spreadsheet values as-is. This produced calculation mismatches between the driver view and the details view.\n- **Values were imported into the wrong fields** for stat rate accounts: the amount went into the rate field, and the rate amount went into the stat field — wrong slot assignment in the import logic.\n- Percent-driver accounts **referencing a formula item or totals** could not be imported at all.\n\n**Frontend component usage:**\n- The AI attempted to reuse the `M3 UI` component library but did not use it correctly in all cases. It recreated components (e.g., the \"next\" button) with the same name as existing M3 UI components, resulting in **duplicate buttons on screen** where both the real and the recreated component rendered simultaneously.\n- Instead of using **AG Grid Enterprise** (the platform-standard data grid), it created an HTML table.\n- The frontend had ~50 code review comments flagged; some valid, some not — but indicative of insufficient platform convention adherence.\n- **No test cases were written** (unit or UI). Graded F in that dimension.\n\n**Operating context / process:**\n- The run was done in a **bubble by one agent**, without design, QA, or engineering cross-discipline involvement. The lack of context caused most failures.\n- The AI was **not aware of the ProfitStrategyService architecture** (the transition from a VB legacy app to microservices) and inferred incorrectly in several places.\n- Working across **two separate repos** (frontend and backend) without coordination caused integration gaps.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0214,
+            "rr": 0.7341,
+            "oq": 0.0094,
+            "none": 0.2351
+          },
+          "confidence": 0.4597
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0201,
+            "state-sync": 0.0323,
+            "timezone": 0.0028,
+            "perf": 0.0024,
+            "contract": 0.0126,
+            "ui": 0.0245,
+            "other": 0.0186,
+            "not-applicable": 0.8867
+          },
+          "confidence": 0.7585
+        }
+      },
+      "usage": {
+        "input_tokens": 1151,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.179,
+  "usage": {
+    "prompt_tokens": 1151,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

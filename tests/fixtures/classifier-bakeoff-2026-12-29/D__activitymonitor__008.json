@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#52-stories\n\n### 5.2 Stories\n\n| ID | Story | Acceptance Criteria |\n|---|---|---|\n| US-01 | As a controller, I want risky financial activity flagged automatically as it happens, so that I learn of it the same day instead of at the next audit. | When a monitored condition occurs (any of the seven tripwires), Sentry raises an alert with severity, actor, record, and context; the alert appears in the review queue and on the dashboard. |\n| US-02 | As a controller, I want Sentry to never block a user's action, so that legitimate work is never interrupted and no one is falsely accused. | When a rule trips, the user's original action still completes; only a review alert is raised. |\n| US-03 | As a controller, I want an edit to a *closed* period flagged, so that post-close tampering is caught. | A change to any figure in a Closed/Locked period raises a **Critical** \"Post-Close Period Edit\" alert. |\n| US-04 | As a controller, I want a change to a vendor's bank/payment detail flagged, so that redirected-payment fraud is caught. | A change to a vendor's bank account, routing, or remittance detail raises a **Critical** \"Vendor Bank / Payment Detail Change\" alert. |\n| US-05 | As a controller/auditor, I want same-user create-and-approve flagged, so that segregation-of-duties violations surface. | When the same user creates/enters and approves/posts the same transaction, a **High** \"Segregation-of-Duties\" alert is raised. |\n| US-06 | As a controller, I want large voids/credits/adjustments flagged, so that skim-style leakage is caught. | A void, credit memo, or adjustment above the M3-tuned threshold ($5,000 MVP) raises a **High** \"Large-Value Void / Credit\" alert. |\n| US-07 | As a controller, I want permission escalations, after-hours financial changes, and new-device sign-ins flagged, so that privilege, timing, and access risks are covered. | Permission/role escalation → **High**; after-hours financial change (outside 7a–7p property local) → **Medium**; new-device/new-location sign-in → **Medium**. |\n| US-08 | As a reviewer, I want to investigate an alert against the record's full change history, so that I can judge whether it's legitimate before acting. | From an alert, opening its detail shows the record's complete change timeline — every change, by whom, when, with before/after values and flags. |\n| US-09 | As a reviewer, I want to dismiss or escalate an alert with a reason, so that the outcome is documented and feeds tuning. | Disposition requires a reason code (Expected/Authorized, Duplicate, False Positive, Needs Follow-up); the dismissal/escalation, reviewer, and timestamp are recorded as their own audit entry. |\n| US-10 | As a reviewer, I want to escalate an alert I can't clear, so that it's raised in priority and the right person is emailed immediately. | Escalation moves the alert to a higher-priority state and immediately emails the single recipient the reviewer selects from the property's Watch Coverage recipient list (revised 2026-10-13 per D-5/R-15); the escalation is recorded in the alert's history. |\n| US-11 | As a controller, I want a dashboard that shows Sentry's state at a glance, so that I know in seconds whether anything needs me. | The dashboard shows counts by severity, a needs-review worklist, and watch coverage; when nothing is open, it shows a clear all-clear state. |\n| US-12 | As a controller or owner-operator, I want a grid of ALL activity, filterable by user or record, so that I can investigate anything, flagged or not. | The dashboard hosts a full activity grid (newest first) with columns per OQ-10 (Dashboard): **TIMESTAMP, USER, ACTION, MODULE, PROPERTY, RECORD, BEFORE --> AFTER, AMOUNT, PERIOD, ALERT**. The grid is filterable/searchable by user and by record; the summary tiles filter it; flagged rows are emphasized and link to their alert. |\n| US-13 | As an auditor, I want to export the filtered activity view to file, so that I can hand a record to an auditor. | The grid supports export of the current filtered view to CSV/Excel (export only, not printing). |\n| US-14 | As a System Administrator or Owner, I want a per-property screen to turn rules on/off and set who gets that property's alerts, so that I can tune coverage and routing per location. | On the per-property watch-administration screen, an admin can enable/disable each rule per property and add/edit up to five alert-recipient emails per property; changes are audit-logged. Only System Administrator and Owner roles can access these controls (enforced server-side). |\n| US-15 | As a customer administrator, I want Sentry represented in the role grid, so that I can grant View/Edit/Create per role. | Under Core Select, an **Activity Monitoring** module appears with sub-modules **Alerts & Dashboard** (View), **Alert Review** (View/Edit), and **Watch Coverage** (View/Edit/Create); Watch Coverage Edit/Create defaults to System Administrator / Owner only. |\n| US-16 | As M3 platform admin, I want \"Sentry - Activity Monitoring\" registered as a Feature, so that it's available platform-wide and assignable to customers via subscriptions. | The feature appears in Central Admin Feature Management (available platform-wide) and can be added to subscription plans; per-customer access is controlled by Subscriptions, and enforced server-side. |\n| US-17 | As an audit reviewer, I want audit activity available in Reporting Hub, so that reports and the activity grid reflect complete, current data. | AuditLog activity is synchronized to Reporting Hub (incremental + historical backfill) with integrity monitoring; no gaps between source and Reporting Hub. |\n| US-18 | As M3 product/ops, I want dismissal-rate-per-rule telemetry, so that noisy rules can be tuned between releases. | Telemetry shows dismissal rate per rule with reason breakdown, plus an activity-volume trend with flagged events highlighted. |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0664,
+            "rr": 0.0457,
+            "oq": 0.0503,
+            "none": 0.8376
+          },
+          "confidence": 0.6141
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0229,
+            "state-sync": 0.3131,
+            "timezone": 0.0053,
+            "perf": 0.0066,
+            "contract": 0.0176,
+            "ui": 0.0125,
+            "other": 0.0366,
+            "not-applicable": 0.5854
+          },
+          "confidence": 0.3635
+        }
+      },
+      "usage": {
+        "input_tokens": 1859,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.373,
+  "usage": {
+    "prompt_tokens": 1859,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

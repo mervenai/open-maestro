@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-06-09.md#success-metrics-prd-section-4\n\n### Success Metrics (PRD Section 4)\n\n| Metric | Target | Measurement |\n|---|---|---|\n| Adoption: % of net-new plan creations using \"Import from File\" within 6 months | 30% | `importType` field in ProfitStrategy analytics |\n| Time to Value: median time from flow open to fully-populated plan | Under 10 minutes | Timestamp delta |\n| Onboarding Velocity: median days contract → first plan (new customers) | 14 days → 5 days | Customer Success milestones |\n| Import Success Rate: % of import sessions completing on first attempt | ≥70% | Plan creation events filtered by `importType = FromFile` |\n| Retry Rate: % of failed sessions where user re-uploads | <40% | Session-level funnel analysis |\n| Activation: % of existing customers creating ≥1 imported plan within 90 days of launch | 20% | Plan creation events |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0402,
+            "rr": 0.0282,
+            "oq": 0.0211,
+            "none": 0.9105
+          },
+          "confidence": 0.7757
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0205,
+            "state-sync": 0.0184,
+            "timezone": 0.0148,
+            "perf": 0.0378,
+            "contract": 0.0176,
+            "ui": 0.0207,
+            "other": 0.026,
+            "not-applicable": 0.8442
+          },
+          "confidence": 0.676
+        }
+      },
+      "usage": {
+        "input_tokens": 698,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.143,
+  "usage": {
+    "prompt_tokens": 698,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#oq-09--dismissal-reason-codes-and-prototype-authority--resolved-2026-09-24\n\n### OQ-09 — Dismissal reason codes and prototype authority — RESOLVED (2026-09-24)\n\n- **Description:** The prototype uses four dismiss reasons (`Expected/authorized`, `Duplicate`, `False positive`, `Needs follow-up`), but the PRD references reason codes without a ratified list. Additionally, the authority source for column headers and design decisions needed clarification — whether the prototype, PRD, or other artifact should be the source of truth.\n- **Resolution (2026-09-24):** **The prototype is established as the authoritative source** for design detail, including column headers, feature layout, and interaction patterns. The four dismissal reason codes in the prototype are **ratified as the base set** for FR-15 and FR-24 telemetry:\n  - `Expected/authorized` — alert is legitimate but user accepts it as expected behavior\n  - `Duplicate` — same issue flagged by a prior alert or notification\n  - `False positive` — alert is incorrect; rule conditions require adjustment\n  - `Needs follow-up` — alert is valid but handling deferred; triggers post-release tuning review\n  \n  These reason codes feed Layer-2 dismissal telemetry and the post-release tuning loop (R-07, R-10 controller interviews). The prototype-as-authority principle applies to all grid layouts, column sets, modal designs, and interaction flows unless explicitly overridden by the PRD.\n- **Consequence:** Grid column specs (OQ-10), escalation modal design (R-15), and recipient-list UI (R-15) now reference the prototype as the starting point; PRD provides scope and requirements, prototype provides design and parameter detail.\n- **Design-blocker: No** — resolved at intake phase; reason codes documented for design team.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0185,
+            "rr": 0.0311,
+            "oq": 0.652,
+            "none": 0.2984
+          },
+          "confidence": 0.3538
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0129,
+            "state-sync": 0.0187,
+            "timezone": 0.0049,
+            "perf": 0.0033,
+            "contract": 0.0177,
+            "ui": 0.0386,
+            "other": 0.0173,
+            "not-applicable": 0.8866
+          },
+          "confidence": 0.7585
+        }
+      },
+      "usage": {
+        "input_tokens": 888,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.337,
+  "usage": {
+    "prompt_tokens": 888,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

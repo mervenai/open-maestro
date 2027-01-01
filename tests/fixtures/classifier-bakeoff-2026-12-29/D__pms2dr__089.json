@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#rr-19--reload-only-toggle-propagation-needs-product-sign-off--new\n\n### RR-19 — Reload-only toggle propagation needs Product sign-off — NEW\n- **Description:** D4 ratifies the AppConfiguration toggle with a stated known limitation: a flip of\n  `PmsAIMapping:Enabled` reaches clients only on the **next app reload** (bootstrap read + 5-min\n  server TTL), not live. The M3 feedback asks the client to confirm this reload-only behavior is\n  acceptable for FR-37/FR-39, or to ask engineering to explore faster propagation. Confirmation is\n  still pending.\n- **Update 2026-10-21:** Merven accepted reload-only propagation **internally** (PRD FR-39 divergence\n  accepted; internal, not M3-ratified). **RR-19 nevertheless remains a must-close item pending M3 Product\n  sign-off** (signer not named); M3 has not confirmed.\n- **Related M3 Product item (2026-10-21):** FR-34-DEV — Merven accepted that audit writes for AI-assisted\n  saves stay fire-and-forget (`_logger.LogAudit`), deviating from PRD FR-34; like RR-19 it needs M3 Product\n  acknowledgement (signer not named). Register row FR-34-DEV; intake CSV row FR-34-DEV.\n- **Update 2026-10-23 (closed — ratified by M3 Product):** Billy Kopec (M3 Product), relayed by the user,\n  answered RR-19: \"Yes, this is acceptable; permissions changes (including Feature enabling/disabling) fires an alert in the UI for affected Users to relog or refresh, so this falls within the standard for the system\".\n  Reload-only propagation (FR-39 divergence) is M3-ratified; the UI relog / refresh alert he describes is\n  a client statement about existing platform behaviour, not code-verified. FR-34-DEV was ratified the same day (\"Yes, that will work!\").\n  The mitigation below (obtain Product sign-off) is done; register rows RR-19 and FR-34-DEV read Ratified.\n- **Likelihood:** Medium — the limitation is certain; the open question is whether Product accepts it.\n- **Impact:** Low — if rejected, engineering explores faster propagation; the toggle still works\n  within its stated semantics, so FR-37/FR-39 are degraded, not broken.\n- **Owner:** Product (accept or request faster propagation).\n- **BE Epic:** BE-1 (Sprint 1 baseline, E12 feature toggle)\n- **Mitigation:**\n  - Obtain explicit Product sign-off on reload-only propagation before the access-control slice exits design.\n  - If faster propagation is requested, scope it as an additive enhancement over the D4 baseline.\n- **Design gate:** No — a confirmation task in the toggle slice.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0303,
+            "rr": 0.7948,
+            "oq": 0.1153,
+            "none": 0.0596
+          },
+          "confidence": 0.5327
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0211,
+            "state-sync": 0.0553,
+            "timezone": 0.0102,
+            "perf": 0.0172,
+            "contract": 0.0222,
+            "ui": 0.0251,
+            "other": 0.0255,
+            "not-applicable": 0.8234
+          },
+          "confidence": 0.6385
+        }
+      },
+      "usage": {
+        "input_tokens": 1131,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.352,
+  "usage": {
+    "prompt_tokens": 1131,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

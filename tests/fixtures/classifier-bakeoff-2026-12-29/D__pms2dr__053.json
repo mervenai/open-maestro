@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-09-17.md#codebase-checks\n\n### Codebase checks\n\n| Claim in this synthesis | Check performed | Result |\n|---|---|---|\n| 12 cited reuse asset paths exist | Direct filesystem existence check | All 12 confirmed (`mapping-codes-correction/`, `coa-mapping-auto-mapping-modal/`, `mapping-api.model.ts`, `coa-mapping-ai-payload.ts`, `audit-log-grid.component.ts`, `entity-mapping-audit.model.ts`, `coa-mapping-auditlogs-grid.component.ts`, `NewCore.cat.xml`, `daily-report.spec.ts`, `mapping-db.helper.ts`, `MappingSystemRawDataControllerTests.cs`, `ng-ui/projects/ui-tester`) |\n| `showUnsavedChangesDialog` producer and consumer | grep across `budgets-and-forecast` and `coa-mapping` | Both confirmed, including the coa-mapping v2 consumer cited for FR-07 |\n| `EntityLineItemMapping` model | grep of `mapping-api.model.ts` | Confirmed at line 102 |\n| COA AI payload precedent (`buildRecommendationsRequest`, contract \"236362\") | grep of `coa-mapping-ai-payload.ts` | Confirmed at lines 79-80 |\n| AIMapperService endpoint/auth pattern | grep of `AIMapperService` models | Confirmed (`POST /api/ai-mapper/coa/recommendations`, `X-Api-Key` header) |\n| Feature-toggle infrastructure gap (Risk 8) | Two greps: `Microsoft.FeatureManagement`/`IFeatureManager`, then broader `featuretoggle\\|feature-toggle\\|feature_flag\\|featureflag` across `Core`, `ConfigurationService`, `NotificationService` | Zero hits — the gap claim stands |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.1322,
+            "rr": 0.2997,
+            "oq": 0.0276,
+            "none": 0.5405
+          },
+          "confidence": 0.2003
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0178,
+            "state-sync": 0.0232,
+            "timezone": 0.0032,
+            "perf": 0.005,
+            "contract": 0.0412,
+            "ui": 0.0182,
+            "other": 0.0729,
+            "not-applicable": 0.8185
+          },
+          "confidence": 0.6323
+        }
+      },
+      "usage": {
+        "input_tokens": 862,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.212,
+  "usage": {
+    "prompt_tokens": 862,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

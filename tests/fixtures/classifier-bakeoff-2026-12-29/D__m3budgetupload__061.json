@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-06-09.md#7-recommended-next-steps\n\n## 7. Recommended Next Steps\n\n1. **Resolve the four sprint-blocking open questions (OQ-1 through OQ-3, OQ-6) in a 30-minute technical design session before sprint kickoff.** Specifically: confirm file parsing ownership (Angular vs. backend), finalize the idempotency token design, decide whether to use the platform Audit Service or build a bespoke MongoDB collection, and confirm fiscal period count source of truth. These four decisions directly affect API contracts and which files get changed.\n\n2. **Get Casey Harrison's Excel template artifact and produce a signed-off static template sample.** The template is the user-facing interface for this entire feature. Finalize its column layout, row order, and any helper text before engineering starts on the template generation endpoint. Include this as a Day 1 acceptance artifact.\n\n3. **Confirm repo access and environment setup for all sprint engineers.** Both `M3.Core` (Angular) and `ProfitStrategyService` (.NET) need to be accessible, with working dev environments, before Day 1. Given the two-repo nature that caused integration failures in the prior experiment, schedule an explicit integration smoke test on Day 1: can the team run both services locally and verify the existing SignalR notification round-trip for \"Create from Actuals\"?\n\n4. **Assign sprint ownership explicitly against the 10 PRD gaps.** Gaps 1–5 and 10 (ProfitStrategyService) vs. Gaps 6–9 (Core Angular) map naturally to backend and frontend engineers. However, Gaps 3 (driver back-calculation) and 9 (SignalR completion detection) are the highest-risk items from the prior experiment — assign your most experienced engineers to these and plan a cross-functional review before sprint Day 5.\n\n5. **Decide whether the Audit Log (P1, FR-23 through FR-28) is in or out of this sprint.** The P1 audit log requirements add a new MongoDB collection, a new GET endpoint, a new AG Grid modal, AG Grid export, and a config value. If P0 scope (the full import flow) is running on time by Day 8, the audit log can be included. If there is any P0 risk by Day 6, the audit log should be formally deferred. Make this call explicit at sprint planning rather than discovering it at Day 12.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0203,
+            "rr": 0.1981,
+            "oq": 0.6613,
+            "none": 0.1203
+          },
+          "confidence": 0.322
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0391,
+            "state-sync": 0.0611,
+            "timezone": 0.0033,
+            "perf": 0.0028,
+            "contract": 0.0147,
+            "ui": 0.0151,
+            "other": 0.0272,
+            "not-applicable": 0.8367
+          },
+          "confidence": 0.6647
+        }
+      },
+      "usage": {
+        "input_tokens": 989,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.137,
+  "usage": {
+    "prompt_tokens": 989,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

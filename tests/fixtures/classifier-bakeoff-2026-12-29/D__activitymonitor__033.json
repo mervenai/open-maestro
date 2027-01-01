@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#a3-implementation-notes\n\n### A.3 Implementation Notes\n\n- The permission-code strings (e.g., `alertreview-edit`) are defined by Product in the role-permission grid; Engineering generates them from the sub-module and verb.\n- D-2 (Outstanding) requires Product to confirm the exact module code, sub-module code, and permission-code strings before controllers are wired.\n- Permission gating failure returns **403 Forbidden** (not 401), per the M3 framework convention (see blueprint v3.1 §2 for authoritative pattern).\n- See blueprint v3.1 §7 for full AMS and gateway registration precedent (AGENT module example in RB-5).\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0976,
+            "rr": 0.0286,
+            "oq": 0.0446,
+            "none": 0.8292
+          },
+          "confidence": 0.5998
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0064,
+            "state-sync": 0.0156,
+            "timezone": 0.0023,
+            "perf": 0.0026,
+            "contract": 0.0953,
+            "ui": 0.0095,
+            "other": 0.0603,
+            "not-applicable": 0.808
+          },
+          "confidence": 0.6183
+        }
+      },
+      "usage": {
+        "input_tokens": 622,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.359,
+  "usage": {
+    "prompt_tokens": 622,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

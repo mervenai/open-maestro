@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#82-security\n\n### 8.2 Security\n\n| ID | Requirement | Detail |\n|---|---|---|\n| NFR-S-1 | Authentication | All coding service calls require a valid bearer token. Unauthenticated requests are rejected with HTTP 401. |\n| NFR-S-2 | Customer scoping | Every request carries the customer and entity context. The client must never request or display coding knowledge for a customer or entity outside the authenticated user's access. |\n| NFR-S-3 | Authorization - invoice coding | Accepting, changing, or clearing coding requires the existing invoice coding edit permission. The suggestion layer must not create a path that bypasses it. |\n| NFR-S-4 | Authorization - customer configuration | Changing the customer-level enablement setting requires the applicable administrative permission. |\n| NFR-S-5 | Authorization - Central Admin | Global mapping management requires M3 administrator authorization. This is a separate scope from any customer-level permission and must not be satisfiable by a customer administrator. |\n| NFR-S-6 | Data in transit | All communication with the coding service uses TLS 1.2 or higher. |\n| NFR-S-7 | Client-side data handling | Suggestion payloads must not be persisted in browser storage beyond the active invoice session. Coding knowledge must not be cached across users or across customers. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0718,
+            "rr": 0.0245,
+            "oq": 0.0074,
+            "none": 0.8963
+          },
+          "confidence": 0.7454
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.011,
+            "state-sync": 0.0088,
+            "timezone": 0.0028,
+            "perf": 0.0028,
+            "contract": 0.066,
+            "ui": 0.0073,
+            "other": 0.0364,
+            "not-applicable": 0.8649
+          },
+          "confidence": 0.7188
+        }
+      },
+      "usage": {
+        "input_tokens": 768,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.224,
+  "usage": {
+    "prompt_tokens": 768,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

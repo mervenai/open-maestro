@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/epics.md#be-4--quality-assurance-conformance--cutover-cross-cutting\n\n## BE-4 — Quality Assurance, Conformance & Cutover (cross-cutting)\n\n**Outcome:** every release slice ships with automated IDs, contract conformance, and a regression spine that holds from mock through live cutover without code change.\n\n| Scope item (legacy) | Scope | Notes |\n|---|---|---|\n| `data-automation-id` coverage (E13) | Every new interactive element (BE-1..BE-3) | FR-41; IDs stable across state changes; asserted in Playwright suites (plan §8.4) |\n| Contract conformance & regression (E14) | All epics | Test spine (plan §8.4): contract-conformance suite (both endpoints) · band/scale fixture (RR-17+RR-20 share it) · late-response race test · mid-save atomicity test · entry-point-removal regression · forced-scenario E2E per the PRD §9.3 test-method table (FQ-2, 2026-10-20: hosted mock where supported; HTTP 500 / other 5xx local-only) |\n| Live-endpoint switch (Phase C) | BE-2/BE-3 | FR-22: switch by configuration only; re-run the full acceptance suite unchanged (NFR-R-5 parity, NFR-O-4 endpoint logging) |\n| Hardening & deferred items (Phase C) | — | Localization decision; FR-34 cross-screen audit-consistency enumeration; ~~RR-19 Product sign-off~~ (✅ ratified by M3 Product 2026-10-23; DT-2 RESOLVED 2026-10-15 — states dual property); `#EB8329` token decision recorded (RR-20 — ✅ 2026-10-20: bar `#FFB938`, text `#D49A2F`; contrast follow-up RR-20a). *(OQ-01 \"delivery agreement\" is retired — RESOLVED 2026-10-15: training is DnA-downstream, no Merven delivery mechanism.)* |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0242,
+            "rr": 0.0343,
+            "oq": 0.1878,
+            "none": 0.7537
+          },
+          "confidence": 0.4735
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0806,
+            "state-sync": 0.0126,
+            "timezone": 0.0188,
+            "perf": 0.0042,
+            "contract": 0.2193,
+            "ui": 0.0309,
+            "other": 0.0368,
+            "not-applicable": 0.5968
+          },
+          "confidence": 0.3298
+        }
+      },
+      "usage": {
+        "input_tokens": 973,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.185,
+  "usage": {
+    "prompt_tokens": 973,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

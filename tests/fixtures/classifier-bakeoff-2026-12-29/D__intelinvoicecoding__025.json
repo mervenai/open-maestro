@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#74-customer-configuration\n\n### 7.4 Customer Configuration\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-27 | A customer-level configuration setting must allow an authorized user to enable or disable Intelligent Invoice Coding. The setting must display its current state. | P0 | Core-owned configuration. See OQ-01. |\n| FR-28 | The setting must default to disabled for all customers at release. | P0 | |\n| FR-29 | The configured state must persist and must be displayed correctly when the configuration is next viewed. | P0 | |\n| FR-30 | The configured state must govern whether suggestions are requested for invoices opened after the change. Invoices already open in a user's session must not be retroactively populated. | P0 | Branch E. |\n| FR-31 | A user without permission to manage the configuration must see it as read-only and must not be able to change it. | P0 | |\n| FR-32 | Changes to the configuration must be traceable, recording the previous value, the new value, the user, and the timestamp. | P0 | |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0835,
+            "rr": 0.0202,
+            "oq": 0.0825,
+            "none": 0.8138
+          },
+          "confidence": 0.5687
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0253,
+            "state-sync": 0.0677,
+            "timezone": 0.0069,
+            "perf": 0.0036,
+            "contract": 0.0563,
+            "ui": 0.0817,
+            "other": 0.0463,
+            "not-applicable": 0.7122
+          },
+          "confidence": 0.4566
+        }
+      },
+      "usage": {
+        "input_tokens": 737,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.608,
+  "usage": {
+    "prompt_tokens": 737,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

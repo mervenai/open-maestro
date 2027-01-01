@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#61-happy-path\n\n### 6.1 Happy Path\n\n**Invoice opened for coding**\n\nAn AP clerk opens an invoice for coding in Core. Intelligent Invoice Coding is enabled for the customer. The frontend issues a single coding suggestion request for the invoice, containing the invoice header context and all lines requiring coding. The request is asynchronous and does not block the coding screen from rendering.\n\nLines render immediately in their normal state. As the response arrives, lines that received a suggestion update in place.\n\n**Suggestion displayed**\n\nFor each line that received a suggestion, the coding field shows the suggested GL coding in a visually distinct suggested state, with:\n\n- A label identifying the value as a suggestion requiring review\n- A plain-language description of why it was suggested, for example \"You have coded this item to this account 47 times\" or \"Suggested from a similar item from this vendor\"\n- Accept and Clear affordances\n- The normal coding selector, so the user can type or pick a different account directly\n\nLines that received no suggestion render exactly as they do today, with an empty coding field and no message.\n\n**User accepts**\n\nThe clerk reviews the suggested coding and accepts it. The suggested state is removed and the value becomes the line's coding, identical in appearance and behavior to a coding the clerk entered manually.\n\n**User changes**\n\nWhere the clerk disagrees, they select a different GL coding directly in the field. The suggested state is removed and the selected value becomes the line's coding. The original suggestion is retained in component state for outcome reporting but is not applied.\n\n**Invoice saved**\n\nThe clerk saves the invoice through the existing invoice workflow. On save, the frontend reports one coding outcome per confirmed line, identifying for each line whether a suggestion had been shown, its source and confidence, and whether the clerk accepted it, changed it, or coded with no suggestion present.\n\nOutcome reporting is fire-and-forget. The invoice save completes on its own path and is never gated on the outcome report succeeding.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0774,
+            "rr": 0.0466,
+            "oq": 0.0319,
+            "none": 0.8441
+          },
+          "confidence": 0.6289
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0372,
+            "state-sync": 0.0334,
+            "timezone": 0.0139,
+            "perf": 0.0183,
+            "contract": 0.0242,
+            "ui": 0.0512,
+            "other": 0.035,
+            "not-applicable": 0.7868
+          },
+          "confidence": 0.5732
+        }
+      },
+      "usage": {
+        "input_tokens": 900,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.167,
+  "usage": {
+    "prompt_tokens": 900,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

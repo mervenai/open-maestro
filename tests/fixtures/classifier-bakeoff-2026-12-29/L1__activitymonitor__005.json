@@ -1,0 +1,111 @@
+{
+  "request": {
+    "command": [
+      "kimi",
+      "-m",
+      "kimi-code/k3",
+      "-p",
+      "You are a pre-blueprint intake classifier for a software consulting engagement. For each numbered segment you classify whether it states a verification risk that belongs in the verification ledger (target 'ledger'), a project risk (target 'rr'), an open question for the blueprint contract (target 'oq'), or none of these (target 'none' — the segment states no risk and no open question worth a register row; use it honestly, most segments are none). For 'ledger', 'kind' must be one of: contract, other, perf, state-sync, timezone, transaction, ui. For any non-ledger target, set 'kind' to 'none'. 'severity' is high, medium, or low. 'statement' is one sentence. 'blocking' is true only when the segment says an unresolved point blocks downstream work. Answer for every segment, in order, as JSON only. 'confidence' is your probability that the target and kind are right, between 0 and 1 — report it honestly; the registers that ratify your drafts are measured against it.\n\nClassify these segments. Return only the JSON object {\"results\": [<one result object per segment, in order>]}.\n\nSegment 0:\nAnchor: docs/intake/epics.md#e7--access-control--feature-enablement\n\n### E7 — Access Control & Feature Enablement\nRegister the Activity Monitoring module and sub-modules in `AccessManagementService`, add the CentralAdmin feature toggle, update default-role JSON, and enforce server-side `[WatchAdmin]` checks.\n\nSegment 1:\nAnchor: docs/intake/epics.md#e8--telemetry--dismissal-rate-tuning\n\n### E8 — Telemetry & Dismissal-Rate Tuning\nAdd per-rule dismissal-rate telemetry, HangFire rollup jobs, and the tuning loop that supports between-release threshold refinement.\n\n---\n\nSegment 2:\nAnchor: docs/intake/epics.md#consolidation-reference\n\n## Consolidation Reference\n\n**See [`docs/epics-revised.md`](../epics-revised.md) for:**\n- Full definitions of the **CE-1, CE-2, CE-3, CE-4** consolidated epics\n- Detailed mapping showing how E1–E8 absorbed into CE-1–CE-4\n- Updated execution plan and sequencing\n- Service impact reorganization"
+    ],
+    "prompt": "Classify these segments. Return only the JSON object {\"results\": [<one result object per segment, in order>]}.\n\nSegment 0:\nAnchor: docs/intake/epics.md#e7--access-control--feature-enablement\n\n### E7 — Access Control & Feature Enablement\nRegister the Activity Monitoring module and sub-modules in `AccessManagementService`, add the CentralAdmin feature toggle, update default-role JSON, and enforce server-side `[WatchAdmin]` checks.\n\nSegment 1:\nAnchor: docs/intake/epics.md#e8--telemetry--dismissal-rate-tuning\n\n### E8 — Telemetry & Dismissal-Rate Tuning\nAdd per-rule dismissal-rate telemetry, HangFire rollup jobs, and the tuning loop that supports between-release threshold refinement.\n\n---\n\nSegment 2:\nAnchor: docs/intake/epics.md#consolidation-reference\n\n## Consolidation Reference\n\n**See [`docs/epics-revised.md`](../epics-revised.md) for:**\n- Full definitions of the **CE-1, CE-2, CE-3, CE-4** consolidated epics\n- Detailed mapping showing how E1–E8 absorbed into CE-1–CE-4\n- Updated execution plan and sequencing\n- Service impact reorganization",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "description": "The v0.3.1 classification schema (target gains 'none'), shared by all arms.",
+            "properties": {
+              "target": {
+                "title": "Target",
+                "type": "string"
+              },
+              "kind": {
+                "default": "",
+                "title": "Kind",
+                "type": "string"
+              },
+              "statement": {
+                "minLength": 1,
+                "title": "Statement",
+                "type": "string"
+              },
+              "severity": {
+                "default": "medium",
+                "title": "Severity",
+                "type": "string"
+              },
+              "blocking": {
+                "default": false,
+                "title": "Blocking",
+                "type": "boolean"
+              },
+              "anchor": {
+                "default": "",
+                "title": "Anchor",
+                "type": "string"
+              },
+              "confidence": {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "title": "Confidence",
+                "type": "number"
+              }
+            },
+            "required": [
+              "target",
+              "statement",
+              "confidence"
+            ],
+            "title": "BakeoffItem",
+            "type": "object"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "response": {
+    "results": [
+      {
+        "segment": 0,
+        "target": "none",
+        "kind": "none",
+        "severity": "low",
+        "statement": "Epic scope description for access control and feature enablement; states no risk and no open question.",
+        "blocking": false,
+        "confidence": 0.92
+      },
+      {
+        "segment": 1,
+        "target": "none",
+        "kind": "none",
+        "severity": "low",
+        "statement": "Epic scope description for telemetry and dismissal-rate tuning; states no risk and no open question.",
+        "blocking": false,
+        "confidence": 0.92
+      },
+      {
+        "segment": 2,
+        "target": "none",
+        "kind": "none",
+        "severity": "low",
+        "statement": "Pointer to consolidated epic definitions in a revised document; states no risk and no open question.",
+        "blocking": false,
+        "confidence": 0.94
+      }
+    ]
+  },
+  "duration_s": 22.825,
+  "usage": {
+    "prompt_tokens": 0,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

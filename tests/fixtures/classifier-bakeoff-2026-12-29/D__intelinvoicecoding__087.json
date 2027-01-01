@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#42-existing-mappingservice--dna-coding-service\n\n### 4.2 Existing `MappingService` ≠ DnA Coding Service\n\n**Mismatch.** `M3CodeRepo/MappingService/M3.MappingService.API` handles COA (Chart of Account) mappings with its own DB and controllers. The PRD's coding suggestion service is a **separate DnA-owned service** at `POST /api/invoice-coding/suggestions`. The two are conceptually adjacent (both about \"mapping something to a GL account\") but organizationally and operationally distinct.\n\n**Mitigation.** Namespacing: keep the outsourced client library named after the PRD contract (e.g., `M3.InvoiceCoding.Client`), not after `MappingService`. Add a comment at the top of the client stating \"This is the DnA Intelligent Invoice Coding contract in PRD §9.2. It is not the M3 MappingService.\"",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0489,
+            "rr": 0.683,
+            "oq": 0.0113,
+            "none": 0.2568
+          },
+          "confidence": 0.38
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0096,
+            "state-sync": 0.0108,
+            "timezone": 0.0027,
+            "perf": 0.0021,
+            "contract": 0.1386,
+            "ui": 0.0055,
+            "other": 0.0327,
+            "not-applicable": 0.798
+          },
+          "confidence": 0.6083
+        }
+      },
+      "usage": {
+        "input_tokens": 669,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.186,
+  "usage": {
+    "prompt_tokens": 669,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

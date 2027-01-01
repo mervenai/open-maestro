@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/epics.md#be-2--ai-auto-mapping-experience-end-to-end-suggestion-flow\n\n## BE-2 — AI Auto-Mapping Experience (End-to-End Suggestion Flow)\n\n**Outcome:** from a permissioned \"Run Auto Mapping\" click through suggestion population to a graceful failure path, the user gets AI suggestions that are optional, trustworthy, and never destructive — with the backend proxy a one-line DI swap from mock to live.\n\n| Scope item (legacy) | Scope (FRs / NFRs) | Repos | Verified basis & ratified decisions | Exit criterion |\n|---|---|---|---|---|\n| PMS AI proxy backend (E15) | FR-20, FR-21, FR-22; Gap 4 | MappingService | Clone-adapt of verified COA proxy (`AiMapperController.cs:33-58`): `POST /api/map/AiMapper/pms/recommendations` (D9) under gateway `/api/map/*` (`ocelot.json:283`); `IPmsAiMapperClient` triad, one-line mock/live DI swap (`Startup.cs:244`); named HttpClient `\"PmsAiMapperSuggestions\"`, 30s timeout (`Startup.cs:248-258`, D10); `X-PMS-Mapping-Contract-Version` validation (net-new); additive response tolerance via `JsonElement` passthrough | Contract-conformance suite green vs mock; 30s timeout verified |\n| Connector & \"Run Auto Mapping\" (E5) | FR-08, FR-09, FR-20, FR-21 | Core (frontend) + MappingService | FR-08 button gated by toggle (BE-1/E12) **and** mapping edit permission (BE-1/E11); raw data via existing `GET MappingSystemRawData`; filter already-assigned and user-edited rows; correlation via platform `Request-Id` (D2) + client `correlationId` field; frontend correlation emitter **net-new** (Gap 5); **DT-1:** resolve Ocelot `RequestIdKey: \"TraceId\"` vs service `Request-Id` path. *(2026-10-20, DT-1 answered: IDs are platform-generated — no FE emitter, no client-sent `Request-Id`; the client reads/logs the gateway `traceId` response header (DT-1a); body `correlationId` origin open (DT-1b).)* *(2026-10-20 follow-up: DT-1b resolved — the client sends no `correlationId`; it reads the server-assigned `correlationId` from the suggestions response and copies it into the save.)* | Suggestions populate the grid only after a successful Run Auto Mapping (progress window closes — never on modal open); no stale/incorrect rows sent |\n| Suggestion population, no-overwrite, override, skip (E7) | FR-10, FR-11, FR-15..18; NFR-DI-1..2; RR-07 | Core | FR-10: Mapped Type/Name/Multiplier/Confidence populate per code; FR-11/NFR-DI-2: no-suggestion codes keep empty fields — no placeholder or best-guess; AI never overwrites user values; override clears confidence + shows \"Manual Selection\"; skip clears fields, unchecking does not restore; late-response reconciliation **net-new** (Gap 6): snapshot at request time, filter user-edited rows, discard stale responses by correlation ID | FR-10, 11, 15..18 demonstrable; late-response race test at the 1,500-code ceiling passes |\n| Filter/sort by confidence band (E4) | FR-14 | Core (modal grid) | Edits retained across filter changes; operates on populated suggestions (hence AI-dependent) | Covered by E7 exit (plan §8.2 #8) |\n| Failure path (E6) | FR-19; NFR-R-1, NFR-R-3 | Core + MappingService | Unavailable / error / 30s timeout → exact message \"The auto-mapper is not available at this time. Please manually map or try again later.\"; grid state intact, manual workflow fully usable (NFR-R-1); retry without closing modal or losing state (NFR-R-3); `suppressGlobalErrorToast` path verified (`entity-line-item-mapping.service.ts:39-54`) | FR-19 exact-copy check; `SUPPRESS_ERROR_SNACKBAR` path verified |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.2567,
+            "rr": 0.1229,
+            "oq": 0.0511,
+            "none": 0.5693
+          },
+          "confidence": 0.2103
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0624,
+            "state-sync": 0.0481,
+            "timezone": 0.0025,
+            "perf": 0.0559,
+            "contract": 0.3292,
+            "ui": 0.0573,
+            "other": 0.0442,
+            "not-applicable": 0.4004
+          },
+          "confidence": 0.1809
+        }
+      },
+      "usage": {
+        "input_tokens": 1475,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.216,
+  "usage": {
+    "prompt_tokens": 1475,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

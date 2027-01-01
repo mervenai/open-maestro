@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#7-functional-requirements\n\n## 7. Functional Requirements\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-01 | An always-on detection engine must evaluate captured financial-activity events against the rules active for the relevant property/entity and generate alert records (severity, actor, record, timestamp, context). | P0 | Consumes the enriched AuditLog (see #243064 dependency). |\n| FR-02 | Detection must honor per-property/per-entity rule enablement; a rule disabled for a property must not raise alerts there. | P0 | |\n| FR-03 | Detection must deduplicate/group repeat firings of the same condition on the same record to avoid flooding the queue. | P0 | |\n| FR-04 | Detection is notify-only: the user's original action always completes; Sentry never blocks or reverses it. | P0 | Hard constraint. |\n| FR-05 | **Post-Close Period Edit** rule: any create/modify/delete to a figure in a Closed/Locked period raises a **Critical** alert. | P0 | |\n| FR-06 | **Vendor Bank / Payment Detail Change** rule: a change to a vendor's bank account, routing, or remittance detail raises a **Critical** alert. | P0 | Source: `PUT VendorAccount` (per #243064). |\n| FR-07 | **Segregation-of-Duties** rule: the same user creating/entering and approving/posting the same transaction raises a **High** alert. | P0 | Requires create-action capture (gap — see §10). Capture model (D-7, 2026-10-13): a separate audit row per action on the backend (linked by record ID; the create row has no before value); the front end groups by record ID. |\n| FR-08 | **Large-Value Void / Credit / Adjustment** rule: a void, credit memo, or adjustment above the M3-tuned threshold raises a **High** alert. | P0 | Threshold $5,000 flat (MVP; revised from $1,000 on 2026-09-24 per R-13 to reduce alert noise). Source: Void APIs (#243069). |\n| FR-09 | **Permission / Role Escalation** rule: a user's role/rights elevated to gain approve/post/delete capability raises a **High** alert. | P0 | Source: `PUT UserAccess`. |\n| FR-10 | **After-Hours Financial Change** rule: a financial create/modify/delete/approve outside the property's business hours (default 7:00a–7:00p local) raises a **Medium** alert. | P0 | Business hours M3-tuned per property. |\n| FR-11 | **New-Device / New-Location Sign-In** rule: a sign-in from an unrecognized device/location raises a **Medium** alert. | P0 | Sign-in/auth signal, separate from AuditLog field changes. |\n| FR-12 | All rules ship **on by default** with **M3-tuned thresholds**; thresholds are not customer-editable. | P0 | See ratified defaults in §9. |\n| FR-13 | Alerts must be delivered to (a) the dashboard and (b) email to the affected property's recipient list; Critical alerts email immediately, lower severities may digest. | P0 | |\n| FR-14 | A review queue must list open alerts ranked by severity, with lifecycle states (New, Under Review, Dismissed, Escalated, Resolved, Closed), reviewer assignment, and columns per OQ-10 (Review Queue): **SEVERITY, ALERT, RULE, ACTOR, PROPERTY, RAISED, STATE, ASSIGNED, DISPOSITION**. **Manual Under Review** and a **reviewer-selected assignee on escalate** are in v1. | P0 | **Ratified 2026-10-13 (D-1):** six-state model (incl. Closed), manual Under Review, and reviewer-selected assignee on escalate all in v1. State-machine semantics (e.g., is Escalated terminal? can an alert move from Escalated to Resolved?): see blueprint v3.1 §10 for the draft state-machine diagram and §4.3 for the Dismiss/Escalate action semantics. |\n| FR-15 | Disposition (dismiss/escalate/resolve) must require a **reason code** and write the review action (actor, timestamp, reason, outcome) as its own immutable audit entry. | P0 | Reason data seeds Layer-2 tuning. |\n| FR-16 | From an alert, a reviewer must be able to open the involved record's full **evidence timeline** (chain of custody) with before/after values, actor, timestamp, and flags. | P0 | Consumes #243068 before/after capture. |\n| FR-17 | Escalation must move the alert to a higher-priority state, immediately email the **single recipient the reviewer selects from the property's Watch Coverage recipient list** (not all Owner/System Administrator-role users) for the affected property, and record the escalation in the alert's history. | P0 | Single reviewer-selected recipient from the property's Watch Coverage list (revised 2026-10-13 per D-5/R-15); no broadcast fan-out, no named-user assignment, no external recipients in MVP. Standard alert notification still uses the per-property recipient list (FR-13/FR-30). |\n| FR-18 | The dashboard must present a severity summary, a needs-review worklist, watch coverage, and an all-clear state; the summary tiles/lenses must filter the activity grid. | P0 | |\n| FR-19 | The dashboard must host a full **activity grid** of all captured events (newest first) with columns per OQ-10 (Dashboard): **TIMESTAMP, USER, ACTION, MODULE, PROPERTY, RECORD, BEFORE --> AFTER, AMOUNT, PERIOD, ALERT**. | P0 | OQ-10 columns are authoritative; prototype is source of truth. |\n| FR-20 | The activity grid must be filterable and searchable by user and by record (and by module, property, date range, action, risk/flag, source); flagged rows are emphasized and link to their alert; a row opens the record's evidence timeline. | P0 | Severity filter uses the 3-level enum {Critical, High, Medium} per blueprint v3.1 F-01. **OUTSTANDING (D-1):** 3-level scope pending product ratification; 4-level prototypes are deprecated. |\n| FR-21 | The activity grid must support **export** of the current filtered view to file (CSV/Excel). Printing and saved views are out of scope. | P0 | AG Grid built-in export. |\n| FR-22 | The AuditLog must be synchronized to Reporting Hub: a reportable data model, ongoing incremental sync (idempotent/resumable, no duplicates), historical backfill, and integrity/failure monitoring (reconciliation, no gaps). | P0 | Feature #242885. |\n| FR-23 | Audit activity must be captured and available across the MVP monitored module set for the grid: Accounts Payable, Bank/Reconciliation, Daily Revenue, GL/Journal Entries, Vendors, User/Permission Management, and Financial Plans. | P0 | Depends on capture (#243064) + coverage story #242890. Financial Plans capture is a known gap. |\n| FR-24 | M3 must be able to view **dismissal-rate-per-rule** telemetry (with reason breakdown) and an activity-volume trend with flagged events highlighted. | P1 | Drives threshold tuning between releases. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0859,
+            "rr": 0.0436,
+            "oq": 0.0542,
+            "none": 0.8163
+          },
+          "confidence": 0.5714
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0419,
+            "state-sync": 0.061,
+            "timezone": 0.0092,
+            "perf": 0.0085,
+            "contract": 0.0262,
+            "ui": 0.016,
+            "other": 0.0474,
+            "not-applicable": 0.7898
+          },
+          "confidence": 0.5801
+        }
+      },
+      "usage": {
+        "input_tokens": 2204,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.35,
+  "usage": {
+    "prompt_tokens": 2204,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-06-09.md#existing-coreselect-platform-conventions-relevant-to-this-feature\n\n### Existing coreselect Platform Conventions Relevant to This Feature\n1. **Multi-tenancy:** Every customer-specific entity needs `CustomerId` with RLS policy (Azure SQL) or `TenantMongoRepository<T>` (MongoDB). EF/Mongo middleware sets tenant context automatically.\n2. **Outbox Pattern:** Never publish directly to RabbitMQ. Wrap DB write + `IMessagePublisher.PublishAsync()` in a transaction.\n3. **Event idempotency:** All MassTransit consumers must be idempotent (at-least-once delivery).\n4. **Thin controllers:** Business logic in service classes only. Controllers validate → call service → map ViewModel → return HTTP status.\n5. **NgRx pattern:** Actions → Effects (API calls) → Reducers → Selectors. Feature modules lazy-loaded.\n6. **SignalR notification flow:** Microservice publishes Integration Event → RabbitMQ → Notification Service → Azure SignalR Service → Angular client.\n7. **Audit logging platform:** The wiki notes `_logger.LogAudit(new M3AuditLog { ... })` publishes to the platform Audit Service. The PRD defines a *separate* `FinancialPlanAuditLogs` collection in ProfitStrategyService — this discrepancy must be resolved (see Open Questions).\n8. **No shared event class library:** Integration event classes must be duplicated on both publisher and subscriber sides. Coordinate deployments.\n9. **Branch naming:** `story/{number}` for feature branches; `team-{team}/feature-{name}` for shared repos. PR requires 2 approvals; squash merge.\n10. **Definition of Done includes:** Unit tests for services/event handlers, QA functional + acceptance + exploratory, BA + PM confirmation, code review approved, wiki updated.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0163,
+            "rr": 0.0332,
+            "oq": 0.7907,
+            "none": 0.1598
+          },
+          "confidence": 0.5361
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0659,
+            "state-sync": 0.0406,
+            "timezone": 0.0038,
+            "perf": 0.0037,
+            "contract": 0.0608,
+            "ui": 0.0073,
+            "other": 0.0373,
+            "not-applicable": 0.7806
+          },
+          "confidence": 0.5662
+        }
+      },
+      "usage": {
+        "input_tokens": 856,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.148,
+  "usage": {
+    "prompt_tokens": 856,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

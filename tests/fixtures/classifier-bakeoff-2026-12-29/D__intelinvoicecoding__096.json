@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/research/prototype-evaluation-2026-09-19.md#31-the-flow-itself-is-creation-time-coding-not-open-invoice-coding-affects-d1\n\n### 3.1 The flow itself is creation-time coding, not open-invoice coding (affects D1)\n\nThe PRD happy path (§6.1) is: an existing invoice is opened for coding in Core and the suggestion layer decorates the existing grid. The prototype instead models **upload file → OCR → auto-code → review → create invoice** — a net-new creation flow with its own form fields (Entity, Invoice Allocation, Vendor, Terms, Accounting Period) that exist nowhere in the PRD's frontend scope.\n\nThis collides with **D1**, which froze the embed point as the shared `core-invoice-detail-grid` with an opt-in input, and explicitly rejected \"new standalone coding screen — no such screen exists.\" Either:\n\n- the prototype is a **vision artifact** illustrating end-state UX, and implementation still anchors on D1's grid embed; or\n- the prototype represents a **new scope item** (invoice file upload + creation flow) that is not in FR-01..FR-42 and would need intake, storying, and an ownership decision.\n\n**This is the single most important question the prototype raises.** It must be answered by the Product Owner before the suggested-state design spec is written.\n\n> **✅ CLOSED — 2026-09-25 (M3 ruling on R-18):** The M3 team ruled that the prototype is a **vision/design artifact only** and does not expand the approved Phase 1 scope. The Intelligent Invoice Coding feature *extends* the existing invoice coding workflow by adding coding suggestions; it does not introduce or replace the upload, OCR, invoice creation, or header-field workflows, and existing invoice functionality continues to be used as-is. Any prototype elements outside FR-01..FR-42 are **not** new requirements; future scope expansion will be separately defined and scoped. **D1 stands** — implementation anchors on the `core-invoice-detail-grid` embed. Follow-up (visual correction only, not a requirements change): update `PRD/Invoice Auto Coding.html` to remove the out-of-scope upload/OCR/creation flow and add a scope banner. See `docs/prd/risks-and-open-questions.md` (R-18, closed).",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0225,
+            "rr": 0.2401,
+            "oq": 0.4743,
+            "none": 0.2631
+          },
+          "confidence": 0.1365
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0062,
+            "state-sync": 0.0058,
+            "timezone": 0.0019,
+            "perf": 0.0019,
+            "contract": 0.0153,
+            "ui": 0.0369,
+            "other": 0.014,
+            "not-applicable": 0.918
+          },
+          "confidence": 0.8223
+        }
+      },
+      "usage": {
+        "input_tokens": 979,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.256,
+  "usage": {
+    "prompt_tokens": 979,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

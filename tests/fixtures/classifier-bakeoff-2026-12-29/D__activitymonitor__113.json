@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/prototype-evaluation-2026-09-19.md#outstanding-decision-d-1-product--sourced-from-this-document\n\n### Outstanding decision D-1 (Product) — sourced from this document\n\n| Open question | This document's evidence |\n|---|---|\n| Is `Dismissed` a state distinct from `Resolved`? | State chips (§1) list `New/Under review/Escalated/Resolved`; the disposition engine maps dismiss → \"Resolved\"; PRD FR-14 lists Dismissed separately |\n| Exact action enum | Prototype disposition actions: dismiss / escalate with reason codes; contract drafts {`Resolve`, `Escalate`} |\n| Severity: 3 or 4 levels? | §2 FR-05–FR-11 notes severities per rule; §7 example rows show `Critical`, `High`, `Medium`; the severity model supports `Low` (see §1 simulated data) |\n\nPer OQ-09, where the PRD and this prototype conflict on design detail, the prototype wins; D-1 is\nthe formal ratification of that principle for these three enum questions. Until D-1 is signed\noff, the contract remains **Draft — Pending sign-off** and this document's sets are the working\nreference for build.\n\n---\n\n**Target file:** `docs/intake/prototype-evaluation-2026-09-19.md`",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0092,
+            "rr": 0.0082,
+            "oq": 0.9288,
+            "none": 0.0538
+          },
+          "confidence": 0.821
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0163,
+            "state-sync": 0.0287,
+            "timezone": 0.0148,
+            "perf": 0.0125,
+            "contract": 0.0522,
+            "ui": 0.0274,
+            "other": 0.0201,
+            "not-applicable": 0.828
+          },
+          "confidence": 0.6467
+        }
+      },
+      "usage": {
+        "input_tokens": 773,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.251,
+  "usage": {
+    "prompt_tokens": 773,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#r-12--audit-data-governance-for-the-reportable-dataset\n\n### R-12 — Audit data governance for the reportable dataset\n\n- **Description:** The Reporting Hub audit dataset contains user identity and (if R-04 lands) sign-in location/device — PII. Retention and access policy for this dataset are undefined (synthesis-2026-09-01.md OQ-08).\n- **Likelihood:** Medium · **Impact:** High\n- **Owner:** Data Platform + Security\n- **Status (2026-09-19): Open — unchanged, salience increased.** With the stakeholder pursuing Okta System Log access (R-04), device/geo fields entering the reportable dataset is now more likely — the retention/PII policy must explicitly cover that case.\n- **Mitigation:**\n  - Define retention, PII handling, and access controls with Security before the reportable model is designed — covering the sign-in device/geo scenario, not just the base audit fields.\n  - Restrict reportable dataset to fields the grid/rules actually need; avoid ingesting device/geo unless FR-11 ships.\n- **Status (2026-10-09, v3.7): CLOSED / DESCOPED — gate removed from the freeze path.** Data Platform + Security descoped the Sentry-specific policy (decision-register-v3.7 R-12 / design-decisions.md v3.7): **no Sentry-specific PII/retention policy is authored.** The existing Databricks/COA data-platform retention policy applies unchanged to the Databricks copies of `AuditLog` and the Okta System Log data; **DnA (Data Platform) owns defining and capturing it**, and Sentry records the dependency only. A later gap in the platform policy is raised with DnA as a platform item, not a Sentry blocker.\n- **Design-blocker: Cleared (descoped).**",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0275,
+            "rr": 0.8796,
+            "oq": 0.0374,
+            "none": 0.0555
+          },
+          "confidence": 0.7051
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.015,
+            "state-sync": 0.0158,
+            "timezone": 0.0099,
+            "perf": 0.0099,
+            "contract": 0.0174,
+            "ui": 0.0106,
+            "other": 0.0289,
+            "not-applicable": 0.8925
+          },
+          "confidence": 0.7698
+        }
+      },
+      "usage": {
+        "input_tokens": 895,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.443,
+  "usage": {
+    "prompt_tokens": 895,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

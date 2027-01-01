@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#rr-01--contract-v1-residuals-prd-92-doc-fixes-header-enforcement-never-mapped-code-flag\n\n### RR-01 — Contract v1 residuals: PRD §9.2 doc fixes, header enforcement, never-mapped-code flag\n- **Description:** The PRD requires the Section 9.2 contract to be \"published and agreed by both\n  teams before Sprint 1\" (PRD line 537). **Third-pass update:** M3 feedback D1 **ratifies** hosting\n  the AI suggestions proxy in MappingService, reusing the existing COA→GL AI-proxy pattern under\n  `/api/map/*`, and explicitly retires the PRD's original §9.2 path; D2 **ratifies** correlation via\n  the platform-wide `Request-Id` header end-to-end. The architectural substance of contract v1 is\n  therefore agreed. What remains is residual, not gating:\n  1. PRD §9.2 documentation fixes (retired path; name `Request-Id` explicitly) — D1/D2 client action.\n  2. `X-PMS-Mapping-Contract-Version` header enforcement remains net-new in the PMS proxy — the COA\n     proxy (`AiMapperController.cs`) accepts any additive JSON without version enforcement (reuse\n     assessment Section 5, Gap 4).\n  3. OQ-04 feedback adds a contract-shape item: the agent's return should **distinguish codes that\n     no Entity ever maps** (see RR-04) — this belongs in contract v1 before freeze.\n- **Likelihood:** Low — the two structural decisions are ratified; only documentation and additive\n  contract details remain.\n- **Impact:** Medium — an unpublished doc fix or a missing never-mapped flag causes rework, not redesign.\n- **Owner:** M3 Product + M3 DnA contract owner (ADO 243424); co-signature from outsourced lead.\n- **BE Epic:** BE-1 (contract part of scope item E14)\n- **Mitigation:**\n  - Publish contract v1 as a dated, versioned artifact incorporating the D1 path, D2 header, and the\n    never-mapped-code distinguisher; post-v1 changes follow the additive rule (NFR-R-6).\n  - Apply the PRD §9.2 documentation fixes in the same pass (owner: design-decisions doc owner).\n  - Include `X-PMS-Mapping-Contract-Version` enforcement in the PMS proxy as part of contract v1 scope.\n- **Design gate:** No (cleared 2026-09-19 by D1/D2 ratification). Residuals are design-phase tasks.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0236,
+            "rr": 0.919,
+            "oq": 0.0221,
+            "none": 0.0353
+          },
+          "confidence": 0.7957
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0206,
+            "state-sync": 0.0226,
+            "timezone": 0.0167,
+            "perf": 0.0168,
+            "contract": 0.0645,
+            "ui": 0.0216,
+            "other": 0.0312,
+            "not-applicable": 0.806
+          },
+          "confidence": 0.6077
+        }
+      },
+      "usage": {
+        "input_tokens": 1069,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.303,
+  "usage": {
+    "prompt_tokens": 1069,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

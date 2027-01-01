@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#62-branch-a-no-suggestion-returned\n\n### 6.2 Branch A: No Suggestion Returned\n\nThe coding service returns an explicit no-suggestion result for a line. This is a normal and expected outcome, not an error.\n\nThe line renders with an empty coding field, no suggestion label, and no message. The clerk codes it manually. On save, an outcome is reported recording that no suggestion was present.\n\nThe frontend must not populate a placeholder, a default, or a best-guess coding value in this case.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0297,
+            "rr": 0.0208,
+            "oq": 0.0169,
+            "none": 0.9326
+          },
+          "confidence": 0.8284
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0091,
+            "state-sync": 0.0173,
+            "timezone": 0.0061,
+            "perf": 0.0053,
+            "contract": 0.0266,
+            "ui": 0.1601,
+            "other": 0.015,
+            "not-applicable": 0.7605
+          },
+          "confidence": 0.549
+        }
+      },
+      "usage": {
+        "input_tokens": 593,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.262,
+  "usage": {
+    "prompt_tokens": 593,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

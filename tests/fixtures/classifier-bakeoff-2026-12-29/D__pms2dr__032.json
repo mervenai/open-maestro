@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#96-key-reuse-assets\n\n### 9.6 Key Reuse Assets\n\n| Asset | Reuse Instruction |\n|---|---|\n| Auto Mapping Progress window | An existing component built for the COA auto-mapping work. Reuse it for the Run Auto Mapping progress display rather than building a new progress indicator. |\n| Unsaved Changes component | Standard application component. Use it for the modal close-with-changes path (FR-07); do not build a bespoke dialog. |\n| Existing unmapped-codes grid | The current grid behavior in the \"Mapping Codes Correction Form\" carries across to the modal unchanged. This is a relocation and extension, not a rebuild. |\n| `GET MappingSystemRawData` | Existing route for retrieving raw code data by Daily Report date, Entity, and Mapping System. |\n| `PUT EntityLineItemMapping` | Existing route for persisting confirmed **line-item** mappings (unchanged; no new persistence for the line-item mappings themselves). **Separately**, **new MappingService table(s)** (Product directive 2026-10-15) store the saved AI mapping *result/outcome* set, following the **IntelInvoiceCoding (IIC) persistence *mechanism*** — server-side own DbContext, `CustomerId` + RLS security-policy registration, `IAuditModel` audit, outbox — **not** IIC's schema. The table shape is feature-specific; the three persistence decisions are RESOLVED (2026-10-15): confidence nullable (OPEN-PERSIST-1), resolved-selection only (OPEN-PERSIST-2), overwrite in place / no history (OPEN-PERSIST-3) — see FR-25 and blueprint §5.3. **Note (D-14, Merven 2026-10-21; internal, not M3-ratified):** the saved AI result set reaches MappingService through an outbox event (eventually consistent; see NFR-DI-4, NFR-R-4). |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0407,
+            "rr": 0.0366,
+            "oq": 0.0528,
+            "none": 0.8699
+          },
+          "confidence": 0.6833
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0272,
+            "state-sync": 0.0364,
+            "timezone": 0.0149,
+            "perf": 0.0155,
+            "contract": 0.0218,
+            "ui": 0.0208,
+            "other": 0.0252,
+            "not-applicable": 0.8382
+          },
+          "confidence": 0.6647
+        }
+      },
+      "usage": {
+        "input_tokens": 919,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.126,
+  "usage": {
+    "prompt_tokens": 919,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

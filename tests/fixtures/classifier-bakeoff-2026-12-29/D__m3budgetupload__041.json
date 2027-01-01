@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-06-09.md#key-libraries-and-services\n\n### Key Libraries and Services\n| Category | Technology | Notes |\n|---|---|---|\n| Message broker | RabbitMQ via CloudAMQP | Topic exchange `CoreSelect`; Outbox Pattern mandatory |\n| Messaging library | `M3.Package.EventBus.RabbitMQ`, `M3.Package.EventBus.Outbox` | Internal NuGet feed |\n| Background jobs | Hangfire | Per-service Hangfire DB |\n| Auth provider | Okta OIDC/JWT | Auth Code + PKCE; Access token 60 min; Refresh 90 days |\n| API gateway | Ocelot | Routes, JWT validation, permission resolution |\n| Caching | Azure Cache for Redis | User roles/permissions |\n| Real-time push | Azure SignalR Service (dual-region East US + West US) | Notification Service is sole hub |\n| Document storage | Azure Blob Storage | Via Document Service + SAS tokens |\n| ORM | Entity Framework Core | `AsNoTracking()` for reads; single `SaveChanges()` per request |\n| Logging / APM | Azure Application Insights + M3 Custom Logger (`M3.Package.Net.Logging`) | |\n| Encryption | `M3.Encryption` NuGet package | Sensitive fields at rest; never return decrypted in responses |\n| Frontend component library | `ng-ui` (internal npm package) | Shared UI components in `projects/ui/` |\n| Data grid | AG Grid Enterprise | Platform dependency; already used throughout |\n| Object mapping | AutoMapper (profiles in `MappingProfiles/`) | Never expose EF entities directly |\n| HTTP resilience | Polly retry (3×, exponential: 2s/4s/8s) + circuit breaker (5 failures, 30s break) | |\n| Schema deployment | DacPac via Azure DevOps Pipelines | No manual SQL scripts in production |\n\n**Note for this feature specifically:** ProfitStrategy uses **MongoDB** (not Azure SQL) for `FinancialPlan` and `FinancialPlanData` documents, with `TenantMongoRepository<T>` for multi-tenancy. The CoreWiki describes Azure SQL as the primary platform database, but the PRD is explicit that this service uses MongoDB. This is a service-level exception to the platform norm and must be verified at sprint kickoff.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "ledger",
+          "probabilities": {
+            "ledger": 0.7282,
+            "rr": 0.1758,
+            "oq": 0.0508,
+            "none": 0.0452
+          },
+          "confidence": 0.421
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0407,
+            "state-sync": 0.0224,
+            "timezone": 0.0025,
+            "perf": 0.0031,
+            "contract": 0.1693,
+            "ui": 0.0035,
+            "other": 0.245,
+            "not-applicable": 0.5135
+          },
+          "confidence": 0.2624
+        }
+      },
+      "usage": {
+        "input_tokens": 970,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.135,
+  "usage": {
+    "prompt_tokens": 970,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

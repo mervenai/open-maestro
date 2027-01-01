@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#rr-10--audit-action-misclassification-assigned--edited--skipped\n\n### RR-10 — Audit action misclassification (Assigned / Edited / Skipped)\n- **Description:** NFR-DI-3 (PRD line 342): an Assigned action must never be recorded where the user\n  changed a suggested value, and the reverse. Classification from UI state alone is fragile.\n- **Third-pass update:** M3 feedback D6 **ratifies** the Phase 1 audit encoding: AI-suggested vs.\n  saved values are logged as **structured JSON in the existing freetext `Message` column** — zero\n  schema/migration risk; dedicated columns are deferred to a later phase if query demand justifies it.\n  This removes the schema-extension risk from this entry; the classification-logic risk below stands.\n- **Reuse-assessment evidence (second pass):** the existing\n  `entity-mapping-audit.model.ts` **lacks the `Assigned`/`Edited`/`Skipped` fields the PRD\n  requires** (Sections 3 and 7) — the model must be extended or a PMS variant introduced before\n  classification logic can even be represented (under D6, the fields live inside the JSON payload).\n- **Likelihood:** Medium — easy to implement from UI state; hard to notice in review.\n- **Impact:** Medium — corrupts the controls audit trail and decision fidelity.\n- **Owner:** Outsourced implementation lead (Gap 11).\n- **BE Epic:** BE-3 (Save, training, audit, E10 audit capture)\n- **Mitigation:**\n  - Extend the audit model first (prerequisite task within Gap 11), targeting the D6 JSON-in-Message shape.\n  - Derive the action from a diff of suggested vs. saved values at save time — never UI state alone.\n  - Unit-test every permutation of suggested/edited/skipped.\n- **Design gate:** No — design requirement for the audit slice.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.027,
+            "rr": 0.9445,
+            "oq": 0.0117,
+            "none": 0.0168
+          },
+          "confidence": 0.8576
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0365,
+            "state-sync": 0.0365,
+            "timezone": 0.0254,
+            "perf": 0.0264,
+            "contract": 0.0373,
+            "ui": 0.0487,
+            "other": 0.0475,
+            "not-applicable": 0.7417
+          },
+          "confidence": 0.4972
+        }
+      },
+      "usage": {
+        "input_tokens": 905,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.138,
+  "usage": {
+    "prompt_tokens": 905,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

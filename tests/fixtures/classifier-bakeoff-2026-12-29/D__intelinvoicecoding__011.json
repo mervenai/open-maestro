@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#6-ux-flow\n\n## 6. UX Flow\n\nThis section describes the invoice coding experience with suggestions enabled. The existing invoice coding workflow is otherwise unchanged: this feature adds a suggestion layer to it and does not replace it.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0233,
+            "rr": 0.0205,
+            "oq": 0.0202,
+            "none": 0.936
+          },
+          "confidence": 0.8366
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0186,
+            "state-sync": 0.0228,
+            "timezone": 0.0177,
+            "perf": 0.0164,
+            "contract": 0.0186,
+            "ui": 0.0748,
+            "other": 0.023,
+            "not-applicable": 0.8081
+          },
+          "confidence": 0.6126
+        }
+      },
+      "usage": {
+        "input_tokens": 528,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.223,
+  "usage": {
+    "prompt_tokens": 528,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

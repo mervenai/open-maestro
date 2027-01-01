@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/epics.md#be-3--save-training-signal--audit-trail\n\n## BE-3 — Save, Training Signal & Audit Trail\n\n**Outcome:** every accepted, overridden, or skipped suggestion is saved atomically and feeds both the DnA training loop and a permission-gated change history whose action labels reflect what the user actually did versus what the AI suggested.\n\n| Scope item (legacy) | Scope (FRs / NFRs) | Repos | Verified basis & ratified decisions | Exit criterion |\n|---|---|---|---|---|\n| Save path (E8) | FR-23..25; NFR-DI-4; residual RR-08 | DailyReportService + Core | Existing atomic `PUT /api/dr/EntityLineItemMapping` (`EntityLineItemMappingController.cs:56`; `EntityLineItemMappingService.cs:165`); **payload shape corrected**: `List<PutLineItemAndEntityLineItemMapping>` (`:59`), not `EntityLineItemMapping`; duplicate validation explicitly ON on the modal path (default `false` at `Service.cs:165`) | Required-field validation, atomic save, processing indicator, reload; mid-save-failure integration test green |\n| Training signal capture (E9) | FR-26..29; NFR-R-4; NFR-DI-5; NFR-O-2, O-5; OQ-01 (RESOLVED) | MappingService + DailyReportService | **OQ-01 RESOLVED 2026-10-15:** training data = the saved AI mapping results persisted to the §5.3 MappingService results store (PERSIST-TABLE); the DnA team consumes/trains **downstream** of Merven delivery — **no Merven-built delivery mechanism / outbox event** (routing key / consumer endpoint / cadence). Per-code: suggestion, used-or-not, user's saved values on override; NFR-DI-5: record reflects the suggestion actually presented, never re-derived; NFR-O-2 failure logging with reconstruction context; NFR-O-5 tuning-feedback documentation to DnA | FR-26..29 demonstrable; results persist durably and never block save; NFR-R-4 recoverability on the §5.3 store write |\n| Audit capture + history (E10) / audit backend (E16) | FR-30..34; NFR-DI-3; RR-10, RR-11; D6 | Core — DailyReportService | Audit model extension is a confirmed prerequisite (`entity-mapping-audit.model.ts` is 3 lines) → add Assigned/Edited/Skipped + suggested/saved values; Phase 1 = structured JSON in existing `Message` column (D6); NFR-DI-3: action derived from suggested-vs-saved diff — Assigned never recorded where the user changed a suggested value, and the reverse (RR-10); **net-new audit query endpoint** by (entityId, drInputDate), permission-gated; save-path audit delivery must use an awaited sender/outbox — the `async void` `LogAudit` sink cannot satisfy FR-34 (D6 caveat, code-confirmed) *(2026-10-21: Merven kept the fire-and-forget `LogAudit` path — FR-34 deviation, M3 Product acknowledgement pending, FR-34-DEV)*; OQ-02 placement confirmed before the history view builds | FR-30..34 demonstrable; audit query endpoint green; history view permission-gated |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.1762,
+            "rr": 0.4317,
+            "oq": 0.1063,
+            "none": 0.2858
+          },
+          "confidence": 0.0806
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "transaction",
+          "probabilities": {
+            "transaction": 0.5728,
+            "state-sync": 0.0431,
+            "timezone": 0.0013,
+            "perf": 0.0035,
+            "contract": 0.0423,
+            "ui": 0.0079,
+            "other": 0.0327,
+            "not-applicable": 0.2964
+          },
+          "confidence": 0.338
+        }
+      },
+      "usage": {
+        "input_tokens": 1249,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.193,
+  "usage": {
+    "prompt_tokens": 1249,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

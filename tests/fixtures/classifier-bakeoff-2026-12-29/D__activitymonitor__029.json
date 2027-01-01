@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#95-implementation-sequence-recommended\n\n### 9.5 Implementation Sequence (recommended)\n\n1. Confirm audit-capture coverage (#243064) for the tripwire endpoints; close the Financial Plans and create-action gaps.\n2. Detection engine + alert generation (consumes captured events).\n3. Tripwire rules (all seven) with ratified defaults.\n4. Review queue → reason-coded disposition & review meta-audit → evidence timeline.\n5. Reporting Hub reportable model → incremental sync → backfill → integrity monitoring; grid data coverage.\n6. Dashboard cockpit + activity grid (filter/search/export) + needs-review + watch coverage.\n7. Per-property watch administration (rule toggles + recipient list); notifications + escalation.\n8. Access & Entitlement: role-permission module + Central Admin feature + server-side enforcement.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.1182,
+            "rr": 0.019,
+            "oq": 0.0139,
+            "none": 0.8489
+          },
+          "confidence": 0.6468
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0148,
+            "state-sync": 0.0231,
+            "timezone": 0.0015,
+            "perf": 0.0022,
+            "contract": 0.0533,
+            "ui": 0.0026,
+            "other": 0.0672,
+            "not-applicable": 0.8353
+          },
+          "confidence": 0.6638
+        }
+      },
+      "usage": {
+        "input_tokens": 658,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.353,
+  "usage": {
+    "prompt_tokens": 658,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

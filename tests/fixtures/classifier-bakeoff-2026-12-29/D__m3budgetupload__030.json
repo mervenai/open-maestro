@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-06-09.md#intake-synthesis-create-financial-plan-from-import\n\n# Intake Synthesis: Create Financial Plan From Import\n**Synthesized:** 2026-06-09\n**Sprint Target:** 2-week MVP sprint\n**Product:** M3 coreselect (ProfitStrategy module)\n**Prepared by:** Research Agent\n**Source documents:** 3 (PRD v1.4, CoreWiki platform analysis, prior experiment readout)\n**Conversion method for .docx:** `python3 docx2txt` (pandoc unavailable in this environment)\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0427,
+            "rr": 0.0894,
+            "oq": 0.04,
+            "none": 0.8279
+          },
+          "confidence": 0.5958
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0217,
+            "state-sync": 0.0216,
+            "timezone": 0.0162,
+            "perf": 0.0159,
+            "contract": 0.0175,
+            "ui": 0.0187,
+            "other": 0.0297,
+            "not-applicable": 0.8587
+          },
+          "confidence": 0.7033
+        }
+      },
+      "usage": {
+        "input_tokens": 606,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.127,
+  "usage": {
+    "prompt_tokens": 606,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

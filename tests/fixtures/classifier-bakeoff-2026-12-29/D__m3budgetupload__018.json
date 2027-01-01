@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: requirements/PRD-create-financial-plan-from-import.md#82-security\n\n### 8.2 Security\n\n| ID | Requirement | Detail |\n|---|---|---|\n| NFR-S-1 | Authentication | All DataImportService and ProfitStrategyService API calls require a valid Okta JWT (`Authorization: Bearer {token}`). Unauthenticated requests are rejected with HTTP 401. |\n| NFR-S-2 | Entity scoping | ProfitStrategyService API calls require `M3-CUSTOMER-ID` and `M3-ENTITY-ID` headers. MongoDB tenant interceptors filter all reads and writes by `CustomerId`. A user cannot upload or create a plan for an entity they do not have access to; `UserEntityLoader` enforces this during template generation and upload validation. |\n| NFR-S-3 | Authorization | Plan creation via import requires the same `Create` permission on the Profit Strategy `BD` module that governs all other plan creation paths. The consumer must enforce this; it must not bypass role checks. |\n| NFR-S-4 | Data in transit | All API communication uses TLS 1.2 or higher. File content is transmitted only over encrypted channels. |\n| NFR-S-5 | Uploaded file handling | Raw uploaded file bytes must not be persisted beyond the validation and parsing step unless stored via established infrastructure (e.g., DataImportService file storage). Parsed row data is passed to plan creation logic in memory or via a short-lived payload; it is not written to long-term storage independently of the `FinancialPlan` document. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0677,
+            "rr": 0.0157,
+            "oq": 0.0061,
+            "none": 0.9105
+          },
+          "confidence": 0.7786
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0199,
+            "state-sync": 0.0068,
+            "timezone": 0.0022,
+            "perf": 0.0026,
+            "contract": 0.1349,
+            "ui": 0.0049,
+            "other": 0.0418,
+            "not-applicable": 0.7869
+          },
+          "confidence": 0.5882
+        }
+      },
+      "usage": {
+        "input_tokens": 797,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.187,
+  "usage": {
+    "prompt_tokens": 797,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

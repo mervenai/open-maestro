@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#r-02--sod-rule-ships-incomplete-no-create-action-capture--resolved\n\n### R-02 — SoD rule ships incomplete (no create-action capture) — RESOLVED\n\n- **Description:** FR-07 requires detecting create-and-approve pairs, but #243064 covered updates + voids only; existing audit calls observed in `ProfitStrategyService/**FinancialPlan*.cs` show Update/Void semantics only (OQ-02).\n- **Status (2026-09-19): Resolved — scope expanded.** Stakeholder: *\"We need to include the create/approve actions. Sounds like a miss on the requirements.\"* Create/approve capture is now a confirmed requirement, not an open question. The update-only fallback (former execution-plan D-07) is **retired**; FR-07 ships with full create+approve detection.\n- **Consequence:** The risk converts from a scope question into a delivery dependency: create-action capture is added to the #243064 capture scope and its delivery is tracked under **R-01**. FR-07 is field-gated like every other rule — if create capture lags, FR-07 activates when its required fields exist (NFR-DI-4).\n- **Design-blocker:** No longer a separate gate — folded into the R-01 gate.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0325,
+            "rr": 0.8516,
+            "oq": 0.0304,
+            "none": 0.0855
+          },
+          "confidence": 0.6459
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0293,
+            "state-sync": 0.0303,
+            "timezone": 0.0088,
+            "perf": 0.0086,
+            "contract": 0.0498,
+            "ui": 0.0188,
+            "other": 0.0335,
+            "not-applicable": 0.8209
+          },
+          "confidence": 0.634
+        }
+      },
+      "usage": {
+        "input_tokens": 769,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.302,
+  "usage": {
+    "prompt_tokens": 769,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

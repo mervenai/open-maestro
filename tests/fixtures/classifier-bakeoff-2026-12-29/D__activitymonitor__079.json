@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#1-executive-summary\n\n## 1. Executive Summary\n\nThe Sentry MVP is 60–70% assembly of existing plumbing and 30–40% net-new domain code. The reusable base is unusually strong:\n\n- **Every service already publishes audit records** via `ISendAuditLog` / `AddM3LoggingSupport<SendAuditLog>` (verified in Core, DataLibrary, AccessManagement, Notification, ProfitStrategy startups).\n- **Audit events are already on the bus** — `AuditLogCreatedIntegrationEvent` is published on every write, giving the detection engine a natural async subscription point.\n- **UI has AG Grid Enterprise 32.1.0, an `audit-log-grid` shared component, SignalR client, permission directives, and NgRx** — the grid + review UI is largely composition.\n- **Access model** (Feature / Subscription / Module / ModulePermission / DefaultRole JSON files + sync jobs) exists end-to-end and is exercised in tests.\n- **SMTP notification event** (`SendEmailNotificationIntegrationEvent`) is generic and reusable as-is.\n\nThree important gaps — none of them \"buildable around\" — dominate the risk register:\n\n1. The `AuditLog` schema stores only `Action / Message / User / Date / Module codes` — **no before/after values, no field name, no amount** (`M3Repo/AuditService/M3.AuditService.Database/dbo/Tables/AuditLog.sql:1-14`). 5 of the 7 tripwires need those fields.\n2. **No sign-in / device / IP event** exists anywhere. Okta is the identity provider (`M3Repo/CoreService/M3.CoreService.API/Model/OktaConfigurationSettings.cs`), but its System Log is not currently ingested. Rules 6 (after-hours) and 7 (new-device) have no signal source without new integration.\n3. **No per-property timezone data** in any model. Rule 6 (after-hours) has no window basis to fire against.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0629,
+            "rr": 0.859,
+            "oq": 0.0299,
+            "none": 0.0482
+          },
+          "confidence": 0.6602
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0207,
+            "state-sync": 0.0318,
+            "timezone": 0.0484,
+            "perf": 0.0041,
+            "contract": 0.0359,
+            "ui": 0.0157,
+            "other": 0.0434,
+            "not-applicable": 0.8
+          },
+          "confidence": 0.5968
+        }
+      },
+      "usage": {
+        "input_tokens": 906,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.32,
+  "usage": {
+    "prompt_tokens": 906,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

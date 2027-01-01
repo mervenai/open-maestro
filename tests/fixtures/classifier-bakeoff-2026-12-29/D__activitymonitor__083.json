@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#6-prototype-evaluation-findings-log-2026-09-19-updated-2026-09-24\n\n## 6. Prototype-Evaluation Findings Log (2026-09-19, Updated 2026-09-24)\n\nSource: `docs/intake/prototype-evaluation-2026-09-19.md` (evaluation of `PRD/Sentry - Activity Monitor.html`). This revision converts the evaluation's unresolved divergences into register entries; OQ-09 and OQ-10 resolved as of 2026-09-24:\n\n| Finding | Register entry | Rationale | Status (2026-09-24) |\n|---|---|---|---|\n| D1 — threshold $5,000 (prototype) vs $1,000 (FR-08) | **R-13** | Expectation mismatch in every demo/stakeholder review until one value wins; parameter-level, non-gating | **Resolved (2026-09-24)** — $5,000 ratified; PRD updated |\n| D2 — Launch vs Fast-follow rule waves vs all-7-P0 MVP | **R-14** | Unratified scope ambiguity; changes epics, execution plan, success-metric baseline, and CS/Marketing commitments | **Resolved (2026-09-24)** — all 7 rules in v1; wave split rejected |\n| D3 — named-admin escalation incl. external CPA vs FR-17/FR-30 recipient-list model | **R-15** | Gates FR-17/FR-30 design, alert assignee/recipient schema, and security-review scope; external-recipient data-sharing question is new | **Resolved (2026-09-24)** — escalate to all Owner/Admin-role users; external recipients excluded |\n| D4 — dismiss reason codes without a ratified list | **OQ-09** | Low; feeds FR-15/FR-24 telemetry categorization; resolved at kickoff | **Resolved (2026-09-24)** — reason codes locked |\n| D5 — grid `field`/`source` columns not shown | **OQ-10** | Low; presentational reconciliation with Design before build | **Resolved (2026-09-24)** — exact headers specified |\n| FR-21 export not shown in prototype | Noted in §2 (no entry) | PRD requirement stands; known AG Grid capability — design-pending, not dropped | Design-pending |\n| FR-30 recipient editor not shown in prototype | Folded into **R-15** | The missing editor's design depends on the R-15 model decision | Resolved with R-15 (2026-09-24) — recipient-list editor stands for FR-13 notifications; escalation is role-based (Owner/Admin) |\n| Accessibility/keyboard/ARIA findings | Noted in §2 (no entry) | Build-quality guidance with known solutions; lives in the evaluation doc §4 | Build guidance |\n\n*Bottom line: the prototype evaluation added two design gates (R-14 wave split, R-15 escalation/recipient model), one non-gating product decision (R-13 threshold), and two open questions (OQ-09 reason codes, OQ-10 grid columns) — **all five resolved as of 2026-09-24** (OQ-09/OQ-10 via Risk Registry answers; R-13/R-14/R-15 via Product feedback). Combined with §5 and §7, the register carries six remaining open design blockers (R-01, R-03, R-04, R-10, R-12, R-16). The prototype is ratified as the authoritative source for design and interaction detail; scope authority remains with the PRD (R-14 outcome).*\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0618,
+            "rr": 0.5293,
+            "oq": 0.1868,
+            "none": 0.2221
+          },
+          "confidence": 0.1576
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0075,
+            "state-sync": 0.0101,
+            "timezone": 0.0047,
+            "perf": 0.0033,
+            "contract": 0.0104,
+            "ui": 0.0323,
+            "other": 0.014,
+            "not-applicable": 0.9177
+          },
+          "confidence": 0.8213
+        }
+      },
+      "usage": {
+        "input_tokens": 1370,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.441,
+  "usage": {
+    "prompt_tokens": 1370,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

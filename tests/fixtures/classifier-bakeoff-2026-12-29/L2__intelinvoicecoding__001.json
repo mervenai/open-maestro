@@ -1,0 +1,323 @@
+{
+  "request": {
+    "command": [
+      "claude",
+      "-p",
+      "--model",
+      "claude-sonnet-5-5",
+      "--max-turns",
+      "1",
+      "--output-format",
+      "json",
+      "--json-schema",
+      "{\"type\": \"object\", \"properties\": {\"results\": {\"type\": \"array\", \"items\": {\"additionalProperties\": false, \"description\": \"The v0.3.1 classification schema (target gains 'none'), shared by all arms.\", \"properties\": {\"target\": {\"title\": \"Target\", \"type\": \"string\"}, \"kind\": {\"default\": \"\", \"title\": \"Kind\", \"type\": \"string\"}, \"statement\": {\"minLength\": 1, \"title\": \"Statement\", \"type\": \"string\"}, \"severity\": {\"default\": \"medium\", \"title\": \"Severity\", \"type\": \"string\"}, \"blocking\": {\"default\": false, \"title\": \"Blocking\", \"type\": \"boolean\"}, \"anchor\": {\"default\": \"\", \"title\": \"Anchor\", \"type\": \"string\"}, \"confidence\": {\"maximum\": 1.0, \"minimum\": 0.0, \"title\": \"Confidence\", \"type\": \"number\"}}, \"required\": [\"target\", \"statement\", \"confidence\"], \"title\": \"BakeoffItem\", \"type\": \"object\"}, \"minItems\": 25, \"maxItems\": 25}}, \"required\": [\"results\"], \"additionalProperties\": false}",
+      "--append-system-prompt",
+      "You are a pre-blueprint intake classifier for a software consulting engagement. For each numbered segment you classify whether it states a verification risk that belongs in the verification ledger (target 'ledger'), a project risk (target 'rr'), an open question for the blueprint contract (target 'oq'), or none of these (target 'none' — the segment states no risk and no open question worth a register row; use it honestly, most segments are none). For 'ledger', 'kind' must be one of: contract, other, perf, state-sync, timezone, transaction, ui. For any non-ledger target, set 'kind' to 'none'. 'severity' is high, medium, or low. 'statement' is one sentence. 'blocking' is true only when the segment says an unresolved point blocks downstream work. Answer for every segment, in order, as JSON only. 'confidence' is your probability that the target and kind are right, between 0 and 1 — report it honestly; the registers that ratify your drafts are measured against it."
+    ],
+    "prompt": "Classify these segments. Return only the JSON object {\"results\": [<one result object per segment, in order>]}.\n\nSegment 0:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#83-data-integrity\n\n### 8.3 Data Integrity\n\n| ID | Requirement | Detail |\n|---|---|---|\n| NFR-DI-1 | User authority | The coding a user confirms is authoritative. A suggestion response arriving after the user has confirmed coding must never overwrite it. |\n| NFR-DI-2 | No implied coding | Where no suggestion is returned, no coding value may be written to the line by the suggestion layer - including no default, placeholder, or last-used value. |\n| NFR-DI-3 | Outcome fidelity | An outcome must accurately record whether a suggestion was shown and whether the posted coding differs from it. An accepted outcome must never be recorded for coding the user changed, and the reverse. |\n| NFR-DI-4 | Outcome idempotency | Outcome reports carry an idempotency key. A retried or duplicated report must not create a second outcome record. |\n| NFR-DI-5 | Mapping import atomicity per row | Import commits at row granularity. A row is either fully saved or not saved. A partially saved mapping must not be possible. |\n\nSegment 1:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#84-reliability\n\n### 8.4 Reliability\n\n| ID | Requirement | Detail |\n|---|---|---|\n| NFR-R-1 | Coding service failure | Unavailability, error, or timeout of the coding service must degrade silently to no suggestions. Invoice coding must remain fully functional. This is the single most important reliability requirement in the feature. |\n| NFR-R-2 | Outcome reporting failure | A failed outcome report must be queued and retried with exponential backoff, up to 3 attempts. After the final failure the outcome is logged for later reconciliation and the user is not notified. |\n| NFR-R-3 | Partial response | Where the service returns suggestions for some lines and not others, lines with suggestions must render them and lines without must render normally. A partial response is not an error. |\n| NFR-R-4 | Mock and live parity | The client must operate identically against the mock endpoint and the live service. Any behavior that works against the mock but not the live service, or the reverse, is a defect. |\n| NFR-R-5 | Contract tolerance | The client must not fail when the response contains fields it does not recognize. Additive contract changes must be non-breaking. |\n\nSegment 2:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#85-observability\n\n### 8.5 Observability\n\n| ID | Concern | Requirement |\n|---|---|---|\n| NFR-O-1 | Suggestion request logging | Every suggestion request must log its correlation identifier, invoice identifier, line count, response status, and elapsed time. Failures log at `Warning` where the degradation was silent to the user, and `Error` where the client could not recover. |\n| NFR-O-2 | Outcome reporting logging | Every outcome report must log its correlation identifier and result. Retry exhaustion logs at `Error` with sufficient context to reconstruct the outcome for later reconciliation. |\n| NFR-O-3 | Structured context | All log entries must include customer, entity, invoice, and where applicable line identifiers, plus the contract version in use. |\n| NFR-O-4 | Environment identification | Logs must record whether the client was pointed at the mock endpoint or the live service, so that test results are never misattributed. |\n\n---\n\nSegment 3:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#91-team-ownership-split\n\n### 9.1 Team Ownership Split\n\nThis project is delivered by two teams. The boundary is the coding service contract in Section 9.2. Nothing crosses it.\n\n| Area | Owner | ADO reference (M3 internal) |\n|---|---|---|\n| Historical coding extract and profiling | **M3 DnA** | 243113 |\n| Line description normalization standard | **M3 DnA** | 243114 |\n| Coding mapping data model and storage | **M3 DnA** | 243115 |\n| Vendor identity resolution across entities | **M3 DnA** | 243116 |\n| Derivation of mappings from coding history | **M3 DnA** | 243117 |\n| Cross-customer category taxonomy | **M3 DnA** | 243118 |\n| Coding outcome store and provenance | **M3 DnA** | 243119 |\n| Match evaluation and precedence order | **M3 DnA** | 243120 |\n| Coding suggestion service endpoint | **M3 DnA** | 243121 |\n| Confidence thresholds and auto-apply configuration | **M3 DnA** | 243122 |\n| Accuracy measurement and acceptance gates | **M3 DnA** | 243123, 243124, 243125 |\n| **Mock endpoint for parallel development** | **M3 DnA** | See 9.3 |\n| Invoice coding suggestion integration | **Outsourced** | 242760, 242761 |\n| Suggestion display, review, accept, change, clear | **Outsourced** | 242768 |\n| Coding source display | **Outsourced** | New - not previously storied |\n| Coding outcome reporting from the invoice workflow | **Outsourced** | 242769 (consumer side) |\n| Customer-level enablement configuration | **Outsourced** | 242770 |\n| Central Admin global mapping management | **Outsourced** | 242771 |\n\nADO identifiers are listed for M3-internal traceability. **The outsourced team does not require ADO access.** This document is the authoritative requirement source for outsourced scope.\n\nSegment 4:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#92-the-coding-service-contract\n\n### 9.2 The Coding Service Contract\n\nThe contract below is the integration boundary. It is versioned. The outsourced team builds against it; M3 DnA implements both the mock and the live service behind it.\n\n**Contract version is carried in the `X-Coding-Contract-Version` request header.** Clients must send the version they were built against. Additive response fields are non-breaking and clients must tolerate them.\n\n**Endpoint 1 - Request coding suggestions**\n\n`POST /api/invoice-coding/suggestions`\n\nRequest contains invoice header context and the lines requiring coding:\n\n- `correlationId` - client-generated, echoed in the response and in logs\n- `customerId`, `entityId`\n- `invoiceId`, `invoiceDate`, `sourceChannel`\n- `vendorRecordId`, `vendorNameAsPrinted`, `vendorTaxId` (nullable)\n- `lines[]` - each with `lineId`, `lineNumber`, `rawDescription`, `vendorItemNumber` (nullable), `quantity`, `unitOfMeasure`, `unitPrice`, `extendedAmount`\n\nResponse contains one result per requested line:\n\n- `correlationId`\n- `results[]` - each with:\n  - `lineId`\n  - `hasSuggestion` - boolean. **When false, no other suggestion fields are populated. This is a normal outcome.**\n  - `targets[]` - the suggested coding, as an array to support multi-segment and split coding. Each entry carries the coding segments and an `allocationPercent`. A single-account suggestion is an array of one at 100 percent.\n  - `sourceCode` - machine-readable source identifier, for logging and outcome reporting. Not displayed.\n  - `sourceDescription` - display-ready plain-language explanation, for example \"You have coded this item to this account 47 times\". **This is what the UI shows.**\n  - `confidence` - decimal 0 to 1. Logged and reported, never displayed.\n  - `autoApplyEligible` - boolean. The client must not auto-apply unless this is true and auto-apply is enabled.\n  - `mappingReference` - opaque identifier for audit and outcome reporting.\n\n**Endpoint 2 - Report a coding outcome**\n\n`POST /api/invoice-coding/outcomes`\n\n- `idempotencyKey` - client-generated, stable per line per confirmation. Used to suppress duplicate reports on retry.\n- `correlationId` - the correlation identifier of the suggestion request, where one was made\n- `customerId`, `entityId`, `invoiceId`, `lineId`\n- `postedTargets[]` - the coding actually posted\n- `outcome` - one of `AcceptedSuggestion`, `ChangedSuggestion`, `NoSuggestionPresent`\n- `suggestedTargets[]`, `sourceCode`, `confidence`, `mappingReference` - populated only where a suggestion was shown\n- `userId`, `confirmedUtc`\n\n**Endpoint 3 - Global mapping management (Central Admin)**\n\n- `GET /api/invoice-coding/global-mappings` - paged and sortable list\n- `POST /api/invoice-coding/global-mappings` - create\n- `PUT /api/invoice-coding/global-mappings/{id}` - update\n- `PATCH /api/invoice-coding/global-mappings/{id}/status` - activate or deactivate\n- `POST /api/invoice-coding/global-mappings/import` - bulk import; returns per-row accepted and rejected results with reasons\n\nThe mapping field set is owned by M3 DnA and is finalized in the mapping data model. **The outsourced team must render the mapping table and form from the field metadata returned by the API rather than hard-coding a field list**, so that the screen does not require rework when the field set is finalized. See OQ-03.\n\nSegment 5:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#93-the-mock-endpoint\n\n### 9.3 The Mock Endpoint\n\nM3 DnA delivers a mock implementation of the full contract in Section 9.2 **before outsourced Sprint 1 begins.** Its purpose is to remove the dependency wait entirely: the outsourced team builds, tests, and demonstrates the complete flow against the mock, and switches to the live service by changing configuration only.\n\nMock behavior:\n\n- **Full contract fidelity.** Same routes, same request and response shapes, same authentication, same headers, same status codes as the live service.\n- **Deterministic.** A given request produces the same response every time, so automated tests are stable. Results are seeded from line description and vendor so that the same line always returns the same suggestion.\n- **Representative mix.** Across a typical invoice the mock returns a realistic distribution: lines with high-confidence suggestions, lines with lower-confidence suggestions, lines with no suggestion, and at least one auto-apply-eligible result, so the UI is exercised in every state without special setup.\n- **Forced scenarios.** Documented trigger values allow QA to force a specific outcome on demand: no suggestion, low confidence, auto-apply eligible, multi-segment target, split target with allocation, HTTP 500, and a timeout exceeding the client timeout in NFR-P-2. Trigger values are supplied by DnA with the mock.\n- **Contract version parity.** The mock reports the same contract version as the live service it stands in for.\n\nRequirements on the outsourced team relating to the mock:\n\n- All Phase 1 acceptance testing may be completed against the mock. Sign-off does not require the live service.\n- The service base URL must be environment configuration (FR-10). Switching to live must require no code change and no rebuild of application logic.\n- Logs must record which endpoint was in use (NFR-O-4), so no test result is misattributed.\n- Any behavior that works against the mock but fails against the live service is a defect on whichever side deviated from the contract (NFR-R-4).\n\nSegment 6:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#94-gaps-for-the-outsourced-team\n\n### 9.4 Gaps for the Outsourced Team\n\n| Gap | Area | Description |\n|---|---|---|\n| Gap 1 | Invoice coding screen | Issue the suggestion request on invoice open, asynchronously, one request per invoice. Apply results to rendered lines in place. |\n| Gap 2 | Invoice coding screen | Implement the suggested-coding display state, distinct from confirmed coding, with the plain-language source description, accept, and clear affordances. |\n| Gap 3 | Invoice coding screen | Implement accept, change, and clear behavior, with the existing coding edit permission gating all three. |\n| Gap 4 | Invoice coding screen | Implement the silent-degradation path for service unavailability, error, and timeout. No user-visible error under any of those conditions. |\n| Gap 5 | Invoice coding screen | Implement auto-applied coding display for results marked eligible, behind the auto-apply enabled state. Build it; it will not be active at launch. |\n| Gap 6 | Invoice save path | Implement coding outcome reporting on confirmation, off the save path, with the three-way outcome distinction, idempotency key, and retry queue. |\n| Gap 7 | Customer configuration | Implement the customer-level enablement setting, permission gated, defaulting to disabled, with change traceability. |\n| Gap 8 | Central Admin | Implement the global mapping table, add, edit, and activate/deactivate, rendered from API field metadata rather than a hard-coded field list. |\n| Gap 9 | Central Admin | Implement bulk mapping import with per-row validation results, partial commit, and idempotent re-upload. |\n| Gap 10 | Cross-cutting | Implement `data-automation-id` coverage across all new interactive elements per FR-19 and FR-42. |\n\nSegment 7:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#95-implementation-sequence\n\n### 9.5 Implementation Sequence\n\n1. M3 DnA delivers the mock endpoint and its forced-scenario documentation. **Prerequisite for all outsourced work.**\n2. Wire the suggestion request and response handling against the mock, including the silent-degradation path (Gaps 1 and 4). Building the failure path early prevents it being retrofitted, which is where it is usually got wrong.\n3. Implement the suggested-coding display state and the accept, change, and clear behaviors (Gaps 2 and 3).\n4. Implement coding outcome reporting with idempotency and retry (Gap 6).\n5. Implement the customer-level enablement configuration (Gap 7). Can proceed in parallel with steps 2 through 4.\n6. Implement auto-applied coding display (Gap 5).\n7. Implement Central Admin global mapping management and import (Gaps 8 and 9). Can proceed in parallel from step 2 onward, once the mapping field metadata is available from the API.\n8. Complete `data-automation-id` coverage (Gap 10).\n9. Switch to the live service by configuration and re-run the acceptance suite unchanged.\n\n---\n\nSegment 8:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#10-open-questions\n\n## 10. Open Questions\n\nThe team ownership split in Section 9.1 is confirmed and is not listed here. The use of a DnA-provided mock endpoint for parallel development is confirmed and is not listed here.\n\n| ID | Question | Owner | Impact if Unresolved Before Sprint |\n|---|---|---|---|\n| OQ-01 | Does Core own the customer-level enablement setting while M3 DnA owns confidence thresholds and the auto-apply switch, as assumed in FR-27 and FR-16? | Product / DnA | Low. Assumed split is documented and buildable. If thresholds must also be customer-configurable in Core, FR-27 expands. |\n| OQ-02 | Is invoice GL coding a single account, or multiple segments, and can one invoice line split across more than one coding target with an allocation? | Finance / Product | **High.** Determines how the coding target renders throughout the invoice UI. The contract already carries a `targets[]` array with allocation, so building to the array shape is safe either way - but the display design differs materially. |\n| OQ-03 | What is the final field set for a global coding mapping, and what are the import file columns? | DnA | Medium. Mitigated by FR-33 and Section 9.2 requiring the screen render from API field metadata rather than a hard-coded list. Confirm before Central Admin work starts. |\n| OQ-04 | Should the plain-language source description be authored by DnA and returned in the response, as assumed in FR-12, or composed client-side from the source code? | Product / DnA | Low. Assumed DnA-authored and returned, which keeps wording consistent and avoids the client interpreting internal source codes. |\n| OQ-05 | Is auto-apply in scope for Phase 1 delivery at all, given that it is gated on accuracy measurement that completes after outsourced delivery? | Product | Low. FR-16 requires it built and disabled. Confirm this is preferred over deferring it entirely. |\n| OQ-06 | What is the expected coding suggestion request volume at peak, for capacity planning on the live service? | DnA / Product | Low for outsourced scope. Affects DnA service sizing, not client behavior. |\n\n---\n\nSegment 9:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#11-dependencies\n\n## 11. Dependencies\n\n| Dependency | Type | Requirement |\n|---|---|---|\n| **DnA mock coding endpoint** | **Blocking, net-new** | Must implement the full Section 9.2 contract with deterministic results and documented forced-scenario triggers, and must be available before outsourced Sprint 1. All outsourced work depends on it. |\n| DnA coding suggestion service | Net-new, external to outsourced scope | The live implementation of Endpoints 1 and 2. Required for production release, not for outsourced development or acceptance testing. |\n| DnA global mapping API | Net-new, external to outsourced scope | Endpoint 3, including the mapping field metadata the Central Admin screen renders from. Required before Central Admin work starts. |\n| Contract version 1 specification | Documentation | The Section 9.2 contract must be published and agreed by both teams before Sprint 1. Changes after that follow the additive, non-breaking rule in NFR-R-5. |\n| M3 Core invoice coding workflow | Internal frontend | The suggestion layer extends the existing invoice coding screen and save path. No replacement of the existing workflow. |\n| M3 Central Admin | Internal frontend | Hosts the global mapping management screen. |\n| Existing invoice coding permission model | Internal | Gates accept, change, and clear. No new permission is introduced for invoice coding itself. |\n| M3 administrator authorization scope | Internal | Gates Central Admin global mapping management, separately from customer-level permissions. |\n| Authentication and entity scoping | Infrastructure | Already enforced. No configuration changes required. |\n\n---\n\nSegment 10:\nAnchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#12-out-of-scope--future-phases\n\n## 12. Out of Scope / Future Phases\n\nThe following capabilities are explicitly deferred. They are documented here to prevent scope creep.\n\n| Capability | Description |\n|---|---|\n| Receipt coding suggestions | Extending suggestion, review, and outcome capture to receipt capture rather than invoices only. |\n| Customer-facing mapping administration | Allowing customers to view, edit, or delete their own learned coding mappings. In Phase 1 those mappings are maintained by the system and are not user-editable. |\n| Trained model scoring | Replacing the deterministic matching with a trained classifier to generalize to item descriptions never seen before. Owned by M3 DnA as a later phase, decided after accuracy measurement. |\n| Auto-apply enablement | Building auto-apply display is in Phase 1 scope (FR-16). Turning it on is gated on DnA accuracy measurement and is a post-launch decision. |\n| Bulk re-coding of posted invoices | Applying newly-derived coding knowledge retroactively to invoices already processed. |\n| Coding suggestion analytics for customers | A customer-facing view of suggestion acceptance and coding consistency. |\n| Cross-customer mapping sharing beyond the M3 global library | Direct sharing of one customer's coding logic with another. Excluded by design. |\n\n---\n\n**End of Document**\n\n*This PRD is a living document. Updates will be tracked via version number and reviewed at the start of each development sprint.*\n\nSegment 11:\nAnchor: docs/intake/synthesis-2026-08-30.md\n\n---\npermalink: intelinvoicecoding/docs/intake/synthesis-2026-08-30\ntitle: synthesis-2026-08-30\ntype: note\n---\n\nSegment 12:\nAnchor: docs/intake/synthesis-2026-08-30.md#prd-synthesis--intelligent-invoice-coding\n\n# PRD Synthesis — Intelligent Invoice Coding\n\n**Date:** 2026-08-30\n**Author:** Intake Analysis\n**Source Document:** `PRD/PRD-intelligent-invoice-coding.md` (Draft v1.0, dated August 21, 2026)\n**Related Documents:** `PRD/Intelligent Invoice Code - UI.pdf`, `docs/intake/reuse-assessment.md`\n**Milestone:** Intake & Discovery\n\n---\n\nSegment 13:\nAnchor: docs/intake/synthesis-2026-08-30.md#11-business-goal\n\n### 1.1 Business Goal\n\nReduce the volume of manual, repetitive GL coding decisions performed by accounts payable clerks in M3 Core by suggesting a GL coding for each invoice line — sourced from the customer's own three years of confirmed coding history — and by capturing every confirmed outcome so coding knowledge stays current and every suggestion is auditable.\n\nExpected outcomes at target:\n\n- **70% or greater** of presented suggestions accepted without change.\n- **40% reduction** in median invoice-coding session duration on enabled customers.\n- **99% or greater** of confirmed codings reported back to the DnA service to keep suggestions improving.\n- **Under 0.5%** of coding sessions ever show a coding-service failure to the user (silent-degradation guarantee).\n\nSegment 14:\nAnchor: docs/intake/synthesis-2026-08-30.md#12-user-value-proposition\n\n### 1.2 User Value Proposition\n\n| Persona | Value Delivered |\n|---|---|\n| **AP clerk** (primary) | Common-case invoices code themselves in a single confirmation click; the system stays out of the way when it has nothing useful to say; work is never blocked by a coding-service outage. |\n| **Property / corporate controller** (secondary) | Coding consistency improves across clerks, properties, and periods, cutting reconciliation work later; can turn the capability on when ready. |\n| **Authorized M3 administrator** (tertiary) | A single Central Admin screen to view, add, edit, activate/deactivate, and bulk-import global mappings maintains the baseline coding library across all customers. |\n| **M3 organization** | Competitive parity with AP-automation products offering coding assistance; every suggestion + outcome captured for accuracy measurement and future model work. |\n\nSegment 15:\nAnchor: docs/intake/synthesis-2026-08-30.md#13-two-team-delivery-model\n\n### 1.3 Two-Team Delivery Model\n\nThe coding *knowledge* (data model, derivation from history, match evaluation, confidence, accuracy measurement) is owned by **M3 Data & Analytics (DnA)**. Everything the AP user or admin *touches* (invoice-coding UX, suggestion display, outcome reporting, customer configuration, Central Admin mapping management) is owned by the **outsourced development team**. The two halves meet at a single versioned HTTP contract (Section 9.2 of the PRD). To eliminate the dependency wait, **DnA delivers a full-fidelity mock endpoint before outsourced Sprint 1** so the outsourced team builds against the mock from day one and switches to live by configuration alone.\n\n---\n\nSegment 16:\nAnchor: docs/intake/synthesis-2026-08-30.md#21-in-scope--outsourced-team-phase-1-mvp\n\n### 2.1 IN Scope — Outsourced Team (Phase 1 MVP)\n\n| Area | Included |\n|---|---|\n| **Suggestion request integration** | Issue one asynchronous suggestion request per invoice on open, when the capability is enabled; carry contract version + correlation ID; tolerate additive response fields (FR-01 – FR-10). |\n| **Suggestion display & review** | Visually distinct suggested-coding state with plain-language source description; single-action accept; change via normal coding selector; clear; permission-gated read-only variant; multi-segment / split-target rendering per contract shape (FR-11 – FR-20). |\n| **Silent degradation** | On service unavailable / error / timeout: coding screen fully functional, no suggestions rendered, **no banner, toast, icon, or inline message** shown to the user (FR-07, NFR-R-1). |\n| **Auto-apply display state** | Build support for `autoApplyEligible` results; label as system-applied; keep editable; **feature will be disabled at launch** — build it now, do not activate (FR-16). |\n| **Outcome reporting** | Fire-and-forget POST per confirmed line with three-way outcome (`AcceptedSuggestion` / `ChangedSuggestion` / `NoSuggestionPresent`); idempotency key; exponential-backoff retry (3 attempts) then log-and-drop; save path never blocked (FR-21 – FR-26). |\n| **Customer configuration** | Customer-level enable/disable setting, permission-gated, default disabled, change traceability (previous value, new value, user, timestamp) (FR-27 – FR-32). |\n| **Central Admin global mapping management** | Paged + sortable table; add / edit / activate-deactivate; per-row-validated bulk import with partial commit and idempotent re-upload; **table and form rendered from API field metadata**, not a hard-coded field list; M3-admin-only authorization scope (FR-33 – FR-42). |\n| **Automation coverage** | `data-automation-id` on every new/updated interactive element following the agreed naming convention, including predictable identifiers for dynamically generated table rows (FR-19, FR-42). |\n| **Mock-first delivery** | All Phase 1 acceptance testing may be completed against the DnA mock; live-service cutover is configuration only (FR-10, NFR-R-4, Section 9.3). |\n\nSegment 17:\nAnchor: docs/intake/synthesis-2026-08-30.md#22-out-of-scope--explicit-non-goals\n\n### 2.2 OUT of Scope — Explicit Non-Goals\n\n**Owned by M3 DnA (not the outsourced team):**\n\n- Deriving coding mappings from historical coding\n- Line-description normalization logic\n- Match evaluation, precedence order, and confidence scoring\n- Vendor identity resolution across entities\n- Cross-customer coding category taxonomy\n- Coding accuracy measurement and acceptance gates\n- Confidence-threshold values and tuning\n- Trained statistical / ML models (not in Phase 1 for either team)\n\n**Deferred to future phases (documented to prevent scope creep):**\n\n- Receipt coding suggestion, review, or capture\n- Customer-facing management of learned customer mappings (Phase 1 exposes **global** mappings in Central Admin only)\n- Cross-customer sharing of customer-specific coding — excluded by design\n- Automatic creation of missing GL accounts — excluded by design\n- Vendor master governance or cleanup workflows — separate capability\n- Payment or approval workflow changes — none required\n- Bulk re-coding of already-posted invoices — future consideration\n- Auto-apply enablement (the *feature* is built in Phase 1 per FR-16; *turning it on* is a post-launch, DnA-accuracy-gated decision)\n- Trained-model scoring (post Phase 1, DnA-owned)\n- Coding-suggestion analytics for customers\n\n---\n\nSegment 18:\nAnchor: docs/intake/synthesis-2026-08-30.md#3-top-open-questions-ranked-by-blocking-impact\n\n## 3. Top Open Questions (Ranked by Blocking Impact)\n\nThe PRD confirms the team-ownership split and the mock-endpoint approach; these are not questions. The list below preserves the PRD's `OQ-##` IDs where applicable and adds new intake questions (`IQ-##`) surfaced during synthesis and reuse assessment.\n\n| # | ID | Question | Owner | Blocking Impact | Proposed Path |\n|---|---|---|---|---|---|\n| 1 | **OQ-02** | Is invoice GL coding a single account, or multi-segment, and can a single line split across more than one target with an allocation? | Finance / Product | **HIGH** — determines coding-target rendering across the invoice UI. The `targets[]` array shape is safe to build against, but the display design differs materially between single-account and multi-segment/split. | Build to the array shape immediately (contract already supports it). Get design commitment on the multi-segment/split display treatment before FR-20 work starts. |\n| 2 | **OQ-03** | What is the final field set for a global coding mapping, and what are the import file columns? | DnA | **MEDIUM** — mitigated by the metadata-driven-form requirement (FR-33, §9.2), but the metadata schema itself must be locked before Central Admin work starts. | Confirm the field-metadata schema (types, validation, ordering, labels) with DnA in Sprint 0. Publish an example payload. |\n| 3 | **IQ-01** | What is the `ng-ui` consumption model for this project — do the new screens live inside an existing Angular host app, a new one, or does the outsourced team consume `ng-ui` as a published npm package? | Outsourced Tech Lead / M3 Core | **HIGH** — determines project scaffolding, CI, dependency direction, and release cadence for FR-11..FR-20 and FR-33..FR-42. Cannot start Angular work without this. | Sprint 0 spike: identify host app, verify `ng-ui` version alignment (Angular 19.2 / Material 19.2 / ag-grid 32), publish a build-and-run README. |\n| 4 | **IQ-02** | Where does the outsourced team's own code live physically — a new repo, a new service inside `M3PMS2Daily/`, or extensions to an existing service (e.g., `MappingService`, `ConfigurationService`)? | M3 Engineering leadership | **HIGH** — governs everything from CI, RBAC module registration (`[Module(...)]`), Helm chart, and Playwright-test host to who reviews PRs. | Decision required in Sprint 0. Reuse assessment recommends a namespace-distinct BFF/module so the DnA-owned coding service is not confused with the existing internal `MappingService`. |\n| 5 | **OQ-01** | Does Core own the customer-level enablement setting (FR-27) while DnA owns confidence thresholds and the auto-apply switch (FR-16), as assumed? | Product / DnA | **LOW–MEDIUM** — assumed split is documented and buildable; only expands FR-27 if thresholds must also be Core-configurable per customer. | Confirm in Sprint 0. If confirmed as-assumed, no design change. |\n| 6 | **OQ-04** | Is the plain-language source description authored by DnA and returned in the response (FR-12), or composed client-side from `sourceCode`? | Product / DnA | **LOW** — assumed DnA-authored (keeps wording consistent and prevents the client from interpreting internal source codes). | Confirm assumption; if reversed, the outsourced team owns a source-code → user-language mapping and its localization. |\n| 7 | **OQ-05** | Is auto-apply in scope for Phase 1 delivery at all, given it is gated on DnA accuracy measurement completing after outsourced delivery? | Product | **LOW** — FR-16 requires it built and disabled; confirm this is still preferred over full deferral. | If deferred entirely, remove auto-apply UI state and free ~1 story of scope; otherwise proceed per FR-16. |\n| 8 | **IQ-03** | What is the exact permission code / role for \"invoice coding edit\" that gates accept / change / clear (NFR-S-3, US-09, Branch D), and does an equivalent M3-administrator scope already exist for Central Admin (FR-41)? | M3 AccessManagement owner | **MEDIUM** — the PRD states \"existing\" permissions but does not name them; the read-only branch (US-09, FR-17) and the M3-admin-only gate (FR-41) cannot be implemented without the concrete codes. | Sprint 0: identify permission codes, confirm they satisfy NFR-S-3/S-4/S-5, register a new `Module` for Intelligent Invoice Coding in Central Admin if none fits. |\n\n---\n\nSegment 19:\nAnchor: docs/intake/synthesis-2026-08-30.md#4-top-risks-with-proposed-mitigations\n\n## 4. Top Risks with Proposed Mitigations\n\n| # | Risk | Likelihood | Impact | Proposed Mitigation |\n|---|---|---|---|---|\n| 1 | **Silent-degradation regression** — a well-intentioned engineer adds a \"coding suggestions unavailable\" banner/toast/icon during error handling, violating FR-07 / NFR-R-1 (the single most important reliability requirement in the feature). | Medium | **Critical** — a visible error on service failure is a defect that erodes the entire \"never block AP work\" promise. | (a) Build the silent-degradation path *first* (Implementation Sequence step 2), before any happy-path work. (b) Add an explicit E2E Playwright test with a forced-500 and forced-timeout mock trigger that asserts **no** user-visible error indicator of any kind. (c) Include it in the definition of done for every UI PR touching the suggestion layer. |\n| 2 | **DnA mock endpoint delay** — mock is not delivered before outsourced Sprint 1, collapsing the parallel-delivery model that the whole plan depends on. | Medium | High — Sprint 1 stalls; sequenced work in §9.5 slips end-to-end. | (a) Track mock availability as a hard entry gate in the Sprint 0 checklist. (b) DnA publishes mock stub + forced-scenario doc + example payloads at least 3 business days before Sprint 1 planning. (c) Contingency: outsourced team builds a self-hosted stub against the published §9.2 contract to keep moving; swap when DnA mock arrives. |\n| 3 | **Contract drift between mock and live service** — a behavior that works against the mock fails against the live service (or vice versa), violating NFR-R-4. | Medium | High — surfaces late and jeopardizes the \"config-only cutover.\" | (a) Contract-test suite runs against both mock and (once available) live, asserting identical status codes, headers, and payload shapes. (b) NFR-O-4: log which endpoint was in use on every call, so no test result is misattributed. (c) DnA + outsourced team joint contract review at the end of Sprint 1 and again before live cutover. |\n| 4 | **Outcome-report loss on browser close / crash** — fire-and-forget with in-memory retry queue (FR-24, FR-25, NFR-R-2) risks losing outcomes when the AP clerk closes the tab mid-retry, threatening the 99% outcome-capture target. | Medium | Medium-High — data-quality regression that is invisible day-to-day but caps the feature's improvement loop. | (a) Persist the retry queue to `sessionStorage` (respecting NFR-S-7: per-invoice session only) so refresh survives. (b) Attempt one immediate send *before* backoff. (c) On page unload, attempt a synchronous best-effort flush (e.g., `navigator.sendBeacon`) if browser support allows. (d) Add a server-side reconciliation report of `confirmed lines` vs `outcomes received` per customer per day. |\n| 5 | **Central Admin re-work when DnA finalizes mapping field set (OQ-03)** — hard-coded fields ship, then the model changes. | Low (mitigation exists) | Medium — could invalidate stories US-14..US-18. | (a) Enforce the \"render from API field metadata\" requirement (FR-33, §9.2) via architectural review of the Central Admin PR — no hard-coded field arrays permitted. (b) Add a metadata-mismatch integration test that asserts the form re-renders when the metadata schema evolves. |\n| 6 | **Suggestion overwriting a user's already-confirmed coding** — a late-arriving suggestion response races the user and clobbers their decision, violating FR-05 / NFR-DI-1. | Medium | High — direct data-integrity defect; loses user trust immediately. | (a) Track per-line \"user-confirmed-in-session\" state; when the response arrives, drop suggestions for any line already confirmed. (b) Unit tests specifically for the race: response-arrives-after-confirm and response-arrives-after-clear. (c) Correlation-ID logging so any real-world occurrence is diagnosable. |\n| 7 | **Accidentally routing outcome reporting through `M3.Events` (message bus)** — an engineer familiar with the existing `M3PMS2Daily` patterns wires outcomes to the event bus instead of the HTTP DnA endpoint required by FR-24. | Medium | High — architectural violation; DnA never receives outcomes; discovered late. | (a) Explicit call-out in the outsourced team's onboarding brief and coding-standards doc: outcome reporting is HTTP, not events (see reuse assessment §4.1 \"Do-Not-Reuse Boundaries\"). (b) Namespace the DnA HTTP client distinctly (e.g., `IIntelligentCodingClient`) so it never sits alongside `IEventPublisher`. (c) PR-template checkbox for FR-21..FR-26. |\n| 8 | **`data-automation-id` gaps** — Playwright / walk-me tests break as new interactive elements are added without stable IDs, or IDs change between suggested→confirmed states (FR-19, FR-42). | High | Medium — degrades regression coverage over time. | (a) Reuse `ng-ui/.../lib/services/walk-me-automation-id` (already solves this pattern; high-reuse asset). (b) Lint rule / PR check for `data-automation-id` on every new interactive element. (c) FR-19 explicitly requires ID stability across suggested↔confirmed and enabled↔disabled — add a dedicated test asserting this. |\n\n---\n\nSegment 20:\nAnchor: docs/intake/synthesis-2026-08-30.md#5-reuse-opportunities-summary\n\n## 5. Reuse Opportunities (Summary)\n\nFull detail lives in `docs/intake/reuse-assessment.md`. Key headline opportunities from the adjacent `M3PMS2Daily` workspace:\n\nSegment 21:\nAnchor: docs/intake/synthesis-2026-08-30.md#51-high-reuse-assets-consume-as-is--copy-verbatim--14-items\n\n### 5.1 High-Reuse Assets (consume as-is / copy verbatim) — 14 items\n\n- **`ng-ui` Angular 19 shared component library** — list page with paging & sorting (FR-33), add/edit modal & content-modal (FR-34/35/37), file-upload for bulk import (FR-38/39, Branch F), snackbar for result feedback, auth / bearer-token handling (NFR-S-1), and — critically — `walk-me-automation-id` service that directly satisfies FR-19 and FR-42.\n- **.NET service scaffolding** — `Directory.Build.props`, `Directory.Packages.props`, `global.json`, standard `Chart/` Helm templates, `azure-pipeline-release.yml` — copyable pattern for any outsourced BFF.\n- **`M3.Package.Api.Common`** — `[CustomerIdHeader]`, `[EntityIdHeader]`, `GetTraceId()`, `GetUserInfo()`, `[Module(...)]` for RBAC registration, `OpenApi.M3Conventions` — direct fit for NFR-S-2, FR-08, NFR-O-3, FR-41.\n- **Controller precedents** — `MappingService/.../CustomerMappingController.cs` and `AutomatedImportController.cs` provide a working CRUD + bulk-import + audit-traced update pattern that maps 1:1 to FR-33..FR-40.\n- **Playwright test harness** — `M3PMS2Daily/Playwright-Tests/` with existing fixtures, helpers, and `*.data.ts` test-data pattern; add new spec files + a data file to cover US-19 forced-scenario testing and every silent-degradation branch.\n\nSegment 22:\nAnchor: docs/intake/synthesis-2026-08-30.md#52-medium-reuse-assets-adapt-to-prd-contract--8-items\n\n### 5.2 Medium-Reuse Assets (adapt to PRD contract) — 8 items\n\n- `AuditService` client for FR-32 config-change traceability (integrate as a client — do not extend the service).\n- `ConfigurationService/.../AppKeyValueController` for the customer-level enablement setting (FR-27..FR-30) — verify the permission model aligns with FR-31.\n- `AccessManagementService` — align with the existing invoice-coding-edit permission (NFR-S-3) and register a new `Module` for Central Admin authorization (FR-41).\n- `AutomatedImportController` per-row-validation pattern — adapt the row-result shape to whatever the DnA global-mapping-import endpoint returns; do **not** persist import history in outsourced-owned storage (owned by DnA).\n- `ng-ui` polling / retry primitives — adapt to fire-and-forget outcome queue (FR-25, NFR-R-2).\n- `ng-ui` `coa-hierarchy-select` (Chart-of-Accounts picker) — likely fits FR-14/FR-15 for replace/clear; verify it supports metadata-driven field rendering.\n- API Gateway pattern — only if the outsourced team owns a BFF proxy layer for the DnA calls.\n- Bulk-import per-row validation flow — adapt to the DnA-owned result shape.\n\nSegment 23:\nAnchor: docs/intake/synthesis-2026-08-30.md#53-do-not-reuse-boundaries-contract-mismatches-to-flag-up-front\n\n### 5.3 Do-Not-Reuse Boundaries (contract mismatches to flag up front)\n\n1. **Outcome reporting must NOT flow through `M3.Events`** — PRD FR-24 mandates HTTP fire-and-forget, not the existing outbox/message-bus pattern. Reference `M3.Events` only for inspiration on retry / idempotency mechanics.\n2. **The existing internal `MappingService` is NOT the DnA coding service** — superficially similar, organizationally distinct. Namespace the new HTTP client (e.g., `IIntelligentCodingClient`) so it cannot be confused.\n3. **Mapping form must be metadata-driven** (FR-33, §9.2) — the opposite of the existing DTO-driven controllers. Build a small new field-metadata renderer; do not hard-code the field list.\n4. **Bulk-import row-result shape is owned by DnA** — surface DnA's per-row accepted/rejected reasons; do not translate them into internal shapes.\n5. **Auth conventions may differ** — the DnA coding service may use different headers than the internal `[CustomerIdHeader]` middleware; treat the DnA client as a plain `HttpClient` with contract-defined headers only.\n6. **`ng-ui` hosting/versioning is unresolved (IQ-01)** — Sprint 0 must confirm the consumption model before Angular work begins.\n\nSegment 24:\nAnchor: docs/intake/synthesis-2026-08-30.md#54-bottom-line-estimate\n\n### 5.4 Bottom-Line Estimate\n\nReusing `ng-ui`, `M3.Package.Api.Common`, service scaffolding, and the Playwright harness together saves an estimated **~1.5 sprints** of setup work. The outsourced team's genuinely novel work concentrates in four PRD-unique areas:\n\n1. **Suggestion visual state** (FR-11, FR-12) — no \"suggested vs. confirmed\" cell pattern exists in `ng-ui`; Design must supply the treatment.\n2. **Silent-degradation path** (FR-07, NFR-R-1) — build this first, before any happy path.\n3. **Three-way outcome capture with fire-and-forget + persistent retry queue** (FR-21..FR-26) — new pattern; do not clone the event-bus retry pattern.\n4. **Metadata-driven mapping form** (FR-33, §9.2) — new small renderer to consume DnA's field metadata.\n\nTwo Sprint 0 dependencies must be resolved before serious work starts: **IQ-01 (`ng-ui` consumption model)** and **OQ-03 (final mapping field set)**.\n\n---",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "description": "The v0.3.1 classification schema (target gains 'none'), shared by all arms.",
+            "properties": {
+              "target": {
+                "title": "Target",
+                "type": "string"
+              },
+              "kind": {
+                "default": "",
+                "title": "Kind",
+                "type": "string"
+              },
+              "statement": {
+                "minLength": 1,
+                "title": "Statement",
+                "type": "string"
+              },
+              "severity": {
+                "default": "medium",
+                "title": "Severity",
+                "type": "string"
+              },
+              "blocking": {
+                "default": false,
+                "title": "Blocking",
+                "type": "boolean"
+              },
+              "anchor": {
+                "default": "",
+                "title": "Anchor",
+                "type": "string"
+              },
+              "confidence": {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "title": "Confidence",
+                "type": "number"
+              }
+            },
+            "required": [
+              "target",
+              "statement",
+              "confidence"
+            ],
+            "title": "BakeoffItem",
+            "type": "object"
+          },
+          "minItems": 25,
+          "maxItems": 25
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "response": {
+    "result": {
+      "results": [
+        {
+          "target": "ledger",
+          "kind": "state-sync",
+          "severity": "high",
+          "statement": "A late suggestion response must never overwrite user-confirmed coding, and outcomes must faithfully record accepted vs changed, with idempotent reports and per-row atomic import.",
+          "confidence": 0.6,
+          "anchor": "#83-data-integrity",
+          "blocking": false
+        },
+        {
+          "target": "ledger",
+          "kind": "contract",
+          "severity": "high",
+          "statement": "Silent degradation on coding service failure, retry/backoff on outcome reports, partial response handling, mock/live parity and tolerance of unknown response fields are required reliability behaviors to verify.",
+          "confidence": 0.55,
+          "anchor": "#84-reliability",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Observability logging requirements are specified without stating a risk or open question.",
+          "confidence": 0.7,
+          "anchor": "#85-observability",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Team ownership split table is confirmed and states no risk or question.",
+          "confidence": 0.8,
+          "anchor": "#91-team-ownership-split",
+          "blocking": false
+        },
+        {
+          "target": "ledger",
+          "kind": "contract",
+          "severity": "medium",
+          "statement": "The versioned coding service contract's mapping field set is not finalized, so the client must render from API field metadata and contract conformance must be verified.",
+          "confidence": 0.6,
+          "anchor": "#92-the-coding-service-contract",
+          "blocking": false
+        },
+        {
+          "target": "rr",
+          "kind": "none",
+          "severity": "high",
+          "statement": "Outsourced work depends on the DnA mock being delivered before Sprint 1 with full contract fidelity, and mock/live deviation is a defect.",
+          "confidence": 0.5,
+          "anchor": "#93-the-mock-endpoint",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Gap list describes work items for the outsourced team and states no risk or question.",
+          "confidence": 0.8,
+          "anchor": "#94-gaps-for-the-outsourced-team",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Implementation sequence is a plan ordering without a stated risk.",
+          "confidence": 0.8,
+          "anchor": "#95-implementation-sequence",
+          "blocking": false
+        },
+        {
+          "target": "oq",
+          "kind": "none",
+          "severity": "high",
+          "statement": "Open questions OQ-01 to OQ-06 remain unresolved, notably whether coding is single or multi-segment/split (OQ-02) and the final mapping field set (OQ-03).",
+          "confidence": 0.85,
+          "anchor": "#10-open-questions",
+          "blocking": false
+        },
+        {
+          "target": "rr",
+          "kind": "none",
+          "severity": "high",
+          "statement": "The DnA mock endpoint is a blocking net-new dependency for all outsourced work, and the global mapping API must be available before Central Admin work starts.",
+          "confidence": 0.6,
+          "anchor": "#11-dependencies",
+          "blocking": true
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Out-of-scope list documents deferred capabilities and states no risk.",
+          "confidence": 0.85,
+          "anchor": "#12-out-of-scope--future-phases",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Front-matter metadata only.",
+          "confidence": 0.95,
+          "anchor": "synthesis-2026-08-30.md",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Document header with date, author and source references.",
+          "confidence": 0.95,
+          "anchor": "#prd-synthesis--intelligent-invoice-coding",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Business goal and target metrics are stated without a risk.",
+          "confidence": 0.8,
+          "anchor": "#11-business-goal",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "User value proposition by persona has no risk or question.",
+          "confidence": 0.9,
+          "anchor": "#12-user-value-proposition",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Two-team delivery model description restates the confirmed split.",
+          "confidence": 0.8,
+          "anchor": "#13-two-team-delivery-model",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "In-scope table lists included work without risk.",
+          "confidence": 0.8,
+          "anchor": "#21-in-scope--outsourced-team-phase-1-mvp",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Out-of-scope list of non-goals has no risk.",
+          "confidence": 0.85,
+          "anchor": "#22-out-of-scope--explicit-non-goals",
+          "blocking": false
+        },
+        {
+          "target": "oq",
+          "kind": "none",
+          "severity": "high",
+          "statement": "Ranked open questions including OQ-02, OQ-03, IQ-01 ng-ui consumption model, IQ-02 code location and IQ-03 permission codes remain unresolved and block Sprint 0 and Angular work.",
+          "confidence": 0.85,
+          "anchor": "#3-top-open-questions-ranked-by-blocking-impact",
+          "blocking": true
+        },
+        {
+          "target": "rr",
+          "kind": "none",
+          "severity": "high",
+          "statement": "Top risks include silent-degradation regression, mock delay, mock/live contract drift, outcome loss on browser close, and suggestions overwriting confirmed coding.",
+          "confidence": 0.8,
+          "anchor": "#4-top-risks-with-proposed-mitigations",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Section header introducing reuse summary with no risk.",
+          "confidence": 0.8,
+          "anchor": "#5-reuse-opportunities-summary",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "High-reuse asset list describes opportunities without risk.",
+          "confidence": 0.75,
+          "anchor": "#51-high-reuse-assets-consume-as-is--copy-verbatim--14-items",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Medium-reuse asset list describes adaptation options without stating a risk.",
+          "confidence": 0.7,
+          "anchor": "#52-medium-reuse-assets-adapt-to-prd-contract--8-items",
+          "blocking": false
+        },
+        {
+          "target": "rr",
+          "kind": "none",
+          "severity": "medium",
+          "statement": "Reuse of existing internal services risks contract mismatches, such as routing outcomes via M3.Events, confusing MappingService with the DnA service, and differing auth conventions.",
+          "confidence": 0.6,
+          "anchor": "#53-do-not-reuse-boundaries-contract-mismatches-to-flag-up-front",
+          "blocking": false
+        },
+        {
+          "target": "none",
+          "kind": "none",
+          "severity": "low",
+          "statement": "Estimate of reuse savings and novel work areas is informational; the Sprint 0 dependencies are already tracked as open questions.",
+          "confidence": 0.6,
+          "anchor": "#54-bottom-line-estimate",
+          "blocking": false
+        }
+      ]
+    },
+    "usage": {
+      "prompt_tokens": 2,
+      "completion_tokens": 2409
+    },
+    "total_cost_usd": 0.2268982
+  },
+  "duration_s": 20.078,
+  "usage": {
+    "prompt_tokens": 2,
+    "completion_tokens": 2409
+  },
+  "cost_usd": 0.2268982
+}

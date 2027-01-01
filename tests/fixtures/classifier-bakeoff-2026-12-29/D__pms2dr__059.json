@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-09-17.md#bottom-line-update-for-this-document\n\n### Bottom line update for this document\n\nThe prototype is a net-positive intake input: it converts the unverifiable UI-mockup risk (RR-15)\ninto a verified, actionable one (RR-20), and it enables UAT journey validation against an\ninteractive artifact before any code exists. UAT scope (corrected 2026-09-23): **US-01 through\nUS-18** — US-01..US-14 are the DRI journeys exercised directly in the prototype; US-15 (training\nsignal), US-16 (no-permission), US-17 (toggle-off), and US-18 (mock forced scenarios) are\nmock-testable rather than prototype-testable and run against the mock service once delivered.\nNothing in Sections 1-10 changes;\nSection 9's mockup-specific conclusion is superseded as described above.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0915,
+            "rr": 0.7485,
+            "oq": 0.0067,
+            "none": 0.1533
+          },
+          "confidence": 0.4562
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0062,
+            "state-sync": 0.0091,
+            "timezone": 0.0032,
+            "perf": 0.0028,
+            "contract": 0.0135,
+            "ui": 0.113,
+            "other": 0.0318,
+            "not-applicable": 0.8204
+          },
+          "confidence": 0.6425
+        }
+      },
+      "usage": {
+        "input_tokens": 686,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.133,
+  "usage": {
+    "prompt_tokens": 686,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

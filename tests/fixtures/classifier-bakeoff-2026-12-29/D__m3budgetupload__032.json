@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-06-09.md#1-document-classification\n\n## 1. Document Classification\n\n| File | Classification | Confidence |\n|---|---|---|\n| `PRD-create-financial-plan-from-import.md` | Full product requirements document (Draft v1.4, May 26 2026) for the \"Create Financial Plan From Import\" feature in ProfitStrategy; includes problem statement, user stories, functional/non-functional requirements, UX flow, tech notes, and open questions. All major open questions are marked resolved. | High |\n| `corewiki-analysis-2026-04-02.md` | Platform/tech-stack documentation analysis synthesized from the M3-LLC-Development/CoreWiki GitHub wiki (16 pages, dated 2026-04-02); covers the full coreselect microservice architecture, development conventions, database patterns, auth, messaging, deployment, and domain model. NOT a standalone feature PRD. | High |\n| `budget-creation-eval-transcript.docx` | Verbatim meeting transcript (May 8 2026, 24m 32s) of an agentic-development experiment readout session in which the core team reviewed a fully-autonomous AI attempt to implement this exact feature; contains graded evaluation findings and team commentary on what worked, failed, and should change. | High |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0289,
+            "rr": 0.0352,
+            "oq": 0.0347,
+            "none": 0.9012
+          },
+          "confidence": 0.754
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.02,
+            "state-sync": 0.018,
+            "timezone": 0.0131,
+            "perf": 0.0125,
+            "contract": 0.0141,
+            "ui": 0.016,
+            "other": 0.0216,
+            "not-applicable": 0.8847
+          },
+          "confidence": 0.7539
+        }
+      },
+      "usage": {
+        "input_tokens": 771,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.202,
+  "usage": {
+    "prompt_tokens": 771,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

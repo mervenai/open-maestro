@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#r-07--alert-noise--fatigue-undermines-the-75-precision-target\n\n### R-07 — Alert noise / fatigue undermines the ≥75% precision target\n\n- **Description:** Zero-config, on-by-default rules at portfolio scale risk alert fatigue; the success metric (≥75% precision, adoption) fails if reviewers learn to ignore alerts (synthesis Risk 4).\n- **Likelihood:** Medium · **Impact:** High\n- **Owner:** Product (Sean White)\n- **Status (2026-09-19): Open — question reframed.** Stakeholder: *\"Im not sure what the question is here, please identify the question that needs to be resolved.\"* The question to resolve is now stated explicitly:\n  - **Question:** Does Product accept the proposed noise-control package — (a) dedup key `(rule, record, property)` with a 24-hour suppression window; (b) M3-tuned per-rule defaults, on at launch; (c) dismissal-rate telemetry per rule from first release; (d) pre-defined per-rule dismissal thresholds that trigger a tuning review — and who owns the between-release tuning loop?\n  - **Resolution path:** validate (a)–(d) with the same 2–3 controller interviews already planned for R-10 at design kickoff; confirm tuning-loop ownership with Product at the same session.\n- **Mitigation:**\n  - FR-03 dedup, M3-tuned defaults (PRD §9.2), FR-24 dismissal-rate telemetry with reason breakdown monitored from first release.\n  - Between-release tuning loop owned by Product; pre-define per-rule dismissal thresholds that trigger threshold review.\n- **Design-blocker: No**, but dedup semantics (R-10) must be pinned first.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0207,
+            "rr": 0.224,
+            "oq": 0.7261,
+            "none": 0.0292
+          },
+          "confidence": 0.4382
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0103,
+            "state-sync": 0.0263,
+            "timezone": 0.0072,
+            "perf": 0.0122,
+            "contract": 0.0093,
+            "ui": 0.0155,
+            "other": 0.0208,
+            "not-applicable": 0.8984
+          },
+          "confidence": 0.7815
+        }
+      },
+      "usage": {
+        "input_tokens": 860,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.468,
+  "usage": {
+    "prompt_tokens": 860,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-06-09.md#profitstrategyservice-gaps\n\n### ProfitStrategyService Gaps\n| Gap | File | Work |\n|---|---|---|\n| Gap 1 | `M3.ProfitStrategyService.Common/Enums/ImportType.cs` | Add `FromFile` enum value; extend `switch(importType)` in `FinancialPlanService.CreateAsync()` |\n| Gap 2 | `M3.ProfitStrategyService.Messaging/Consumers/` | Implement `BudgetImportIntegrationEventConsumer` |\n| Gap 3 | `M3.ProfitStrategyService.Service/FinancialPlanDataService.cs` | Implement `InitializeFinancialPlanFromImportAsync()` (Pass 1 + Pass 2 + full recalc) |\n| Gap 4 | `M3.ProfitStrategyService.MongoDataAccess/Models/FinancialPlan.cs` | Add optional `DataImportId` field; add uniqueness index |\n| Gap 5 | `FinancialPlanService.CreateAsync()` / consumer | Match uploaded account numbers to `FinancialPlanLineItem.LineItemAccountNumber`; log and skip unmatched |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0335,
+            "rr": 0.1474,
+            "oq": 0.0192,
+            "none": 0.7999
+          },
+          "confidence": 0.5506
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.027,
+            "state-sync": 0.0249,
+            "timezone": 0.0042,
+            "perf": 0.0039,
+            "contract": 0.0173,
+            "ui": 0.0089,
+            "other": 0.0248,
+            "not-applicable": 0.889
+          },
+          "confidence": 0.7631
+        }
+      },
+      "usage": {
+        "input_tokens": 703,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.287,
+  "usage": {
+    "prompt_tokens": 703,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

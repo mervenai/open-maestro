@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#5-reuse--ai-endpoint-integration-mappingservice--aimapperservice\n\n## 5. Reuse — AI Endpoint Integration (`MappingService` + `AIMapperService`)\n\n**This is the highest-leverage discovery.** The PRD's Section 9.2 contract, mock/live parity requirement (NFR-R-5), 30-second timeout (NFR-P-3), and versioned-header pattern (FR-21) have direct precedents that are already running for COA AI Mapping.\n\n| Asset | Location (verified) | Purpose in this feature | LOE | Contract match / mismatch |\n|---|---|---|---|---|\n| Proxy-controller pattern | `MappingService/M3.MappingService.API/Controllers/AiMapperController.cs` — `[HttpPost(\"coa/recommendations\")]`, uses named `IHttpClientFactory` client, adds `X-Api-Key`, returns `JsonElement` for additive-tolerance | Direct architectural precedent for the PMS suggestion proxy endpoint | **Medium** | Clone as `PmsAiMapperController` or extend with a second action. **Contract mismatch:** PRD requires `X-PMS-Mapping-Contract-Version` header on inbound requests — add to the request-shape validation |\n| Named HttpClient + timeout config | `MappingService/M3.MappingService.API/Startup.cs` lines 246-258 (`services.AddHttpClient(\"AiMapperCoaRecommendations\", ...)` with `client.Timeout = TimeSpan.FromSeconds(aiMapperSettings.TimeoutSeconds > 0 ? aiMapperSettings.TimeoutSeconds : 30)`) | 30s timeout (NFR-P-3), configurable base URL (FR-22 answer), API-key injection | **Low** | Exact reuse — this **already implements the 30s timeout requirement**. Second registration for the PMS client, or extend the AI settings block |\n| Mock/live client swap pattern | `MappingService/M3.MappingService.Service/AIMapper/IAIMapperClient.cs`, `AIMapperClient.cs`, `MockAIMapperClient.cs` + Startup DI `services.AddTransient<IAIMapperClient, MockAIMapperClient>();` | Satisfies PRD 9.5 (mock this sprint, live later) with a **one-line DI change** | **Low-Medium** | The COA interface `GetCoaRecommendationsAsync` is COA-shaped; introduce `IPmsAiMapperClient` (or add a method) in the same folder. Same wiring, same swap point |\n| Payload construction precedent | `Core/.../data/coa-mapping/coa-mapping-ai-payload.ts` (`buildRecommendationsRequest`, `chunk<T>`, `normalizeToLength<T>`, `serializeAccountNumber`, `parseMappingSettings`) | Reference for the PMS payload builder | **Medium** | COA payload contract id `236362` differs; PMS payload will be its own version. Reuse the **structural patterns** (positional preservation with `normalizeToLength`, chunking, safe-string helpers) and the versioned-header approach |\n| Frontend AI service pattern | `Core/.../data/coa-mapping/coa-mapping.service.ts::getAiMappingPredictions` → `POST {apiGatewayBaseUrl}/api/map/AiMapper/coa/recommendations` | Reference for the PMS suggestion service call | **Medium** | New service class needed for the PMS endpoint (PRD path `POST /api/pms-mapping/suggestions`). Reuse the config-driven base URL and response mapping approach |\n| Downstream AI service reference | `AIMapperService/M3.AIMapperService.API/Endpoints/MappingEndpoints.cs`, `Middleware/ApiKeyMiddleware.cs`, `docs/databricks-endpoint.md` | Not owned by the outsourced team, but the house style is here | **Not built (DnA)** | DnA delivers the PMS endpoint. The current auth style is `X-Api-Key`; if the PMS endpoint keeps it, the client change is header value only |\n| Existing async-job precedent | `MappingService/M3.MappingService.Service/Jobs/AiAutoMappingJob.cs`, `IAiAutoMappingJob.cs`, `M3.Events/PublishEvents/AiAutoMappingProgressIntegrationEvent.cs` | Reference for async processing patterns — **not required for MVP** (PRD is synchronous request/response) | **Not used in MVP** | Available if OQ-04 (volume) forces a background-job approach in a later phase |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0298,
+            "rr": 0.0264,
+            "oq": 0.034,
+            "none": 0.9098
+          },
+          "confidence": 0.7741
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.01,
+            "state-sync": 0.0102,
+            "timezone": 0.004,
+            "perf": 0.0146,
+            "contract": 0.2129,
+            "ui": 0.0092,
+            "other": 0.0263,
+            "not-applicable": 0.7128
+          },
+          "confidence": 0.4911
+        }
+      },
+      "usage": {
+        "input_tokens": 1419,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.164,
+  "usage": {
+    "prompt_tokens": 1419,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

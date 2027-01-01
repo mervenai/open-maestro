@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#52-stories\n\n### 5.2 Stories\n\n| ID | Story | Acceptance Criteria |\n|---|---|---|\n| US-01 | As an AP clerk, I want the system to suggest a GL coding for invoice lines so that I do not re-code the same items every week. | When Intelligent Invoice Coding is enabled, opening an invoice for coding requests suggestions for its lines and displays any that are returned. |\n| US-02 | As an AP clerk, I want to see clearly that a coding is a suggestion and not yet confirmed so that I do not mistake it for a decision I already made. | A suggested coding is visually distinct from confirmed coding and is labeled as requiring review. It is not submitted as the line's coding until the user accepts it or the system auto-applies it under FR-16. |\n| US-03 | As an AP clerk, I want to know why a coding was suggested so that I can judge whether to trust it. | Each suggestion displays a plain-language source description and, where available, the supporting evidence returned by the service. Internal tier numbers are not shown. |\n| US-04 | As an AP clerk, I want to accept a suggested coding in one action so that the common case is fast. | Accepting a suggestion applies it as the line's coding and removes the suggestion state. |\n| US-05 | As an AP clerk, I want to change a suggested coding to a different account so that I stay responsible for the final result. | Selecting a different valid GL coding replaces the suggestion. The replacement becomes the line's confirmed coding. |\n| US-06 | As an AP clerk, I want to clear a suggestion I disagree with so that I can code the line from scratch. | Clearing a suggestion empties the coding field and leaves the line available for manual coding. |\n| US-07 | As an AP clerk, when the system has nothing useful to suggest I want it to stay out of my way so that I can just code the line. | Where the service returns no suggestion, no coding value is populated, no error is shown, and the line is available for manual coding. |\n| US-08 | As an AP clerk, I want invoice processing to work normally when the coding service is having problems so that my work is never blocked. | If the coding service is unavailable, times out, or errors, the invoice coding screen loads and functions normally with no suggestions and no user-visible error. |\n| US-09 | As an AP clerk without coding edit rights, I want coding values to be read-only so that I cannot change something I am not authorized to change. | Where the user lacks invoice coding edit permission, suggested and confirmed coding are displayed read-only and cannot be accepted, changed, or cleared. |\n| US-10 | As an accounting organization, we want our coding decisions captured so that suggestions improve and every suggestion is auditable. | On confirmation of an invoice line's coding, an outcome is reported identifying whether a suggestion was shown, its source and confidence, and whether the user accepted it, changed it, or coded with no suggestion present. |\n| US-11 | As an accounting organization, we want a failure to report an outcome to never cost us the invoice so that AP work is never lost. | An outcome reporting failure does not prevent the invoice from being saved. The failure is logged and the outcome is retried. |\n| US-12 | As an authorized administrator, I want to turn Intelligent Invoice Coding on or off for my organization so that we adopt it when we are ready. | An authorized user can view and change a customer-level enablement setting. The setting persists and governs whether suggestions are requested for future invoices. |\n| US-13 | As an authorized administrator, I want unauthorized users unable to change the setting so that enablement is controlled. | A user without the required permission sees the setting as read-only and cannot change it. |\n| US-14 | As an authorized M3 administrator, I want to see the global invoice coding mappings in Central Admin so that I can maintain the baseline library. | Central Admin displays the global mapping table with each mapping's values and its active or inactive status. |\n| US-15 | As an authorized M3 administrator, I want to add and edit global mappings so that I can maintain baseline coding knowledge. | An authorized administrator can add a mapping with valid values and edit an existing mapping. Saved changes are reflected in the table. |\n| US-16 | As an authorized M3 administrator, I want to activate and deactivate global mappings so that I can retire a mapping without deleting its record. | Changing a mapping's status persists. Inactive mappings remain visible in Central Admin but are not eligible for new coding suggestions. |\n| US-17 | As an authorized M3 administrator, I want to import many global mappings at once so that I do not enter them one at a time. | An authorized administrator can upload a supported file. Valid rows are added. Invalid rows are identified and are not added. Valid rows are not rejected because another row failed. |\n| US-18 | As an authorized M3 administrator, I want invalid mapping values rejected with a clear reason so that I can correct them. | Where required information is missing or invalid, the mapping is not saved and the specific fields requiring correction are identified. |\n| US-19 | As a QA engineer, I want to exercise every suggestion scenario on demand so that I can test the full flow before the live service exists. | The mock endpoint returns deterministic results for a given input and supports forced scenarios (no suggestion, low confidence, auto-apply eligible, split coding, error, timeout) via documented trigger values. |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0423,
+            "rr": 0.0267,
+            "oq": 0.0144,
+            "none": 0.9166
+          },
+          "confidence": 0.7906
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0239,
+            "state-sync": 0.0198,
+            "timezone": 0.0059,
+            "perf": 0.009,
+            "contract": 0.0259,
+            "ui": 0.0503,
+            "other": 0.036,
+            "not-applicable": 0.8292
+          },
+          "confidence": 0.6494
+        }
+      },
+      "usage": {
+        "input_tokens": 1695,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.174,
+  "usage": {
+    "prompt_tokens": 1695,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

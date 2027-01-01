@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/prototype-evaluation-2026-09-19.md#5-recommended-updates-to-existing-analysis-documents\n\n## 5. Recommended Updates to Existing Analysis Documents\n\n| Document | Suggested update | Status |\n|---|---|---|\n| `docs/intake/synthesis-2026-09-01.md` | Add prototype reference; note Launch/Fast-follow wave split (D2) pending confirmation | Done (§7, 2026-09-20) |\n| `docs/intake/epics.md` | If D2 confirmed, split Fast-follow rules into a second epic/phase | E1/E2/E4 revised (2026-09-20) |\n| `docs/design-decisions.md` | Record decisions for D1 (threshold value) and D3 (disposition routing model) | **Done (2026-09-24)** — R-13/R-14/R-15 decisions recorded as ADR entries |\n| `docs/intake/risk-register.md` | Add risks: threshold mismatch (D1), scope wave ambiguity (D2), external-CPA escalation routing (D3) | Done (R-13/R-14/R-15, 2026-09-20) |\n| ~~`docs/execution-plan-2026-09-02.md`~~ → `docs/execution-plan-2026-09-01.md` | Prototype resolves open UI-flow questions for Dashboard/Queue/Coverage; mark UX-flow items as validated | Done (09-01 plan Addendum, 2026-09-20). **Correction (2026-09-20):** the original row cited `docs/execution-plan-2026-09-02.md`, which was flagged erroneous on 2026-09-20 (non-provenance; describes a codebase absent from this project) — the recommendation was never applied there and belongs against the authoritative 09-01 plan |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0287,
+            "rr": 0.5658,
+            "oq": 0.0358,
+            "none": 0.3697
+          },
+          "confidence": 0.2786
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.008,
+            "state-sync": 0.0097,
+            "timezone": 0.0059,
+            "perf": 0.0062,
+            "contract": 0.0082,
+            "ui": 0.0194,
+            "other": 0.0146,
+            "not-applicable": 0.928
+          },
+          "confidence": 0.8424
+        }
+      },
+      "usage": {
+        "input_tokens": 935,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.835,
+  "usage": {
+    "prompt_tokens": 935,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

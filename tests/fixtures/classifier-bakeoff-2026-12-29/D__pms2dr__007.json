@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#22-business-impact\n\n### 2.2 Business Impact\n\n- **Manual effort at onboarding:** New entity setup requires mapping an entire PMS code set by hand. It is one of the slowest steps in implementation and a direct drag on time to value.\n- **Daily Report delays:** Unmapped codes block Daily Report completion. Every unresolved code is revenue or expense not yet accounted for.\n- **Mapping errors:** Manual selection across large code sets produces incorrect mappings that misstate revenue and are expensive to detect and correct after posting.\n- **Inconsistency across entities:** The same PMS code is mapped differently by different users at different properties, degrading comparability across a portfolio.\n- **Support burden:** Mapping questions are a recurring source of support tickets during and after implementation.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.04,
+            "rr": 0.8015,
+            "oq": 0.0106,
+            "none": 0.1479
+          },
+          "confidence": 0.5546
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0148,
+            "state-sync": 0.0166,
+            "timezone": 0.0063,
+            "perf": 0.0136,
+            "contract": 0.0125,
+            "ui": 0.0115,
+            "other": 0.0334,
+            "not-applicable": 0.8913
+          },
+          "confidence": 0.7675
+        }
+      },
+      "usage": {
+        "input_tokens": 651,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.336,
+  "usage": {
+    "prompt_tokens": 651,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

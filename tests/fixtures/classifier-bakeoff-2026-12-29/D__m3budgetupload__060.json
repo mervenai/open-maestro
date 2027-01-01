@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-06-09.md#risk-8-mongodb-vs-azure-sql-platform-mismatch\n\n### Risk 8: MongoDB vs. Azure SQL Platform Mismatch\n**Description:** The CoreWiki platform documentation describes Azure SQL as the standard database across all microservices, with DacPac-based schema deployments. The PRD references a `FinancialPlanAuditLogs` MongoDB collection and `TenantMongoRepository<T>`, indicating ProfitStrategyService uses MongoDB — a per-service exception to the platform norm. There is no documentation in the ingested materials describing when or how this exception was established, or whether the audit log collection requires any migration tooling.\n**Impact:** Low-Medium — if the MongoDB collection setup is straightforward, this is a non-issue. If it requires new infrastructure provisioning or unfamiliar patterns for team members, it adds implementation time.\n**Mitigation:** Confirm at sprint kickoff that the team has MongoDB developer access and that `TenantMongoRepository<T>` registration and collection setup is documented or has a prior example to follow in ProfitStrategyService.\n**Owner:** Engineering\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0486,
+            "rr": 0.8966,
+            "oq": 0.0325,
+            "none": 0.0223
+          },
+          "confidence": 0.7437
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0165,
+            "state-sync": 0.0137,
+            "timezone": 0.0093,
+            "perf": 0.0091,
+            "contract": 0.0202,
+            "ui": 0.0099,
+            "other": 0.0358,
+            "not-applicable": 0.8855
+          },
+          "confidence": 0.7561
+        }
+      },
+      "usage": {
+        "input_tokens": 696,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.145,
+  "usage": {
+    "prompt_tokens": 696,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

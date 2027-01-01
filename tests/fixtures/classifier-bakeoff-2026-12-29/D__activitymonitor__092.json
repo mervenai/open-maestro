@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#26-frontend-grid--review-ui-fr-14fr-16-fr-18fr-21\n\n### 2.6 Frontend: Grid + Review UI (FR-14..FR-16, FR-18..FR-21)\n\n| Asset | File(s) | Fit | LOE | Notes |\n|---|---|---|---|---|\n| `AuditLogGridComponent` (AG Grid Enterprise, Excel/CSV export, right-click context menu, pagination, date formatting) | `M3Repo/Core/M3.Core/ClientApp/src/app/shared/audit-log-grid/audit-log-grid.component.ts` | Portfolio-wide activity grid (FR-19..21). | **High** | Currently client-side (`paginationPageSize: 25` at line 100) — for portfolio scale you need AG Grid **server-side row model** and a paginated API. Column set is narrow (`action / user / date / message`) — Sentry adds severity, entity, rule-name, disposition, before/after summary. |\n| `AuditLogService` (HTTP client for `/api/au/AuditLogSearch`) with `forkJoin` multi-id compose | `M3Repo/Core/M3.Core/ClientApp/src/app/data/accounts-payable/audit-log/audit-log.service.ts` | Move to `core/data/audit-log/` per its TODO on line 7 and extend. | **Medium** | Contract mismatch: server returns `IEnumerable<GetAuditLog>` (no server pagination) — see `AuditLogController.cs:66-73`. Portfolio-scale requires a new paged endpoint. |\n| `audit-field-panel` component (before/after side-by-side, existing for plan/COA audit modals) | `M3Repo/Core/M3.Core/ClientApp/src/app/shared/audit-field-panel/audit-field-panel.component.{ts,html,scss}` | Directly reusable for FR-16 evidence timeline detail view. | **High** | Requires the audit record to carry before/after — dependency on #243064. |\n| SignalR client with 15+ notification message types + subscription pattern | `M3Repo/Core/M3.Core/ClientApp/src/app/shared/services/signal-r.service.ts` | Real-time alert badge / cockpit refresh (FR-18 dashboard freshness). | **High** | Add `AlertCreatedNotificationModel` following existing model conventions in `notification-message.model.ts`. |\n| Permission directives + `NewPermissionCheckService` | `M3Repo/Core/M3.Core/ClientApp/src/app/shared/services/new-permission-check.service.ts`; `M3Repo/Core/M3.Core/ClientApp/src/app/shared/directives/{if-permission.directive.ts,disable-with-tooltip.directive.ts,readonly-when.directive.ts}` | `[m3IfPermission]`, `[m3DisableWithTooltip]` gate every action button in the Sentry UI. | **High** | None — pattern proven across the app. |\n| `role-permission-grid` (AG Grid tree with permission checkboxes) | `M3Repo/Core/M3.Core/ClientApp/src/app/modules/user-management/roles/role-permission-grid/role-permission-grid.component.ts` | Displays the new \"Activity Monitoring\" module + 3 sub-modules automatically once registered (2.5). | **High** | None. |\n| CentralAdmin Features UI (list/add/edit for Feature CRUD) | `M3Repo/CentralAdmin/M3.CentralAdmin/ClientApp/src/app/modules/features/**` | Register/associate Sentry Feature. | **High** | None — data-only. |\n| Dashboard widget primitives | `M3Repo/Core/M3.Core/ClientApp/src/app/modules/dashboard/widgets/{counter,counter-list,alert-notification,call-to-action,greeting,property-nav}` | Cockpit tiles: \"Needs review\", \"Watch coverage %\", \"All clear\", \"Critical count\". | **High** | `alert-notification.component.ts:8-22` is a MatCard shell — take it, wire severity styling + count binding. |\n| NgRx pattern (@ngrx/store 19.0.1, features/store) | e.g. `M3Repo/CentralAdmin/M3.CentralAdmin/ClientApp/src/app/modules/features/store/*` | Standard state-slice pattern for Sentry alert list / disposition workflow. | **High** | None. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.021,
+            "rr": 0.0856,
+            "oq": 0.0154,
+            "none": 0.878
+          },
+          "confidence": 0.7052
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0076,
+            "state-sync": 0.0249,
+            "timezone": 0.0055,
+            "perf": 0.0147,
+            "contract": 0.1133,
+            "ui": 0.0238,
+            "other": 0.021,
+            "not-applicable": 0.7892
+          },
+          "confidence": 0.5859
+        }
+      },
+      "usage": {
+        "input_tokens": 1400,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.462,
+  "usage": {
+    "prompt_tokens": 1400,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

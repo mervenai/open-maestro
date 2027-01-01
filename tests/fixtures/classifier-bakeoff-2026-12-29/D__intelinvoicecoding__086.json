@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#43-bulk-import-row-result-shape\n\n### 4.3 Bulk import row-result shape\n\n**Mismatch.** `AutomatedImportController` returns import outcomes in an M3-internal shape (`AutomatedImportHistory`). The DnA contract for `POST /api/invoice-coding/global-mappings/import` (Section 9.2) returns \"per-row accepted and rejected results with reasons\" — final shape owned by DnA and pending OQ-03.\n\n**Mitigation.** Do not persist import history in an outsourced-owned DB. The DnA endpoint owns persistence. The UI renders whatever the endpoint returns; use `ng-ui/.../file-upload` for the upload widget only, not any of `AutomatedImportController`'s server-side logic.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0586,
+            "rr": 0.4724,
+            "oq": 0.2025,
+            "none": 0.2665
+          },
+          "confidence": 0.1181
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "contract",
+          "probabilities": {
+            "transaction": 0.0268,
+            "state-sync": 0.0189,
+            "timezone": 0.0019,
+            "perf": 0.0019,
+            "contract": 0.5197,
+            "ui": 0.0338,
+            "other": 0.0241,
+            "not-applicable": 0.3729
+          },
+          "confidence": 0.3279
+        }
+      },
+      "usage": {
+        "input_tokens": 637,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.166,
+  "usage": {
+    "prompt_tokens": 637,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

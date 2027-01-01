@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#76-access-control-and-feature-toggle\n\n### 7.6 Access Control and Feature Toggle\n\n| ID | Requirement | Priority | Notes |\n|---|---|---|---|\n| FR-35 | Access to the Review Unmapped Codes entry point, the modal, and all mapping actions must be governed by the existing Daily Revenue mapping edit permission. No new AI-specific user permission is introduced. | P0 | Confirmed decision; supersedes the withdrawn dedicated-permission approach. D-11b (Billy Kopec, M3 — client, 2026-10-21): Run Auto Mapping (the AI entry point) additionally requires the existing DRI `Reload` permission, because the raw-data GET it depends on is `Reload`-gated; no AI-specific permission is introduced. Merven confirmed 2026-10-21 (internal): the \"AI entry point\" is the Run Auto Mapping button; the Review Unmapped Codes entry point and the modal still need only the mapping edit permission. Server side, the AI request requires both permissions too (D-12, Merven 2026-10-21). |\n| FR-36 | A user without Daily Revenue mapping edit permission must not see the entry point, must not be able to open the modal by any route, and must not be able to view or modify PMS code mappings or the audit history. | P0 | Branch F. Enforced server-side, not only by hiding UI. |\n| FR-37 | A feature toggle must govern whether AI automapping is available. When off, the Run Auto Mapping action must not be presented and no request may be made to the AI endpoint. | P0 | Branch E. This is the global kill switch (AppConfiguration key `PmsAIMapping:Enabled`, decision D3). **Customer-level enablement** is layered separately via the **existing subscription Feature-set** (A9-part2, 2026-10-15) — see note below the table. |\n| FR-38 | When the feature toggle is off, the Review Unmapped Codes button, modal, grid, manual mapping, skip, save, validation, and audit must all continue to function normally. **Disabling AI must not disable or degrade mapping.** | P0 | The toggle-off state is exactly the manual mapping workflow. |\n| FR-39 | The feature toggle must be settable without a code deployment, and must take effect for modals opened after the change. | P0 | Toggle scope per OQ-03. |\n| FR-40 | Changes to the feature toggle must be traceable, recording the previous value, the new value, the user, and the timestamp. | P0 | |\n| FR-41 | Every new or updated interactive element introduced by this feature must expose a unique `data-automation-id` following the agreed naming convention. Identifiers must remain stable when a value changes from suggested to manual, and when visibility or enabled state changes. Dynamically generated grid rows must expose predictable identifiers allowing an individual code row to be located. | P0 | Consistent with existing M3 automation identifier requirements. **Note (2026-10-22; Merven, internal, not M3-ratified):** register G6 is answered. Shanmuga Sivagnanam (M3 Eng) confirmed there is no naming convention for the values; they are arbitrary strings. The platform attribute is `data-automation` (set through the ng-ui automation directive), not `data-automation-id`, so read \"`data-automation-id`\" here as that attribute. Values must be static and unique within the page, must not use row indexes, and the format is free. The requirement text is unchanged. |\n\n**Note on toggle layering (A9, 2026-10-15).** Two complementary controls gate AI automapping and no *new* customer-toggle mechanism is built:\n- **Global kill-switch:** the AppConfiguration key `PmsAIMapping:Enabled` (FR-37..40, decision D3) disables AI automapping everywhere while leaving manual mapping intact.\n- **Customer-level enablement:** follows the **existing subscription Feature-set** (gateway `SubscriptionValidator`), per client answer A9-part2 (\"Would follow the existing feature/subscription logic in place today\") and the 2026-09-19 OQ-03 answer. The outsourced team reuses this deployed mechanism rather than building a bespoke per-customer toggle. This does not change the HTTP contract.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.1087,
+            "rr": 0.0308,
+            "oq": 0.0376,
+            "none": 0.8229
+          },
+          "confidence": 0.5885
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0161,
+            "state-sync": 0.0358,
+            "timezone": 0.0061,
+            "perf": 0.0065,
+            "contract": 0.0205,
+            "ui": 0.0616,
+            "other": 0.0481,
+            "not-applicable": 0.8053
+          },
+          "confidence": 0.6076
+        }
+      },
+      "usage": {
+        "input_tokens": 1461,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.158,
+  "usage": {
+    "prompt_tokens": 1461,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

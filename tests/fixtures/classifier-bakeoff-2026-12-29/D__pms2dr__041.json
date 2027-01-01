@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-09-17.md#21-in--outsourced-team-scope-phase-1-mvp\n\n### 2.1 IN — Outsourced Team Scope (Phase 1 MVP)\n\n- Entry point: \"Review Unmapped Codes\" secondary button on Daily Revenue (right of Comments), shown only when unmapped codes exist; **remove** the entry point from Validate & Balance (FR-01..03).\n- Convert the \"Mapping Codes Correction Form\" side drawer to a centered modal titled \"Review Unmapped Codes\", carrying manual mapping / skip / save / validation behavior unchanged (FR-04..07).\n- Confidence Level column: read-only percentage, color borders (0-50% `#EA4C6E`, 51-79% `#EB8329`, 80-100% `#8DBF00`), exact header tooltip copy (FR-12, FR-13). *(2026-10-20, RR-20: orange is now bar `#FFB938` / text `#D49A2F`.)*\n- Filter/sort by confidence band, with edits retained across filter changes (FR-14).\n- Connector: fetch raw mapping data (`GET MappingSystemRawData`), filter already-assigned and user-edited codes, call `POST /api/pms-mapping/suggestions` with `X-PMS-Mapping-Contract-Version` header and correlation ID (FR-09, FR-20, FR-21).\n- Failure path built alongside success path: unavailable / error / 30s timeout -> exact message \"The auto-mapper is not available at this time. Please manually map or try again later.\", modal and grid state intact (FR-19).\n- No-overwrite guarantee: AI never overwrites user-entered values; override clears confidence and shows \"Manual Selection\"; skip clears fields and unchecking does not restore suggestions (FR-15..18, NFR-DI-1..2).\n- Save path: required-field validation, atomic save, processing indicator, persistence via existing `PUT EntityLineItemMapping`, Daily Revenue reload (FR-23..25, NFR-DI-4).\n- Training signal capture: per code, record what AI suggested and whether it was used (plus user's saved values if overridden); backend-only, never shown on audit log; delivery failure must not block save (FR-26..29).\n- Audit log: per-code record (user, timestamp, Assigned/Edited/Skipped, suggested values, saved values) plus permission-gated change history view by Entity and Daily Report date (FR-30..34).\n- Access control: existing Daily Revenue mapping edit permission, enforced server-side (FR-35, FR-36).\n- Feature toggle: kill switch for AI only; toggle-off is exactly the manual workflow; settable without deployment; toggle changes traceable (FR-37..40).\n- `data-automation-id` coverage on all new interactive elements, stable across state changes (FR-41).\n- Contract conformance, mock/live parity, and regression testing (NFR-R-5..7).",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0697,
+            "rr": 0.0503,
+            "oq": 0.0208,
+            "none": 0.8592
+          },
+          "confidence": 0.6615
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0621,
+            "state-sync": 0.0222,
+            "timezone": 0.0082,
+            "perf": 0.0118,
+            "contract": 0.0415,
+            "ui": 0.0317,
+            "other": 0.0298,
+            "not-applicable": 0.7927
+          },
+          "confidence": 0.5846
+        }
+      },
+      "usage": {
+        "input_tokens": 1168,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.129,
+  "usage": {
+    "prompt_tokens": 1168,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

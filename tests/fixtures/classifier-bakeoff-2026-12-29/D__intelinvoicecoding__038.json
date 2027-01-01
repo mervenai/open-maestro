@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-08-30.md#13-two-team-delivery-model\n\n### 1.3 Two-Team Delivery Model\n\nThe coding *knowledge* (data model, derivation from history, match evaluation, confidence, accuracy measurement) is owned by **M3 Data & Analytics (DnA)**. Everything the AP user or admin *touches* (invoice-coding UX, suggestion display, outcome reporting, customer configuration, Central Admin mapping management) is owned by the **outsourced development team**. The two halves meet at a single versioned HTTP contract (Section 9.2 of the PRD). To eliminate the dependency wait, **DnA delivers a full-fidelity mock endpoint before outsourced Sprint 1** so the outsourced team builds against the mock from day one and switches to live by configuration alone.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0265,
+            "rr": 0.0996,
+            "oq": 0.0113,
+            "none": 0.8626
+          },
+          "confidence": 0.6732
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0117,
+            "state-sync": 0.0186,
+            "timezone": 0.0049,
+            "perf": 0.0087,
+            "contract": 0.0844,
+            "ui": 0.0275,
+            "other": 0.0336,
+            "not-applicable": 0.8106
+          },
+          "confidence": 0.619
+        }
+      },
+      "usage": {
+        "input_tokens": 644,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.221,
+  "usage": {
+    "prompt_tokens": 644,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

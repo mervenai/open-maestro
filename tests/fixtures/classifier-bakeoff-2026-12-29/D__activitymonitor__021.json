@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/PRD-sentry-activity-monitoring.md#83-data-integrity\n\n### 8.3 Data Integrity\n\n| ID | Requirement | Detail |\n|---|---|---|\n| NFR-DI-1 | Immutable review record | Each disposition (reason, reviewer, timestamp, outcome) is recorded as its own audit entry and is not editable. |\n| NFR-DI-2 | No silent data loss in sync | Reporting Hub sync reconciles counts/fields against source; gaps are detected and reported; backfill reconciles on completion. |\n| NFR-DI-3 | Deduplication | Repeat firings on the same record are grouped, not duplicated, in the queue. |\n| NFR-DI-4 | Capture completeness | A rule is enabled only when its monitored event types/fields are captured; monitored event types/fields must be present before a dependent rule is enabled. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.099,
+            "rr": 0.6591,
+            "oq": 0.0075,
+            "none": 0.2344
+          },
+          "confidence": 0.3322
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.3202,
+            "state-sync": 0.0811,
+            "timezone": 0.0037,
+            "perf": 0.0029,
+            "contract": 0.0223,
+            "ui": 0.0064,
+            "other": 0.0748,
+            "not-applicable": 0.4886
+          },
+          "confidence": 0.2617
+        }
+      },
+      "usage": {
+        "input_tokens": 659,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.338,
+  "usage": {
+    "prompt_tokens": 659,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

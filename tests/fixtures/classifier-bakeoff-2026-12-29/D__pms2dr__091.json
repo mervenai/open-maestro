@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#5-watchlist-lower-severity-one-line-each\n\n## 5. Watchlist (lower severity, one-line each)\n\n| Item | Owner | Note |\n|---|---|---|\n| NFR-P-3: 30s timeout fixed vs. configurable | Impl | **Answered:** `Startup.cs` lines 246-258 already implement configurable `TimeoutSeconds` with 30s default — reuse as-is |\n| FR-22: AI base URL config location | Impl | **Answered:** `AppConfigService.apiGatewayBaseUrl` pattern confirmed by reuse assessment Section 6 |\n| Correlation ID (FR-20) | Impl | **Answered (D2, ratified):** platform `Request-Id` header end-to-end; PRD §9.2 doc correction to name it explicitly is pending (RR-01 residual 1). **Updated 2026-10-20 (DT-1, Shanmuga):** IDs are generated within the application — the Angular client sends no `Request-Id`; the gateway returns `traceId` in a response header; PRD FR-20/§9.2 updated. Follow-ups DT-1a (open) / DT-1b (✅ resolved 2026-10-20: body `correlationId` removed, server-assigned from the platform trace ID) |\n| PRD §9.2 documentation fixes | Product / doc owner | D1 retires the original §9.2 path in favor of the MappingService `/api/map/*` proxy; D2 requires naming `Request-Id` — apply both in one doc pass. **Decision (2026-09-23, intake gap analysis G12):** defer the write-back to the contract-v1 doc pass (RR-01 residual 1); do not amend the PRD ahead of ratification — the path/header/credential wording rides with contract v1 (execution plan §9, design-entry checklist) |\n| Never-mapped-code distinguisher | Product + DnA | OQ-04 feedback: agent's return should flag codes no Entity ever maps — carry into contract v1 (RR-01 residual 3) |\n| FR-25: does `PUT` response suffice for Daily Revenue reload | Impl | Or is a follow-up fetch needed |\n| Save payload shape | Impl | `putEntityLineItemMappings` takes `EntityLineItemPutRequest[]`, not `EntityLineItemMapping[]` — payload builder wraps accordingly (design note) |\n| FR-34: audit consistency across other mapping screens | Impl | Enumerate screens writing mapping audit records today |\n| OQ-05: mapped codes in payload for context | DnA / Product | **Answered (Ross, DnA):** assumption stands — send strictly unmapped, not-yet-edited codes; Data Platform already holds previously mapped codes |\n| ~~`#EB8329` CoreSelect token decision (from RR-20)~~ | Design lead | The ratified orange `#EB8329` is not a CoreSelect token; the prototype uses `--cs-warning-120` (`#D49A2F`). Decide new-token vs. substitution and record it. **✅ Decided 2026-10-20 (Joe):** bar `#FFB938` (Warning 100), text `#D49A2F` (Warning 120); contrast follow-up RR-20a — RESOLVED 2026-10-20 (risk accepted). |\n| Localization of exact English copy | Product | No i18n requirement stated in PRD |\n| NFR-S-1: bearer-token acquisition (restored from 09-16 DQ-03) | Product + DnA | **Answered by code (2026-09-22):** user bearer terminates at the gateway/orchestrating service; the service-to-DnA hop uses `X-Api-Key` from Key Vault (`AiMapperController.cs:39-46`). Residual: DnA contractual confirmation + NFR-S-1 wording fix (\"authenticated service credential\") in contract v1 (DT-3) — decided, do not re-open |\n| NFR-S-5: no browser-storage persistence of suggestion payloads | Impl | Client constraint — no local/session-storage caching of suggestion payloads, no cross-user/entity caching; verify when cloning the COA grid |\n| NFR-O-1/2/3/5: observability requirements | Impl | O-1 request-log fields + Warning vs Error levels; O-2 training-failure logging with reconstruction context (pairs with FR-29); O-3 structured context incl. contract version; O-5 tuning-feedback documentation to DnA — fold into E9/E14 acceptance criteria |\n| NFR-P-1/4/5/6: performance budgets | Impl | P-1 modal open <2s; P-4 grid populate <500ms; P-5 filter/sort <300ms; P-6 save+reload <5s — add to epic exit criteria; measurement-basis question (client-side vs server-side, restored from 09-16 DQ-15) is a design-phase item |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0541,
+            "rr": 0.4434,
+            "oq": 0.247,
+            "none": 0.2555
+          },
+          "confidence": 0.1011
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0217,
+            "state-sync": 0.0178,
+            "timezone": 0.0126,
+            "perf": 0.0212,
+            "contract": 0.0239,
+            "ui": 0.0177,
+            "other": 0.0274,
+            "not-applicable": 0.8577
+          },
+          "confidence": 0.7014
+        }
+      },
+      "usage": {
+        "input_tokens": 1631,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.281,
+  "usage": {
+    "prompt_tokens": 1631,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

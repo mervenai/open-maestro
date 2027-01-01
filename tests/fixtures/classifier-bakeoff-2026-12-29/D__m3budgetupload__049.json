@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-06-09.md#specific-anti-patterns-to-avoid-this-sprint\n\n### Specific Anti-Patterns to Avoid This Sprint\n\n1. **Do NOT process the uploaded Excel file on the backend for parsing/reading.** The existing pattern is: Angular reads/parses the file client-side (or sends it to a dedicated endpoint) and sends a structured JSON payload to ProfitStrategyService. The backend should receive structured data, not raw bytes for parsing. *(This conflicts somewhat with the PRD's FR-06 which specifies backend validation of the uploaded file — clarification needed on where parsing vs. validation responsibility sits.)*\n2. **Do NOT expose driver-type columns (percent, stat rate, linked account) in the Excel template.** The template must contain only: account number, account name, P1–P12 values. Driver types and driver back-calculation are invisible to the user; the system handles them after import.\n3. **Do NOT skip the SignalR notification after plan initialization.** The `FinancialPlanNotificationIntegrationEvent` must be published on completion so the Angular frontend receives the signal and redirects to the plan detail view.\n4. **Do NOT write imported amounts directly to the final slot without running driver back-calculation.** Pass 1 (write amounts) must be followed by Pass 2 (topological driver back-calc) and a final full recalculation before the plan is considered ready.\n5. **Do NOT recreate platform components.** Use the existing `ng-ui` component library, AG Grid Enterprise, and M3 Material design system components throughout. Any deviation must be justified and reviewed.\n6. **Do NOT create plans in the frontend via `BudgetsAndForecastService.createFinancialPlan()` for the import path.** Per FR-12 and PRD Section 9.3, plan creation for the import path is triggered server-side by the MassTransit consumer, not the Angular layer.\n7. **Do NOT omit unit tests.** The Definition of Done requires unit tests for service classes and event handlers. This was graded F in the prior experiment.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0486,
+            "rr": 0.3558,
+            "oq": 0.2127,
+            "none": 0.3829
+          },
+          "confidence": 0.0944
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.045,
+            "state-sync": 0.0658,
+            "timezone": 0.0023,
+            "perf": 0.0033,
+            "contract": 0.0606,
+            "ui": 0.0262,
+            "other": 0.0343,
+            "not-applicable": 0.7625
+          },
+          "confidence": 0.5353
+        }
+      },
+      "usage": {
+        "input_tokens": 908,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.126,
+  "usage": {
+    "prompt_tokens": 908,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

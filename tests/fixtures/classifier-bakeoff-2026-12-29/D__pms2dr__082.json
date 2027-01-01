@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#rr-18--raw-data-get-stays-reload-gated-d-11--no-owner-gap-mitigated-by-d-11b-billy-kopec-m3--updated-2026-10-21\n\n### RR-18 — Raw-data GET stays Reload-gated (D-11 = No); Owner gap mitigated by D-11b (Billy Kopec, M3) — updated 2026-10-21\n- **Description:** M3 feedback D5 surfaces a real 403 risk: today's Owner default role carries the\n  `DR-MAP` permission but **not** the Reload permission the raw-data endpoint currently requires —\n  which blocks Run Auto Mapping for any user without Reload, including the default Owner. The\n  planned fix (raw-data GET accepts `DR-MAP`) was shown as \"Ratified\" with an empty M3 Feedback cell;\n  it was **never M3-confirmed**.\n- **Update 2026-10-21 (Merven ruling D-11 = No; internal, not M3-ratified):** raw-code access is\n  **not widened**. The owned code change (Reload OR `DR-MAP`) is **not made** and no default-role seed\n  change is planned. The endpoint stays gated by Reload. *(History: 2026-10-15 reclassified the widening\n  as an owned Merven change; 2026-10-20 design-005 found the union not expressible — one route, one\n  permission.)* The **runtime role verification** (enumerate deployed roles lacking Reload) remains a\n  **separate pre-release check**; it now documents who is affected rather than gating a fix.\n- **Open question for M3 (D-11b; owner Billy Kopec; \"To raise with M3\"; not decided):** *Owner has\n  DR-MAP Edit but not DRI Reload, so cannot load raw PMS codes for the AI modal. Should the AI entry\n  point be hidden/blocked for such users, or should access change?* Also D-11 part (b): may the proxy\n  read raw data in-process?\n- **Update 2026-10-21 — D-11b DECIDED by Billy Kopec (M3 — client decision), relayed by the user:**\n  \"Owner's permissions should be changed; default JSON should be updated to include the DRI Reload. If a\n  User doesn't have both the Edit and Reload permissions for DR, they should not be able to see the AI entry\n  point.\" The Owner default role gains DRI Reload (129) via `DefaultRole_Owner.json`\n  (AccessManagementService); the AI entry point is shown only with DR-MAP Edit (75) and DRI Reload (129).\n  The route stays Reload-gated (D-11 \"No widening\" stands). **The risk is mitigated by the seed change.**\n  Open: who owns the seed change and its rollout to existing tenants (D-11c); D-12 follow-up (should the\n  POST also require Reload?). Part (b) was not addressed.\n- **Update 2026-10-21 (Merven resolutions; Merven, 2026-10-21; internal, not M3-ratified):** D-11c decided — Merven owns the seed change\n  (DRI Reload 129 in `DefaultRole_Owner.json`, shape of `DefaultRole_GeneralManager.json:1595`) and a backfill\n  for existing tenants (full `DefaultRoleJob` sync or a one-off migration; chosen at implementation; story DT-012).\n  D-12 decided — the AI POST requires DR-MAP Edit AND DRI Reload. \"AI entry point\" = Run Auto Mapping (confirmed).\n- **Likelihood:** Low (Section 3 summary unchanged). *Superseded note:* before D-11b the 403 was certain by\n  design for users with DR-MAP Edit and no Reload. **After D-11b (2026-10-21):** for the default Owner the 403\n  becomes unlikely once the seed change is deployed and existing tenants are synced or backfilled (D-11c);\n  custom roles with DR-MAP Edit but no Reload no longer reach the AI path, because the entry point is hidden\n  for them. Residual: seed-change rollout and custom roles.\n- **Impact:** High — the AI path is unusable for those users.\n- **Owner:** M3 (Billy Kopec) for the D-11b question (answered 2026-10-21); Merven for the seed change and backfill (D-11c, decided 2026-10-21); M3 Engineering for the runtime verification.\n- **BE Epic:** BE-1 (Sprint 1 baseline, E11 access control)\n- **Mitigation:**\n  - ~~Raise D-11b with M3 (Billy Kopec); record the answer in the decision register.~~ Done 2026-10-21 (register D-11b).\n  - Add DRI Reload 129 to the Owner default role (`DefaultRole_Owner.json`) and roll it out to existing tenants through a backfill (owner Merven, D-11c decided 2026-10-21; DT-012 AC-6 / AC-7).\n  - Run the deployed-role verification before release and record who is affected against D5.\n- **Design gate:** No — a pre-release verification gate, not a design question.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.047,
+            "rr": 0.8692,
+            "oq": 0.0431,
+            "none": 0.0407
+          },
+          "confidence": 0.6816
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0172,
+            "state-sync": 0.0263,
+            "timezone": 0.0102,
+            "perf": 0.0101,
+            "contract": 0.0336,
+            "ui": 0.0223,
+            "other": 0.0402,
+            "not-applicable": 0.8401
+          },
+          "confidence": 0.6689
+        }
+      },
+      "usage": {
+        "input_tokens": 1749,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.141,
+  "usage": {
+    "prompt_tokens": 1749,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

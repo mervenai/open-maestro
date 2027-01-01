@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-09-17.md#7-reuse-opportunities-verified-in-codebase\n\n## 7. Reuse Opportunities (verified in codebase)\n\nThe PRD's Section 9.6 reuse list was verified against the cloned repositories under `m3-llc-development/M3CodeRepos/`; all key assets exist.\n\n| Asset | Location (verified) | Reuse instruction |\n|---|---|---|\n| Existing unmapped-codes workflow (relocate, not rebuild) | `Core/M3.Core/ClientApp/src/app/modules/daily-reports/daily-report-input/mapping-codes-correction/` (`MappingCodesCorrectionComponent`, `MappingCodesCorrectionsGridComponent`); currently rendered inside `daily-report-input-feature.component.html` | Carries into the centered modal unchanged (Gap 2); reparent into the new modal component. |\n| Auto Mapping Progress window | `Core/.../modules/coa-mapping/components/coa-mapping-auto-mapping-modal/` (`AutoMappingStep = pending/processing/complete/error`) | Reuse for Run Auto Mapping progress; step-state model maps to success/failure branches A-B. |\n| `GET MappingSystemRawData` route | `MappingService` repo; integration tests at `MappingService/M3.MappingService.Test/IntegrationTests/MappingSystemRawDataControllerTests.cs` (`GET /api/MappingSystemRawData/DailyReport?DRInputDate=...&MappingSystemId=...`) | Existing raw-code retrieval for the connector (FR-09); no changes expected. |\n| `PUT EntityLineItemMapping` route + models | `Core/.../data/mapping/mapping-api.model.ts` (`EntityLineItemMapping`); DB table in `CoreReports/NewCoreReports/NewCore.cat.xml`; helpers in `Playwright-Tests/utils/database/mapping-db.helper.ts` | Existing persistence path for save (FR-25); verify atomicity (Risk 6). |\n| AI payload construction precedent | `Core/.../data/coa-mapping/coa-mapping-ai-payload.ts` (`buildRecommendationsRequest`, chunking/normalization, contract \"236362\"); service posts to `{apiGatewayBaseUrl}/api/map/AiMapper/coa/recommendations` | Direct pattern for the PMS suggestion connector: versioned payload builder, request/response models, config-driven base URL (FR-22); test examples in `coa-mapping.service.spec.ts`. |\n| AI endpoint service architecture reference | `AIMapperService`: `POST /api/ai-mapper/coa/recommendations`, `X-Api-Key`, Databricks backend, documented validation/exception-to-HTTP flow (`docs/databricks-endpoint.md`) | DnA owns the new endpoint, but validation, auth, and error-translation patterns are the house style for the Section 9.2 contract. |\n| Unsaved Changes pattern | `showUnsavedChangesDialog` in `Core/.../shared/services/budgets-and-forecast/budgets-and-forecast-base-landing-page.service.ts`; consumed by `coa-mapping/v2/ai-mapping-landing-page.component.ts` | Use for FR-07; no bespoke dialog. |\n| Audit-log UI patterns | `Core/.../shared/audit-log-grid/audit-log-grid.component.ts`, `modules/mapping/models/entity-mapping-audit.model.ts`, `coa-mapping-auditlogs-grid` | Starting point for the change history view (FR-32); new mapping-audit data source likely required. |\n| `data-automation-id` conventions | `Core/.../modules/accounts-payable/payment/...` (attributes + spec assertions); `ng-ui` nav config uses `dataAutomation`; `ng-ui/projects/ui-tester` component harness | Follow the existing convention for FR-41; `ui-tester` can host isolated modal development. |\n| E2E regression suite | `Playwright-Tests` (`tests/smoke/daily-report.spec.ts`, DB helpers) | Extend for regression coverage (Risk 9) and mock forced-scenario E2E. |\n\nScreened out as not relevant: `AIAgentService` (LLM agent/tools service, unrelated to this contract), plus infrastructure/tooling repos (`core-terraform`, `gh-actions`, etc.) — out of scope for intake synthesis.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.3175,
+            "rr": 0.4433,
+            "oq": 0.0295,
+            "none": 0.2097
+          },
+          "confidence": 0.1229
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "transaction",
+          "probabilities": {
+            "transaction": 0.9072,
+            "state-sync": 0.0062,
+            "timezone": 0.001,
+            "perf": 0.0018,
+            "contract": 0.0047,
+            "ui": 0.0027,
+            "other": 0.0133,
+            "not-applicable": 0.0631
+          },
+          "confidence": 0.8025
+        }
+      },
+      "usage": {
+        "input_tokens": 1396,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.89,
+  "usage": {
+    "prompt_tokens": 1396,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#rr-14--oq-01-training-record-delivery-mechanism-resolved-2026-10-15\n\n### RR-14 — OQ-01: training-record delivery mechanism (RESOLVED 2026-10-15)\n- **Description:** The delivery mechanism/cadence for training records was historically left to the\n  implementation team (PRD lines 519, 538).\n- **RESOLVED 2026-10-15 (OQ-01):** training is **DnA-downstream** — the saved AI mapping results in\n  the §5.3 MappingService results store (PERSIST-TABLE) are the training-data source of record, and\n  the DnA team consumes/trains from that store **after Merven delivery**. **No Merven-built\n  training-record delivery mechanism / outbox event** (routing key / consumer endpoint / cadence) is\n  required; the former D7 `PmsMappingTrainingRecordIntegrationEvent` delivery obligation is retired.\n  The remaining obligation is that the saved results persist durably in the §5.3 store (never blocks\n  save; NFR-R-4 recoverability attaches to that write).\n- **Third-pass update (historical):** M3 feedback had kept OQ-01 OPEN — low urgency, non-blocking for\n  Phase 1. This is now superseded by the 2026-10-15 resolution above.\n- **Likelihood:** Low — open by design, with records accumulating safely until agreed.\n- **Impact:** Low — delayed but not blocked; undelivered records must remain recoverable (NFR-R-4).\n- **Owner:** Implementation team + DnA.\n- **BE Epic:** BE-3 (Save, training, audit, E9 training signal)\n- **Mitigation:**\n  - Propose the mechanism during design; agree with DnA before the training-record storage design\n    freezes (persistence is confirmed net-new, Medium LOE — reuse assessment Section 7).\n  - Provide durable local storage via the outbox (D7) so undelivered records survive failures (NFR-R-4).\n- **Design gate:** No — does not block Sprint 1 per the PRD and per M3 feedback.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0182,
+            "rr": 0.7904,
+            "oq": 0.1171,
+            "none": 0.0743
+          },
+          "confidence": 0.5258
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0234,
+            "state-sync": 0.021,
+            "timezone": 0.0024,
+            "perf": 0.0031,
+            "contract": 0.0069,
+            "ui": 0.0035,
+            "other": 0.0115,
+            "not-applicable": 0.9282
+          },
+          "confidence": 0.8431
+        }
+      },
+      "usage": {
+        "input_tokens": 981,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.499,
+  "usage": {
+    "prompt_tokens": 981,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

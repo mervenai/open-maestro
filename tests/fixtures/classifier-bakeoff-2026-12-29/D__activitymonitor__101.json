@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/prototype-evaluation-2026-09-19.md#3-divergences-from-the-prd-need-reconciliation\n\n## 3. Divergences from the PRD (need reconciliation)\n\n| # | Divergence | Prototype | PRD | Risk | Recommendation |\n|---|---|---|---|---|---|\n| D1 | Large-value threshold | Credit memo flagged \"above $5,000 threshold\" | FR-08: **$1,000 flat** (MVP) | Medium — expectation mismatch in demos/stakeholder reviews | Align prototype or PRD; document chosen value |\n| D2 | Rule phasing | Rules split **Launch** (post-close, bank-change, SoD, large-void) vs **Fast-follow** (escalation, after-hours, new-device) | All 7 rules are P0 in Phase-1 MVP (FR-05–FR-11) | High — scope ambiguity; Marketing/CS may quote waves as commitments | Confirm whether waves are an implementation sequencing change; update execution plan + epics if so |\n| D3 | Escalation routing | Escalate modal assigns to a **named admin** from a 7-person list (incl. external CPA `S. Patel`) | FR-17: \"No role-based routing in MVP\"; FR-30 recipient list is per-property emails (≤5) | Medium — user-level routing is richer than MVP scope and mixes recipient models | Decide: named-user assignment (as prototyped) vs email-list notification; note external-party routing is a security review topic |\n| D4 | Dismiss reasons | `Expected/authorized, Duplicate, False positive, Needs follow-up` | PRD references reason codes without a ratified list in the reviewed sections | Low → **Resolved** | **Resolved (2026-09-24, OQ-09):** the prototype's four literal labels are ratified as the base set for FR-15 and FR-24 telemetry; see `docs/intake/risk-register.md` §6 (OQ-09). Flag for contract: wire-code normalization/casing of the four labels is not yet frozen — `docs/template-spec.md` §5.9 uses display variants (`Expected or authorized`, `Duplicate alert`); reconcile display labels vs wire codes when §4.3 of the contract is finalized |\n| D5 | Grid columns | Grid column set confirmed by Risk Registry (OQ-10); see §7 | FR-19 lists field + source columns | Low → Resolved | Prototype is now authoritative source; confirmed column sets documented in §7 |\n\n**Resolution note (2026-09-24 — Product feedback, S. White):** D1, D2, and D3 are now resolved and recorded in `docs/intake/risk-register.md` §2/§6 and `docs/design-decisions.md`:\n- **D1 → R-13 resolved:** the **$5,000** threshold governs (noise reduction); the PRD was the losing artifact and is updated (US-06, FR-08, §9.2). The prototype needs no change.\n- **D2 → R-14 resolved:** **all 7 rules ship in v1**; the Launch/Fast-follow labels are a prototype simplification with no sequencing authority. Execution plan and epics are not re-baselined.\n- **D3 → R-15 resolved:** escalation notifies **all users with the Owner or Admin role**; the named-admin picklist (incl. external CPA `S. Patel`) is superseded for MVP and external recipients are excluded. The per-property recipient list (FR-30) remains for standard alert notification.\n- **D4 → OQ-09 resolved (2026-09-24):** the prototype's four dismiss-reason labels are ratified (see §7 and `docs/intake/risk-register.md` §6); row-level detail above.\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0573,
+            "rr": 0.3919,
+            "oq": 0.2356,
+            "none": 0.3152
+          },
+          "confidence": 0.0823
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0118,
+            "state-sync": 0.0194,
+            "timezone": 0.0092,
+            "perf": 0.0053,
+            "contract": 0.0415,
+            "ui": 0.0259,
+            "other": 0.0293,
+            "not-applicable": 0.8576
+          },
+          "confidence": 0.702
+        }
+      },
+      "usage": {
+        "input_tokens": 1331,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.248,
+  "usage": {
+    "prompt_tokens": 1331,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

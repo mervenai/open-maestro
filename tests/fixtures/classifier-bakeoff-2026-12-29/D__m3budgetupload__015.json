@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: requirements/PRD-create-financial-plan-from-import.md#83-data-integrity\n\n### 8.3 Data Integrity\n\n| ID | Requirement | Detail |\n|---|---|---|\n| NFR-DI-1 | Atomicity | Import is all-or-nothing. If validation fails on any row, no `FinancialPlan` and no `FinancialPlanData` records are created. |\n| NFR-DI-2 | GL account validation | Every account number in the uploaded file is validated by the backend against the entity's active COA before the plan is created. ProfitStrategyService does not re-validate account numbers at the plan-population stage but must log a warning and skip any row whose account number does not match an existing `FinancialPlanLineItem.LineItemAccountNumber`. |\n| NFR-DI-3 | Idempotency | The plan creation handler checks a session or upload identifier before creating a plan. If a `FinancialPlan` with the same identifier already exists, the handler does not create a duplicate and exits cleanly. |\n| NFR-DI-4 | Audit fields | The created `FinancialPlan` document populates `CreatedBy` from the authenticated user's identity and `CreatedDate` from the server clock at creation time. |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.1206,
+            "rr": 0.5052,
+            "oq": 0.0082,
+            "none": 0.366
+          },
+          "confidence": 0.2051
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "transaction",
+          "probabilities": {
+            "transaction": 0.7064,
+            "state-sync": 0.0075,
+            "timezone": 0.0015,
+            "perf": 0.0012,
+            "contract": 0.0213,
+            "ui": 0.0027,
+            "other": 0.0324,
+            "not-applicable": 0.227
+          },
+          "confidence": 0.4882
+        }
+      },
+      "usage": {
+        "input_tokens": 728,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.141,
+  "usage": {
+    "prompt_tokens": 728,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

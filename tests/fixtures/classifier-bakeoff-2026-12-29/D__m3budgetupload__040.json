@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-06-09.md#hard-constraints-prd-sections-8-9\n\n### Hard Constraints (PRD Sections 8, 9)\n\n**Compliance / Security:**\n- Okta JWT required on all DataImportService and ProfitStrategyService calls (NFR-S-1).\n- Entity scoping via `M3-CUSTOMER-ID` / `M3-ENTITY-ID` headers; MongoDB tenant interceptors filter all reads/writes by `CustomerId` (NFR-S-2).\n- Plan creation enforces existing `Create` permission on `BD` module — no bypass (NFR-S-3, US-12, FR-20).\n- TLS 1.2+ for all API communication (NFR-S-4).\n- Raw uploaded file bytes not persisted beyond validation/parsing unless via established infrastructure (NFR-S-5).\n\n**Performance:**\n- Max accepted file: 10 MB (NFR-P-1).\n- Upload + transmission for 10 MB: under 30 seconds (NFR-P-2).\n- Backend validation of 10 MB: under 60 seconds (NFR-P-3).\n- End-to-end click Create → plan detail page (P95, 10 MB): under 120 seconds (NFR-P-4).\n- Plan detail page load after redirect (P95, broadband): under 3 seconds (NFR-P-6).\n- Frontend polling timeout: 3 minutes before \"taking longer than expected\" message; no false error state (NFR-R-2).\n\n**Data Integrity:**\n- All-or-nothing import: zero partial plan records on any failure (NFR-DI-1, FR-11).\n- Idempotency: second confirmation request does not create a duplicate plan (NFR-DI-3, FR-22).\n\n**Reliability:**\n- MassTransit consumer retries: up to 3× with exponential backoff; dead-letter queue alert to on-call on exhaustion (NFR-R-1).\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0544,
+            "rr": 0.0458,
+            "oq": 0.0067,
+            "none": 0.8931
+          },
+          "confidence": 0.7369
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.3322,
+            "state-sync": 0.0098,
+            "timezone": 0.0015,
+            "perf": 0.0146,
+            "contract": 0.0317,
+            "ui": 0.0094,
+            "other": 0.0189,
+            "not-applicable": 0.5819
+          },
+          "confidence": 0.3723
+        }
+      },
+      "usage": {
+        "input_tokens": 919,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.161,
+  "usage": {
+    "prompt_tokens": 919,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

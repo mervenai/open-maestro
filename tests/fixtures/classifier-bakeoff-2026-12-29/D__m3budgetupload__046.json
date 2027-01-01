@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-06-09.md#languages-and-runtimes\n\n### Languages and Runtimes\n| Layer | Technology |\n|---|---|\n| Backend APIs | ASP.NET Core on .NET 8+ |\n| Frontend | Angular 19.x |\n| State management | NgRx (Redux pattern) |\n| Database query language | T-SQL via Entity Framework Core |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0275,
+            "rr": 0.023,
+            "oq": 0.0188,
+            "none": 0.9307
+          },
+          "confidence": 0.8237
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0154,
+            "state-sync": 0.0165,
+            "timezone": 0.0161,
+            "perf": 0.0147,
+            "contract": 0.017,
+            "ui": 0.0175,
+            "other": 0.0283,
+            "not-applicable": 0.8745
+          },
+          "confidence": 0.7339
+        }
+      },
+      "usage": {
+        "input_tokens": 559,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.275,
+  "usage": {
+    "prompt_tokens": 559,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

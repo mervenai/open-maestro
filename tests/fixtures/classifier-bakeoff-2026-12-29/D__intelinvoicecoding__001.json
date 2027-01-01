@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: PRD/OriginalPRD/PRD-intelligent-invoice-coding.md#21-current-pain\n\n### 2.1 Current Pain\n\nAn accounts payable clerk at a hotel management company codes every invoice line to a GL account by hand. The work is overwhelmingly repetitive - the same properties buy the same items from the same vendors week after week - but the system provides no assistance beyond an exact-match on identical line text, which fails as soon as a vendor changes wording, size, or pack quantity. A line previously coded as \"10oz raspberries\" is not recognized when it arrives as \"12oz raspberries,\" so the clerk codes it again from scratch.\n\nA full-service property processing several hundred invoice lines a week re-makes the same coding decisions continuously. Coding also drifts between clerks and between properties, because nothing captures or reuses the decision that was already made.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0443,
+            "rr": 0.0404,
+            "oq": 0.0232,
+            "none": 0.8921
+          },
+          "confidence": 0.7334
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0104,
+            "state-sync": 0.0109,
+            "timezone": 0.0032,
+            "perf": 0.0059,
+            "contract": 0.0087,
+            "ui": 0.0168,
+            "other": 0.037,
+            "not-applicable": 0.9071
+          },
+          "confidence": 0.7998
+        }
+      },
+      "usage": {
+        "input_tokens": 648,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.235,
+  "usage": {
+    "prompt_tokens": 648,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#r-03--reporting-hub-15-min-freshness-sla-infeasible\n\n### R-03 — Reporting Hub 15-min freshness SLA infeasible\n\n- **Description:** NFR-P-3 targets ~15-min incremental freshness. Existing infra is Azure SQL Data Sync — batch, 5-min minimum interval, known to lag under load. `AuditLog` is not even in `sync-database-tables.json` today (verified 0 matches). DataLibrary sync jobs republish whole tables — no watermark/incremental bookkeeping exists (OQ-03).\n- **Likelihood:** Medium · **Impact:** High\n- **Owner:** Data Platform\n- **Status (2026-09-19): Open — unchanged.** Stakeholder: *\"Ok, lets discuss after spike.\"* The feasibility spike remains the agreed resolution path; no renegotiation of NFR-P-3 is on the table until spike results are in.\n- **Mitigation:**\n  - Run the feasibility spike (synthesis next-step #2) before design closes.\n  - Evaluate event-driven/outbox alternative — pattern exists at `M3Repo/DataLibraryService/DataLibraryService.API/Controllers/OutboxSyncController.cs`; build watermarked incremental publisher (reuse-assessment §2.4).\n  - If neither meets SLA, renegotiate the freshness target with Product and document the change to NFR-P-3 + success metric.\n- **Design-blocker: Yes.** The sync architecture (Data Sync vs. outbox vs. new event stream) must be chosen before the reportable model is designed.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0256,
+            "rr": 0.8887,
+            "oq": 0.0569,
+            "none": 0.0288
+          },
+          "confidence": 0.7261
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0155,
+            "state-sync": 0.0853,
+            "timezone": 0.0062,
+            "perf": 0.0691,
+            "contract": 0.0204,
+            "ui": 0.008,
+            "other": 0.0352,
+            "not-applicable": 0.7603
+          },
+          "confidence": 0.5338
+        }
+      },
+      "usage": {
+        "input_tokens": 817,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.377,
+  "usage": {
+    "prompt_tokens": 817,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

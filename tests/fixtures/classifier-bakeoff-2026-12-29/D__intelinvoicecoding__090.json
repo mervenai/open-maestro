@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#46-ng-ui-versioning--consumption-model\n\n### 4.6 `ng-ui` versioning / consumption model\n\n**Mismatch.** `ng-ui/package.json` shows the library is packed and published (`build:pack`). If `IntelInvoiceCoding` will live in a separate repo and host application, the library must be consumed from an npm feed. If it lives inside an existing host app (e.g., a Core UI shell), no repackaging is needed. This is not stated in the PRD.\n\n**Mitigation.** Confirm with M3 platform team which host application will render the new screens (Section 11 Dependencies lists \"M3 Core invoice coding workflow\" and \"M3 Central Admin\" — both are internal frontends whose host is not specified in this repo). This is a **hosting question**, not strictly a reuse question, but it determines whether `ng-ui` reuse is \"npm install\" or \"monorepo path.\"\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "oq",
+          "probabilities": {
+            "ledger": 0.0425,
+            "rr": 0.117,
+            "oq": 0.8209,
+            "none": 0.0196
+          },
+          "confidence": 0.5862
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.004,
+            "state-sync": 0.0052,
+            "timezone": 0.0023,
+            "perf": 0.0026,
+            "contract": 0.0263,
+            "ui": 0.0073,
+            "other": 0.0314,
+            "not-applicable": 0.9209
+          },
+          "confidence": 0.8285
+        }
+      },
+      "usage": {
+        "input_tokens": 673,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.256,
+  "usage": {
+    "prompt_tokens": 673,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

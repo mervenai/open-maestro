@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#12-out-of-scope--future-phases\n\n## 12. Out of Scope / Future Phases\n\nThe following capabilities are explicitly deferred. They are documented here to prevent scope creep.\n\n| Capability | Description |\n|---|---|\n| AI model retraining pipeline | Full retraining and model re-architecture. Excluded at epic level for Phase 1. |\n| Automatic application of high-confidence mappings | Applying suggestions above a confidence threshold without user review. Phase 1 always requires the user to save. |\n| AI-assisted mapping in other modules | Scope is Daily Revenue only. Other modules that use AI are unaffected. |\n| Bulk re-mapping of previously mapped codes | Applying improved suggestions to codes already mapped in prior periods. |\n| Export of the unmapped codes grid | Excluded by design. |\n| Support for new or unapproved Mapping Systems | Existing supported definitions only. |\n| Customer-facing mapping accuracy reporting | A user-facing view of suggestion acceptance rates and mapping consistency over time. |\n| Real-time model updates | Immediate incorporation of user corrections into the model, rather than through the agreed training record delivery cycle. |\n\n---\n\n**End of Document**\n\n*This PRD is a living document. Updates will be tracked via version number and reviewed at the start of each development sprint.*",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0246,
+            "rr": 0.0559,
+            "oq": 0.0179,
+            "none": 0.9016
+          },
+          "confidence": 0.7558
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0156,
+            "state-sync": 0.0157,
+            "timezone": 0.0146,
+            "perf": 0.0147,
+            "contract": 0.0175,
+            "ui": 0.0195,
+            "other": 0.0247,
+            "not-applicable": 0.8777
+          },
+          "confidence": 0.7401
+        }
+      },
+      "usage": {
+        "input_tokens": 762,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.143,
+  "usage": {
+    "prompt_tokens": 762,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

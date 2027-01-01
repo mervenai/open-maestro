@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: requirements/PRD-create-financial-plan-from-import.md#85-observability\n\n### 8.5 Observability\n\n| ID | Concern | Requirement |\n|---|---|---|\n| NFR-O-1 | Backend error logging | All errors occurring in the import and plan creation pipeline must be logged via the service's standard `ILogger` infrastructure at the appropriate severity level. Covered events: file parsing and structural validation failures (`Error`), template generation failures (`Error`), plan creation rollbacks (`Error`), MassTransit consumer exceptions (`Error`), unmatched account rows during plan population (`Warning` — skip and continue, per FR-13). Each log entry must include structured context where available: `PlanId`, `CustomerId`, `EntityId`, and a description of the failure. Audit write failures (FR-24) must be logged at `Warning` severity without propagating the exception to the caller. |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0603,
+            "rr": 0.0272,
+            "oq": 0.0095,
+            "none": 0.903
+          },
+          "confidence": 0.7598
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.015,
+            "state-sync": 0.013,
+            "timezone": 0.0028,
+            "perf": 0.0039,
+            "contract": 0.0188,
+            "ui": 0.0049,
+            "other": 0.0328,
+            "not-applicable": 0.9088
+          },
+          "confidence": 0.8031
+        }
+      },
+      "usage": {
+        "input_tokens": 660,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.138,
+  "usage": {
+    "prompt_tokens": 660,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

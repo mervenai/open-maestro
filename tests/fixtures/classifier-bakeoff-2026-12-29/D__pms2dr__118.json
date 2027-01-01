@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/epics.md#be-1--sprint-1-baseline-ui-foundation-gating--contract\n\n## BE-1 — Sprint 1 Baseline: UI Foundation, Gating & Contract\n\n**Outcome:** the Daily Revenue page presents the new auto-mapping entry point behind the right permissions and feature toggle, inside a relocated centered modal with confidence display — all demonstrable against mocks, with the DnA contract signed so Phase B is unblocked on paper.\n\n| Scope item (legacy) | Scope (FRs / NFRs) | Repos | Verified basis & ratified decisions | Exit criterion |\n|---|---|---|---|---|\n| Entry point (E1) | FR-01..03; RR-12 regression risk | Core (ClientApp — Daily Revenue) | Display conditional on unmapped codes existing (synthesis §2.1); removal regression test mandated | Button + conditional display live; Playwright regression for the removed entry point green |\n| Modal relocation (E2) | FR-04..07; RR-13 spike | Core (modal); `ng-ui/projects/ui-tester` (optional isolation) | `mapping-codes-correction*` reparented side drawer → MatDialog; manual mapping/skip/save unchanged; `showUnsavedChangesDialog` verified (16 consumers) | Relocation spike done; manual workflow unchanged; standard unsaved-changes dialog |\n| Confidence column (E3) | FR-12..14; NFR-DI-6; RR-17 + RR-20 | Core (modal grid) | Bands per **ratified FR-12**: 0–50 `#EA4C6E`, 51–79 bar `#FFB938` + text `#D49A2F` (RR-20, 2026-10-20; was `#EB8329`), 80–100 `#8DBF00`; integer 0–100 (C1/D8; COA emits 0–1 — `MockAIMapperClient.cs:91` trap); NFR-DI-6: displayed confidence is the endpoint value, never recalculated client-side; prototype `confColorFor` conflict — **PRD wins unless FR-12 formally amended**; `#EB8329` token decision owned by Design lead | Band-conformance test passes on ratified hexes/thresholds (not the prototype's) |\n| Access control (E11) | FR-35, FR-36; NFR-S-3; RR-18 | MappingService | D5 / RR-18 / D-11 — **Merven ruled No (2026-10-21; internal, not M3-ratified): the raw-data GET (`MappingSystemRawDataController.cs:30-31`) is NOT widened to `DR-MAP` and stays Reload-gated** — the Owner-role 403 (DR-MAP Edit, no Reload) is structurally present and accepted; D-11b decided by Billy Kopec (M3, 2026-10-21): Owner seed gains DRI Reload; AI entry point needs DR-MAP Edit + DRI Reload; `[Authorize] + [CustomerIdHeader] + [Module(\"DR\",\"Daily\",\"DR-MAP\")]` house-style stack; per FR-36/NFR-S-3 UI hiding is not sufficient — server-side enforcement on every new endpoint | Raw-data GET unchanged (Reload-gated); RR-18 deployed-roles enumeration script produced to document affected roles (pre-release check, not design gate); ~~D-11b answered by M3~~ (done 2026-10-21); Owner seed change + backfill delivered (owner Merven, D-11c decided 2026-10-21; DT-012) |\n| Feature toggle (E12) | FR-37..40; RR-19 | ConfigurationService (M3 Eng) + Core | Net-new on existing mechanism: AppConfiguration verified (`AppConfigurationContext.cs`); key `PmsAIMapping:Enabled`; FR-40 toggle-change audit in same slice; **reload-only propagation limitation** — DT-2 RESOLVED 2026-10-15 (code-verified: server gate TTL default 5 min, client reload-only); Merven accepted it internally 2026-10-21; ~~RR-19 stays must-close pending M3 Product sign-off~~ **RR-19 ratified by M3 Product (Billy Kopec) 2026-10-23** | FR-37..39 demonstrable; toggle-off = exact manual workflow |\n| Contract v1 publication (E14 part) | NFR-R-6; RR-01 | Product + DnA (co-sign) | Ratified D1 path (`/api/map/AiMapper/pms/recommendations`, D9), D2 header (`Request-Id`), never-mapped-code distinguisher (OQ-04), integer 0–100 confidence; pins NFR-S-1 credential wording (bearer-vs-API-key contradiction code-confirmed) and header value format clause (GUID vs traceparent, plan §3.2-1) | Contract signed by both teams (RR-01 residual closed); DT-1 header-path verification done |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.081,
+            "rr": 0.1179,
+            "oq": 0.0605,
+            "none": 0.7406
+          },
+          "confidence": 0.4301
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0152,
+            "state-sync": 0.0352,
+            "timezone": 0.0052,
+            "perf": 0.0105,
+            "contract": 0.0533,
+            "ui": 0.0681,
+            "other": 0.0499,
+            "not-applicable": 0.7626
+          },
+          "confidence": 0.535
+        }
+      },
+      "usage": {
+        "input_tokens": 1659,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.146,
+  "usage": {
+    "prompt_tokens": 1659,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

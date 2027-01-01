@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#r-04--no-sign-in--device-signal-for-new-device-rule\n\n### R-04 — No sign-in / device signal for New-Device rule\n\n- **Description:** FR-11 has no signal source: no login/SignIn event exists anywhere on the bus (verified: 0 matches in `AccessManagementService/M3.Events`); Okta is the IdP but its System Log is not ingested (OQ-04).\n- **Likelihood:** Medium · **Impact:** High\n- **Owner:** Engineering + Security (Identity owner)\n- **Status (2026-09-19): In progress.** Stakeholder: *\"I need to confirm with our IT team but Id like to gain approval to access Okta System log if needed.\"* Direction is positive — pursue Okta System Log access rather than descope — but IT approval is not yet confirmed. The 6-rule descope fallback stays available and timeboxed so FR-11 cannot stall the other rules.\n- **Mitigation:**\n  - Submit the Okta System Log access request to IT and scope ingestion (or event-hook integration) with Security before design closes (reuse-assessment next-step #4).\n  - Fallback if access is denied or not confirmed by design exit: descope FR-11 from MVP with explicit Product sign-off and re-scope the MVP as 6 rules.\n- **Design-blocker: Yes** for FR-11; timeboxed so it doesn't stall the other six rules.\n- **Note (R-12 interaction):** If Okta access lands, the reportable dataset gains sign-in device/geo fields — the PII/retention policy gate (R-12) must explicitly cover them before FR-11 ships.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0421,
+            "rr": 0.7975,
+            "oq": 0.1334,
+            "none": 0.027
+          },
+          "confidence": 0.5417
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0105,
+            "state-sync": 0.1278,
+            "timezone": 0.0044,
+            "perf": 0.0035,
+            "contract": 0.026,
+            "ui": 0.0067,
+            "other": 0.059,
+            "not-applicable": 0.7621
+          },
+          "confidence": 0.5445
+        }
+      },
+      "usage": {
+        "input_tokens": 848,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.324,
+  "usage": {
+    "prompt_tokens": 848,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

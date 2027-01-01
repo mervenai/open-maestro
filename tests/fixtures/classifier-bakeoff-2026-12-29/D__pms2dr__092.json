@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#pass-4-2026-09-19-clickable-prototype-integration\n\n### Pass 4 (2026-09-19, clickable-prototype integration)\n\n| Check | Method | Result |\n|---|---|---|\n| Prototype exists and is machine-reviewable | `ls -la requirements/` + `file` + `wc -l` | `PMS to Daily Report Auto-Mapping.html`, 1,497,769 bytes, 399 lines, UTF-8 HTML, uploaded 2026-09-19 11:42 (after all intake docs' 11:06-11:23 timestamps — explains why prior passes missed it) |\n| Design-system source | Grep of prototype CSS | `CoreSelect (M3) Design System — Colors & Typography Tokens`, source `CoreSelect_DesignSystem_05-01-26.fig`; ratified red/green `#EA4C6E`/`#8DBF00` exist as `--cs-pink-100`/`--cs-success-100` |\n| Confidence band logic (RR-20 evidence) | Python regex extraction of `confColorFor` | `green #8DBF00 at >=85`; `orange #D49A2F at >= lowConfidenceThreshold (default 60)`; `red #D0091A below` — four conflicts with ratified FR-12 verified |\n| Configurable threshold prop | Grep of prototype props schema | `lowConfidenceThreshold` editor prop, `default: 60`, section \"Behavior\" — contradicts ratified fixed bands |\n| Full UI copy surface | String extraction of visible text | \"Review Unmapped Codes\" modal, \"Confidence Level\" header, \"Audit Log\", \"Auto Mapping Progress\", \"Reload PMS\", \"Reset Prototype\", override confirm flows, \"Nightly PMS file retrieved from Thursday Casino.\" seed data — machine review is feasible |\n| `#EB8329` token status | Grep of prototype CSS token block | `#EB8329` absent from CoreSelect tokens; prototype's orange is `--cs-warning-120` (#D49A2F) — token decision needed (RR-20 mitigation 3) |\n| Register reclassification discipline | Diff discipline vs pass 3 | RR-15 converted in place (not deleted); RR-20 appended (RR-16..RR-19 numbering unchanged); Section 2 gate table + header status rebuilt |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.1951,
+            "rr": 0.4321,
+            "oq": 0.1587,
+            "none": 0.2141
+          },
+          "confidence": 0.0611
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0102,
+            "state-sync": 0.0157,
+            "timezone": 0.0032,
+            "perf": 0.0024,
+            "contract": 0.0532,
+            "ui": 0.1106,
+            "other": 0.0357,
+            "not-applicable": 0.769
+          },
+          "confidence": 0.552
+        }
+      },
+      "usage": {
+        "input_tokens": 1041,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.156,
+  "usage": {
+    "prompt_tokens": 1041,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

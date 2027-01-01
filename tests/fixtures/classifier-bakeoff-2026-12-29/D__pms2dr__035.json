@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: Requirements/PRD-ai-automapping-pms-to-daily-report-v1.6.md#11-dependencies\n\n## 11. Dependencies\n\n| Dependency | Type | Requirement |\n|---|---|---|\n| **DnA mock service** | **Blocking, net-new** | Must implement the full Section 9.2 contract, return mapping values that resolve to real Line Items, produce a deliberate spread across confidence bands, and support the documented forced-scenario test methods (Section 9.3). Must be available before outsourced Sprint 1. All AI-dependent outsourced work depends on it. |\n| DnA live AI endpoint | Net-new, external to outsourced scope | The live implementation of the suggestion endpoint. Required for production release, not for outsourced development or acceptance testing. |\n| Contract version 1 specification | Documentation | The Section 9.2 contract must be published and agreed by both teams before Sprint 1. Changes after that follow the additive, non-breaking rule in NFR-R-6. Contract v1 ratification covers the D1 route name, the D2 correlation-header clause, the NFR-S-1 credential wording with DnA, integer 0-100 confidence, and the never-mapped-code distinguisher. |\n| Training record delivery agreement | Cross-team | Needed to complete FR-28. Does not block FR-26 capture or any other work. See OQ-01. |\n| M3 Daily Revenue module | Internal frontend | Hosts the entry point and the modal. This feature extends the existing module; it does not replace any part of it. |\n| Existing unmapped-codes workflow | Internal frontend | The \"Mapping Codes Correction Form\" grid and behavior are relocated into the modal and extended. |\n| Auto Mapping Progress window | Internal frontend | Existing component from the COA auto-mapping work; reused here. |\n| `GET MappingSystemRawData` / `PUT EntityLineItemMapping` | Internal API | Existing routes. `PUT EntityLineItemMapping` is unchanged. `GET MappingSystemRawData` stays gated by `Reload`: the planned widening to additionally accept the Daily Revenue mapping edit permission (`Reload` OR `DR-MAP`; decision D4/D5; RR-18) was ruled No by Merven on 2026-10-21 (D-11; internal, not M3-ratified). The resulting Owner gap (mapping edit permission without `Reload`) was decided by M3 on 2026-10-21 (D-11b, Billy Kopec): the Owner default role gains `Reload`, and the AI entry point needs both permissions. Merven owns that seed change and a backfill for existing tenants (D-11c, 2026-10-21; internal). |\n| Daily Revenue mapping edit permission | Internal | Governs all access. No new permission is introduced. |\n| Supported Mapping System definitions | Internal | Must exist for the entity. Unsupported mapping systems are rejected and logged per NFR-R-7. |\n| Authentication and entity scoping | Infrastructure | Already enforced. No configuration changes required. |\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0339,
+            "rr": 0.047,
+            "oq": 0.0613,
+            "none": 0.8578
+          },
+          "confidence": 0.6572
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0129,
+            "state-sync": 0.015,
+            "timezone": 0.0047,
+            "perf": 0.0072,
+            "contract": 0.0847,
+            "ui": 0.0217,
+            "other": 0.0352,
+            "not-applicable": 0.8186
+          },
+          "confidence": 0.6337
+        }
+      },
+      "usage": {
+        "input_tokens": 1144,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.142,
+  "usage": {
+    "prompt_tokens": 1144,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-09-17.md#prd-synthesis-ai-automapping--pms-to-daily-report-mapping\n\n# PRD Synthesis: AI Automapping — PMS to Daily Report Mapping\n\n| Field | Value |\n|---|---|\n| Source document | `Requirements/PRD-ai-automapping-pms-to-daily-report.md` (Draft v1.0, 2026-08-24) |\n| Related | ADO Epic 173568 (M3 internal only; outsourced team needs no ADO access) |\n| Linked artifact | `Requirements/PMS to Daily Report - UI.pdf` — 1-page image-based UI mockup; no extractable text layer, not machine-reviewable (see Section 9) |\n| Synthesis date | 2026-09-17 |\n| Repos verified | `Core`, `MappingService`, `AIMapperService`, `ng-ui`, `Playwright-Tests` under `m3-llc-development/M3CodeRepos/`; `AIAgentService` screened out |\n| Milestone | Intake & Discovery |\n| Verification | Superseded decisions, OQ IDs, and all key reuse assets spot-checked against PRD source and cloned repos on 2026-09-17 |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0695,
+            "rr": 0.061,
+            "oq": 0.0564,
+            "none": 0.8131
+          },
+          "confidence": 0.5637
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0197,
+            "state-sync": 0.0251,
+            "timezone": 0.016,
+            "perf": 0.0151,
+            "contract": 0.0312,
+            "ui": 0.1169,
+            "other": 0.0458,
+            "not-applicable": 0.7302
+          },
+          "confidence": 0.4874
+        }
+      },
+      "usage": {
+        "input_tokens": 764,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.127,
+  "usage": {
+    "prompt_tokens": 764,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

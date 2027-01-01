@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/risk-register.md#r-18---closed-prototype-vision-artifact-2026-09-25\n\n### R-18 — ✅ CLOSED: Prototype Vision Artifact (2026-09-25)\n\n**Original description:** The clickable prototype (`PRD/Invoice Auto Coding.html`, evaluated 2026-09-19) models upload → OCR → auto-code → create-invoice, with form fields (Entity, Invoice Allocation, Vendor, Terms, Accounting Period) that exist nowhere in FR-01..FR-42. This collides with frozen D1, which anchors the embed point on the shared `core-invoice-detail-grid` and explicitly rejected a standalone coding screen. The divergence itself is a fact (observed in the artifact); the risk materializes if the prototype is treated as a scope delta without intake, storying, and an ownership decision — creeping un-storied scope into E1 and reopening a frozen ADR on prototype evidence.\n\n**Resolution (M3 team ruling, 2026-09-25):** The prototype is a **vision/design artifact only** and does not expand Phase 1 scope. The Intelligent Invoice Coding feature is intended to extend the existing invoice coding workflow by adding coding suggestions; it does not introduce or replace upload, OCR, invoice creation, or header-field workflows. Existing invoice functionality continues as-is. Any prototype elements outside FR-01..FR-42 are not new requirements. Future scope expansion will be separately defined and scoped. **Impact:** D1's `core-invoice-detail-grid` embed stands unchanged; prototype elements outside the PRD require no action. Evidence: `docs/prd/risks-and-open-questions.md` (R-18 decision recorded 2026-09-25).\n\n---",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "rr",
+          "probabilities": {
+            "ledger": 0.0144,
+            "rr": 0.93,
+            "oq": 0.0135,
+            "none": 0.0421
+          },
+          "confidence": 0.8228
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0049,
+            "state-sync": 0.0039,
+            "timezone": 0.0018,
+            "perf": 0.0018,
+            "contract": 0.007,
+            "ui": 0.0231,
+            "other": 0.0087,
+            "not-applicable": 0.9488
+          },
+          "confidence": 0.8868
+        }
+      },
+      "usage": {
+        "input_tokens": 855,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.211,
+  "usage": {
+    "prompt_tokens": 855,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

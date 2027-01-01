@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/reuse-assessment.md#6-reuse--cross-cutting-concerns\n\n## 6. Reuse — Cross-Cutting Concerns\n\n| Concern | Available asset | LOE | Note |\n|---|---|---|---|\n| Permissions / auth | `[Authorize]`, `[CustomerIdHeader]`, `[EntityIdHeader]`, `[Module(...)]`, `[Permission(...)]` — from `M3.Package.Api.Common.Attributes`; used across every service reviewed | **Low** | Standard house style; superseded decision #2 says the existing DR mapping permission governs — no new attribute is legal |\n| Correlation IDs (server) | `Request.Headers.GetTraceId()` extension | **Low** | Direct reuse for FR-20 server side |\n| Correlation IDs (client) | Existing pattern in `modules/core-ai-panel/**` where notifications carry `correlationId`; no shared correlation-ID emitter service found in `Core/M3.Core/ClientApp/src/app/shared/services/` | **Medium** | The **shape** is proven, the **emitter** is not extracted. Adding a small `guidService`-backed helper is likely (or reuse `guid-service.ts`) |\n| API gateway base URL (FR-22) | `AppConfigService.apiGatewayBaseUrl` — used by every AI-adjacent service | **Low** | Existing environment-based config; no new pattern |\n| Global error toast bypass (FR-19) | `SUPPRESS_ERROR_SNACKBAR` HttpContext token; already threaded through `putEntityLineItemMappings` via `suppressGlobalErrorToast` flag | **Low** | Exact fit for the \"Please manually map or try again later\" message |\n| E2E regression harness | `Playwright-Tests/tests/smoke/daily-report.spec.ts`, DB helpers at `Playwright-Tests/utils/database/mapping-db.helper.ts` | **Medium** | Extend for Risk 9 regression (entry-point removal) and forced-scenario mock coverage |\n| Isolated component harness | `ng-ui/projects/ui-tester` | **Low** | Host the modal for isolated development and visual review |",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "none",
+          "probabilities": {
+            "ledger": 0.0245,
+            "rr": 0.0273,
+            "oq": 0.0235,
+            "none": 0.9247
+          },
+          "confidence": 0.8093
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "not-applicable",
+          "probabilities": {
+            "transaction": 0.0217,
+            "state-sync": 0.0232,
+            "timezone": 0.0197,
+            "perf": 0.0197,
+            "contract": 0.0202,
+            "ui": 0.0238,
+            "other": 0.0283,
+            "not-applicable": 0.8434
+          },
+          "confidence": 0.6742
+        }
+      },
+      "usage": {
+        "input_tokens": 916,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.18,
+  "usage": {
+    "prompt_tokens": 916,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}

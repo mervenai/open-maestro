@@ -1,0 +1,78 @@
+{
+  "request": {
+    "model": "clef-flash",
+    "state": "Anchor: docs/intake/synthesis-2026-08-30.md#52-medium-reuse-assets-adapt-to-prd-contract--8-items\n\n### 5.2 Medium-Reuse Assets (adapt to PRD contract) — 8 items\n\n- `AuditService` client for FR-32 config-change traceability (integrate as a client — do not extend the service).\n- `ConfigurationService/.../AppKeyValueController` for the customer-level enablement setting (FR-27..FR-30) — verify the permission model aligns with FR-31.\n- `AccessManagementService` — align with the existing invoice-coding-edit permission (NFR-S-3) and register a new `Module` for Central Admin authorization (FR-41).\n- `AutomatedImportController` per-row-validation pattern — adapt the row-result shape to whatever the DnA global-mapping-import endpoint returns; do **not** persist import history in outsourced-owned storage (owned by DnA).\n- `ng-ui` polling / retry primitives — adapt to fire-and-forget outcome queue (FR-25, NFR-R-2).\n- `ng-ui` `coa-hierarchy-select` (Chart-of-Accounts picker) — likely fits FR-14/FR-15 for replace/clear; verify it supports metadata-driven field rendering.\n- API Gateway pattern — only if the outsourced team owns a BFF proxy layer for the DnA calls.\n- Bulk-import per-row validation flow — adapt to the DnA-owned result shape.",
+    "questions": {
+      "target": {
+        "type": "choice",
+        "instructions": "Does this segment state a verification risk for the verification ledger (ledger), a project risk (rr), or an open question for the blueprint contract (oq)? Choose none if the segment states no risk or open question.",
+        "criteria": {
+          "ledger": "The segment states something that must be verified before or during build (a verify-X risk)",
+          "rr": "The segment states a project risk (schedule, integration, scope, platform, data integrity)",
+          "oq": "The segment states an open question that needs a human decision",
+          "none": "The segment states no risk and no open question"
+        }
+      },
+      "kind": {
+        "type": "choice",
+        "instructions": "If the segment states a verify-X risk, classify its kind.",
+        "criteria": {
+          "transaction": "Atomicity, partial saves, idempotency, data integrity of writes",
+          "state-sync": "Notification, event, or state propagation correctness",
+          "timezone": "Time zone or locale grouping behavior",
+          "perf": "Performance or latency budgets",
+          "contract": "API or contract conformance",
+          "ui": "User interface fidelity or behavior",
+          "other": "Any other verification risk",
+          "not-applicable": "The segment is not a verify-X risk"
+        }
+      }
+    }
+  },
+  "response": {
+    "result": {
+      "model": "clef-flash",
+      "answers": {
+        "target": {
+          "type": "choice",
+          "choice": "ledger",
+          "probabilities": {
+            "ledger": 0.5271,
+            "rr": 0.0536,
+            "oq": 0.1059,
+            "none": 0.3134
+          },
+          "confidence": 0.1869
+        },
+        "kind": {
+          "type": "choice",
+          "choice": "contract",
+          "probabilities": {
+            "transaction": 0.0118,
+            "state-sync": 0.0162,
+            "timezone": 0.0021,
+            "perf": 0.0023,
+            "contract": 0.6051,
+            "ui": 0.0598,
+            "other": 0.062,
+            "not-applicable": 0.2407
+          },
+          "confidence": 0.3507
+        }
+      },
+      "usage": {
+        "input_tokens": 803,
+        "output_tokens": 0
+      }
+    },
+    "success": true,
+    "errors": [],
+    "messages": []
+  },
+  "duration_s": 0.512,
+  "usage": {
+    "prompt_tokens": 803,
+    "completion_tokens": 0
+  },
+  "cost_usd": null
+}
